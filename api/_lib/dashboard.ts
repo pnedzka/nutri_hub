@@ -23,6 +23,7 @@ import {
   dayStart,
   isDay,
   seesCompanyCalendar,
+  addsCalendarEvents,
   shiftDay,
   type CalendarItem,
   type CalendarWeek,
@@ -113,12 +114,12 @@ function eventItem({ createdBy, ...e }: CalendarEventRow, viewer: { id: string; 
   return { ...e, id: `event-${e.id}`, kind: 'event', detail: null, ...(canDelete ? { canDelete } : {}) };
 }
 
-/** Who may add and delete events: the people who see the company calendar (seesCompanyCalendar). */
+/** Who may add and delete events: people with "Add calendar events" (addsCalendarEvents; administrators too). */
 async function calendarEditor(request: Request) {
   const viewer = await requireUser(request);
   if (new URL(request.url).searchParams.get('widget') !== 'calendar') throw new HttpError(400, 'Unknown widget.');
   const who = { id: viewer.id, role: viewer.role, apps: viewer.apps, department: await departmentOf(viewer.id) };
-  if (!seesCompanyCalendar(who)) throw new HttpError(403, 'Only administrators, Board and Administration can change the company calendar.');
+  if (!addsCalendarEvents(who)) throw new HttpError(403, 'You are not allowed to add events to the company calendar.');
   if (!calendarConfig()) throw new HttpError(409, 'The company Google Calendar is not connected here.');
   return { ...who, email: viewer.email };
 }
@@ -178,7 +179,8 @@ async function calendarWeek(viewer: Viewer & { id: string }, from: string): Prom
       : Promise.resolve(null),
   ]);
   const events = (google?.rows ?? []).map((e) => eventItem(e, viewer));
-  return { from, google: google?.state ?? null, canAdd: google?.state === 'on', items: [...holidays, ...away, ...events] };
+  const canAdd = addsCalendarEvents(viewer) && (google ? google.state === 'on' : !!calendarConfig());
+  return { from, google: google?.state ?? null, canAdd, items: [...holidays, ...away, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {

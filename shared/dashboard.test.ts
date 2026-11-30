@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarDays, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, calendarDays, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
@@ -39,6 +39,14 @@ describe('canSeeWidget', () => {
     expect(seesCompanyCalendar(viewer('user', 'Board'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'administration'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'Trade', ['leave']))).toBe(false);
+  });
+
+  it('lets people with "Add calendar events" add events, without showing them the company calendar', () => {
+    expect(addsCalendarEvents(viewer('admin', null))).toBe(true);
+    expect(addsCalendarEvents(viewer('user', 'Board'))).toBe(false);
+    expect(addsCalendarEvents(viewer('user', 'Trade', ['calendar-events']))).toBe(true);
+    expect(seesCompanyCalendar(viewer('user', 'Trade', ['calendar-events']))).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Trade', ['calendar-events']), 'calendar', false)).toBe(true);
   });
 });
 

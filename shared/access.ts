@@ -21,6 +21,7 @@ export const APP_IDS = [
   'intranet',
   'create-users',
   'edit-users',
+  'calendar-events',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
 
@@ -41,6 +42,7 @@ export const APP_NAMES: Record<AppId, string> = {
   intranet: 'Intranet',
   'create-users': 'Create user accounts',
   'edit-users': 'Edit user profiles',
+  'calendar-events': 'Add calendar events',
 };
 
 /**
@@ -49,9 +51,10 @@ export const APP_NAMES: Record<AppId, string> = {
  * 25.11.2026: chosen people manage everyone's leave without being administrators) and the permissions of the
  * Contract generator (accepting contracts: administration; signing: Marcin Niećko and the board; creating contracts
  * for other traders: chosen people of administration, e.g. Klaudia Adamek). Complaints are ticked by hand (decision of
- * 25.11.2026), their administration too (Jadwiga Woźny).
+ * 25.11.2026), their administration too (Jadwiga Woźny). "Add calendar events" (decision of 30.11.2026) is ticked
+ * for Board and Administration, by hand or by the migration that gave it to them.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'complaints', 'complaints-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'complaints', 'complaints-admin', 'calendar-events'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';

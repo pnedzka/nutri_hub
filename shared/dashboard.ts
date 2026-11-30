@@ -32,7 +32,7 @@ const isIn = (department: string | null, ...names: string[]) => !!department && 
  */
 export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable = true): boolean {
   if (widget === 'news') return moduleAvailable && canUse(viewer, 'news');
-  if (widget === 'calendar') return (moduleAvailable && canUse(viewer, 'leave')) || seesCompanyCalendar(viewer);
+  if (widget === 'calendar') return (moduleAvailable && canUse(viewer, 'leave')) || seesCompanyCalendar(viewer) || addsCalendarEvents(viewer);
   if (widget === 'contest') return true;
   if (viewer.role === 'admin') return true;
   if (widget === 'contracts') return isIn(viewer.department, BOARD, ADMINISTRATION);
@@ -41,6 +41,13 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
 
 /** Sees the events of the company's Google Calendar in the calendar widget. */
 export const seesCompanyCalendar = (viewer: Viewer) => viewer.role === 'admin' || isIn(viewer.department, BOARD, ADMINISTRATION);
+
+/**
+ * "Add event" in the calendar widget: the permission "Add calendar events" (decision of 30.11.2026, given to Board
+ * and Administration; administrators have it anyway). It does not show the events of the company calendar to
+ * people outside seesCompanyCalendar.
+ */
+export const addsCalendarEvents = (viewer: Viewer) => canUse(viewer, 'calendar-events');
 
 // ── Months ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
