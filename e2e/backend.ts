@@ -13,6 +13,7 @@ import {
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -100,6 +101,8 @@ export interface Backend {
   /** Everyone in Team; a test may change it before opening the page. */
   people: TeamMember[];
   contracts: Map<string, Contract>;
+  /** Packing lists of sales contracts (Contracts → a contract → Shipments). */
+  packingLists: PackingList[];
   drafts: Map<string, Draft>;
   /** Every POST body the app sent to the contracts API, in order. */
   posts: Record<string, unknown>[];
@@ -161,6 +164,9 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const packingLists: PackingList[] = [];
+  // As the server: contracts-sign or a board administrator signs packing lists.
+  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard) });
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -301,6 +307,18 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
           return c ? json(route, { contract: archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
+        case 'packingLists': {
+          const c = contracts.get(url.searchParams.get('id') ?? '');
+          if (!c) return json(route, { error: 'No such contract.' }, 404);
+          const lists = packingLists.filter((l) => l.contractId === c.id);
+          return json(route, {
+            lists,
+            canCreate: canCreatePacking(c, packingViewer()),
+            can: Object.fromEntries(lists.map((l) => [l.id, packingActions(l, c, packingViewer())])),
+            defaults: {},
+            signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
+          });
+        }
         case 'list': return json(route, { items: [...contracts.values()], total: contracts.size });
         case 'one': {
           const c = contracts.get(url.searchParams.get('id') ?? '');
@@ -344,6 +362,45 @@ export async function startBackend(page: Page): Promise<Backend> {
       return json(route, { ok: true });
     }
 
+    if (action.startsWith('pl')) {
+      // Packing lists, checked with the same rules as the server (shared/packingList.ts).
+      const pv = packingViewer();
+      if (action === 'plSave') {
+        const c = contracts.get(String(body.contractId));
+        if (!c) return json(route, { error: 'No such contract.' }, 404);
+        const current = packingLists.find((l) => l.id === body.id);
+        if (current ? !packingActions(current, c, pv).includes('edit') : !canCreatePacking(c, pv)) return json(route, { error: 'You cannot prepare packing lists for this contract now.' }, 403);
+        const { packingList, problems } = cleanPackingList(body.packingList, c, packingLists.filter((l) => l.contractId === c.id && l.id !== body.id));
+        if (blocksSaving(problems).length) return json(route, { error: blocksSaving(problems)[0].message }, 400);
+        if (current) {
+          Object.assign(current, { data: packingList, status: 'draft', version: current.version + 1, signedBy: null, updatedAt: now() });
+          c.events = [...(c.events ?? []), event(c, 'pl_updated', current.id)];
+          return json(route, { packingList: current });
+        }
+        const n = packingLists.filter((l) => l.contractId === c.id).length + 1;
+        const pl: PackingList = {
+          id: `PL-${c.id}-${n}`, contractId: c.id, status: 'draft', data: packingList, version: 1, preparedBy: { email: me.email, name: me.name, at: now() },
+          signedBy: null, returnComment: null, createdAt: now(), updatedAt: now(),
+        };
+        packingLists.push(pl);
+        c.events = [...(c.events ?? []), event(c, 'pl_created', pl.id)];
+        return json(route, { packingList: pl });
+      }
+      const pl = packingLists.find((l) => l.id === body.id);
+      const c = pl && contracts.get(pl.contractId);
+      if (!pl || !c) return json(route, { error: 'This packing list does not exist.' }, 404);
+      const step = ({ plSubmit: 'submit', plSign: 'sign', plReturn: 'return', plCancel: 'cancel' } as const)[action as 'plSubmit' | 'plSign' | 'plReturn' | 'plCancel'] as 'submit' | 'sign' | 'return' | 'cancel' | undefined;
+      if (!step || !packingActions(pl, c, pv).includes(step)) return json(route, { error: 'You cannot take this step on this packing list now.' }, 403);
+      if ((step === 'submit' || step === 'sign') && cleanPackingList(pl.data, c, packingLists.filter((l) => l.contractId === c.id && l.id !== pl.id)).problems.length) {
+        return json(route, { error: 'Complete the packing list first.' }, 400);
+      }
+      pl.status = step === 'submit' ? 'signature' : step === 'sign' ? 'issued' : step === 'return' ? 'draft' : 'cancelled';
+      if (step === 'sign') pl.signedBy = { email: me.email, name: me.name, title: 'Sales Director', at: now() };
+      pl.returnComment = step === 'return' ? String(body.comment ?? '') : step === 'submit' ? null : pl.returnComment;
+      c.events = [...(c.events ?? []), event(c, `pl_${step}`, pl.id)];
+      return json(route, { packingList: pl });
+    }
+
     const c = contracts.get(String(body.id));
     if (!c) return json(route, { error: 'No such contract.' }, 404);
     if (!allowedActions(c, viewer()).includes(action as never)) return json(route, { error: 'You cannot take this step on this contract now.' }, 403);
@@ -375,6 +432,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       backend.people = list;
     },
     contracts,
+    packingLists,
     drafts,
     posts,
     accountChanges,

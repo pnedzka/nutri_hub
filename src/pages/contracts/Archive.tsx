@@ -287,6 +287,31 @@ export function ArchiveDetail() {
         />
       </Section>
 
+      {(c.packingLists ?? []).length > 0 && (
+        <Section title="Packing lists (intranet)">
+          <ul className="divide-y divide-gray-100 -my-2">
+            {(c.packingLists ?? []).map((pl, i) => (
+              <li key={pl.number ?? i} className="py-2 text-sm space-y-0.5">
+                <p className="font-medium text-gray-900">
+                  {filled(pl.number) || 'Packing list'}
+                  <span className="font-normal text-gray-500">
+                    {day(pl.shipmentDate) ? ` · shipped ${day(pl.shipmentDate)}` : ''}
+                    {pl.signed ? ` · signed${filled(pl.signedBy) || filled(pl.signatory) ? ` by ${filled(pl.signedBy) || filled(pl.signatory)}` : ''}` : ' · not signed'}
+                  </span>
+                </p>
+                <p className="text-gray-700">{pl.products.map((p) => [filled(p.productName), filled(p.quantity), filled(p.unit)].filter(Boolean).join(' ')).join(', ')}</p>
+                {(filled(pl.proformaInvoiceNumber) || filled(pl.vatInvoiceNumber)) && (
+                  <p className="text-gray-500">
+                    {[filled(pl.proformaInvoiceNumber) && `Proforma ${filled(pl.proformaInvoiceNumber)}`, filled(pl.vatInvoiceNumber) && `Invoice ${filled(pl.vatInvoiceNumber)}`].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+                {filled(pl.notes) && <p className="text-gray-500 whitespace-pre-line">{filled(pl.notes)}</p>}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Attachments">
         {c.attachments.length ? (
           <ul className="space-y-2">
