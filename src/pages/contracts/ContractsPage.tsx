@@ -10,6 +10,7 @@ import { ContractDetail } from './ContractDetail';
 import { ContractForm } from './ContractForm';
 import { ContractList } from './ContractList';
 import { ContractSettings } from './ContractSettings';
+import { PackingListPage } from './PackingLists';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorNote } from '../../components/States';
@@ -70,6 +71,7 @@ export function ContractsPage() {
             <Route path="archive/:id" element={<ArchiveDetail />} />
             <Route path="new" element={<ContractForm key={location.search} />} />
             <Route path=":id/edit" element={<ContractForm />} />
+            <Route path=":id/packing-lists/:plId" element={<PackingListPage key={location.pathname} />} />
             <Route path=":id" element={<ContractDetail />} />
           </Routes>
         </SetupContext.Provider>

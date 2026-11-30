@@ -21,6 +21,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { CONTRACTS_API, dateTime, shortDate, uploadTo, useSetup } from './common';
 import { Section, StatusPill } from './ui';
+import { Shipments } from './PackingLists';
 import { contractPdfBlob, downloadContractPdf, downloadFile, fetchFile, saveBlobs } from './pdf';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
@@ -41,6 +42,12 @@ const ACTION_TEXT: Record<string, string> = {
   cancel: 'Cancelled',
   client_scan: 'Scan signed by the client uploaded',
   order_number: 'Internal order number set',
+  pl_created: 'Packing list prepared',
+  pl_updated: 'Packing list corrected',
+  pl_submit: 'Packing list sent for signature',
+  pl_sign: 'Packing list signed and issued',
+  pl_return: 'Packing list returned for corrections',
+  pl_cancel: 'Packing list cancelled',
 };
 
 function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
@@ -354,6 +361,7 @@ export function ContractDetail() {
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
       {c.status !== 'cancelled' && <Documents detail={detail} onDone={load} />}
+      <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>
         <Rows rows={[

@@ -77,6 +77,8 @@ returns jsonb language sql stable security definer set search_path = raw, public
 $$;
 
 -- 3. Jeden kontrakt: pola potrzebne do podglądu (bez prowizji, rozliczeń i wewnętrznych identyfikatorów intranetu).
+--    Nowsza wersja (ze starymi packing listami) jest w contracts_packing_lists.sql: po ponownym uruchomieniu tego pliku
+--    uruchom też tamten.
 create or replace function contracts_api.archive_get(p_id text, p_viewer_name text default null)
 returns jsonb language sql stable security definer set search_path = raw, public as $$
   select jsonb_build_object('id', a.id, 'type', a.type, 'status', a.status, 'archived', a.archived, 'ownerName', a.owner_name,

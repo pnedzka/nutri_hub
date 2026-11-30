@@ -70,6 +70,21 @@ export interface ArchiveContract extends ArchiveItem {
   vatInvoiceNumber: string | null;
   shipmentDate: ArchiveDate;
   attachments: { type: string | null; fileName: string | null; url: string; uploadedAt: string | null; uploadedBy: string | null }[];
+  /** Packing lists made in the intranet (read only; new ones are made in Contracts → Shipments). */
+  packingLists?: ArchivePackingList[];
+}
+
+export interface ArchivePackingList {
+  number: string | null;
+  shipmentDate: ArchiveDate;
+  proformaInvoiceNumber: string | null;
+  vatInvoiceNumber: string | null;
+  notes: string | null;
+  products: { productName?: string; quantity?: number | string; unit?: string }[];
+  signed: boolean;
+  signatory: string | null;
+  preparedBy: string | null;
+  signedBy: string | null;
 }
 
 /** ISO date (YYYY-MM-DD) from an intranet date, or null. */
