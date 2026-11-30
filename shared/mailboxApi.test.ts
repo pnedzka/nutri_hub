@@ -78,6 +78,27 @@ describe('buildIngestWorkflow', () => {
     expect(String((save.parameters.options as { queryReplacement: string }).queryReplacement)).toContain(String.raw`/<style[\s\S]*?<\/style>/gi`);
     for (const n of [...imap, ...marks]) expect(workflow.connections[n.name]).toBeDefined();
   });
+
+  it('sends every e-mail to the invoice PDFs sub-workflow when it is set', () => {
+    expect(nodes.some((n) => n.type === 'n8n-nodes-base.executeWorkflow')).toBe(false);
+    const withFiles = buildIngestWorkflow({
+      mailbox: 'a.nowak@nutripartners.co',
+      imapCredential: { id: 'c1', name: 'a.nowak@nutripartners.co (centrum)' },
+      dbCredential: { id: 'db', name: 'Supabase nutri-central-db' },
+      sentFolder: 'Sent',
+      since: { in: new Date('2026-10-12T00:00:00Z'), out: new Date('2026-10-12T00:00:00Z') },
+      invoiceFilesWorkflowId: 'files',
+    });
+    const all = withFiles.nodes as unknown as { name: string; type: string; onError?: string; parameters: Record<string, unknown> }[];
+    const call = all.find((n) => n.type === 'n8n-nodes-base.executeWorkflow')!;
+    expect((call.parameters.workflowId as { value: string }).value).toBe('files');
+    // A failure there must not stop saving the e-mail.
+    expect(call.onError).toBe('continueRegularOutput');
+    const connections = withFiles.connections as Record<string, { main: { node: string }[][] }>;
+    for (const mark of all.filter((n) => n.type === 'n8n-nodes-base.set')) {
+      expect(connections[mark.name].main[0].map((c) => c.node)).toEqual(['Zapisz mail w bazie', call.name]);
+    }
+  });
 });
 
 describe('history read by the hub', () => {

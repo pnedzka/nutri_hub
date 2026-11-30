@@ -12,7 +12,8 @@
 //
 // Settings (Vercel): MAIL_IMAP_HOST (the mail server, as in the n8n credentials of j.chrobak@), MAIL_IMAP_PORT (993),
 // N8N_API_URL (https://nutripartners.app.n8n.cloud), N8N_API_KEY, and optionally MAILBOX_DOMAINS (nutripartners.co),
-// MAILBOX_HISTORY_DAYS (30), N8N_CENTRAL_DB_CREDENTIAL_ID / _NAME and N8N_ERROR_WORKFLOW_ID.
+// MAILBOX_HISTORY_DAYS (30), N8N_CENTRAL_DB_CREDENTIAL_ID / _NAME, N8N_ERROR_WORKFLOW_ID and N8N_INVOICE_FILES_WORKFLOW_ID
+// (the invoice PDFs sub-workflow; "off" turns it off).
 
 import { ImapFlow } from 'imapflow';
 import {
@@ -325,6 +326,8 @@ async function connectWith(
       // The hub reads the history itself (readHistory); n8n only has to pick up what arrives from now on.
       since: { in: readFrom(null, 1), out: readFrom(null, 1) },
       errorWorkflowId: env('N8N_ERROR_WORKFLOW_ID') ?? '3TIzvOWuUfuIYzFk',
+      // "off" leaves invoice PDFs out of this mailbox's workflow.
+      invoiceFilesWorkflowId: env('N8N_INVOICE_FILES_WORKFLOW_ID') === 'off' ? undefined : (env('N8N_INVOICE_FILES_WORKFLOW_ID') ?? 'NclxzuPSHCoEfgca'),
     });
     if (workflowId) {
       try {

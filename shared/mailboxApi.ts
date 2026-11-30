@@ -121,9 +121,17 @@ export interface IngestWorkflowInput {
   /** Where Inbox and Sent start being read (readFrom). */
   since: { in: Date; out: Date };
   errorWorkflowId?: string;
+  /**
+   * The n8n sub-workflow "Central DB - Invoice files (PDF)": it saves PDF attachments that look like invoices to
+   * raw.email_files in nutri-central-db and forwards them to invoices@nutripartners.co. Called for every e-mail;
+   * its failure does not stop saving the e-mail itself.
+   */
+  invoiceFilesWorkflowId?: string;
 }
 
-/** The n8n workflow of one mailbox: Inbox and Sent (not marked as read) → raw.emails. */
+const INVOICE_FILES = 'Faktury PDF -> baza';
+
+/** The n8n workflow of one mailbox: Inbox and Sent (not marked as read) → raw.emails (+ invoice PDFs, if set). */
 export function buildIngestWorkflow(input: IngestWorkflowInput) {
   const folders = [
     { key: 'in' as const, label: 'Odebrane', folder: 'INBOX', y: 0 },
@@ -168,7 +176,9 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       },
     );
     connections[trigger] = { main: [[{ node: mark, type: 'main', index: 0 }]] };
-    connections[mark] = { main: [[{ node: 'Zapisz mail w bazie', type: 'main', index: 0 }]] };
+    const targets = [{ node: 'Zapisz mail w bazie', type: 'main', index: 0 }];
+    if (input.invoiceFilesWorkflowId) targets.push({ node: INVOICE_FILES, type: 'main', index: 0 });
+    connections[mark] = { main: [targets] };
   }
   nodes.push(
     {
@@ -194,6 +204,21 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       },
     },
   );
+  if (input.invoiceFilesWorkflowId) {
+    nodes.push({
+      name: INVOICE_FILES,
+      type: 'n8n-nodes-base.executeWorkflow',
+      typeVersion: 1.2,
+      position: [448, 288],
+      onError: 'continueRegularOutput',
+      parameters: {
+        source: 'database',
+        workflowId: { __rl: true, mode: 'id', value: input.invoiceFilesWorkflowId, cachedResultName: 'Central DB - Invoice files (PDF)' },
+        mode: 'once',
+        options: { waitForSubWorkflow: true },
+      },
+    });
+  }
   return {
     name: workflowName(input.mailbox),
     nodes: nodes.map((node) => ({ id: globalThis.crypto.randomUUID(), ...node })),
