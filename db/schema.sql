@@ -418,3 +418,9 @@ grant select on public.notifications to authenticated;
 grant update (read_at) on public.notifications to authenticated;
 
 -- Kept for 180 days (removed by the server's daily clean-up, api/_lib/notifications.ts).
+
+-- "Add calendar events" (calendar-events, 30.11.2026): the "Add event" button of the Calendar widget. Given once to
+-- everyone of Board and Administration (administrators have it anyway); later ticked in User management.
+update public.profiles
+  set apps = array_append(apps, 'calendar-events')
+  where lower(trim(department)) in ('board', 'administration') and not ('calendar-events' = any (apps));

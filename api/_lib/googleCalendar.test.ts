@@ -107,5 +107,7 @@ describe('Add event (30.11.2026)', () => {
     });
     const allDay = newEventBody({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: 'Poznań', description: null }, { id: 'u1', name: 'A' }, 'https://hub.example');
     expect([allDay.start, allDay.end, allDay.location]).toEqual([{ date: '2026-12-01' }, { date: '2026-12-04' }, 'Poznań']);
+    const weekly = newEventBody({ title: 'Stand-up', allDay: true, start: '2026-12-01', end: '2026-12-02', location: null, description: null, recurrence: ['RRULE:FREQ=WEEKLY'] }, { id: 'u1', name: 'A' }, 'https://hub.example');
+    expect(weekly.recurrence).toEqual(['RRULE:FREQ=WEEKLY']);
   });
 });

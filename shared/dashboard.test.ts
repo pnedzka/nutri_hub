@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarDays, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, calendarDays, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
@@ -39,6 +39,14 @@ describe('canSeeWidget', () => {
     expect(seesCompanyCalendar(viewer('user', 'Board'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'administration'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'Trade', ['leave']))).toBe(false);
+  });
+
+  it('lets people with "Add calendar events" add events, without showing them the company calendar', () => {
+    expect(addsCalendarEvents(viewer('admin', null))).toBe(true);
+    expect(addsCalendarEvents(viewer('user', 'Board'))).toBe(false);
+    expect(addsCalendarEvents(viewer('user', 'Trade', ['calendar-events']))).toBe(true);
+    expect(seesCompanyCalendar(viewer('user', 'Trade', ['calendar-events']))).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Trade', ['calendar-events']), 'calendar', false)).toBe(true);
   });
 });
 
@@ -194,5 +202,22 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
     expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: false })).toThrow('start and end time');
     expect(() => cleanEvent({ title: 'X'.repeat(201), date: '2026-12-01', allDay: true })).toThrow('up to 200');
     expect(() => cleanEvent({ title: 'X', date: '2026-12-01', endDate: '2027-03-01', allDay: true })).toThrow('up to 60 days');
+  });
+
+  it('repeats an event with an RRULE, until the end of the last day in Poland', async () => {
+    const { cleanEvent } = await import('./dashboard');
+    const weekly = cleanEvent({ title: 'Stand-up', date: '2026-12-01', allDay: false, startTime: '09:00', endTime: '09:15', repeat: 'weekly', repeatUntil: '2027-01-31' });
+    expect(weekly.recurrence).toEqual(['RRULE:FREQ=WEEKLY;UNTIL=20270131T225959Z']);
+    expect(cleanEvent({ title: 'Payday', date: '2026-12-10', allDay: true, repeat: 'monthly' }).recurrence).toEqual(['RRULE:FREQ=MONTHLY']);
+    expect(cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, repeat: 'weekdays', repeatUntil: '2026-12-31' }).recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20261231']);
+    expect(cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, repeat: 'none' }).recurrence).toBeUndefined();
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, repeat: 'hourly' })).toThrow('how the event repeats');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', endDate: '2026-12-02', allDay: true, repeat: 'weekly' })).toThrow('same day');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, repeat: 'weekly', repeatUntil: '2026-11-30' })).toThrow('cannot end before');
+  });
+
+  it('links a place to Google Maps', async () => {
+    const { mapsLink } = await import('./dashboard');
+    expect(mapsLink('Main Street 5, Sample Town')).toBe('https://www.google.com/maps/search/?api=1&query=Main%20Street%205%2C%20Sample%20Town');
   });
 });

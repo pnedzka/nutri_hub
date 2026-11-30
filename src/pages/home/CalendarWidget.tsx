@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
-import { CALENDAR_DAYS, calendarDays, dayOf, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Repeat, Trash2 } from 'lucide-react';
+import { CALENDAR_DAYS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
@@ -62,9 +62,23 @@ function Entry({ item, day, onDelete }: { item: CalendarItem; day: string; onDel
   return (
     <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]}`} data-kind={item.kind}>
       {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
-      <p className={`font-medium break-words ${item.canDelete ? 'pr-8' : ''}`}>{item.title}</p>
+      <p className={`font-medium break-words ${item.canDelete ? 'pr-8' : ''}`}>
+        {item.title}
+        {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
+      </p>
       {item.detail && <p className="text-xs opacity-80">{item.detail}</p>}
-      {item.location && <p className="truncate text-xs text-gray-500" title={item.location}>{item.location}</p>}
+      {item.location && (
+        <a
+          href={mapsLink(item.location)}
+          target="_blank"
+          rel="noreferrer"
+          title={`${item.location} (open in Google Maps)`}
+          className="flex min-w-0 items-center gap-1 text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
+        >
+          <MapPin size={12} className="shrink-0" />
+          <span className="truncate">{item.location}</span>
+        </a>
+      )}
       {item.canDelete && (
         <button
           type="button"
@@ -96,7 +110,8 @@ export function CalendarWidget({ className }: { className?: string }) {
   const [adding, setAdding] = useState(false);
   const toast = useToast();
   const remove = async (item: CalendarItem) => {
-    if (!(await askConfirm(`Delete “${item.title}”?\n\nIt disappears from the company Google Calendar too.`))) return;
+    const effect = item.recurring ? 'It repeats: all its repeats disappear' : 'It disappears';
+    if (!(await askConfirm(`Delete “${item.title}”?\n\n${effect} from the company Google Calendar too.`))) return;
     try {
       await deleteEvent(item.id);
       toast.success('Event deleted');
