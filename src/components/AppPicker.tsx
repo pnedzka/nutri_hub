@@ -20,11 +20,12 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
+  'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
 };
 
 /** Not apps: what a person may do in the hub. */
-const PERMISSIONS: AppId[] = ['create-users', 'edit-users'];
+const PERMISSIONS: AppId[] = ['create-users', 'edit-users', 'calendar-events'];
 
 function Row({ id, checked, disabled, onToggle, nested }: { id: AppId; checked: boolean; disabled: boolean; onToggle: (on: boolean) => void; nested?: boolean }) {
   return (
