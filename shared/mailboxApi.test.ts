@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIngestWorkflow, connectInput, firstReference, historyEmail, historyInput, htmlToText, imapSince, isCompanyMailbox, isQuiet, listAttachments, pickBodyPart, pickSentFolder, readFrom, workflowName } from './mailboxApi';
+import { buildIngestWorkflow, connectInput, invoiceParts, MailboxInputError, sharedHistoryInput, firstReference, historyEmail, historyInput, htmlToText, imapSince, isCompanyMailbox, isQuiet, listAttachments, pickBodyPart, pickSentFolder, readFrom, workflowName } from './mailboxApi';
 
 describe('connectInput', () => {
   it('needs consent and a password', () => {
@@ -164,5 +164,42 @@ describe('history read by the hub', () => {
     const bare = historyEmail('a@nutripartners.co', 'in', { internalDate: '2026-10-01T00:00:00Z' }, null);
     expect(bare.messageId).toBe('a@nutripartners.co:2026-10-01T00:00:00.000Z:');
     expect(bare.thread).toBe(bare.messageId);
+  });
+});
+
+describe('shared mailbox history (administrators)', () => {
+  const now = new Date('2026-11-30T12:00:00Z');
+  const ok = { mailbox: ' Office@NutriPartners.co ', password: 'secret', since: '2026-02-01', cursor: null };
+
+  it('accepts a company mailbox, a past first day and a cursor', () => {
+    expect(sharedHistoryInput(ok, ['nutripartners.co'], now)).toEqual({ mailbox: 'office@nutripartners.co', password: 'secret', since: '2026-02-01', cursor: null });
+    expect(sharedHistoryInput({ ...ok, cursor: { folder: 'out', uid: 12 } }, ['nutripartners.co'], now).cursor).toEqual({ folder: 'out', uid: 12 });
+  });
+
+  it('rejects other domains, bad or future days, more than two years back and a missing password', () => {
+    expect(() => sharedHistoryInput({ ...ok, mailbox: 'office@gmail.com' }, ['nutripartners.co'], now)).toThrow(MailboxInputError);
+    expect(() => sharedHistoryInput({ ...ok, since: '2026-02-30' }, ['nutripartners.co'], now)).toThrow('Enter the first day as a date.');
+    expect(() => sharedHistoryInput({ ...ok, since: '2026-12-01' }, ['nutripartners.co'], now)).toThrow('future');
+    expect(() => sharedHistoryInput({ ...ok, since: '2024-11-01' }, ['nutripartners.co'], now)).toThrow('two years');
+    expect(() => sharedHistoryInput({ ...ok, password: '' }, ['nutripartners.co'], now)).toThrow(MailboxInputError);
+  });
+
+  it('finds the PDF attachments that look like invoices', () => {
+    const message = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { type: 'text/plain', part: '1', size: 10 },
+        { type: 'application/pdf', part: '2', size: 200_000, disposition: 'attachment', dispositionParameters: { filename: 'IV_9000000001_0001.pdf' } },
+        { type: 'application/pdf', part: '3', size: 200_000, disposition: 'attachment', dispositionParameters: { filename: 'Specification.pdf' } },
+        { type: 'image/png', part: '4', size: 2_000, disposition: 'attachment', dispositionParameters: { filename: 'invoice.png' } },
+      ],
+    };
+    expect(invoiceParts(message, 'Re: order', '').map((p) => p.part)).toEqual(['2']);
+    // The subject or the text makes every PDF of the message an invoice candidate.
+    expect(invoiceParts(message, 'Faktura FV/1/2026', '').map((p) => p.part)).toEqual(['2', '3']);
+    expect(invoiceParts(message, 'Order', 'W załączniku przesyłam fakturę.').map((p) => [p.part, p.reason])).toEqual([['2', 'nazwa pliku, treść'], ['3', 'treść']]);
+    // A PDF over 10 MB is left out.
+    expect(invoiceParts({ type: 'application/pdf', size: 20_000_000, disposition: 'attachment', dispositionParameters: { filename: 'faktura.pdf' } }, null, '')).toEqual([]);
+    expect(invoiceParts(undefined, 'Invoice', '')).toEqual([]);
   });
 });

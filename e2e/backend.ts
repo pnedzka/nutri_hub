@@ -107,6 +107,8 @@ export interface Backend {
   accountChanges: { url: string; body: Record<string, unknown> }[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
+  /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
+  sharedHistory: Record<string, unknown>[];
   /** Signs in as this person (call before page.goto). */
   as(person: TestPerson): Promise<void>;
   /** Adds a contract as if another person had generated it. */
@@ -154,6 +156,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const drafts = new Map<string, Draft>();
   const posts: Record<string, unknown>[] = [];
   const accountChanges: Backend['accountChanges'] = [];
+  const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
@@ -239,6 +242,24 @@ export async function startBackend(page: Page): Promise<Backend> {
       const person = backend.people.find((p) => p.id === body.id);
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       return json(route, { user: { id: body.id } });
+    }
+    // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
+    // the history of a shared one, in two parts (as the server does when its time runs out), with the password "secret".
+    if (url.searchParams.get('resource') === 'mailbox') {
+      if (request.method() === 'GET' && url.searchParams.get('view') === 'all') {
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators can do this.' }, 403);
+        const box = (mailbox: string, owner: string | null) => ({ mailbox, owner, team: null, source: 'manual', status: 'connected', connectedAt: null, historySince: null, mailsIn: 3, mailsOut: 1, lastInAt: now(), lastOutAt: now() });
+        return json(route, { mailboxes: [box('office@example.com', null), box('purchase@example.com', 'Ada Admin'), box('sales@example.com', null)] });
+      }
+      if (request.method() === 'POST' && url.searchParams.get('action') === 'shared-history') {
+        const body = request.postDataJSON() as { mailbox: string; password: string; since: string; cursor: unknown };
+        sharedHistory.push(body);
+        if (body.password !== 'secret') return json(route, { error: 'The mail server did not accept this password. Use the password you sign in to your company e-mail with.' }, 400);
+        const first = !body.cursor;
+        return json(route, { mailbox: body.mailbox, history: first ? { done: false, saved: 20, read: 25, files: 2, cursor: { folder: 'in', uid: 40 } } : { done: true, saved: 5, read: 5, files: 1, cursor: null } });
+      }
+      // One's own card: a mailbox connected by an administrator (nothing to do there).
+      return json(route, { mailbox: me.email, source: 'manual', status: 'connected', stopped: false, historySince: null, connectedAt: null, mailsIn: 0, mailsOut: 0, lastInAt: now(), lastOutAt: null, waitingForAi: 0 });
     }
     if (url.pathname === '/api/people' && request.method() === 'PATCH') {
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -357,6 +378,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     drafts,
     posts,
     accountChanges,
+    sharedHistory,
     files,
     async as(person) {
       me = person;
