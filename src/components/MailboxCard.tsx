@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Mail } from 'lucide-react';
-import { isQuiet, QUIET_DAYS, type MailboxOverview, type MailboxStatus } from '../../shared/mailboxApi';
+import { isQuiet, QUIET_DAYS, type HistoryProgress, type MailboxOverview, type MailboxStatus } from '../../shared/mailboxApi';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { useToast } from '../lib/toast';
@@ -370,7 +370,130 @@ function MailboxesOverviewCard() {
             </table>
           </div>
         )}
+        {boxes && <SharedHistoryForm mailboxes={boxes.filter((b) => !b.owner && b.source === 'manual' && b.status === 'connected').map((b) => b.mailbox)} />}
       </CardBody>
     </Card>
+  );
+}
+
+/** A year ago is a sensible first day; the server allows up to two years back. */
+const defaultSince = () => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Administrators: reads the history of a shared mailbox (office@, sales@…) once, with its password (kept only in this
+ * page's memory), in parts until done. Invoice PDFs found are saved too, but not sent to invoices@.
+ */
+function SharedHistoryForm({ mailboxes }: { mailboxes: string[] }) {
+  const toast = useToast();
+  const [mailbox, setMailbox] = useState('');
+  const [password, setPassword] = useState('');
+  const [since, setSince] = useState(defaultSince);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ read: number; saved: number; files: number } | null>(null);
+  // Where reading stopped after an error: the next press continues from here.
+  const [cursor, setCursor] = useState<HistoryProgress['cursor']>(null);
+  const chosen = mailbox || mailboxes[0] || '';
+  if (!mailboxes.length) return null;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const total = progress ?? { read: 0, saved: 0, files: 0 };
+    let next = cursor;
+    try {
+      for (;;) {
+        const { history } = await api<{ mailbox: string; history: HistoryProgress }>(`${BASE}&action=shared-history`, {
+          method: 'POST',
+          body: { mailbox: chosen, password, since, cursor: next },
+        });
+        total.read += history.read;
+        total.saved += history.saved;
+        total.files += history.files ?? 0;
+        setProgress({ ...total });
+        next = history.cursor;
+        setCursor(next);
+        if (history.done) break;
+      }
+      toast.success('History read', `${total.saved} older e-mails and ${total.files} invoice files added from ${chosen}.`);
+      setPassword('');
+      setProgress(null);
+      setCursor(null);
+    } catch (e) {
+      setError(`${(e as Error).message}${next ? ' Press the button again to continue; nothing is read twice.' : ''}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-6 space-y-4 border-t border-gray-100 pt-4">
+      <div>
+        <h3 className="text-sm font-semibold text-gray-900">Read history of a shared mailbox</h3>
+        <p className="text-xs text-gray-500 mt-1">
+          Shared mailboxes collect only new e-mails. This reads older e-mails (Inbox and Sent) once, without marking them as read.
+          Invoice PDFs found are saved in the knowledge base but not sent to invoices@. The password is not stored.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <label className="block text-sm">
+          <span className="block text-gray-700 mb-1">Mailbox</span>
+          <select
+            className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-base sm:text-sm min-h-11 sm:min-h-0"
+            value={chosen}
+            onChange={(e) => {
+              setMailbox(e.target.value);
+              setCursor(null);
+              setProgress(null);
+            }}
+            disabled={busy}
+          >
+            {mailboxes.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Input
+          label="From"
+          type="date"
+          value={since}
+          max={new Date().toISOString().slice(0, 10)}
+          onChange={(e) => {
+            setSince(e.target.value);
+            setCursor(null);
+            setProgress(null);
+          }}
+          disabled={busy}
+          required
+        />
+        <Input
+          label={`Password of ${chosen}`}
+          type="password"
+          autoComplete="off"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          leftIcon={<Lock size={16} />}
+          disabled={busy}
+          required
+        />
+      </div>
+      {progress && (
+        <p className="text-sm text-gray-600">
+          {busy ? 'Reading older e-mails… ' : ''}
+          {progress.read} read, {progress.saved} added, {progress.files} invoice files.{busy ? ' Keep this page open.' : ''}
+        </p>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <Button type="submit" isLoading={busy} disabled={!password || !since} className="w-full sm:w-auto min-h-11 sm:min-h-0">
+        {cursor ? 'Continue reading' : 'Read history'}
+      </Button>
+    </form>
   );
 }

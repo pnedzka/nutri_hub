@@ -12,7 +12,8 @@
 //
 // Settings (Vercel): MAIL_IMAP_HOST (the mail server, as in the n8n credentials of j.chrobak@), MAIL_IMAP_PORT (993),
 // N8N_API_URL (https://nutripartners.app.n8n.cloud), N8N_API_KEY, and optionally MAILBOX_DOMAINS (nutripartners.co),
-// MAILBOX_HISTORY_DAYS (30), N8N_CENTRAL_DB_CREDENTIAL_ID / _NAME and N8N_ERROR_WORKFLOW_ID.
+// MAILBOX_HISTORY_DAYS (30), N8N_CENTRAL_DB_CREDENTIAL_ID / _NAME, N8N_ERROR_WORKFLOW_ID and N8N_INVOICE_FILES_WORKFLOW_ID
+// (the invoice PDFs sub-workflow; "off" turns it off).
 
 import { ImapFlow } from 'imapflow';
 import {
@@ -21,6 +22,10 @@ import {
   connectInput,
   historyEmail,
   historyInput,
+  INVOICE_MAX_BYTES,
+  invoiceParts,
+  sharedHistoryInput,
+  type SharedHistoryInput,
   isCompanyMailbox,
   pickSentFolder,
   pickSpamFolder,
@@ -172,9 +177,32 @@ async function readStream(stream: NodeJS.ReadableStream): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function saveEmails(mailbox: string, emails: HistoryEmail[]): Promise<number> {
+/** Whose history is read: a person's mailbox connected in the hub, or a shared mailbox read by an administrator. */
+type HistoryKind = 'own' | 'shared';
+
+async function saveEmails(mailbox: string, emails: HistoryEmail[], kind: HistoryKind = 'own'): Promise<number> {
   if (!emails.length) return 0;
-  return Number(await call<number>('save_emails', { p_mailbox: mailbox, p_emails: emails }));
+  return Number(await call<number>(kind === 'shared' ? 'save_shared_emails' : 'save_emails', { p_mailbox: mailbox, p_emails: emails }));
+}
+
+interface InvoiceFile {
+  messageId: string;
+  direction: HistoryFolder;
+  fileName: string;
+  mimeType: string;
+  reason: string;
+  content: string;
+}
+
+async function saveFiles(mailbox: string, files: InvoiceFile[]): Promise<number> {
+  if (!files.length) return 0;
+  return Number(await call<number>('save_email_files', { p_mailbox: mailbox, p_files: files }));
+}
+
+async function readBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -189,6 +217,7 @@ async function readHistory(
   since: Date,
   cursor: HistoryCursor | null,
   deadline: number,
+  kind: HistoryKind = 'own',
 ): Promise<HistoryProgress> {
   const folders: { key: HistoryFolder; path: string }[] = [
     { key: 'in', path: 'INBOX' },
@@ -197,6 +226,9 @@ async function readHistory(
   ];
   let saved = 0;
   let read = 0;
+  let files = 0;
+  const progress = (done: boolean, next: HistoryCursor | null): HistoryProgress =>
+    kind === 'shared' ? { done, saved, read, cursor: next, files } : { done, saved, read, cursor: next };
   const from = cursor?.folder;
   const start = from ? folders.findIndex((f) => f.key === from) : 0;
   for (let i = Math.max(0, start); i < folders.length; i++) {
@@ -208,13 +240,14 @@ async function readHistory(
       const found = await client.search({ since }, { uid: true });
       const uids = (found || []).filter((uid) => uid > lastUid).sort((a, b) => a - b);
       for (let b = 0; b < uids.length; b += HISTORY_BATCH) {
-        if (Date.now() > deadline) return { done: false, saved, read, cursor: { folder: folder.key, uid: lastUid } };
+        if (Date.now() > deadline) return progress(false, { folder: folder.key, uid: lastUid });
         const batch = uids.slice(b, b + HISTORY_BATCH);
         const messages = [];
         for await (const m of client.fetch(batch, { uid: true, envelope: true, bodyStructure: true, internalDate: true, headers: ['references'] }, { uid: true })) {
           messages.push(m);
         }
         const emails: HistoryEmail[] = [];
+        const found: InvoiceFile[] = [];
         for (const m of messages.sort((x, y) => x.uid - y.uid)) {
           const chosen = pickBodyPart(m.bodyStructure as BodyNode | undefined);
           let body: { text: string; html: boolean } | null = null;
@@ -227,9 +260,23 @@ async function readHistory(
             }
           }
           const references = m.headers ? m.headers.toString('utf8').replace(/^references:\s*/i, '').replace(/\r?\n\s+/g, ' ').trim() : undefined;
-          emails.push(historyEmail(mailbox, folder.key, { envelope: m.envelope, internalDate: m.internalDate, references, bodyStructure: m.bodyStructure as BodyNode | undefined }, body));
+          const email = historyEmail(mailbox, folder.key, { envelope: m.envelope, internalDate: m.internalDate, references, bodyStructure: m.bodyStructure as BodyNode | undefined }, body);
+          emails.push(email);
+          if (kind === 'shared') {
+            for (const part of invoiceParts(m.bodyStructure as BodyNode | undefined, email.subject, email.body)) {
+              try {
+                const { content } = await client.download(String(m.uid), part.part, { uid: true, maxBytes: INVOICE_MAX_BYTES });
+                if (!content) continue;
+                const file = await readBuffer(content);
+                if (file.length) found.push({ messageId: email.messageId, direction: folder.key, fileName: part.fileName, mimeType: part.mimeType, reason: part.reason, content: file.toString('base64') });
+              } catch {
+                // the e-mail is still saved, without this file
+              }
+            }
+          }
         }
-        saved += await saveEmails(mailbox, emails);
+        saved += await saveEmails(mailbox, emails, kind);
+        files += await saveFiles(mailbox, found);
         read += emails.length;
         lastUid = batch[batch.length - 1];
       }
@@ -238,7 +285,7 @@ async function readHistory(
     }
     cursor = null;
   }
-  return { done: true, saved, read, cursor: null };
+  return progress(true, null);
 }
 
 // --- state --------------------------------------------------------------------------------------------------------
@@ -330,6 +377,8 @@ async function connectWith(
       // The hub reads the history itself (readHistory); n8n only has to pick up what arrives from now on.
       since: { in: readFrom(null, 1), out: readFrom(null, 1) },
       errorWorkflowId: env('N8N_ERROR_WORKFLOW_ID') ?? '3TIzvOWuUfuIYzFk',
+      // "off" leaves invoice PDFs out of this mailbox's workflow.
+      invoiceFilesWorkflowId: env('N8N_INVOICE_FILES_WORKFLOW_ID') === 'off' ? undefined : (env('N8N_INVOICE_FILES_WORKFLOW_ID') ?? 'NclxzuPSHCoEfgca'),
     });
     if (workflowId) {
       try {
@@ -414,6 +463,25 @@ async function continueHistory(person: Profile, password: string, cursor: Histor
   }
 }
 
+/** Reads the history of a shared mailbox (office@, sales@…) for an administrator (POST …&action=shared-history). */
+async function sharedHistory(input: SharedHistoryInput): Promise<{ mailbox: string; history: HistoryProgress }> {
+  imapConfig();
+  // Only mailboxes of the knowledge base that nobody owns; also the limit of unsuccessful attempts.
+  const mailbox = await call<string>('shared_begin', { p_mailbox: input.mailbox });
+  const started = Date.now();
+  const { client, sentFolder, spamFolder } = await openMailbox(mailbox, input.password);
+  try {
+    const since = new Date(`${input.since}T00:00:00Z`);
+    return { mailbox, history: await readHistory(client, mailbox, sentFolder, spamFolder, since, input.cursor, started + HISTORY_BUDGET_MS, 'shared') };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    logError('mailbox.shared_history', error);
+    throw new HttpError(502, 'Reading older e-mails stopped. Try again in a moment; nothing is read twice.');
+  } finally {
+    await closeMailbox(client);
+  }
+}
+
 async function disconnect(person: Profile, actor: Profile): Promise<MailboxStatus> {
   const mailbox = companyMailbox(person);
   const state = await call<StoredStatus>('status', { p_mailbox: mailbox });
@@ -471,8 +539,18 @@ export function mailboxGet(request: Request): Promise<Response> {
 
 export function mailboxPost(request: Request): Promise<Response> {
   return handle(async () => {
+    const action = new URL(request.url).searchParams.get('action');
+    if (action === 'shared-history') {
+      await requireAdmin(request);
+      try {
+        return json(await sharedHistory(sharedHistoryInput(await readJson(request), domains())));
+      } catch (error) {
+        if (error instanceof MailboxInputError) throw new HttpError(400, error.message);
+        throw error;
+      }
+    }
     const { person, actor } = await subject(request);
-    const history = new URL(request.url).searchParams.get('action') === 'history';
+    const history = action === 'history';
     try {
       const body = await readJson(request);
       if (history) {

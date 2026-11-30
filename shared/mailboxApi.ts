@@ -135,9 +135,17 @@ export interface IngestWorkflowInput {
   /** Where Inbox, Sent and Spam start being read (readFrom); Spam starts with Inbox when not given. */
   since: { in: Date; out: Date; spam?: Date };
   errorWorkflowId?: string;
+  /**
+   * The n8n sub-workflow "Central DB - Invoice files (PDF)": it saves PDF attachments that look like invoices to
+   * raw.email_files in nutri-central-db and forwards them to invoices@nutripartners.co. Called for every e-mail;
+   * its failure does not stop saving the e-mail itself.
+   */
+  invoiceFilesWorkflowId?: string;
 }
 
-/** The n8n workflow of one mailbox: Inbox, Sent and Spam (not marked as read) → raw.emails. */
+const INVOICE_FILES = 'Faktury PDF -> baza';
+
+/** The n8n workflow of one mailbox: Inbox, Sent and Spam (not marked as read) → raw.emails (+ invoice PDFs, if set). */
 export function buildIngestWorkflow(input: IngestWorkflowInput) {
   const folders: { key: HistoryFolder; label: string; folder: string; y: number }[] = [
     { key: 'in', label: 'Odebrane', folder: 'INBOX', y: 0 },
@@ -184,7 +192,9 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       },
     );
     connections[trigger] = { main: [[{ node: mark, type: 'main', index: 0 }]] };
-    connections[mark] = { main: [[{ node: 'Zapisz mail w bazie', type: 'main', index: 0 }]] };
+    const targets = [{ node: 'Zapisz mail w bazie', type: 'main', index: 0 }];
+    if (input.invoiceFilesWorkflowId) targets.push({ node: INVOICE_FILES, type: 'main', index: 0 });
+    connections[mark] = { main: [targets] };
   }
   nodes.push(
     {
@@ -211,6 +221,21 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       },
     },
   );
+  if (input.invoiceFilesWorkflowId) {
+    nodes.push({
+      name: INVOICE_FILES,
+      type: 'n8n-nodes-base.executeWorkflow',
+      typeVersion: 1.2,
+      position: [448, input.spamFolder ? 384 : 288],
+      onError: 'continueRegularOutput',
+      parameters: {
+        source: 'database',
+        workflowId: { __rl: true, mode: 'id', value: input.invoiceFilesWorkflowId, cachedResultName: 'Central DB - Invoice files (PDF)' },
+        mode: 'once',
+        options: { waitForSubWorkflow: true },
+      },
+    });
+  }
   return {
     name: workflowName(input.mailbox),
     nodes: nodes.map((node) => ({ id: globalThis.crypto.randomUUID(), ...node })),
@@ -245,6 +270,8 @@ export interface HistoryProgress {
   /** E-mails read in this request (new and already saved). */
   read: number;
   cursor: HistoryCursor | null;
+  /** Shared mailboxes only: invoice PDFs new to raw.email_files in this request. */
+  files?: number;
 }
 
 /** The body of POST …&action=history. */
@@ -365,4 +392,72 @@ export function historyEmail(
     attachments: listAttachments(message.bodyStructure),
     date: dateIso,
   };
+}
+
+// --- shared mailboxes, read by an administrator ----------------------------------------------------------------------
+// office@, sales@ and logistics@ are collected by an n8n workflow added by hand (no person owns them), so their history
+// is read once by an administrator: My profile → Team mailboxes → Read history, with the mailbox password (kept only
+// in the page's memory) and the first day. The same batches as readHistory; invoice PDFs found in it are saved to
+// raw.email_files too, but not forwarded to invoices@ (db/central/mailbox_shared_history.sql).
+//
+//   POST /api/people?resource=mailbox&action=shared-history  body { mailbox, password, since, cursor }
+//        → { mailbox, history: HistoryProgress } (administrators), until history.done
+
+export interface SharedHistoryInput {
+  mailbox: string;
+  password: string;
+  /** The first day to read, YYYY-MM-DD. */
+  since: string;
+  cursor: HistoryCursor | null;
+}
+
+/** How far back a shared mailbox can be read in one go. */
+export const SHARED_HISTORY_MAX_DAYS = 730;
+
+/** The body of POST …&action=shared-history. */
+export function sharedHistoryInput(body: unknown, domains: readonly string[], now = new Date()): SharedHistoryInput {
+  const b = (body ?? {}) as { mailbox?: unknown; since?: unknown };
+  const mailbox = typeof b.mailbox === 'string' ? b.mailbox.trim().toLowerCase() : '';
+  if (!isCompanyMailbox(mailbox, domains)) throw new MailboxInputError('Choose a shared company mailbox.');
+  const since = typeof b.since === 'string' ? b.since : '';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(since) ? new Date(`${since}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== since) throw new MailboxInputError('Enter the first day as a date.');
+  if (day.getTime() > now.getTime()) throw new MailboxInputError('The first day cannot be in the future.');
+  if (now.getTime() - day.getTime() > SHARED_HISTORY_MAX_DAYS * 86_400_000) throw new MailboxInputError('The first day can be at most two years back.');
+  const { password, cursor } = historyInput(body);
+  return { mailbox, password, since, cursor };
+}
+
+// The same rules as the n8n sub-workflow "Central DB - Invoice files (PDF)": a PDF is an invoice when its name, the
+// subject or the text says so.
+const INVOICE_SUBJECT = /(faktur|invoice|rechnung|factur|\bfv\b|pro ?forma|korekt|credit ?note|receipt|rachun|paragon|nota ksi)/i;
+const INVOICE_NAME = /(faktur|invoice|rechnung|factur|\bfv|proforma|pro_forma|korekt|credit|receipt|rachun|paragon|^iv_|^inv[_\- ]?\d)/i;
+const INVOICE_TEXT = /(attached|attachment|enclosed|w za[łl][aą]czniku|za[łl][aą]czam|anbei|in allegato|ci-joint)[^.]{0,80}(invoice|faktur|rechnung|fattura|facture)/i;
+/** Invoice files bigger than this are left out (the size on the server is of the encoded part). */
+export const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
+
+export interface InvoicePart {
+  part: string;
+  fileName: string;
+  mimeType: string;
+  reason: string;
+}
+
+/** The PDF attachments of a message that look like invoices, to be downloaded and saved. */
+export function invoiceParts(root: BodyNode | undefined, subject: string | null, text: string): InvoicePart[] {
+  if (!root) return [];
+  const bySubject = INVOICE_SUBJECT.test(subject ?? '');
+  const byText = INVOICE_TEXT.test(text.slice(0, 5000));
+  return leaves(root)
+    .filter(isAttachment)
+    .flatMap((n) => {
+      const name = fileName(n) ?? 'attachment';
+      const pdf = n.type?.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(name);
+      if (!pdf || (n.size ?? 0) * 0.75 > INVOICE_MAX_BYTES) return [];
+      const byName = INVOICE_NAME.test(name);
+      if (!byName && !bySubject && !byText) return [];
+      const reason = [byName && 'nazwa pliku', bySubject && 'temat', byText && 'treść'].filter(Boolean).join(', ');
+      // A message that is not multipart has no part number: the file is part 1.
+      return [{ part: n.part ?? '1', fileName: name, mimeType: 'application/pdf', reason }];
+    });
 }

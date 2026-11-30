@@ -107,7 +107,10 @@ export function monthLabel(month: string): string {
 
 // ── Contracts ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One contract of the old intranet, as dashboard_api.intranet_contracts returns it (db/central/dashboard_api.sql). */
+/**
+ * One contract, as dashboard_api.contracts returns it (db/central/dashboard_api.sql): from the old intranet or from
+ * the hub's Contracts module (source 'hub'), each number once, cancelled ones left out.
+ */
 export interface ContractRow {
   contract_id: string;
   contract_type: string | null;
@@ -115,6 +118,7 @@ export interface ContractRow {
   owner_name: string | null;
   created_at: string;
   value_eur: number | string | null;
+  source?: 'intranet' | 'hub';
 }
 
 export interface ContractTotals {
@@ -127,14 +131,15 @@ export interface ContractsSummary {
   month: string;
   sales: ContractTotals;
   purchases: ContractTotals;
-  /** Waiting for approval in the intranet (Pending, Pending Assignment). */
+  /** Waiting for approval: in the intranet (Pending, Pending Assignment) or in the hub (not signed yet). */
   pending: number;
   /** Contracts left out of the EUR sums (a currency without a rate). */
   withoutEur: number;
   previous: { month: string; sales: ContractTotals; purchases: ContractTotals };
 }
 
-const PENDING = ['pending', 'pending assignment'];
+/** Intranet: Pending, Pending Assignment. Hub (contracts.contracts): every step before the signature. */
+const PENDING = ['pending', 'pending assignment', 'admin_review', 'signature', 'board', 'returned'];
 
 function totals(rows: ContractRow[], type: 'S' | 'P'): ContractTotals {
   const of = rows.filter((r) => r.contract_type === type);
