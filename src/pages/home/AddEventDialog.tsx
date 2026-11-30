@@ -1,18 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarPlus } from 'lucide-react';
-import { EVENT_LIMITS, type NewCalendarEvent } from '../../../shared/dashboard';
+import { EVENT_LIMITS, REPEATS, type NewCalendarEvent, type Repeat } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
-import { Textarea } from '../../components/Field';
+import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { useToast } from '../../lib/toast';
 import { addEvent } from './calendarApi';
+import { PlaceInput } from './PlaceInput';
 
 /** "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). */
 export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose: () => void; onAdded: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState<Required<NewCalendarEvent>>({
-    title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '',
+    title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '', repeat: 'none', repeatUntil: '',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,8 +26,8 @@ export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose
     setError(null);
     try {
       const body: NewCalendarEvent = form.allDay
-        ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description }
-        : { ...form, endDate: form.endDate };
+        ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil }
+        : form;
       await addEvent(body);
       toast.success('Event added', 'It is in the company Google Calendar.');
       onAdded();
@@ -67,7 +68,18 @@ export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose
             <Input id="event-end" label="To" type="time" required value={form.endTime} onChange={(e) => set('endTime', e.target.value)} />
           </div>
         )}
-        <Input id="event-location" label="Place (optional)" maxLength={EVENT_LIMITS.location} value={form.location} onChange={(e) => set('location', e.target.value)} />
+        <div className="grid grid-cols-2 gap-3">
+          <Select id="event-repeat" label="Repeats" value={form.repeat} onChange={(e) => set('repeat', e.target.value as Repeat)}>
+            {(Object.keys(REPEATS) as Repeat[]).map((r) => (
+              <option key={r} value={r}>{REPEATS[r]}</option>
+            ))}
+          </Select>
+          {form.repeat !== 'none' && (
+            <Input id="event-repeat-until" label="Until (optional)" type="date" min={form.date} value={form.repeatUntil} onChange={(e) => set('repeatUntil', e.target.value)} />
+          )}
+        </div>
+        {form.repeat !== 'none' && form.endDate !== form.date && <p className="text-xs text-amber-700">A repeating event has to start and end on the same day.</p>}
+        <PlaceInput id="event-location" label="Place (optional)" maxLength={EVENT_LIMITS.location} value={form.location} onChange={(value) => set('location', value)} />
         <Textarea id="event-description" label="Description (optional)" rows={3} maxLength={EVENT_LIMITS.description} value={form.description} onChange={(e) => set('description', e.target.value)} />
         <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the hub, and everyone who has the company Google Calendar sees it there.</p>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

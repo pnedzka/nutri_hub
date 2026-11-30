@@ -150,10 +150,10 @@ export function dashboardDelete(request: Request): Promise<Response> {
     const body = await readJson<{ id?: unknown }>(request);
     const id = typeof body.id === 'string' ? body.id.replace(/^event-/, '') : '';
     if (!/^[a-zA-Z0-9_]{1,1024}$/.test(id)) throw new HttpError(400, 'Event ID is invalid.');
-    const author = await hubEventAuthor(id);
-    if (!author) throw new HttpError(404, 'Only events added here can be deleted here. Change the others in Google Calendar.');
-    if (author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can delete it.');
-    await deleteEvent(id);
+    const found = await hubEventAuthor(id);
+    if (!found) throw new HttpError(404, 'Only events added here can be deleted here. Change the others in Google Calendar.');
+    if (found.author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can delete it.');
+    await deleteEvent(found.target);
     return json({ ok: true });
   });
 }

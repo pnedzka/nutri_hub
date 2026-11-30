@@ -227,6 +227,8 @@ export interface CalendarItem {
   location: string | null;
   /** An event added in the hub that this person may delete (its author or an administrator). */
   canDelete?: boolean;
+  /** One occurrence of a repeating event (deleting it deletes the whole series). */
+  recurring?: boolean;
 }
 
 export interface CalendarWeek {
@@ -272,6 +274,42 @@ export interface NewCalendarEvent {
   endTime?: string;
   location?: string;
   description?: string;
+  /** Repeats (decision of 30.11.2026); 'none' or missing = once. */
+  repeat?: Repeat;
+  /** YYYY-MM-DD, the last day it may happen; empty = no end. */
+  repeatUntil?: string;
+}
+
+export const REPEATS = {
+  none: 'Does not repeat',
+  daily: 'Every day',
+  weekdays: 'Every working day (Mon–Fri)',
+  weekly: 'Every week',
+  biweekly: 'Every 2 weeks',
+  monthly: 'Every month (same day of the month)',
+  yearly: 'Every year',
+} as const;
+export type Repeat = keyof typeof REPEATS;
+
+const RULES: Record<Exclude<Repeat, 'none'>, string> = {
+  daily: 'FREQ=DAILY',
+  weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+  weekly: 'FREQ=WEEKLY',
+  biweekly: 'FREQ=WEEKLY;INTERVAL=2',
+  monthly: 'FREQ=MONTHLY',
+  yearly: 'FREQ=YEARLY',
+};
+
+/**
+ * The RRULE of Google Calendar (RFC 5545). UNTIL: the last day itself for all-day events, else the end of that day in
+ * Poland, in UTC (as the standard asks for events with a time zone).
+ */
+export function recurrenceRule(repeat: Exclude<Repeat, 'none'>, until: string | null, allDay: boolean): string {
+  if (!until) return `RRULE:${RULES[repeat]}`;
+  const stamp = allDay
+    ? until.replace(/-/g, '')
+    : new Date(new Date(dayStart(shiftDay(until, 1))).getTime() - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  return `RRULE:${RULES[repeat]};UNTIL=${stamp}`;
 }
 
 /** An event ready for Google: all-day = dates (end = the day after the last day, as Google keeps them); else ISO times. */
@@ -282,6 +320,8 @@ export interface CleanCalendarEvent {
   end: string;
   location: string | null;
   description: string | null;
+  /** RRULE lines of a repeating event. */
+  recurrence?: string[];
 }
 
 export class CalendarEventError extends Error {}
@@ -315,10 +355,24 @@ export function cleanEvent(input: unknown): CleanCalendarEvent {
   if (endDate > shiftDay(date, EVENT_LIMITS.days - 1)) throw new CalendarEventError(`An event can last up to ${EVENT_LIMITS.days} days.`);
   const location = text(body.location, EVENT_LIMITS.location, 'The place');
   const description = text(body.description, EVENT_LIMITS.description, 'The description');
-  if (body.allDay === true) return { title, allDay: true, start: date, end: shiftDay(endDate, 1), location, description };
+  const repeat = body.repeat === undefined || body.repeat === null || body.repeat === '' ? 'none' : body.repeat;
+  if (typeof repeat !== 'string' || !(repeat in REPEATS)) throw new CalendarEventError('Choose how the event repeats.');
+  let recurrence: string[] | undefined;
+  if (repeat !== 'none') {
+    if (endDate !== date) throw new CalendarEventError('A repeating event has to start and end on the same day.');
+    const until = body.repeatUntil === undefined || body.repeatUntil === null || body.repeatUntil === '' ? null : body.repeatUntil;
+    if (until !== null && !isDay(until)) throw new CalendarEventError('The last repeat day is invalid.');
+    if (until !== null && until < date) throw new CalendarEventError('The repeats cannot end before the event starts.');
+    recurrence = [recurrenceRule(repeat as Exclude<Repeat, 'none'>, until, body.allDay === true)];
+  }
+  const repeats = recurrence ? { recurrence } : {};
+  if (body.allDay === true) return { title, allDay: true, start: date, end: shiftDay(endDate, 1), location, description, ...repeats };
   if (!isTime(body.startTime) || !isTime(body.endTime)) throw new CalendarEventError('Give the start and end time, or mark the event as all day.');
   const start = warsawTime(date, body.startTime);
   const end = warsawTime(endDate, body.endTime);
   if (end <= start) throw new CalendarEventError('The event has to end after it starts.');
-  return { title, allDay: false, start, end, location, description };
+  return { title, allDay: false, start, end, location, description, ...repeats };
 }
+
+/** A link to the place in Google Maps (the widget's events with a place). */
+export const mapsLink = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;

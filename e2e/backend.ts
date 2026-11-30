@@ -12,7 +12,7 @@ import {
   type ProductOption,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import type { TeamMember } from '../shared/profile.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -193,9 +193,9 @@ export async function startBackend(page: Page): Promise<Backend> {
     const request = route.request();
     const url = new URL(request.url());
     if (url.searchParams.get('resource') === 'dashboard') {
-      // Add event / delete an event added here (calendar widget), as the server: only who sees the company calendar.
+      // Add event / delete an event added here (calendar widget), as the server: only with "Add calendar events".
       if (request.method() === 'POST' || request.method() === 'DELETE') {
-        if (me.role !== 'admin') return json(route, { error: 'Only administrators, Board and Administration can change the company calendar.' }, 403);
+        if (!addsCalendarEvents({ role: me.role, apps: me.apps, department: null })) return json(route, { error: 'You are not allowed to add events to the company calendar.' }, 403);
         if (request.method() === 'DELETE') {
           const { id } = request.postDataJSON() as { id: string };
           added.splice(added.findIndex((e) => e.id === id), 1);
@@ -203,7 +203,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
         try {
           const e = cleanEvent(request.postDataJSON());
-          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true };
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
           return json(route, { event: item }, 201);
         } catch (error) {
@@ -391,7 +391,8 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknow
         { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: admin ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
         ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów' }] : []),
       ];
-      const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd: admin, items: [...items, ...(admin ? added : [])] };
+      const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
+      const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd, items: [...items, ...(admin || canAdd ? added : [])] };
       return week;
     }
     default: return { error: 'Unknown widget' };

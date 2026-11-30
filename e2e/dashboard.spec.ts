@@ -86,16 +86,32 @@ test('an administrator adds an event to the company calendar and deletes it agai
   await dialog.getByRole('button', { name: 'Add event' }).click();
   await expect(dialog.getByRole('alert')).toHaveText('The event has to end after it starts.');
   await dialog.getByLabel('To').fill('16:30');
-  await dialog.getByLabel('Place (optional)').fill('Lublin');
+  // The place comes from the address suggestions of the map (Photon, OpenStreetMap; answered here by the test).
+  await page.route('https://photon.komoot.io/api/**', (route) =>
+    route.fulfill({ json: { features: [{ properties: { name: 'Conference Centre', street: 'Main Street', housenumber: '5', postcode: '00-001', city: 'Sample Town', country: 'Poland' } }] } }));
+  await dialog.getByLabel('Place (optional)').fill('Conference');
+  await dialog.getByRole('option', { name: 'Conference Centre, Main Street 5, 00-001 Sample Town, Poland' }).click();
+  await expect(dialog.getByLabel('Place (optional)')).toHaveValue('Conference Centre, Main Street 5, 00-001 Sample Town, Poland');
+  // Every week, until a day; the form refuses repeating an event of several days.
+  await dialog.getByLabel('Repeats').selectOption('weekly');
+  await dialog.getByLabel('Until (optional)').fill(shiftDayIso(60));
   await dialog.getByRole('button', { name: 'Add event' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(widget.getByText('Supplier visit')).toBeVisible();
   await expect(widget.getByText('15:00–16:30')).toBeVisible();
+  await expect(widget.getByLabel('Repeats')).toBeVisible();
+  await expect(widget.getByRole('link', { name: /Conference Centre/ })).toHaveAttribute('href', /google\.com\/maps\/search/);
   // Only the event added here can be deleted here; the one from Google cannot.
   await expect(widget.getByRole('button', { name: 'Delete Meeting Board' })).toHaveCount(0);
   await widget.getByRole('button', { name: 'Delete Supplier visit' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(widget.getByText('Supplier visit')).toHaveCount(0);
+});
+
+test('"Add calendar events" gives the button to a person outside Board and Administration', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
+  await page.goto('/');
+  await expect(calendar(page).getByRole('button', { name: 'Add event' })).toBeVisible();
 });
 
 test('people without the company calendar cannot add events', async ({ page }) => {
@@ -104,3 +120,10 @@ test('people without the company calendar cannot add events', async ({ page }) =
   await expect(calendar(page).getByText('Tom Trader').first()).toBeVisible();
   await expect(calendar(page).getByRole('button', { name: 'Add event' })).toHaveCount(0);
 });
+
+/** A day N days from today, YYYY-MM-DD. */
+function shiftDayIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
