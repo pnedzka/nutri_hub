@@ -280,7 +280,7 @@ function Documents({ detail, onDone }: { detail: Detail; onDone: () => void }) {
         {contract.clientScan && files.scan && (
           <p className="text-sm text-gray-700">
             Signed by the client:{' '}
-            <button type="button" className="text-[#CC1F1F] hover:underline" onClick={() => wrap('scan-dl', () => downloadFile(files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
+            <button type="button" className="text-[#CC1F1F] hover:underline" onClick={() => wrap('scan-dl', async () => downloadFile((await freshFiles()).scan ?? files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
               {contract.clientScan.fileName}
             </button>{' '}
             <span className="text-gray-500">({contract.clientScan.email}, {dateTime(contract.clientScan.at)})</span>
