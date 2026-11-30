@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { avatarPath, cleanOffice, isUuid, ProfileError, type Office, type ProfileInput } from '../shared/profile.js';
 import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
-import { dashboardGet, isDashboardRequest } from './_lib/dashboard.js';
+import { dashboardDelete, dashboardGet, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { handle, HttpError, json, readJson } from './_lib/http.js';
@@ -76,6 +76,7 @@ export function POST(request: Request): Promise<Response> {
   if (isContractsRequest(request)) return contractsPost(request);
   if (isComplaintsRequest(request)) return complaintsPost(request);
   if (isMailboxRequest(request)) return mailboxPost(request);
+  if (isDashboardRequest(request)) return dashboardPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const body = await readJson<{ id?: unknown }>(request);
@@ -114,6 +115,7 @@ export function PUT(request: Request): Promise<Response> {
 
 export function DELETE(request: Request): Promise<Response> {
   if (isMailboxRequest(request)) return mailboxDelete(request);
+  if (isDashboardRequest(request)) return dashboardDelete(request);
   return handle(async () => {
     await requireAdmin(request);
     const body = await readJson<{ id?: unknown }>(request);

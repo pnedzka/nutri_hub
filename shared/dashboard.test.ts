@@ -169,3 +169,30 @@ describe('rank', () => {
     expect(rank(people, rows, false, '2026-11').entries.map((e) => e.name)).toEqual(['Jan Kowalski', 'Anna Nowak', 'Marek Logistyka']);
   });
 });
+
+describe('cleanEvent (Add event, 30.11.2026)', () => {
+  it('turns a timed event into ISO times in Polish time (winter and summer)', async () => {
+    const { cleanEvent } = await import('./dashboard');
+    expect(cleanEvent({ title: ' Board meeting ', date: '2026-12-01', allDay: false, startTime: '09:30', endTime: '11:00', location: 'Rzeszów' })).toEqual({
+      title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: 'Rzeszów', description: null,
+    });
+    expect(cleanEvent({ title: 'Trip', date: '2027-06-01', allDay: false, startTime: '08:00', endTime: '09:00' }).start).toBe('2027-06-01T06:00:00.000Z');
+  });
+
+  it('keeps all-day events as dates, with the day after the last day as the end', async () => {
+    const { cleanEvent } = await import('./dashboard');
+    const event = cleanEvent({ title: 'Fair', date: '2026-12-01', endDate: '2026-12-03', allDay: true });
+    expect([event.start, event.end, event.allDay]).toEqual(['2026-12-01', '2026-12-04', true]);
+  });
+
+  it('refuses what Google would not take or what makes no sense', async () => {
+    const { cleanEvent } = await import('./dashboard');
+    expect(() => cleanEvent({ title: '  ', date: '2026-12-01', allDay: true })).toThrow('Give the event a title.');
+    expect(() => cleanEvent({ title: 'X', date: '2026-13-01', allDay: true })).toThrow('Choose the day');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-02', endDate: '2026-12-01', allDay: true })).toThrow('cannot end before');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: false, startTime: '10:00', endTime: '09:00' })).toThrow('end after it starts');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: false })).toThrow('start and end time');
+    expect(() => cleanEvent({ title: 'X'.repeat(201), date: '2026-12-01', allDay: true })).toThrow('up to 200');
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', endDate: '2027-03-01', allDay: true })).toThrow('up to 60 days');
+  });
+});

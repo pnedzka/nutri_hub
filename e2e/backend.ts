@@ -12,7 +12,7 @@ import {
   type ProductOption,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import type { TeamMember } from '../shared/profile.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -157,6 +157,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   let seq = 14;
   const backend = { people: teamOf() };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
+  const added: CalendarItem[] = [];
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -191,7 +192,26 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.searchParams.get('resource') === 'dashboard') return json(route, dashboard(url, me));
+    if (url.searchParams.get('resource') === 'dashboard') {
+      // Add event / delete an event added here (calendar widget), as the server: only who sees the company calendar.
+      if (request.method() === 'POST' || request.method() === 'DELETE') {
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators, Board and Administration can change the company calendar.' }, 403);
+        if (request.method() === 'DELETE') {
+          const { id } = request.postDataJSON() as { id: string };
+          added.splice(added.findIndex((e) => e.id === id), 1);
+          return json(route, { ok: true });
+        }
+        try {
+          const e = cleanEvent(request.postDataJSON());
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true };
+          added.push(item);
+          return json(route, { event: item }, 201);
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
+      }
+      return json(route, dashboard(url, me, added));
+    }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
     if (url.pathname === '/api/news') {
       return json(route, {
@@ -356,7 +376,7 @@ export async function startBackend(page: Page): Promise<Backend> {
  */
 const atHour = (day: string, hour: number) => new Date(new Date(dayStart(day)).getTime() + hour * 3_600_000).toISOString();
 
-function dashboard(url: URL, me: TestPerson): unknown {
+function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknown {
   const month = url.searchParams.get('month') ?? monthOf(new Date());
   const none = { count: 0, eur: 0 };
   switch (url.searchParams.get('widget')) {
@@ -371,7 +391,7 @@ function dashboard(url: URL, me: TestPerson): unknown {
         { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: admin ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
         ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów' }] : []),
       ];
-      const week: CalendarWeek = { from, google: admin ? 'on' : null, items };
+      const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd: admin, items: [...items, ...(admin ? added : [])] };
       return week;
     }
     default: return { error: 'Unknown widget' };

@@ -218,6 +218,8 @@ export interface CalendarItem {
   end: string;
   allDay: boolean;
   location: string | null;
+  /** An event added in the hub that this person may delete (its author or an administrator). */
+  canDelete?: boolean;
 }
 
 export interface CalendarWeek {
@@ -227,6 +229,8 @@ export interface CalendarWeek {
    * GOOGLE_SERVICE_ACCOUNT), 'error' (Google did not answer) or null (this person does not see it).
    */
   google: 'on' | 'off' | 'error' | null;
+  /** May add events to the company calendar (who sees it, when it is connected). */
+  canAdd?: boolean;
   items: CalendarItem[];
 }
 
@@ -245,4 +249,69 @@ export function calendarDays(from: string, items: CalendarItem[], days = CALENDA
         KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || Number(b.allDay) - Number(a.allDay) || startTime(a) - startTime(b) || a.title.localeCompare(b.title, 'pl'));
     return { day, items: on };
   });
+}
+
+// ── New events of the company calendar (decision of 30.11.2026) ────────────────────────────────────────────────────
+
+/** "Add event" in the calendar widget, as the form sends it. */
+export interface NewCalendarEvent {
+  title: string;
+  /** YYYY-MM-DD, the first and the last day. */
+  date: string;
+  endDate?: string;
+  allDay: boolean;
+  /** HH:MM in Polish time; only without allDay. */
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  description?: string;
+}
+
+/** An event ready for Google: all-day = dates (end = the day after the last day, as Google keeps them); else ISO times. */
+export interface CleanCalendarEvent {
+  title: string;
+  allDay: boolean;
+  start: string;
+  end: string;
+  location: string | null;
+  description: string | null;
+}
+
+export class CalendarEventError extends Error {}
+
+export const EVENT_LIMITS = { title: 200, location: 200, description: 2000, days: 60 };
+
+const isTime = (value: unknown): value is string => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+const text = (value: unknown, max: number, name: string): string | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new CalendarEventError(`${name} is invalid.`);
+  const clean = value.trim();
+  if (clean.length > max) throw new CalendarEventError(`${name} can have up to ${max} characters.`);
+  return clean || null;
+};
+/** A time in Poland on a day, as an ISO string. */
+export const warsawTime = (day: string, time: string) => {
+  const [h, m] = time.split(':').map(Number);
+  return new Date(new Date(dayStart(day)).getTime() + (h * 60 + m) * 60_000).toISOString();
+};
+
+/** Checks the form; throws CalendarEventError with a message for the person. */
+export function cleanEvent(input: unknown): CleanCalendarEvent {
+  const body = (input ?? {}) as Record<string, unknown>;
+  const title = text(body.title, EVENT_LIMITS.title, 'The title');
+  if (!title) throw new CalendarEventError('Give the event a title.');
+  if (!isDay(body.date)) throw new CalendarEventError('Choose the day of the event.');
+  const date = body.date;
+  const endDate = body.endDate === undefined || body.endDate === '' || body.endDate === null ? date : body.endDate;
+  if (!isDay(endDate)) throw new CalendarEventError('The last day is invalid.');
+  if (endDate < date) throw new CalendarEventError('The event cannot end before it starts.');
+  if (endDate > shiftDay(date, EVENT_LIMITS.days - 1)) throw new CalendarEventError(`An event can last up to ${EVENT_LIMITS.days} days.`);
+  const location = text(body.location, EVENT_LIMITS.location, 'The place');
+  const description = text(body.description, EVENT_LIMITS.description, 'The description');
+  if (body.allDay === true) return { title, allDay: true, start: date, end: shiftDay(endDate, 1), location, description };
+  if (!isTime(body.startTime) || !isTime(body.endTime)) throw new CalendarEventError('Give the start and end time, or mark the event as all day.');
+  const start = warsawTime(date, body.startTime);
+  const end = warsawTime(endDate, body.endTime);
+  if (end <= start) throw new CalendarEventError('The event has to end after it starts.');
+  return { title, allDay: false, start, end, location, description };
 }

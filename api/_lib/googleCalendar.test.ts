@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { calendarConfig, eventId, eventTitle, listEvents, syncToCalendar, toEvent, writesCalendar } from './googleCalendar';
+import { calendarConfig, eventId, eventTitle, listEvents, newEventBody, syncToCalendar, toEvent, writesCalendar } from './googleCalendar';
 
 const leave = { id: '3F2A1C9E-0B1D-4E5F-8A9B-112233445566', type: 'vacation' as const, start: '2026-12-28', end: '2026-12-31', halfDay: false, status: 'approved', personName: 'Anna Kowalska' };
 
@@ -88,5 +88,24 @@ describe('writing outside production', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect(await syncToCalendar([leave], 'https://hub.test')).toEqual({ synced: 0, failed: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Add event (30.11.2026)', () => {
+  it('writes the author in the description and in a private property, timed events in Polish time', () => {
+    const body = newEventBody(
+      { title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: null, description: 'Budget' },
+      { id: 'u1', name: 'Anna Kowalska' },
+      'https://hub.example',
+    );
+    expect(body).toEqual({
+      summary: 'Board meeting',
+      description: 'Budget\n\nDodane w centrum aplikacji Nutri Partners przez Anna Kowalska: https://hub.example',
+      start: { dateTime: '2026-12-01T08:30:00.000Z', timeZone: 'Europe/Warsaw' },
+      end: { dateTime: '2026-12-01T10:00:00.000Z', timeZone: 'Europe/Warsaw' },
+      extendedProperties: { private: { source: 'nutri-hub-event', createdBy: 'u1' } },
+    });
+    const allDay = newEventBody({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: 'Poznań', description: null }, { id: 'u1', name: 'A' }, 'https://hub.example');
+    expect([allDay.start, allDay.end, allDay.location]).toEqual([{ date: '2026-12-01' }, { date: '2026-12-04' }, 'Poznań']);
   });
 });

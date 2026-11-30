@@ -4,6 +4,9 @@
 // events"). Without GOOGLE_CALENDAR_ID and GOOGLE_SERVICE_ACCOUNT nothing is sent; outside production (VERCEL_ENV) the
 // calendar is only read, for the dashboard's calendar widget.
 //
+// Also "Add event" in the calendar widget (30.11.2026): createEvent writes an event made by a person in the hub
+// (source nutri-hub-event, with its author), also from dev; only such events can be deleted from the hub.
+//
 // Each request has its own event id (lv + the request's uuid without dashes; Google allows a–v and 0–9), so writing
 // again only updates it and cancelling deletes it. The daily run (api/_lib/daily.ts) repeats the recent changes, so a
 // failed call is corrected the next morning. Privacy: the title says only "urlop" (annual leave, on demand),
@@ -11,6 +14,7 @@
 // no notes.
 
 import { createSign } from 'node:crypto';
+import type { CleanCalendarEvent } from '../../shared/dashboard.js';
 import { parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { logError } from './monitoring.js';
 
@@ -134,6 +138,8 @@ export interface CalendarEventRow {
   end: string;
   allDay: boolean;
   location: string | null;
+  /** Who added it in the hub ("Add event"); missing for events made in Google. */
+  createdBy?: string | null;
 }
 
 interface GoogleEvent {
@@ -144,8 +150,26 @@ interface GoogleEvent {
   visibility?: string;
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
-  extendedProperties?: { private?: { source?: string } };
+  extendedProperties?: { private?: { source?: string; createdBy?: string } };
 }
+
+/** Events added in the hub (widget "Add event"); the leave copies have their own source. */
+const HUB_EVENT = 'nutri-hub-event';
+
+const toRow = (e: GoogleEvent): CalendarEventRow => {
+  const hidden = e.visibility === 'private' || e.visibility === 'confidential';
+  const allDay = Boolean(e.start!.date);
+  const own = e.extendedProperties?.private;
+  return {
+    id: e.id!,
+    title: hidden ? 'Private event' : e.summary?.trim() || '(No title)',
+    start: allDay ? e.start!.date! : e.start!.dateTime!,
+    end: allDay ? e.end!.date! : e.end!.dateTime!,
+    allDay,
+    location: hidden ? null : e.location?.trim() || null,
+    ...(own?.source === HUB_EVENT && own.createdBy ? { createdBy: own.createdBy } : {}),
+  };
+};
 
 /**
  * The events between two times (repeating ones as single events), for the dashboard's calendar widget; null when the
@@ -167,18 +191,58 @@ export async function listEvents(timeMin: string, timeMax: string): Promise<Cale
   return (body.items ?? [])
     .filter((e) => e.id && e.status !== 'cancelled' && e.extendedProperties?.private?.source !== 'nutri-hub-leave')
     .filter((e) => (e.start?.date || e.start?.dateTime) && (e.end?.date || e.end?.dateTime))
-    .map((e) => {
-      const hidden = e.visibility === 'private' || e.visibility === 'confidential';
-      const allDay = Boolean(e.start!.date);
-      return {
-        id: e.id!,
-        title: hidden ? 'Private event' : e.summary?.trim() || '(No title)',
-        start: allDay ? e.start!.date! : e.start!.dateTime!,
-        end: allDay ? e.end!.date! : e.end!.dateTime!,
-        allDay,
-        location: hidden ? null : e.location?.trim() || null,
-      };
-    });
+    .map(toRow);
+}
+
+/** The event body of "Add event": who added it is in the description and in a private property. */
+export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string) {
+  const footer = `Dodane w centrum aplikacji Nutri Partners przez ${author.name}: ${hubUrl}`;
+  return {
+    summary: event.title,
+    ...(event.location ? { location: event.location } : {}),
+    description: event.description ? `${event.description}\n\n${footer}` : footer,
+    start: event.allDay ? { date: event.start } : { dateTime: event.start, timeZone: 'Europe/Warsaw' },
+    end: event.allDay ? { date: event.end } : { dateTime: event.end, timeZone: 'Europe/Warsaw' },
+    extendedProperties: { private: { source: HUB_EVENT, createdBy: author.id } },
+  };
+}
+
+/**
+ * Adds an event to the company calendar (also from dev: it is a person's own step, not a copy of test data).
+ * Null when the calendar is not set up; throws when Google refuses.
+ */
+export async function createEvent(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string): Promise<CalendarEventRow | null> {
+  const config = calendarConfig();
+  if (!config) return null;
+  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(newEventBody(event, author, hubUrl)),
+  });
+  if (!response.ok) throw new Error(`Google Calendar insert: HTTP ${response.status}`);
+  return toRow((await response.json()) as GoogleEvent);
+}
+
+/** Who added an event in the hub, or null (made in Google, or not found). */
+export async function hubEventAuthor(id: string): Promise<string | null> {
+  const config = calendarConfig();
+  if (!config) return null;
+  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(id)}?fields=status,extendedProperties`, {
+    headers: { authorization: `Bearer ${await accessToken(config)}` },
+  });
+  if (response.status === 404 || response.status === 410) return null;
+  if (!response.ok) throw new Error(`Google Calendar get: HTTP ${response.status}`);
+  const event = (await response.json()) as GoogleEvent;
+  const own = event.extendedProperties?.private;
+  return event.status !== 'cancelled' && own?.source === HUB_EVENT ? own.createdBy ?? null : null;
+}
+
+/** Deletes an event (the caller checked hubEventAuthor). */
+export async function deleteEvent(id: string): Promise<void> {
+  const config = calendarConfig();
+  if (!config) return;
+  const status = await call(config, 'DELETE', `/${encodeURIComponent(id)}`);
+  if (status >= 300 && status !== 404 && status !== 410) throw new Error(`Google Calendar delete: HTTP ${status}`);
 }
 
 /** Writes to the calendar only in production (VERCEL_ENV); elsewhere the calendar is only read. */

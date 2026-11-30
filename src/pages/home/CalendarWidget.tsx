@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { CALENDAR_DAYS, calendarDays, dayOf, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
+import { askConfirm } from '../../lib/confirm';
+import { useToast } from '../../lib/toast';
+import { AddEventDialog } from './AddEventDialog';
+import { deleteEvent } from './calendarApi';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
 
@@ -54,13 +58,23 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
-function Entry({ item, day }: { item: CalendarItem; day: string }) {
+function Entry({ item, day, onDelete }: { item: CalendarItem; day: string; onDelete: (item: CalendarItem) => void }) {
   return (
-    <li className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]}`} data-kind={item.kind}>
+    <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]}`} data-kind={item.kind}>
       {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
-      <p className="font-medium break-words">{item.title}</p>
+      <p className={`font-medium break-words ${item.canDelete ? 'pr-8' : ''}`}>{item.title}</p>
       {item.detail && <p className="text-xs opacity-80">{item.detail}</p>}
       {item.location && <p className="truncate text-xs text-gray-500" title={item.location}>{item.location}</p>}
+      {item.canDelete && (
+        <button
+          type="button"
+          onClick={() => onDelete(item)}
+          aria-label={`Delete ${item.title}`}
+          className="absolute right-0.5 top-0.5 inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+        >
+          <Trash2 size={14} />
+        </button>
+      )}
     </li>
   );
 }
@@ -72,16 +86,42 @@ const NOTE: Record<'off' | 'error', string> = {
 
 /**
  * Seven days from today: public holidays, who is away (people with Leave; the type only for those who see it in
- * Leave) and, for administrators, Board and Administration, the events of the company's Google Calendar.
+ * Leave) and, for administrators, Board and Administration, the events of the company's Google Calendar, where
+ * they can also add an event and delete one added here (30.11.2026).
  */
 export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
   const [from, setFrom] = useState(today);
-  const { data, error, loading } = useWidget<CalendarWeek>('calendar', from, 'from');
+  const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
+  const [adding, setAdding] = useState(false);
+  const toast = useToast();
+  const remove = async (item: CalendarItem) => {
+    if (!(await askConfirm(`Delete “${item.title}”?\n\nIt disappears from the company Google Calendar too.`))) return;
+    try {
+      await deleteEvent(item.id);
+      toast.success('Event deleted');
+      reload();
+    } catch (err) {
+      toast.error('Could not delete the event', (err as Error).message);
+    }
+  };
   const days = data ? calendarDays(data.from, data.items) : [];
   const empty = days.every((d) => d.items.length === 0);
   return (
-    <Widget id="calendar" title="Calendar" icon={CalendarDays} className={className} action={<WeekSwitch from={from} today={today} onChange={setFrom} />}>
+    <Widget id="calendar" title="Calendar" icon={CalendarDays} className={className} action={
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {data?.canAdd && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+            >
+              <CalendarPlus size={16} /> Add event
+            </button>
+          )}
+          <WeekSwitch from={from} today={today} onChange={setFrom} />
+        </div>
+      }>
       {loading ? (
         <WidgetState kind="loading" />
       ) : error || !data ? (
@@ -100,7 +140,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} day={day} />
+                        <Entry key={item.id} item={item} day={day} onDelete={(i) => void remove(i)} />
                       ))}
                     </ul>
                   ) : (
@@ -111,6 +151,7 @@ export function CalendarWidget({ className }: { className?: string }) {
             </ol>
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
+          {adding && <AddEventDialog day={from} onClose={() => setAdding(false)} onAdded={reload} />}
         </>
       )}
     </Widget>
