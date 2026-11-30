@@ -9,8 +9,8 @@
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
-// widget the person may not see answers 403 without data. The contracts are those of the old intranet, read from the
-// central database (dashboard_api.intranet_contracts, db/central/dashboard_api.sql). Only sums and counts leave the
+// widget the person may not see answers 403 without data. The contracts are those of the old intranet and of the hub's
+// Contracts module, read from the central database (dashboard_api.contracts, db/central/dashboard_api.sql). Only sums and counts leave the
 // server: no clients, no single contracts.
 
 import { canUse, isAvailable, toApps, type AppId } from '../../shared/access.js';
