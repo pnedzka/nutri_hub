@@ -189,8 +189,9 @@ returns jsonb language sql stable security definer set search_path = core, raw, 
 $$;
 
 -- Historia skrzynki pobierana przez centrum (od 12.11.2026): wyzwalacz IMAP w n8n nie czyta historii od podanej daty,
--- więc przy podłączeniu serwer centrum sam czyta Odebrane i Wysłane (IMAP, tylko do odczytu) i zapisuje paczki maili
--- tutaj. Ten sam zapis co w workflow n8n; duplikaty (mailbox + message_id) są pomijane. Zwraca liczbę nowych maili.
+-- więc przy podłączeniu serwer centrum sam czyta Odebrane, Wysłane i Spam (IMAP, tylko do odczytu) i zapisuje paczki maili
+-- tutaj. Kolumna raw.emails.folder (Spam) pochodzi z db/central/mail_spam_folder.sql (uruchomić najpierw).
+-- Ten sam zapis co w workflow n8n; duplikaty (mailbox + message_id) są pomijane. Zwraca liczbę nowych maili.
 create or replace function mailbox_api.save_emails(p_mailbox text, p_emails jsonb)
 returns int language plpgsql security definer set search_path = raw, core, public as $$
 declare v_count int;
@@ -199,11 +200,12 @@ begin
     raise exception 'The mailbox is not connected.' using errcode = 'P0001';
   end if;
   insert into raw.emails (mailbox, message_id, thread_key, in_reply_to, direction, from_address, to_addresses,
-    cc_addresses, subject, body_text, attachments, sent_at)
+    cc_addresses, subject, body_text, attachments, sent_at, folder)
   select lower(trim(p_mailbox)), j->>'messageId', j->>'thread', j->>'inReplyTo', j->>'direction', lower(j->>'from'),
     array(select lower(jsonb_array_elements_text(coalesce(j->'to', '[]'::jsonb)))),
     array(select lower(jsonb_array_elements_text(coalesce(j->'cc', '[]'::jsonb)))),
-    j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz
+    j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz,
+    case when j->>'folder' = 'spam' then 'spam' end
   from jsonb_array_elements(p_emails) j
   where j->>'direction' in ('in', 'out') and coalesce(j->>'messageId', '') <> ''
   on conflict (mailbox, message_id) do nothing;

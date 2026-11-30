@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIngestWorkflow, connectInput, firstReference, historyEmail, historyInput, htmlToText, imapSince, isCompanyMailbox, isQuiet, listAttachments, pickBodyPart, pickSentFolder, readFrom, workflowName } from './mailboxApi';
+import { buildIngestWorkflow, connectInput, firstReference, historyEmail, historyInput, htmlToText, imapSince, isCompanyMailbox, isQuiet, listAttachments, pickBodyPart, pickSentFolder, pickSpamFolder, readFrom, workflowName } from './mailboxApi';
 
 describe('connectInput', () => {
   it('needs consent and a password', () => {
@@ -17,6 +17,15 @@ describe('isCompanyMailbox', () => {
     expect(isCompanyMailbox('someone@gmail.com', ['nutripartners.co'])).toBe(false);
     expect(isCompanyMailbox('x@nutripartners.co.evil.com', ['nutripartners.co'])).toBe(false);
     expect(isCompanyMailbox('@nutripartners.co', ['nutripartners.co'])).toBe(false);
+  });
+});
+
+describe('pickSpamFolder', () => {
+  it('finds the Spam folder by its mark, otherwise by name, otherwise none', () => {
+    expect(pickSpamFolder([{ path: 'INBOX' }, { path: 'Spam' }, { path: 'Śmieci', specialUse: '\\Junk' }])).toBe('Śmieci');
+    expect(pickSpamFolder([{ path: 'INBOX' }, { path: 'INBOX.Spam' }])).toBe('INBOX.Spam');
+    expect(pickSpamFolder([{ path: 'INBOX' }, { path: 'Junk' }])).toBe('Junk');
+    expect(pickSpamFolder([{ path: 'INBOX' }, { path: 'Sent' }])).toBeNull();
   });
 });
 
@@ -77,6 +86,28 @@ describe('buildIngestWorkflow', () => {
     expect(String(save.parameters.query)).toContain('on conflict (mailbox, message_id) do nothing');
     expect(String((save.parameters.options as { queryReplacement: string }).queryReplacement)).toContain(String.raw`/<style[\s\S]*?<\/style>/gi`);
     for (const n of [...imap, ...marks]) expect(workflow.connections[n.name]).toBeDefined();
+    expect(String(save.parameters.query)).toContain("nullif(j->>'folder', '')");
+    expect(values.every((a) => a.find((x) => x.name === 'np_folder')?.value === '')).toBe(true);
+  });
+
+  it('reads Spam too, saved as received mail in the folder spam', () => {
+    const withSpam = buildIngestWorkflow({
+      mailbox: 'a.nowak@nutripartners.co',
+      imapCredential: { id: 'c1', name: 'x' },
+      dbCredential: { id: 'db', name: 'y' },
+      sentFolder: 'Sent',
+      spamFolder: 'Spam',
+      since: { in: new Date('2026-10-12T00:00:00Z'), out: new Date('2026-10-01T00:00:00Z') },
+    });
+    const all = withSpam.nodes as unknown as { name: string; type: string; parameters: Record<string, unknown> }[];
+    const spam = all.filter((n) => n.type === 'n8n-nodes-base.emailReadImap')[2];
+    expect(spam.parameters.mailbox).toBe('Spam');
+    expect((spam.parameters.options as { customEmailConfig: string }).customEmailConfig).toBe('["ALL",["SINCE","October 12, 2026"]]');
+    const mark = all.find((n) => n.name === 'Oznacz: spam')!;
+    const a = (mark.parameters.assignments as { assignments: { name: string; value: string }[] }).assignments;
+    expect(a.find((x) => x.name === 'np_direction')?.value).toBe('in');
+    expect(a.find((x) => x.name === 'np_folder')?.value).toBe('spam');
+    expect(withSpam.connections['Spam']).toBeDefined();
   });
 });
 
@@ -93,7 +124,8 @@ describe('history read by the hub', () => {
     expect(historyInput({ password: 'x' })).toEqual({ password: 'x', cursor: null });
     expect(historyInput({ password: 'x', cursor: { folder: 'out', uid: 12 } })).toEqual({ password: 'x', cursor: { folder: 'out', uid: 12 } });
     expect(() => historyInput({ cursor: null })).toThrow(/password/);
-    expect(() => historyInput({ password: 'x', cursor: { folder: 'spam', uid: 1 } })).toThrow(/cursor/);
+    expect(historyInput({ password: 'x', cursor: { folder: 'spam', uid: 3 } })).toEqual({ password: 'x', cursor: { folder: 'spam', uid: 3 } });
+    expect(() => historyInput({ password: 'x', cursor: { folder: 'trash', uid: 1 } })).toThrow(/cursor/);
     expect(() => historyInput({ password: 'x', cursor: { folder: 'in', uid: -1 } })).toThrow(/cursor/);
   });
 
@@ -129,6 +161,7 @@ describe('history read by the hub', () => {
     );
     expect(email).toEqual({
       direction: 'out',
+      folder: null,
       messageId: '<m1@x>',
       inReplyTo: '<m0@x>',
       thread: '<root@x>',
@@ -143,5 +176,8 @@ describe('history read by the hub', () => {
     const bare = historyEmail('a@nutripartners.co', 'in', { internalDate: '2026-10-01T00:00:00Z' }, null);
     expect(bare.messageId).toBe('a@nutripartners.co:2026-10-01T00:00:00.000Z:');
     expect(bare.thread).toBe(bare.messageId);
+    expect(bare.folder).toBeNull();
+    const spam = historyEmail('a@nutripartners.co', 'spam', { envelope: { messageId: '<s@x>' } }, null);
+    expect([spam.direction, spam.folder]).toEqual(['in', 'spam']);
   });
 });

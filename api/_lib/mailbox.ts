@@ -7,7 +7,7 @@
 //
 // Connecting: the server logs in to the mail server (IMAP) with the password to check it and to find the Sent folder,
 // saves it in n8n as an IMAP credential and creates (or, on reconnecting, updates) the n8n workflow of that mailbox
-// (buildIngestWorkflow), which copies Inbox and Sent to raw.emails. The password is kept only in n8n, encrypted; the
+// (buildIngestWorkflow), which copies Inbox, Sent and Spam to raw.emails. The password is kept only in n8n, encrypted; the
 // hub never stores or logs it. The central database (db/central/mailbox_api.sql) keeps the state and the n8n ids.
 //
 // Settings (Vercel): MAIL_IMAP_HOST (the mail server, as in the n8n credentials of j.chrobak@), MAIL_IMAP_PORT (993),
@@ -23,6 +23,7 @@ import {
   historyInput,
   isCompanyMailbox,
   pickSentFolder,
+  pickSpamFolder,
   pickBodyPart,
   readFrom,
   type BodyNode,
@@ -124,8 +125,8 @@ function imapConfig() {
   return { host, port, secure: port === 993 };
 }
 
-/** Logs in to the mailbox (checks the password) and finds the Sent folder. The caller logs out. */
-async function openMailbox(mailbox: string, password: string): Promise<{ client: ImapFlow; sentFolder: string }> {
+/** Logs in to the mailbox (checks the password) and finds the Sent and Spam folders. The caller logs out. */
+async function openMailbox(mailbox: string, password: string): Promise<{ client: ImapFlow; sentFolder: string; spamFolder: string | null }> {
   const { host, port, secure } = imapConfig();
   const client = new ImapFlow({
     host,
@@ -141,8 +142,8 @@ async function openMailbox(mailbox: string, password: string): Promise<{ client:
   client.on('error', () => undefined);
   try {
     await client.connect();
-    const folders = await client.list();
-    return { client, sentFolder: pickSentFolder(folders.map((f) => ({ path: f.path, specialUse: f.specialUse }))) };
+    const folders = (await client.list()).map((f) => ({ path: f.path, specialUse: f.specialUse }));
+    return { client, sentFolder: pickSentFolder(folders), spamFolder: pickSpamFolder(folders) };
   } catch (error) {
     await client.logout().catch(() => client.close());
     if ((error as { authenticationFailed?: boolean }).authenticationFailed) {
@@ -177,13 +178,14 @@ async function saveEmails(mailbox: string, emails: HistoryEmail[]): Promise<numb
 }
 
 /**
- * Reads the history of Inbox and then Sent from `since`, read-only (nothing is marked as read), and saves it in
+ * Reads the history of Inbox, then Sent, then Spam from `since`, read-only (nothing is marked as read), and saves it in
  * raw.emails, until done or until the time budget runs out; then returns the cursor to continue from.
  */
 async function readHistory(
   client: ImapFlow,
   mailbox: string,
   sentFolder: string,
+  spamFolder: string | null,
   since: Date,
   cursor: HistoryCursor | null,
   deadline: number,
@@ -191,6 +193,7 @@ async function readHistory(
   const folders: { key: HistoryFolder; path: string }[] = [
     { key: 'in', path: 'INBOX' },
     { key: 'out', path: sentFolder },
+    ...(spamFolder ? [{ key: 'spam' as const, path: spamFolder }] : []),
   ];
   let saved = 0;
   let read = 0;
@@ -287,9 +290,9 @@ async function connect(person: Profile, actor: Profile, password: string): Promi
   if (state.source === 'manual') throw new HttpError(409, 'Your mailbox is already connected by your administrator.');
 
   const started = Date.now();
-  const { client, sentFolder } = await openMailbox(mailbox, password);
+  const { client, sentFolder, spamFolder } = await openMailbox(mailbox, password);
   try {
-    return await connectWith(client, sentFolder, person, actor, mailbox, password, state, started);
+    return await connectWith(client, sentFolder, spamFolder, person, actor, mailbox, password, state, started);
   } finally {
     await closeMailbox(client);
   }
@@ -298,6 +301,7 @@ async function connect(person: Profile, actor: Profile, password: string): Promi
 async function connectWith(
   client: ImapFlow,
   sentFolder: string,
+  spamFolder: string | null,
   person: Profile,
   actor: Profile,
   mailbox: string,
@@ -322,6 +326,7 @@ async function connectWith(
       imapCredential: { id: credential.id, name: credential.name },
       dbCredential: dbCredential(),
       sentFolder,
+      spamFolder,
       // The hub reads the history itself (readHistory); n8n only has to pick up what arrives from now on.
       since: { in: readFrom(null, 1), out: readFrom(null, 1) },
       errorWorkflowId: env('N8N_ERROR_WORKFLOW_ID') ?? '3TIzvOWuUfuIYzFk',
@@ -368,7 +373,7 @@ async function connectWith(
   if (state.credentialId && state.credentialId !== credentialId) {
     await remove(`/credentials/${encodeURIComponent(state.credentialId)}`).catch((e) => logError('mailbox.oldCredential', e));
   }
-  const history = await historyFrom(client, mailbox, sentFolder, finished.historySince, null, started).catch((error) => {
+  const history = await historyFrom(client, mailbox, sentFolder, spamFolder, finished.historySince, null, started).catch((error) => {
     // The mailbox is connected; the page continues reading the history with the next request.
     logError('mailbox.history', error);
     return { done: false, saved: 0, read: 0, cursor: null } satisfies HistoryProgress;
@@ -379,8 +384,15 @@ async function connectWith(
 /** The first day of the history: as stored for the mailbox, otherwise MAILBOX_HISTORY_DAYS back. */
 const historyStart = (historySince: string | null) => (historySince ? new Date(`${historySince}T00:00:00Z`) : readFrom(null, historyDays()));
 
-const historyFrom = (client: ImapFlow, mailbox: string, sentFolder: string, historySince: string | null, cursor: HistoryCursor | null, started: number) =>
-  readHistory(client, mailbox, sentFolder, historyStart(historySince), cursor, started + HISTORY_BUDGET_MS);
+const historyFrom = (
+  client: ImapFlow,
+  mailbox: string,
+  sentFolder: string,
+  spamFolder: string | null,
+  historySince: string | null,
+  cursor: HistoryCursor | null,
+  started: number,
+) => readHistory(client, mailbox, sentFolder, spamFolder, historyStart(historySince), cursor, started + HISTORY_BUDGET_MS);
 
 /** Continues reading the history of a connected mailbox (POST …&action=history). */
 async function continueHistory(person: Profile, password: string, cursor: HistoryCursor | null): Promise<MailboxStatus> {
@@ -389,9 +401,9 @@ async function continueHistory(person: Profile, password: string, cursor: Histor
   const state = await call<StoredStatus>('connect_begin', { p_mailbox: mailbox });
   if (state.source !== 'hub' || state.status !== 'connected') throw new HttpError(409, 'Connect your mailbox first.');
   const started = Date.now();
-  const { client, sentFolder } = await openMailbox(mailbox, password);
+  const { client, sentFolder, spamFolder } = await openMailbox(mailbox, password);
   try {
-    const history = await historyFrom(client, mailbox, state.sentFolder ?? sentFolder, state.historySince ?? null, cursor, started);
+    const history = await historyFrom(client, mailbox, state.sentFolder ?? sentFolder, spamFolder, state.historySince ?? null, cursor, started);
     return { ...toStatus(await call<StoredStatus>('status', { p_mailbox: mailbox }), false), history };
   } catch (error) {
     if (error instanceof HttpError) throw error;
