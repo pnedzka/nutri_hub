@@ -72,3 +72,35 @@ test('the latest news are right under the greeting, before the other widgets', a
   const next = await page.getByRole('region', { name: 'Welcome' }).evaluate((el) => el.nextElementSibling?.getAttribute('aria-labelledby'));
   expect(next).toBe('section-latest-news');
 });
+
+test('an administrator adds an event to the company calendar and deletes it again (30.11.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  // A time that ends before it starts is refused with a message.
+  await dialog.getByLabel('Title').fill('Supplier visit');
+  await dialog.getByLabel('From').fill('15:00');
+  await dialog.getByLabel('To').fill('14:00');
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('The event has to end after it starts.');
+  await dialog.getByLabel('To').fill('16:30');
+  await dialog.getByLabel('Place (optional)').fill('Lublin');
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(widget.getByText('Supplier visit')).toBeVisible();
+  await expect(widget.getByText('15:00–16:30')).toBeVisible();
+  // Only the event added here can be deleted here; the one from Google cannot.
+  await expect(widget.getByRole('button', { name: 'Delete Meeting Board' })).toHaveCount(0);
+  await widget.getByRole('button', { name: 'Delete Supplier visit' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(widget.getByText('Supplier visit')).toHaveCount(0);
+});
+
+test('people without the company calendar cannot add events', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave'] });
+  await page.goto('/');
+  await expect(calendar(page).getByText('Tom Trader').first()).toBeVisible();
+  await expect(calendar(page).getByRole('button', { name: 'Add event' })).toHaveCount(0);
+});

@@ -5,6 +5,8 @@
 //   GET /api/people?resource=dashboard&widget=leaderboard&month=YYYY-MM → Leaderboard
 //   GET /api/people?resource=dashboard&widget=contest                   → { result: ContestResult | null } (shared/contest.ts)
 //   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD  → CalendarWeek (7 days from `from`, default today)
+//   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
+//   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
 // widget the person may not see answers 403 without data. The contracts are those of the old intranet, read from the
@@ -14,7 +16,9 @@
 import { canUse, isAvailable, toApps, type AppId } from '../../shared/access.js';
 import {
   CALENDAR_DAYS,
+  CalendarEventError,
   canSeeWidget,
+  cleanEvent,
   dayOf,
   dayStart,
   isDay,
@@ -35,11 +39,11 @@ import {
 import { eachDate, holidayName, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
-import { listEvents } from './googleCalendar.js';
+import { calendarConfig, createEvent, deleteEvent, hubEventAuthor, listEvents, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
 import { logError } from './monitoring.js';
-import { HttpError, handle, json } from './http.js';
+import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { signAvatars } from './profiles.js';
 import { db } from './supabase.js';
 
@@ -103,6 +107,56 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[] },
   });
 }
 
+/** An event of the company calendar as the widget shows it; one added in the hub may be deleted by its author or an administrator. */
+function eventItem({ createdBy, ...e }: CalendarEventRow, viewer: { id: string; role: string }): CalendarItem {
+  const canDelete = !!createdBy && (createdBy === viewer.id || viewer.role === 'admin');
+  return { ...e, id: `event-${e.id}`, kind: 'event', detail: null, ...(canDelete ? { canDelete } : {}) };
+}
+
+/** Who may add and delete events: the people who see the company calendar (seesCompanyCalendar). */
+async function calendarEditor(request: Request) {
+  const viewer = await requireUser(request);
+  if (new URL(request.url).searchParams.get('widget') !== 'calendar') throw new HttpError(400, 'Unknown widget.');
+  const who = { id: viewer.id, role: viewer.role, apps: viewer.apps, department: await departmentOf(viewer.id) };
+  if (!seesCompanyCalendar(who)) throw new HttpError(403, 'Only administrators, Board and Administration can change the company calendar.');
+  if (!calendarConfig()) throw new HttpError(409, 'The company Google Calendar is not connected here.');
+  return { ...who, email: viewer.email };
+}
+
+/** "Add event" in the calendar widget (decision of 30.11.2026): straight into the company's Google Calendar. */
+export function dashboardPost(request: Request): Promise<Response> {
+  return handle(async () => {
+    const viewer = await calendarEditor(request);
+    let event;
+    try {
+      event = cleanEvent(await readJson(request));
+    } catch (error) {
+      if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    const { data } = await db().from('profiles').select('full_name').eq('id', viewer.id).maybeSingle();
+    const name = (data?.full_name as string | null)?.trim() || viewer.email;
+    const row = await createEvent(event, { id: viewer.id, name }, appUrl(request));
+    if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
+    return json({ event: eventItem(row, viewer) }, 201);
+  });
+}
+
+/** Deletes an event added in the hub: its author or an administrator. Events made in Google stay as they are. */
+export function dashboardDelete(request: Request): Promise<Response> {
+  return handle(async () => {
+    const viewer = await calendarEditor(request);
+    const body = await readJson<{ id?: unknown }>(request);
+    const id = typeof body.id === 'string' ? body.id.replace(/^event-/, '') : '';
+    if (!/^[a-zA-Z0-9_]{1,1024}$/.test(id)) throw new HttpError(400, 'Event ID is invalid.');
+    const author = await hubEventAuthor(id);
+    if (!author) throw new HttpError(404, 'Only events added here can be deleted here. Change the others in Google Calendar.');
+    if (author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can delete it.');
+    await deleteEvent(id);
+    return json({ ok: true });
+  });
+}
+
 /** The calendar widget: holidays, who is away (people with Leave) and the company calendar (seesCompanyCalendar). */
 async function calendarWeek(viewer: Viewer & { id: string }, from: string): Promise<CalendarWeek> {
   const to = shiftDay(from, CALENDAR_DAYS - 1);
@@ -123,8 +177,8 @@ async function calendarWeek(viewer: Viewer & { id: string }, from: string): Prom
         )
       : Promise.resolve(null),
   ]);
-  const events: CalendarItem[] = (google?.rows ?? []).map((e) => ({ ...e, id: `event-${e.id}`, kind: 'event' as const, detail: null }));
-  return { from, google: google?.state ?? null, items: [...holidays, ...away, ...events] };
+  const events = (google?.rows ?? []).map((e) => eventItem(e, viewer));
+  return { from, google: google?.state ?? null, canAdd: google?.state === 'on', items: [...holidays, ...away, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {
