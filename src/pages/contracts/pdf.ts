@@ -207,11 +207,22 @@ async function asDataUrl(url: string): Promise<string | undefined> {
   }
 }
 
+/** Shown when the PDF library cannot be loaded: usually a new version was deployed while the page was open. */
+export const STALE_PAGE = 'The hub was updated while this page was open. Refresh the page and try again.';
+
+/** Loads the PDF library; after a deployment the old page asks for files that no longer exist. */
+async function loadPdfMake() {
+  try {
+    return await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]);
+  } catch {
+    throw new Error(STALE_PAGE);
+  }
+}
+
 /** Builds the contract PDF (named "<number>.pdf" when saved). */
 export async function contractPdfBlob(contract: Contract, signatureUrl: string | null): Promise<Blob> {
-  const [pdfModule, vfsModule, logo, signature] = await Promise.all([
-    import('pdfmake/build/pdfmake'),
-    import('pdfmake/build/vfs_fonts'),
+  const [[pdfModule, vfsModule], logo, signature] = await Promise.all([
+    loadPdfMake(),
     asDataUrl('/logo.png'),
     signatureUrl ? asDataUrl(signatureUrl) : Promise.resolve(undefined),
   ]);
@@ -227,10 +238,13 @@ export async function downloadContractPdf(contract: Contract, signatureUrl: stri
   saveBlob(await contractPdfBlob(contract, signatureUrl), `${contract.id}.pdf`);
 }
 
+/** Shown when a file link no longer works (links last 2 hours). */
+export const EXPIRED_LINK = 'The download link has expired. Refresh the page and try again.';
+
 /** A file from a signed link (the terms, the client's scan). */
 export async function fetchFile(url: string): Promise<Blob> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error('The file could not be downloaded. Try again.');
+  if (!res.ok) throw new Error(EXPIRED_LINK);
   return res.blob();
 }
 

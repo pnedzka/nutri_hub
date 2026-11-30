@@ -264,6 +264,48 @@ test.describe('documents', () => {
     // A moment apart: a browser drops a download that starts while the previous one is being handed over.
     expect(downloads[1].at - downloads[0].at).toBeGreaterThanOrEqual(1000);
   });
+
+  const signedContract = (id: string) => ({
+    id, status: 'signed' as const, enovaOrder: 'ZO/5',
+    signedBy: { email: SIGNER.email, name: SIGNER.name, at: '2026-11-30T11:40:00Z', title: 'Chief Sales Officer' } as never,
+  });
+
+  test('the file links are asked for again when a download starts (they last 2 hours)', async ({ page }) => {
+    backend.files.terms = 'http://files.test/expired.pdf';
+    backend.seed(signedContract('13-S-TT-2026'));
+    await backend.as(TRADER);
+    await page.goto('/contracts/13-S-TT-2026');
+    await expect(page.getByRole('button', { name: 'Download both PDFs' })).toBeVisible();
+    // The page was open for a while: the link it got has expired and the server now signs a new one.
+    await page.route('http://files.test/expired.pdf', (route) => route.fulfill({ status: 400, body: 'expired' }));
+    backend.files.terms = 'http://files.test/ows.pdf';
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
+    await page.getByRole('button', { name: 'Download both PDFs' }).click();
+    await expect.poll(() => downloads, { timeout: 15_000 }).toEqual(['13-S-TT-2026.pdf', '13-S-TT-2026 - OWS.pdf']);
+  });
+
+  test('a link that no longer works says it expired and asks to refresh', async ({ page }) => {
+    backend.files.terms = 'http://files.test/expired.pdf';
+    backend.seed(signedContract('15-S-TT-2026'));
+    await backend.as(TRADER);
+    await page.route('http://files.test/expired.pdf', (route) => route.fulfill({ status: 400, body: 'expired' }));
+    await page.goto('/contracts/15-S-TT-2026');
+    await page.getByRole('button', { name: 'OWS', exact: true }).click();
+    await expect(page.getByText('The download link has expired. Refresh the page and try again.')).toBeVisible();
+  });
+
+  test('after a new version is deployed, an open page says to refresh instead of failing silently', async ({ page }) => {
+    backend.files.terms = 'http://files.test/ows.pdf';
+    backend.seed(signedContract('14-S-TT-2026'));
+    await backend.as(TRADER);
+    await page.goto('/contracts/14-S-TT-2026');
+    await expect(page.getByRole('button', { name: 'Download both PDFs' })).toBeVisible();
+    // The old page asks for the PDF library under a file name the new deployment no longer has.
+    await page.route(/pdfmake|vfs_fonts/, (route) => route.fulfill({ status: 404, body: 'Not found' }));
+    await page.getByRole('button', { name: 'Download both PDFs' }).click();
+    await expect(page.getByText('The hub was updated while this page was open. Refresh the page and try again.')).toBeVisible();
+  });
 });
 
 test.describe('archive (intranet)', () => {
