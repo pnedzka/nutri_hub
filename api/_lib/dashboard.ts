@@ -21,6 +21,7 @@ import {
   cleanEvent,
   dayOf,
   dayStart,
+  eventForm,
   isDay,
   seesCompanyCalendar,
   addsCalendarEvents,
@@ -40,7 +41,7 @@ import {
 import { eachDate, holidayName, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
-import { calendarConfig, createEvent, deleteEvent, hubEventAuthor, listEvents, type CalendarEventRow } from './googleCalendar.js';
+import { calendarConfig, createEvent, deleteEvent, hubEvent, hubEventAuthor, listEvents, updateEvent, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
 import { logError } from './monitoring.js';
@@ -108,9 +109,12 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[] },
   });
 }
 
-/** An event of the company calendar as the widget shows it; one added in the hub may be deleted by its author or an administrator. */
-function eventItem({ createdBy, ...e }: CalendarEventRow, viewer: { id: string; role: string }): CalendarItem {
-  const canDelete = !!createdBy && (createdBy === viewer.id || viewer.role === 'admin');
+/**
+ * An event of the company calendar as the widget shows it; one added in the hub may be changed and deleted by its
+ * author or an administrator (decision of 30.11.2026), as long as they keep "Add calendar events".
+ */
+function eventItem({ createdBy, ...e }: CalendarEventRow, viewer: Viewer & { id: string }): CalendarItem {
+  const canDelete = !!createdBy && addsCalendarEvents(viewer) && (createdBy === viewer.id || viewer.role === 'admin');
   return { ...e, id: `event-${e.id}`, kind: 'event', detail: null, ...(canDelete ? { canDelete } : {}) };
 }
 
@@ -135,11 +139,56 @@ export function dashboardPost(request: Request): Promise<Response> {
       if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
       throw error;
     }
-    const { data } = await db().from('profiles').select('full_name').eq('id', viewer.id).maybeSingle();
-    const name = (data?.full_name as string | null)?.trim() || viewer.email;
+    const name = await authorName(viewer.id, viewer.email);
     const row = await createEvent(event, { id: viewer.id, name }, appUrl(request));
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
     return json({ event: eventItem(row, viewer) }, 201);
+  });
+}
+
+const eventIdOf = (value: unknown) => {
+  const id = typeof value === 'string' ? value.replace(/^event-/, '') : '';
+  if (!/^[a-zA-Z0-9_]{1,1024}$/.test(id)) throw new HttpError(400, 'Event ID is invalid.');
+  return id;
+};
+
+/** The event added in the hub that this person may change: its author or an administrator. */
+async function ownHubEvent(id: string, viewer: { id: string; role: string }) {
+  const found = await hubEvent(id);
+  if (!found) throw new HttpError(404, 'Only events added here can be changed here. Change the others in Google Calendar.');
+  if (found.author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can change it.');
+  return found;
+}
+
+async function authorName(id: string, fallback: string): Promise<string> {
+  const { data } = await db().from('profiles').select('full_name').eq('id', id).maybeSingle();
+  return (data?.full_name as string | null)?.trim() || fallback;
+}
+
+/** "Edit event": the form of an event added in the hub (GET …&widget=calendar&event=<id>). */
+async function eventToEdit(request: Request, id: string): Promise<Response> {
+  const viewer = await calendarEditor(request);
+  const found = await ownHubEvent(eventIdOf(id), viewer);
+  return json({ id: `event-${found.target}`, form: eventForm(found) });
+}
+
+/** Saves "Edit event" (decision of 30.11.2026): the whole series of a repeating event; the author stays who added it. */
+export function dashboardPatch(request: Request): Promise<Response> {
+  return handle(async () => {
+    const viewer = await calendarEditor(request);
+    const body = await readJson<Record<string, unknown>>(request);
+    const found = await ownHubEvent(eventIdOf(body.id), viewer);
+    let event;
+    try {
+      event = cleanEvent(body);
+    } catch (error) {
+      if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    const name = await authorName(found.author, found.author === viewer.id ? viewer.email : 'Nutri Partners');
+    const row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request));
+    if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
+    return json({ event: eventItem(row, viewer) });
   });
 }
 
@@ -148,9 +197,7 @@ export function dashboardDelete(request: Request): Promise<Response> {
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<{ id?: unknown }>(request);
-    const id = typeof body.id === 'string' ? body.id.replace(/^event-/, '') : '';
-    if (!/^[a-zA-Z0-9_]{1,1024}$/.test(id)) throw new HttpError(400, 'Event ID is invalid.');
-    const found = await hubEventAuthor(id);
+    const found = await hubEventAuthor(eventIdOf(body.id));
     if (!found) throw new HttpError(404, 'Only events added here can be deleted here. Change the others in Google Calendar.');
     if (found.author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can delete it.');
     await deleteEvent(found.target);
@@ -190,6 +237,7 @@ export function dashboardGet(request: Request): Promise<Response> {
     const widget = params.get('widget') as WidgetId | null;
     // The contest running today that the person takes part in (administrators: any), or null.
     if (widget === 'contest') return json({ result: await activeContestFor({ id: viewer.id, isAdmin: viewer.role === 'admin' }) });
+    if (widget === 'calendar' && params.get('event')) return eventToEdit(request, params.get('event')!);
     if (widget === 'calendar') {
       const from = params.get('from') || dayOf(new Date());
       if (!isDay(from)) throw new HttpError(400, 'The day is invalid (expected YYYY-MM-DD).');

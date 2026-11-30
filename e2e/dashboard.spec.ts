@@ -101,11 +101,24 @@ test('an administrator adds an event to the company calendar and deletes it agai
   await expect(widget.getByText('15:00–16:30')).toBeVisible();
   await expect(widget.getByLabel('Repeats')).toBeVisible();
   await expect(widget.getByRole('link', { name: /Conference Centre/ })).toHaveAttribute('href', /google\.com\/maps\/search/);
-  // Only the event added here can be deleted here; the one from Google cannot.
+  // Edit event (30.11.2026): the form opens with what was saved; the change is shown at once.
+  await widget.getByRole('button', { name: 'Edit Supplier visit' }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit the event' });
+  await expect(editDialog.getByLabel('Title')).toHaveValue('Supplier visit');
+  await expect(editDialog.getByLabel('Repeats')).toHaveValue('weekly');
+  await expect(editDialog.getByText('The changes apply to every repeat of this event.')).toBeVisible();
+  await editDialog.getByLabel('Title').fill('Supplier audit');
+  await editDialog.getByLabel('Repeats').selectOption('none');
+  await editDialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(widget.getByText('Supplier audit')).toBeVisible();
+  await expect(widget.getByLabel('Repeats')).toHaveCount(0);
+  // Only the event added here can be changed or deleted here; the one from Google cannot.
+  await expect(widget.getByRole('button', { name: 'Edit Meeting Board' })).toHaveCount(0);
   await expect(widget.getByRole('button', { name: 'Delete Meeting Board' })).toHaveCount(0);
-  await widget.getByRole('button', { name: 'Delete Supplier visit' }).click();
+  await widget.getByRole('button', { name: 'Delete Supplier audit' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(widget.getByText('Supplier visit')).toHaveCount(0);
+  await expect(widget.getByText('Supplier audit')).toHaveCount(0);
 });
 
 test('"Add calendar events" gives the button to a person outside Board and Administration', async ({ page }) => {
