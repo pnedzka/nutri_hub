@@ -120,8 +120,11 @@ async function getContract(id: string): Promise<Contract> {
   return contract;
 }
 
+/** How long the file links of a contract work (Paweł, 30.11.2026: 2 hours; the page also asks for new ones). */
+const SIGNED_LINK_SECONDS = 2 * 60 * 60;
+
 async function signedUrl(path: string): Promise<string | null> {
-  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, 600);
+  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, SIGNED_LINK_SECONDS);
   if (error) return null;
   return data.signedUrl;
 }

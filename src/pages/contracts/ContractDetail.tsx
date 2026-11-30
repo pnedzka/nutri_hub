@@ -214,15 +214,24 @@ function Documents({ detail, onDone }: { detail: Detail; onDone: () => void }) {
     }
   };
 
-  const contractPdf = () => downloadContractPdf(contract, files.signature);
-  const termsUrl = () => {
-    if (!files.terms) throw new Error(`The ${TERMS_TITLE[contract.type]} are not uploaded yet. Administration adds them in Settings.`);
-    return files.terms;
+  // The file links last 2 hours; they are asked for again when a download starts, for a page left open longer.
+  const freshFiles = async () => {
+    try {
+      return (await api<Detail>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(contract.id)}`)).files;
+    } catch {
+      return files;
+    }
   };
-  const terms = () => downloadFile(termsUrl(), `${contract.id} - ${short}.pdf`);
+  const termsUrl = (now: Detail['files']) => {
+    if (!now.terms) throw new Error(`The ${TERMS_TITLE[contract.type]} are not uploaded yet. Administration adds them in Settings.`);
+    return now.terms;
+  };
+  const contractPdf = async () => downloadContractPdf(contract, (await freshFiles()).signature);
+  const terms = async () => downloadFile(termsUrl(await freshFiles()), `${contract.id} - ${short}.pdf`);
   // Both files are built first and then saved a moment apart, so the browser keeps both downloads.
   const both = async () => {
-    const [pdf, termsFile] = await Promise.all([contractPdfBlob(contract, files.signature), fetchFile(termsUrl())]);
+    const now = await freshFiles();
+    const [pdf, termsFile] = await Promise.all([contractPdfBlob(contract, now.signature), fetchFile(termsUrl(now))]);
     await saveBlobs([{ blob: pdf, fileName: `${contract.id}.pdf` }, { blob: termsFile, fileName: `${contract.id} - ${short}.pdf` }]);
   };
 
