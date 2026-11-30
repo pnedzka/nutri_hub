@@ -11,7 +11,9 @@
 //   GET  ?resource=contracts&view=cn&q                         → { codes: CnHit[] } (CN code by product name or code)
 //   GET  ?resource=contracts&view=drafts                       → { drafts: DraftSummary[] } (own drafts)
 //   GET  ?resource=contracts&view=draft&id                     → { draft: Draft }
+//   GET  ?resource=contracts&view=packingLists&id              → PackingListsView (shared/packingList.ts)
 //   POST ?resource=contracts  body ContractRequest             → { contract }
+//   POST ?resource=contracts  body PackingListRequest          → { packingList } (shared/packingList.ts)
 //
 // The flow (decisions of 23.11.2026): the trader generates the contract → administration (Jadwiga) accepts it after
 // entering the order in enova → Marcin Niećko signs up to 100 000 EUR net, above that he approves and a board member

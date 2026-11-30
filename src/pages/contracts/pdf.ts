@@ -22,6 +22,8 @@ export const NUTRI_PARTNERS = {
   city: 'Rzeszów',
   country: 'Poland',
   vatId: 'PL8133925741',
+  /** EORI of Nutri Partners (Paweł, 30.11.2026), on the packing list. */
+  eori: 'PL8133925741000000',
   email: 'office@nutripartners.co, logistics@nutripartners.co',
   phone: '+48 668 211 231',
 };
@@ -191,7 +193,7 @@ export function contractDocument(contract: Contract, images: { logo?: string; si
   };
 }
 
-async function asDataUrl(url: string): Promise<string | undefined> {
+export async function asDataUrl(url: string): Promise<string | undefined> {
   try {
     const res = await fetch(url);
     if (!res.ok) return undefined;
@@ -219,8 +221,8 @@ async function loadPdfMake() {
   }
 }
 
-/** Builds the contract PDF (named "<number>.pdf" when saved). */
-export async function contractPdfBlob(contract: Contract, signatureUrl: string | null): Promise<Blob> {
+/** A PDF from a document definition built with the logo and (when there is one) the signature as data: URLs. */
+export async function buildPdf(signatureUrl: string | null, make: (images: { logo?: string; signature?: string }) => TDocumentDefinitions): Promise<Blob> {
   const [[pdfModule, vfsModule], logo, signature] = await Promise.all([
     loadPdfMake(),
     asDataUrl('/logo.png'),
@@ -230,7 +232,12 @@ export async function contractPdfBlob(contract: Contract, signatureUrl: string |
   const pdfMake = ((pdfModule as { default?: unknown }).default ?? pdfModule) as typeof import('pdfmake');
   const vfs = ((vfsModule as { default?: unknown }).default ?? vfsModule) as Parameters<typeof pdfMake.addVirtualFileSystem>[0];
   pdfMake.addVirtualFileSystem(vfs);
-  return pdfMake.createPdf(contractDocument(contract, { logo, signature })).getBlob();
+  return pdfMake.createPdf(make({ logo, signature })).getBlob();
+}
+
+/** Builds the contract PDF (named "<number>.pdf" when saved). */
+export async function contractPdfBlob(contract: Contract, signatureUrl: string | null): Promise<Blob> {
+  return buildPdf(signatureUrl, (images) => contractDocument(contract, images));
 }
 
 /** Builds the PDF and saves it as "<number>.pdf". */
