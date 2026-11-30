@@ -7,7 +7,7 @@
 //   POST   /api/admin/users?resource=contests  body ContestInput & { id? } → { contest }   (create, or update with id)
 //   DELETE /api/admin/users?resource=contests  body { id } → { deleted: id }
 //
-// The contracts come from the old intranet, as for the other sales widgets (api/_lib/dashboard.ts).
+// The contracts come from the old intranet and the hub's Contracts module, as for the other sales widgets (api/_lib/dashboard.ts).
 
 import { cleanContest, contestStatus, ContestInputError, nextDay, scoreContest, todayInPoland, type Contest, type ContestPerson, type ContestResult } from '../../shared/contest.js';
 import { dayStart } from '../../shared/dashboard.js';

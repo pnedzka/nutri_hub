@@ -138,6 +138,22 @@ describe('summarize', () => {
       previous: { month: '2026-10', sales: { count: 1, eur: 1000 }, purchases: { count: 1, eur: 1000 } },
     });
   });
+
+  it("counts the hub's contracts with the intranet's; those before the signature are waiting", () => {
+    const now = [
+      row({ source: 'intranet' }),
+      row({ source: 'hub', contract_type: 'P', status: 'signed', value_eur: '1400.00' }),
+      row({ source: 'hub', contract_type: 'P', status: 'client_signed', value_eur: 600 }),
+      row({ source: 'hub', status: 'admin_review' }),
+      row({ source: 'hub', status: 'signature' }),
+      row({ source: 'hub', status: 'board' }),
+      row({ source: 'hub', status: 'returned' }),
+    ];
+    const summary = summarize('2026-11', now, []);
+    expect(summary.sales).toEqual({ count: 5, eur: 5000 });
+    expect(summary.purchases).toEqual({ count: 2, eur: 2000 });
+    expect(summary.pending).toBe(4);
+  });
 });
 
 describe('rank', () => {

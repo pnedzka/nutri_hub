@@ -9,7 +9,8 @@
 -- submissionDate), bez anulowanych (Cancelled) i zarchiwizowanych. W przeciwieństwie do core.deals są tu też kontrakty
 -- oczekujące (Pending, Pending Assignment). Wartość kontraktu: suma pozycji jak calculateProductTotalPrice w intranecie
 -- (ilość × cena z przeliczeniem KG/MT/LBS/PCS), przeliczona na EUR kursem z dnia utworzenia (core.eur_rate).
--- Gdy generator kontraktów w centrum zastąpi intranet, ta funkcja dostanie drugie źródło (contracts.contracts).
+-- Od 30.11.2026 widgety czytają dashboard_api.contracts (niżej): kontrakty intranetu + kontrakty z modułu Contracts
+-- centrum (contracts.contracts).
 
 create schema if not exists dashboard_api;
 revoke all on schema dashboard_api from public, anon, authenticated;
@@ -75,5 +76,32 @@ language sql stable security definer set search_path = '' as $$
   order by c.made_at
 $$;
 
+-- Oba źródła (30.11.2026): kontrakty intranetu i kontrakty z generatora kontraktów w centrum (contracts.contracts).
+-- Centrum: bez anulowanych (cancelled), miesiąc z created_at, wartość = amount_eur (kurs z dnia kontraktu, zapisany
+-- przy tworzeniu). Status zostaje z modułu (admin_review, signature, board, returned = czeka; signed, client_signed).
+-- Bez dublowania: numer kontraktu jest wspólny (centrum kontynuuje numerację intranetu), więc kontrakt o tym samym
+-- numerze liczy się raz, z centrum.
+create or replace function dashboard_api.contracts(p_from timestamptz, p_to timestamptz)
+returns table (
+  contract_id text,
+  contract_type text,
+  status text,
+  owner_name text,
+  created_at timestamptz,
+  value_eur numeric,
+  source text
+)
+language sql stable security definer set search_path = '' as $$
+  select h.id, h.type::text, h.status, nullif(trim(h.owner_name), ''), h.created_at, round(h.amount_eur, 2), 'hub'
+  from contracts.contracts h
+  where h.status <> 'cancelled' and h.created_at >= p_from and h.created_at < p_to
+  union all
+  select i.contract_id, i.contract_type, i.status, i.owner_name, i.created_at, i.value_eur, 'intranet'
+  from dashboard_api.intranet_contracts(p_from, p_to) i
+  where not exists (select 1 from contracts.contracts h where h.id = i.contract_id)
+  order by 5
+$$;
+
 revoke all on all functions in schema dashboard_api from public, anon, authenticated;
 grant execute on function dashboard_api.intranet_contracts(timestamptz, timestamptz) to service_role;
+grant execute on function dashboard_api.contracts(timestamptz, timestamptz) to service_role;
