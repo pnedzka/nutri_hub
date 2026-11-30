@@ -379,5 +379,52 @@ export function cleanEvent(input: unknown): CleanCalendarEvent {
   return { title, allDay: false, start, end, location, description, ...repeats };
 }
 
+/** "Dodane w centrum aplikacji Nutri Partners przez …" (googleCalendar.ts): the line the hub adds to the description. */
+export const HUB_FOOTER = 'Dodane w centrum aplikacji Nutri Partners przez ';
+
+const WARSAW_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' });
+const WARSAW_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** The repeat of an RRULE line made by recurrenceRule, with its last day; null for rules the hub does not make. */
+export function readRecurrence(lines: string[] | undefined, allDay: boolean): { repeat: Repeat; repeatUntil: string } | null {
+  if (!lines?.length) return { repeat: 'none', repeatUntil: '' };
+  const rule = lines.find((l) => l.startsWith('RRULE:'));
+  if (!rule || lines.length > 1) return null;
+  const parts = rule.slice(6).split(';');
+  const until = parts.find((p) => p.startsWith('UNTIL='))?.slice(6);
+  const rest = parts.filter((p) => !p.startsWith('UNTIL=')).join(';');
+  const repeat = (Object.keys(RULES) as Exclude<Repeat, 'none'>[]).find((r) => RULES[r] === rest);
+  if (!repeat) return null;
+  if (!until) return { repeat, repeatUntil: '' };
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$/.exec(until);
+  if (!m) return null;
+  const day = `${m[1]}-${m[2]}-${m[3]}`;
+  if (allDay || !m[4]) return { repeat, repeatUntil: day };
+  return { repeat, repeatUntil: WARSAW_DAY.format(new Date(`${day}T${m[4]}:${m[5]}:${m[6]}Z`)) };
+}
+
+/**
+ * An event of the company calendar as the "Edit event" form shows it (start/end: dates, or times with an offset, as
+ * Google gives them). `repeatsOther`: it repeats in a way the form cannot show (made or changed in Google).
+ */
+export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[] }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
+  const description = (event.description ?? '').split(`\n\n${HUB_FOOTER}`)[0];
+  const repeats = readRecurrence(event.recurrence, event.allDay);
+  const base = {
+    title: event.title,
+    location: event.location ?? '',
+    description: description.startsWith(HUB_FOOTER) ? '' : description,
+    repeat: repeats?.repeat ?? 'none',
+    repeatUntil: repeats?.repeatUntil ?? '',
+    repeatsOther: repeats === null,
+  };
+  if (event.allDay) {
+    return { ...base, allDay: true, date: event.start, endDate: shiftDay(event.end, -1), startTime: '09:00', endTime: '10:00' };
+  }
+  const start = new Date(event.start);
+  const end = new Date(event.end);
+  return { ...base, allDay: false, date: WARSAW_DAY.format(start), endDate: WARSAW_DAY.format(end), startTime: WARSAW_TIME.format(start), endTime: WARSAW_TIME.format(end) };
+}
+
 /** A link to the place in Google Maps (the widget's events with a place). */
 export const mapsLink = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;

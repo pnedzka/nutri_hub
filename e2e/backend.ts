@@ -12,7 +12,7 @@ import {
   type ProductOption,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { addsCalendarEvents, cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 
@@ -164,6 +164,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const saved = new Map<string, ReturnType<typeof cleanEvent>>();
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
   const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard) });
@@ -203,6 +204,27 @@ export async function startBackend(page: Page): Promise<Backend> {
     const url = new URL(request.url());
     if (url.searchParams.get('resource') === 'dashboard') {
       // Add event / delete an event added here (calendar widget), as the server: only with "Add calendar events".
+      const editor = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
+      // Edit event: the form of an event added here, and saving it (the server replaces the event in Google).
+      const wanted = url.searchParams.get('event');
+      if (request.method() === 'GET' && wanted) {
+        const form = saved.get(wanted);
+        if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
+        return json(route, { id: wanted, form: eventForm(form) });
+      }
+      if (request.method() === 'PATCH') {
+        const body = request.postDataJSON() as { id: string };
+        const index = added.findIndex((e) => e.id === body.id);
+        if (!editor || index < 0) return json(route, { error: 'Only events added here can be changed here.' }, 404);
+        try {
+          const e = cleanEvent(body);
+          saved.set(body.id, e);
+          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          return json(route, { event: added[index] });
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
+      }
       if (request.method() === 'POST' || request.method() === 'DELETE') {
         if (!addsCalendarEvents({ role: me.role, apps: me.apps, department: null })) return json(route, { error: 'You are not allowed to add events to the company calendar.' }, 403);
         if (request.method() === 'DELETE') {
@@ -214,6 +236,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           const e = cleanEvent(request.postDataJSON());
           const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
+          saved.set(item.id, e);
           return json(route, { event: item }, 201);
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);

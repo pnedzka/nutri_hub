@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { avatarPath, cleanOffice, isUuid, ProfileError, type Office, type ProfileInput } from '../shared/profile.js';
 import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
-import { dashboardDelete, dashboardGet, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
+import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { handle, HttpError, json, readJson } from './_lib/http.js';
@@ -64,6 +64,7 @@ export function GET(request: Request): Promise<Response> {
 }
 
 export function PATCH(request: Request): Promise<Response> {
+  if (isDashboardRequest(request)) return dashboardPatch(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const body = await readJson<ProfileInput & { id?: unknown }>(request);

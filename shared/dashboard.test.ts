@@ -232,6 +232,21 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
     expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, repeat: 'weekly', repeatUntil: '2026-11-30' })).toThrow('cannot end before');
   });
 
+  it('fills "Edit event" from what Google keeps, without the line of the hub', async () => {
+    const { eventForm, cleanEvent } = await import('./dashboard');
+    const timed = cleanEvent({ title: 'Stand-up', date: '2026-12-01', allDay: false, startTime: '09:00', endTime: '09:15', repeat: 'weekdays', repeatUntil: '2027-01-31', location: 'Office', description: 'Daily' });
+    expect(eventForm({ ...timed, description: 'Daily\n\nDodane w centrum aplikacji Nutri Partners przez A: https://hub.example' })).toEqual({
+      title: 'Stand-up', allDay: false, date: '2026-12-01', endDate: '2026-12-01', startTime: '09:00', endTime: '09:15',
+      location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false,
+    });
+    // Google gives times with an offset; summer time too.
+    const summer = eventForm({ title: 'X', allDay: false, start: '2027-07-01T14:30:00+02:00', end: '2027-07-01T16:00:00+02:00', location: null, description: 'Dodane w centrum aplikacji Nutri Partners przez A: x' });
+    expect([summer.startTime, summer.endTime, summer.description]).toEqual(['14:30', '16:00', '']);
+    const allDay = eventForm({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: null, description: null, recurrence: ['RRULE:FREQ=YEARLY;UNTIL=20301201'] });
+    expect([allDay.date, allDay.endDate, allDay.repeat, allDay.repeatUntil]).toEqual(['2026-12-01', '2026-12-03', 'yearly', '2030-12-01']);
+    expect(eventForm({ ...allDay, start: '2026-12-01', end: '2026-12-02', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU,TH'] }).repeatsOther).toBe(true);
+  });
+
   it('links a place to Google Maps', async () => {
     const { mapsLink } = await import('./dashboard');
     expect(mapsLink('Main Street 5, Sample Town')).toBe('https://www.google.com/maps/search/?api=1&query=Main%20Street%205%2C%20Sample%20Town');
