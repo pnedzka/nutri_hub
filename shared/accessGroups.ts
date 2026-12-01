@@ -24,7 +24,7 @@ export interface AccessGroup {
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup', 'intranet'] },
-  { title: 'Hub modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
+  { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
   { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events'] },
 ];
 
