@@ -4,6 +4,7 @@ import { CALENDAR_DAYS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarIt
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
+import { EventDetails } from './EventDetails';
 import { deleteEvent, eventToEdit, type EventToEdit } from './calendarApi';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
@@ -58,15 +59,39 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
-function Entry({ item, day, onDelete, onEdit }: { item: CalendarItem; day: string; onDelete: (item: CalendarItem) => void; onEdit: (item: CalendarItem) => void }) {
-  return (
-    <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]}`} data-kind={item.kind}>
+function Entry({ item, day, onOpen, onDelete, onEdit }: {
+  item: CalendarItem;
+  day: string;
+  onOpen: (item: CalendarItem) => void;
+  onDelete: (item: CalendarItem) => void;
+  onEdit: (item: CalendarItem) => void;
+}) {
+  const body = (
+    <>
       {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
       <p className={`font-medium break-words ${item.canDelete ? 'pr-16 sm:pr-14' : ''}`}>
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
       </p>
       {item.detail && <p className="text-xs opacity-80">{item.detail}</p>}
+    </>
+  );
+  return (
+    <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''}`} data-kind={item.kind}>
+      {item.kind === 'event' ? (
+        // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
+        <button
+          type="button"
+          onClick={() => onOpen(item)}
+          aria-haspopup="dialog"
+          aria-label={`Details of ${item.title}`}
+          className="block w-full rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+        >
+          {body}
+        </button>
+      ) : (
+        body
+      )}
       {item.location && (
         <a
           href={mapsLink(item.location)}
@@ -109,7 +134,9 @@ export function CalendarWidget({ className }: { className?: string }) {
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<EventToEdit | null>(null);
+  const [open, setOpen] = useState<CalendarItem | null>(null);
   const edit = async (item: CalendarItem) => {
+    setOpen(null);
     try {
       setEditing(await eventToEdit(item.id));
     } catch (err) {
@@ -119,6 +146,7 @@ export function CalendarWidget({ className }: { className?: string }) {
   const toast = useToast();
   const remove = async (item: CalendarItem) => {
     const effect = item.recurring ? 'It repeats: all its repeats disappear' : 'It disappears';
+    setOpen(null);
     if (!(await askConfirm(`Delete “${item.title}”?\n\n${effect} from the company Google Calendar too.`))) return;
     try {
       await deleteEvent(item.id);
@@ -163,7 +191,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} day={day} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
+                        <Entry key={item.id} item={item} day={day} onOpen={setOpen} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
                       ))}
                     </ul>
                   ) : (
@@ -175,6 +203,7 @@ export function CalendarWidget({ className }: { className?: string }) {
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
           {adding && <AddEventDialog day={from} onClose={() => setAdding(false)} onAdded={reload} />}
+          {open && <EventDetails item={open} onClose={() => setOpen(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} />}
           {editing && <AddEventDialog day={from} edit={editing} onClose={() => setEditing(null)} onAdded={reload} />}
         </>
       )}
