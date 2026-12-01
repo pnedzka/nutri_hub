@@ -6,7 +6,7 @@ import { logError } from './monitoring.js';
 const FROM = () => process.env.MAIL_FROM?.trim() || 'Nutri APEX <no-reply@nutripartners.co>';
 const ACCENT = '#a50029';
 const COMPANY = 'Nutri Partners Sp. z o.o. · Prof. Ludwika Chmaja 6 str., 35-021 Rzeszów, Poland';
-const SIGNATURE = 'This message was sent automatically by Nutri APEX, the AI assistant of Nutri Partners, on behalf of the Nutri Partners apps. Please do not reply.';
+const SIGNATURE = 'This message was sent automatically by Nutri APEX, the AI assistant of Nutri Partners, on behalf of the Nutri Partners Intranet. Please do not reply.';
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -40,7 +40,7 @@ export function renderMail({ label, subject, paragraphs, details, button }: Noti
 <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f4f5" style="background-color:#f4f4f5;"><tr><td align="center" style="padding-top:32px;padding-bottom:32px;padding-left:16px;padding-right:16px;">
 <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:560px;background-color:#ffffff;border-top:4px solid ${ACCENT};">
 <tr><td style="padding-top:26px;padding-bottom:4px;padding-left:32px;padding-right:32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${ACCENT};">Nutri Partners · ${escape(label)}</td></tr>
-<tr><td style="padding-top:2px;padding-bottom:18px;padding-left:32px;padding-right:32px;font-family:Arial,Helvetica,sans-serif;font-size:22px;line-height:28px;font-weight:bold;color:#1a1a1a;">Nutri Partners apps</td></tr>
+<tr><td style="padding-top:2px;padding-bottom:18px;padding-left:32px;padding-right:32px;font-family:Arial,Helvetica,sans-serif;font-size:22px;line-height:28px;font-weight:bold;color:#1a1a1a;">Nutri Partners Intranet</td></tr>
 <tr><td style="padding-left:32px;padding-right:32px;">
 ${paragraphs.map((t) => p(escape(t))).join('\n')}
 </td></tr>

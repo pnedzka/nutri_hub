@@ -210,7 +210,7 @@ export async function asDataUrl(url: string): Promise<string | undefined> {
 }
 
 /** Shown when the PDF library cannot be loaded: usually a new version was deployed while the page was open. */
-export const STALE_PAGE = 'The hub was updated while this page was open. Refresh the page and try again.';
+export const STALE_PAGE = 'The Intranet was updated while this page was open. Refresh the page and try again.';
 
 /** Loads the PDF library; after a deployment the old page asks for files that no longer exist. */
 async function loadPdfMake() {

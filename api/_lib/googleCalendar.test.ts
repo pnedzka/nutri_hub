@@ -100,7 +100,7 @@ describe('Add event (30.11.2026)', () => {
     );
     expect(body).toEqual({
       summary: 'Board meeting',
-      description: 'Budget\n\nDodane w centrum aplikacji Nutri Partners przez Anna Kowalska: https://hub.example',
+      description: 'Budget\n\nDodane w Intranecie Nutri Partners przez Anna Kowalska: https://hub.example',
       start: { dateTime: '2026-12-01T08:30:00.000Z', timeZone: 'Europe/Warsaw' },
       end: { dateTime: '2026-12-01T10:00:00.000Z', timeZone: 'Europe/Warsaw' },
       extendedProperties: { private: { source: 'nutri-hub-event', createdBy: 'u1' } },

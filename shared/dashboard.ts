@@ -380,7 +380,9 @@ export function cleanEvent(input: unknown): CleanCalendarEvent {
 }
 
 /** "Dodane w centrum aplikacji Nutri Partners przez …" (googleCalendar.ts): the line the hub adds to the description. */
-export const HUB_FOOTER = 'Dodane w centrum aplikacji Nutri Partners przez ';
+export const HUB_FOOTER = 'Dodane w Intranecie Nutri Partners przez ';
+/** The line events added before the rename (1.12.2026) carry; still cut off in the Edit form. */
+const OLD_HUB_FOOTER = 'Dodane w centrum aplikacji Nutri Partners przez ';
 
 const WARSAW_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' });
 const WARSAW_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -408,12 +410,12 @@ export function readRecurrence(lines: string[] | undefined, allDay: boolean): { 
  * Google gives them). `repeatsOther`: it repeats in a way the form cannot show (made or changed in Google).
  */
 export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[] }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
-  const description = (event.description ?? '').split(`\n\n${HUB_FOOTER}`)[0];
+  const description = (event.description ?? '').split(`\n\n${HUB_FOOTER}`)[0].split(`\n\n${OLD_HUB_FOOTER}`)[0];
   const repeats = readRecurrence(event.recurrence, event.allDay);
   const base = {
     title: event.title,
     location: event.location ?? '',
-    description: description.startsWith(HUB_FOOTER) ? '' : description,
+    description: description.startsWith(HUB_FOOTER) || description.startsWith(OLD_HUB_FOOTER) ? '' : description,
     repeat: repeats?.repeat ?? 'none',
     repeatUntil: repeats?.repeatUntil ?? '',
     repeatsOther: repeats === null,

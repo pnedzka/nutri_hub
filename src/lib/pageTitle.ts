@@ -1,5 +1,5 @@
-// The browser tab says which page is open ("Leave – Nutri Partners"), not "Apps" everywhere, so several tabs, the
-// history and screen readers tell the pages apart. The first path segment decides; unknown paths keep "Apps".
+// The browser tab says which page is open ("Leave – Nutri Partners"), not "Intranet" everywhere, so several tabs, the
+// history and screen readers tell the pages apart. The first path segment decides; unknown paths keep "Intranet".
 
 const TITLES: Record<string, string> = {
   '': 'Home',
@@ -17,6 +17,6 @@ const TITLES: Record<string, string> = {
 };
 
 export function pageTitle(pathname: string): string {
-  const name = TITLES[pathname.split('/')[1] ?? ''] ?? 'Apps';
+  const name = TITLES[pathname.split('/')[1] ?? ''] ?? 'Intranet';
   return `${name} – Nutri Partners`;
 }

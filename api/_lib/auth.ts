@@ -45,7 +45,7 @@ export async function requireUser(request: Request): Promise<Profile> {
     throw new HttpError(
       503,
       problem === 'key'
-        ? 'Server configuration problem: the user database rejected the hub\'s key. Tell your administrator.'
+        ? 'Server configuration problem: the user database rejected the Intranet\'s key. Tell your administrator.'
         : 'The sign-in service is not responding. Try again in a moment.',
     );
   }

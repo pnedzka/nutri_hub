@@ -304,7 +304,7 @@ test.describe('documents', () => {
     // The old page asks for the PDF library under a file name the new deployment no longer has.
     await page.route(/pdfmake|vfs_fonts/, (route) => route.fulfill({ status: 404, body: 'Not found' }));
     await page.getByRole('button', { name: 'Download both PDFs' }).click();
-    await expect(page.getByText('The hub was updated while this page was open. Refresh the page and try again.')).toBeVisible();
+    await expect(page.getByText('The Intranet was updated while this page was open. Refresh the page and try again.')).toBeVisible();
   });
 });
 

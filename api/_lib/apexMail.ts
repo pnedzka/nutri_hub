@@ -31,7 +31,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
-const DEFAULT_FOOTER = 'Wiadomość wysłana automatycznie z centrum aplikacji Nutri Partners. Nie odpowiadaj na nią: wszystko załatwisz w aplikacji.';
+const DEFAULT_FOOTER = 'Wiadomość wysłana automatycznie z Intranetu Nutri Partners. Nie odpowiadaj na nią: wszystko załatwisz w aplikacji.';
 
 export function renderApexMail(m: ApexMail): { subject: string; html: string; text: string } {
   const subject = `Nutri APEX – ${m.module}: ${m.title}`;

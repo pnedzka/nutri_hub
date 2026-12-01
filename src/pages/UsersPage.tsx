@@ -228,8 +228,8 @@ export function UsersPage() {
         }
       >
         {isAdmin
-          ? 'Accounts of the Nutri Partners apps. Contact details, photo and apps are under Edit ("⋯"); everyone can also change their own details in My profile.'
-          : 'Accounts of the Nutri Partners apps. Contact details, photo and manager are under Edit ("⋯"); roles, apps and passwords are changed by administrators.'}
+          ? 'Accounts of the Nutri Partners Intranet and its apps. Contact details, photo and apps are under Edit ("⋯"); everyone can also change their own details in My profile.'
+          : 'Accounts of the Nutri Partners Intranet and its apps. Contact details, photo and manager are under Edit ("⋯"); roles, apps and passwords are changed by administrators.'}
       </PageHeader>
       <div className="grid grid-cols-1 gap-6 items-start">
         {canList && (

@@ -221,7 +221,7 @@ export function renderContractMail(contract: Contract, m: Message, name: string,
     `body{margin:0;padding:0;background:${C.bg};-webkit-text-size-adjust:100%;} table{border-collapse:collapse;} ` +
     '@media only screen and (max-width:520px){.apex-outer{padding:10px 0 !important;} .apex-head{padding:18px 16px !important;border-radius:0 !important;} ' +
     '.apex-card-td{padding:0 8px 10px !important;} .apex-card-in{padding:12px 12px !important;} .apex-foot{padding:6px 16px 0 !important;} }';
-  const foot = 'Wiadomość wysłana automatycznie z Generatora kontraktów w centrum aplikacji Nutri Partners. Nie odpowiadaj na nią: wszystko załatwisz w module.';
+  const foot = 'Wiadomość wysłana automatycznie z Generatora kontraktów w Intranecie Nutri Partners. Nie odpowiadaj na nią: wszystko załatwisz w module.';
   const html =
     `<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta name="x-apple-disable-message-reformatting"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">` +

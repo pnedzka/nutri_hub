@@ -6,7 +6,7 @@ const base = { email: 'anna@nutripartners.co', url: 'https://nutripartners.verce
 describe('accountMessage', () => {
   it('lists the granted apps in an invitation', () => {
     const { subject, text, html } = accountMessage({ ...base, kind: 'invite', apps: ['neutralizer', 'owner-lookup'], invitedBy: 'Paweł' });
-    expect(subject).toBe('Invitation to the Nutri Partners apps');
+    expect(subject).toBe('Invitation to the Nutri Partners Intranet');
     expect(text).toContain('Your apps: Document neutralizer, HubSpot owner lookup');
     expect(text).toContain('Invited by: Paweł');
     expect(html).toContain(base.url.replace(/&/g, '&amp;'));

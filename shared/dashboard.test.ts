@@ -239,6 +239,8 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
       title: 'Stand-up', allDay: false, date: '2026-12-01', endDate: '2026-12-01', startTime: '09:00', endTime: '09:15',
       location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false,
     });
+    // Events added after the rename to Intranet (1.12.2026) carry the new line; it is cut off too.
+    expect(eventForm({ ...timed, description: 'Daily\n\nDodane w Intranecie Nutri Partners przez A: https://hub.example' }).description).toBe('Daily');
     // Google gives times with an offset; summer time too.
     const summer = eventForm({ title: 'X', allDay: false, start: '2027-07-01T14:30:00+02:00', end: '2027-07-01T16:00:00+02:00', location: null, description: 'Dodane w centrum aplikacji Nutri Partners przez A: x' });
     expect([summer.startTime, summer.endTime, summer.description]).toEqual(['14:30', '16:00', '']);
