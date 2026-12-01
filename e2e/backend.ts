@@ -115,6 +115,8 @@ export interface Backend {
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
   sharedHistory: Record<string, unknown>[];
+  /** HubSpot owners of companies, by company name (lower case), as contracts_api.client_owner finds them. */
+  clientOwners: Map<string, { email: string; name: string }>;
   /** Signs in as this person (call before page.goto). */
   as(person: TestPerson): Promise<void>;
   /** Adds a contract as if another person had generated it. */
@@ -167,6 +169,12 @@ export async function startBackend(page: Page): Promise<Backend> {
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
+  const clientOwners: Backend['clientOwners'] = new Map();
+  // As the server (otherTradersClient): a sales contract for a company another person owns in HubSpot.
+  const otherOwner = (type: string, companyName: string, ownerEmail: string) => {
+    const found = clientOwners.get(companyName.trim().toLowerCase());
+    return type === 'S' && found && found.email !== ownerEmail.toLowerCase() ? found : null;
+  };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
@@ -311,6 +319,10 @@ export async function startBackend(page: Page): Promise<Backend> {
       switch (view) {
         case 'setup': return json(route, setup());
         case 'companies': return json(route, { companies: [] });
+        case 'clientOwner': {
+          const found = otherOwner(url.searchParams.get('type') ?? 'S', url.searchParams.get('name') ?? '', url.searchParams.get('owner') || me.email);
+          return json(route, { clientOwner: found ? { name: found.name, companyName: url.searchParams.get('name') } : null });
+        }
         case 'products': return json(route, { products: PRODUCTS.filter((p) => q && p.name.toLowerCase().includes(q)) });
         case 'cn': return json(route, { codes: q ? [{ kind: 'hs', code: '040410', label: 'Whey and modified whey' }] : [] });
         case 'drafts': return json(route, { drafts: [...drafts.values()].map((d) => ({ id: d.id, type: d.type, companyName: d.companyName, updatedAt: d.updatedAt })) });
@@ -371,12 +383,15 @@ export async function startBackend(page: Page): Promise<Backend> {
       // The server validates the contract again: the same function, the same date.
       const { contract: input, problems } = cleanContract(body.contract);
       if (problems.length) return json(route, { error: problems[0].message, problems }, 400);
+      const other = otherOwner(input.type, input.party.companyName, input.ownerEmail || me.email);
+      if (other && !input.clientOwnerReason) return json(route, { error: `${input.party.companyName} is a client of ${other.name} in HubSpot. Write why you are making this contract.` }, 409);
+      const clientOwner = other ? { ...other, companyId: 1, companyName: input.party.companyName, reason: input.clientOwnerReason ?? '' } : null;
       const id = `${seq++}-${input.type}-TT-2026`;
       const amount = contractTotal(input.products);
       const c = sampleContract({
         id, type: input.type, currency: input.currency, companyName: input.party.companyName, amountNet: amount, amountEur: amount,
         boardRequired: amount > BOARD_THRESHOLD_EUR, factoring: input.payment.factoring, submissionDate: input.submissionDate,
-        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents },
+        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents, ...(clientOwner ? { clientOwner } : {}) },
         ...(input.ownerEmail ? { ownerEmail: input.ownerEmail, ownerName: [TRADER, ADMINISTRATION].find((p) => p.email === input.ownerEmail)?.name ?? input.ownerEmail } : {}),
         createdByEmail: me.email,
       });
@@ -467,6 +482,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       backend.people = list;
     },
     contracts,
+    clientOwners,
     packingLists,
     drafts,
     posts,
