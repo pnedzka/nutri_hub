@@ -13,6 +13,7 @@ const EMPTY: Record<ListScope, string> = {
   mine: 'You have no contracts yet. Generate the first one with “New contract”.',
   todo: 'Nothing is waiting for you.',
   all: 'No contracts yet.',
+  shipping: 'No accepted sales contracts to ship.',
 };
 
 /** Saved drafts (My contracts): not numbered and not sent yet. */

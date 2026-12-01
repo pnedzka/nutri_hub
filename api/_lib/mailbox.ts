@@ -363,7 +363,7 @@ async function connectWith(
   let workflowId = state.workflowId;
   try {
     const credential = await n8n<{ id: string; name: string }>('POST', '/credentials', {
-      name: `${mailbox} (centrum)`,
+      name: `${mailbox} (Intranet)`,
       type: 'imap',
       data: { user: mailbox, password, host, port, secure, allowUnauthorizedCerts: false },
     });

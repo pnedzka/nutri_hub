@@ -212,8 +212,8 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       position: [-320, 0],
       parameters: {
         content:
-          `## ${input.mailbox} -> raw.emails\nZałożony automatycznie przez centrum aplikacji (My profile), gdy pracownik podłączył skrzynkę. ` +
-          'Nie edytuj ręcznie: odłączenie w centrum usuwa ten workflow i dane logowania. Maile nie są oznaczane jako przeczytane. ' +
+          `## ${input.mailbox} -> raw.emails\nZałożony automatycznie przez Intranet (My profile), gdy pracownik podłączył skrzynkę. ` +
+          'Nie edytuj ręcznie: odłączenie w Intranecie usuwa ten workflow i dane logowania. Maile nie są oznaczane jako przeczytane. ' +
           'Spam: w bazie filtr regułą przepuszcza do AI tylko maile wyglądające na zapytania lub oferty.',
         width: 260,
         height: 220,

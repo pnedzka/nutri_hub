@@ -1,19 +1,25 @@
 import { useState, type FormEvent } from 'react';
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus, Save } from 'lucide-react';
 import { EVENT_LIMITS, REPEATS, type NewCalendarEvent, type Repeat } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { useToast } from '../../lib/toast';
-import { addEvent } from './calendarApi';
+import { addEvent, updateEvent, type EventToEdit } from './calendarApi';
 import { PlaceInput } from './PlaceInput';
 
-/** "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). */
-export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose: () => void; onAdded: () => void }) {
+/**
+ * "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). With `edit`, "Edit
+ * event" changes one added in the hub (the whole series of a repeating one).
+ */
+export function AddEventDialog({ day, edit, onClose, onAdded }: { day: string; edit?: EventToEdit; onClose: () => void; onAdded: () => void }) {
   const toast = useToast();
-  const [form, setForm] = useState<Required<NewCalendarEvent>>({
-    title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '', repeat: 'none', repeatUntil: '',
+  const [form, setForm] = useState<Required<NewCalendarEvent>>(() => {
+    if (!edit) return { title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '', repeat: 'none', repeatUntil: '' };
+    const values: Required<NewCalendarEvent> & { repeatsOther?: boolean } = { ...edit.form };
+    delete values.repeatsOther;
+    return values;
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,8 +34,13 @@ export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose
       const body: NewCalendarEvent = form.allDay
         ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil }
         : form;
-      await addEvent(body);
-      toast.success('Event added', 'It is in the company Google Calendar.');
+      if (edit) {
+        await updateEvent(edit.id, body);
+        toast.success('Event saved', 'The company Google Calendar has the changes.');
+      } else {
+        await addEvent(body);
+        toast.success('Event added', 'It is in the company Google Calendar.');
+      }
       onAdded();
       onClose();
     } catch (err) {
@@ -41,13 +52,13 @@ export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose
 
   return (
     <Dialog
-      title="Add an event to the company calendar"
+      title={edit ? 'Edit the event' : 'Add an event to the company calendar'}
       onClose={() => !saving && onClose()}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button type="submit" form="add-event" isLoading={saving}>
-            <CalendarPlus size={16} /> Add event
+            {edit ? <><Save size={16} /> Save changes</> : <><CalendarPlus size={16} /> Add event</>}
           </Button>
         </>
       }
@@ -81,7 +92,11 @@ export function AddEventDialog({ day, onClose, onAdded }: { day: string; onClose
         {form.repeat !== 'none' && form.endDate !== form.date && <p className="text-xs text-amber-700">A repeating event has to start and end on the same day.</p>}
         <PlaceInput id="event-location" label="Place (optional)" maxLength={EVENT_LIMITS.location} value={form.location} onChange={(value) => set('location', value)} />
         <Textarea id="event-description" label="Description (optional)" rows={3} maxLength={EVENT_LIMITS.description} value={form.description} onChange={(e) => set('description', e.target.value)} />
-        <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the hub, and everyone who has the company Google Calendar sees it there.</p>
+        {edit && form.repeat !== 'none' && <p className="text-xs text-gray-500">The changes apply to every repeat of this event.</p>}
+        {edit?.form.repeatsOther && (
+          <p className="text-xs text-amber-700">This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.</p>
+        )}
+        <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the Intranet, and everyone who has the company Google Calendar sees it there.</p>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </form>
     </Dialog>

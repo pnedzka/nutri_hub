@@ -1,15 +1,14 @@
+import { useState } from 'react';
+import { ChevronDown, Search } from 'lucide-react';
 import { APP_IDS, APP_NAMES, type AppId } from '../../shared/access.ts';
+import { GROUPS, PARENT, SUB, TEMPLATES, applyTemplate, matchesSearch, matchingTemplate, moduleSummary } from '../../shared/accessGroups.ts';
 import { APPS, available } from '../apps';
+import { Input } from './Input';
 
 // The checkboxes of the apps a person may use: in the form for a new account (User management → Add user) and on
-// the account's Edit page. Apps come first, each with the description of its tile; the permissions that are not
-// apps follow. The own permissions of the contract generator and of Leave sit under the module and need it.
-
-/** Permissions of an app, shown indented under it; unticking the app unticks them. */
-const SUB: Partial<Record<AppId, AppId[]>> = { leave: ['leave-admin'], contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others'], complaints: ['complaints-admin'] };
-const PARENT: Partial<Record<AppId, AppId>> = Object.fromEntries(
-  Object.entries(SUB).flatMap(([parent, subs]) => (subs ?? []).map((sub) => [sub, parent])),
-);
+// the account's Edit page. Groups (shared/accessGroups.ts): separate apps, hub modules and permissions. A module with
+// its own roles (Contracts, Complaints, Leave) is a block that folds; folded, it says which roles the person has.
+// Templates by department tick a typical set in one click; a search narrows the list.
 
 const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   ...Object.fromEntries(APPS.map((a) => [a.id, a.description])),
@@ -18,14 +17,12 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-admin': 'Accepts contracts after entering the order in enova; sees all contracts.',
   'contracts-sign': 'Signs contracts; board members sign those above 100 000 EUR.',
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
+  'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Contract signing.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
   'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
 };
-
-/** Not apps: what a person may do in the hub. */
-const PERMISSIONS: AppId[] = ['create-users', 'edit-users', 'calendar-events'];
 
 function Row({ id, checked, disabled, onToggle, nested }: { id: AppId; checked: boolean; disabled: boolean; onToggle: (on: boolean) => void; nested?: boolean }) {
   return (
@@ -36,7 +33,7 @@ function Row({ id, checked, disabled, onToggle, nested }: { id: AppId; checked: 
     >
       <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={checked} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
       <span className="min-w-0">
-        <span className={`block text-sm font-medium ${disabled && !checked ? 'text-gray-400' : 'text-gray-900'}`}>{APP_NAMES[id]}</span>
+        <span className={`block text-sm font-medium ${disabled && !checked ? 'text-gray-500' : 'text-gray-900'}`}>{APP_NAMES[id]}</span>
         {DESCRIPTIONS[id] && <span className="block text-xs text-gray-500">{DESCRIPTIONS[id]}</span>}
       </span>
     </label>
@@ -60,10 +57,15 @@ export function AppPicker({
   disabled?: boolean;
   options?: readonly AppId[];
 }) {
+  const [query, setQuery] = useState('');
+  // Modules folded by hand; unfolded at first when the person has the module, so its roles are in sight.
+  const [folded, setFolded] = useState<Partial<Record<AppId, boolean>>>({});
   if (admin) {
     return <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600">Administrators can use every app and manage users.</p>;
   }
   const shown = options.filter((id) => available(id));
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (id: AppId) => matchesSearch(id, words, DESCRIPTIONS[id]);
   const toggle = (id: AppId, on: boolean) => {
     const off = new Set(on ? [] : [id, ...(SUB[id] ?? [])]);
     onChange(APP_IDS.filter((a) => (a === id ? on : value.includes(a) && !off.has(a))));
@@ -77,36 +79,90 @@ export function AppPicker({
       </li>
     );
   };
-  const apps = shown.filter((id) => !PARENT[id] && !PERMISSIONS.includes(id));
-  const permissions = shown.filter((id) => PERMISSIONS.includes(id));
+  const entry = (id: AppId) => {
+    const subs = (SUB[id] ?? []).filter((sub) => shown.includes(sub));
+    const visibleSubs = words.length ? subs.filter(hit) : subs;
+    if (words.length && !hit(id) && visibleSubs.length === 0) return [];
+    if (subs.length === 0) return [row(id)];
+    const isFolded = words.length ? false : (folded[id] ?? !value.includes(id));
+    return [
+      <li key={id}>
+        <div className="flex items-stretch">
+          <div className="min-w-0 flex-1">
+            <Row id={id} checked={value.includes(id)} disabled={Boolean(disabled)} onToggle={(on) => toggle(id, on)} />
+          </div>
+          <button
+            type="button"
+            className="flex shrink-0 items-center gap-1 px-4 text-xs font-medium text-gray-600 hover:bg-gray-50"
+            aria-expanded={!isFolded}
+            aria-label={`${isFolded ? 'Show' : 'Hide'} the roles in ${APP_NAMES[id]}`}
+            onClick={() => setFolded({ ...folded, [id]: !isFolded })}
+          >
+            <span className="hidden sm:inline">{moduleSummary(id, value.filter((a) => a === id || subs.includes(a)))}</span>
+            <ChevronDown size={16} className={`transition-transform ${isFolded ? '' : 'rotate-180'}`} />
+          </button>
+        </div>
+      </li>,
+      ...(isFolded ? [] : visibleSubs.map((sub) => row(sub, true))),
+    ];
+  };
   const chosen = shown.filter((id) => value.includes(id)).length;
-  const group = (title: string, ids: AppId[]) =>
-    ids.length > 0 && (
-      <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</p>
-        <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
-          {ids.flatMap((id) => [row(id), ...(SUB[id] ?? []).filter((sub) => shown.includes(sub)).map((sub) => row(sub, true))])}
-        </ul>
-      </div>
-    );
+  const current = matchingTemplate(value, shown);
+  const groups = GROUPS.map((g) => ({ title: g.title, items: g.ids.filter((id) => shown.includes(id)).flatMap(entry) })).filter((g) => g.items.length > 0);
   return (
     <fieldset className="space-y-5" disabled={disabled}>
       <legend className="sr-only">Apps and permissions</legend>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-        <span>
-          {chosen} of {shown.length} selected
-        </span>
-        <span className="flex gap-3">
+      <div className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Start from a template</p>
+        <div className="flex flex-wrap gap-2">
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              title={t.description}
+              aria-pressed={current?.id === t.id}
+              onClick={() => onChange(applyTemplate(t, value, shown))}
+              className={`min-h-11 sm:min-h-9 rounded-full border px-3 text-sm font-medium ${
+                current?.id === t.id ? 'border-[#CC1F1F] bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">A template replaces the ticks below; you can change them afterwards.</p>
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sm:w-72">
+          <Input
+            id="apps-search"
+            type="search"
+            placeholder="Search apps and permissions…"
+            aria-label="Search apps and permissions"
+            leftIcon={<Search size={16} />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+          <span>
+            {chosen} of {shown.length} selected
+          </span>
           <button type="button" className="font-medium text-[#CC1F1F] hover:underline" onClick={() => onChange(APP_IDS.filter((id) => shown.includes(id) || value.includes(id)))}>
             Select all
           </button>
           <button type="button" className="font-medium text-gray-600 hover:underline" onClick={() => onChange(value.filter((id) => !shown.includes(id)))}>
             Clear
           </button>
-        </span>
+        </div>
       </div>
-      {group('Apps', apps)}
-      {group('Permissions', permissions)}
+      {groups.length === 0 && <p className="text-sm text-gray-500">Nothing matches “{query.trim()}”.</p>}
+      {groups.map((g) => (
+        <div key={g.title}>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">{g.title}</p>
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">{g.items}</ul>
+        </div>
+      ))}
     </fieldset>
   );
 }

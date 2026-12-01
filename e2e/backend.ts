@@ -12,8 +12,10 @@ import {
   type ProductOption,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { addsCalendarEvents, cleanEvent, dayOf, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import type { AppId } from '../shared/access.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -38,6 +40,8 @@ export const ADMINISTRATION: TestPerson = {
   apps: ['contracts', 'contracts-admin'],
   isContractAdmin: true,
 };
+/** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
+export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
 
 /** Administration who creates contracts for traders but does not accept them (Klaudia, contracts-for-others). */
@@ -100,6 +104,8 @@ export interface Backend {
   /** Everyone in Team; a test may change it before opening the page. */
   people: TeamMember[];
   contracts: Map<string, Contract>;
+  /** Packing lists of sales contracts (Contracts → a contract → Shipments). */
+  packingLists: PackingList[];
   drafts: Map<string, Draft>;
   /** Every POST body the app sent to the contracts API, in order. */
   posts: Record<string, unknown>[];
@@ -151,6 +157,8 @@ const NEXT_STATUS: Record<string, (c: Contract) => Contract['status']> = {
 };
 
 export async function startBackend(page: Page): Promise<Backend> {
+  // The apps of each account in User management, as the test people have them; saving the apps changes them.
+  const accountApps = new Map<string, AppId[]>([TRADER, ADMINISTRATION, LOGISTICS, SIGNER, ASSISTANT, TRADER_TWO, NEWCOMER].map((p) => [p.email, [...p.apps] as AppId[]]));
   let me: TestPerson = TRADER;
   const contracts = new Map<string, Contract>();
   const drafts = new Map<string, Draft>();
@@ -161,6 +169,10 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const saved = new Map<string, ReturnType<typeof cleanEvent>>();
+  const packingLists: PackingList[] = [];
+  // As the server: contracts-sign or a board administrator signs packing lists.
+  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -170,7 +182,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: viewer(),
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing') },
   } as ContractSetup);
 
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
@@ -197,6 +209,27 @@ export async function startBackend(page: Page): Promise<Backend> {
     const url = new URL(request.url());
     if (url.searchParams.get('resource') === 'dashboard') {
       // Add event / delete an event added here (calendar widget), as the server: only with "Add calendar events".
+      const editor = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
+      // Edit event: the form of an event added here, and saving it (the server replaces the event in Google).
+      const wanted = url.searchParams.get('event');
+      if (request.method() === 'GET' && wanted) {
+        const form = saved.get(wanted);
+        if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
+        return json(route, { id: wanted, form: eventForm(form) });
+      }
+      if (request.method() === 'PATCH') {
+        const body = request.postDataJSON() as { id: string };
+        const index = added.findIndex((e) => e.id === body.id);
+        if (!editor || index < 0) return json(route, { error: 'Only events added here can be changed here.' }, 404);
+        try {
+          const e = cleanEvent(body);
+          saved.set(body.id, e);
+          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          return json(route, { event: added[index] });
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
+      }
       if (request.method() === 'POST' || request.method() === 'DELETE') {
         if (!addsCalendarEvents({ role: me.role, apps: me.apps, department: null })) return json(route, { error: 'You are not allowed to add events to the company calendar.' }, 403);
         if (request.method() === 'DELETE') {
@@ -208,6 +241,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           const e = cleanEvent(request.postDataJSON());
           const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
+          saved.set(item.id, e);
           return json(route, { event: item }, 201);
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);
@@ -232,7 +266,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         const admins = [BOARD, PARTNER].map((p) => p.email);
         return json(route, {
           users: backend.people.map((p) => ({
-            id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: [], created_at: now(),
+            id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
             documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId,
           })),
         });
@@ -241,6 +275,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       accountChanges.push({ url: url.pathname, body });
       const person = backend.people.find((p) => p.id === body.id);
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
+      if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
@@ -301,7 +336,25 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
           return c ? json(route, { contract: archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
-        case 'list': return json(route, { items: [...contracts.values()], total: contracts.size });
+        case 'packingLists': {
+          const c = contracts.get(url.searchParams.get('id') ?? '');
+          if (!c) return json(route, { error: 'No such contract.' }, 404);
+          const lists = packingLists.filter((l) => l.contractId === c.id);
+          return json(route, {
+            lists,
+            canCreate: canCreatePacking(c, packingViewer()),
+            can: Object.fromEntries(lists.map((l) => [l.id, packingActions(l, c, packingViewer())])),
+            defaults: {},
+            signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
+          });
+        }
+        case 'list': {
+          if (url.searchParams.get('scope') === 'shipping') {
+            const items = [...contracts.values()].filter((c) => c.type === 'S' && SHIPPING_STATUSES.includes(c.status));
+            return json(route, { items, total: items.length });
+          }
+          return json(route, { items: [...contracts.values()], total: contracts.size });
+        }
         case 'one': {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
@@ -344,6 +397,45 @@ export async function startBackend(page: Page): Promise<Backend> {
       return json(route, { ok: true });
     }
 
+    if (action.startsWith('pl')) {
+      // Packing lists, checked with the same rules as the server (shared/packingList.ts).
+      const pv = packingViewer();
+      if (action === 'plSave') {
+        const c = contracts.get(String(body.contractId));
+        if (!c) return json(route, { error: 'No such contract.' }, 404);
+        const current = packingLists.find((l) => l.id === body.id);
+        if (current ? !packingActions(current, c, pv).includes('edit') : !canCreatePacking(c, pv)) return json(route, { error: 'You cannot prepare packing lists for this contract now.' }, 403);
+        const { packingList, problems } = cleanPackingList(body.packingList, c, packingLists.filter((l) => l.contractId === c.id && l.id !== body.id));
+        if (blocksSaving(problems).length) return json(route, { error: blocksSaving(problems)[0].message }, 400);
+        if (current) {
+          Object.assign(current, { data: packingList, status: 'draft', version: current.version + 1, signedBy: null, updatedAt: now() });
+          c.events = [...(c.events ?? []), event(c, 'pl_updated', current.id)];
+          return json(route, { packingList: current });
+        }
+        const n = packingLists.filter((l) => l.contractId === c.id).length + 1;
+        const pl: PackingList = {
+          id: `PL-${c.id}-${n}`, contractId: c.id, status: 'draft', data: packingList, version: 1, preparedBy: { email: me.email, name: me.name, at: now() },
+          signedBy: null, returnComment: null, createdAt: now(), updatedAt: now(),
+        };
+        packingLists.push(pl);
+        c.events = [...(c.events ?? []), event(c, 'pl_created', pl.id)];
+        return json(route, { packingList: pl });
+      }
+      const pl = packingLists.find((l) => l.id === body.id);
+      const c = pl && contracts.get(pl.contractId);
+      if (!pl || !c) return json(route, { error: 'This packing list does not exist.' }, 404);
+      const step = ({ plSubmit: 'submit', plSign: 'sign', plReturn: 'return', plCancel: 'cancel' } as const)[action as 'plSubmit' | 'plSign' | 'plReturn' | 'plCancel'] as 'submit' | 'sign' | 'return' | 'cancel' | undefined;
+      if (!step || !packingActions(pl, c, pv).includes(step)) return json(route, { error: 'You cannot take this step on this packing list now.' }, 403);
+      if ((step === 'submit' || step === 'sign') && cleanPackingList(pl.data, c, packingLists.filter((l) => l.contractId === c.id && l.id !== pl.id)).problems.length) {
+        return json(route, { error: 'Complete the packing list first.' }, 400);
+      }
+      pl.status = step === 'submit' ? 'signature' : step === 'sign' ? 'issued' : step === 'return' ? 'draft' : 'cancelled';
+      if (step === 'sign') pl.signedBy = { email: me.email, name: me.name, title: 'Sales Director', at: now() };
+      pl.returnComment = step === 'return' ? String(body.comment ?? '') : step === 'submit' ? null : pl.returnComment;
+      c.events = [...(c.events ?? []), event(c, `pl_${step}`, pl.id)];
+      return json(route, { packingList: pl });
+    }
+
     const c = contracts.get(String(body.id));
     if (!c) return json(route, { error: 'No such contract.' }, 404);
     if (!allowedActions(c, viewer()).includes(action as never)) return json(route, { error: 'You cannot take this step on this contract now.' }, 403);
@@ -375,6 +467,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       backend.people = list;
     },
     contracts,
+    packingLists,
     drafts,
     posts,
     accountChanges,

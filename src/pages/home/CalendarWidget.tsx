@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Repeat, Trash2 } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { CALENDAR_DAYS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
-import { deleteEvent } from './calendarApi';
+import { deleteEvent, eventToEdit, type EventToEdit } from './calendarApi';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
 
@@ -58,11 +58,11 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
-function Entry({ item, day, onDelete }: { item: CalendarItem; day: string; onDelete: (item: CalendarItem) => void }) {
+function Entry({ item, day, onDelete, onEdit }: { item: CalendarItem; day: string; onDelete: (item: CalendarItem) => void; onEdit: (item: CalendarItem) => void }) {
   return (
     <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]}`} data-kind={item.kind}>
       {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
-      <p className={`font-medium break-words ${item.canDelete ? 'pr-8' : ''}`}>
+      <p className={`font-medium break-words ${item.canDelete ? 'pr-16 sm:pr-14' : ''}`}>
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
       </p>
@@ -80,14 +80,14 @@ function Entry({ item, day, onDelete }: { item: CalendarItem; day: string; onDel
         </a>
       )}
       {item.canDelete && (
-        <button
-          type="button"
-          onClick={() => onDelete(item)}
-          aria-label={`Delete ${item.title}`}
-          className="absolute right-0.5 top-0.5 inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
-        >
-          <Trash2 size={14} />
-        </button>
+        <div className="absolute right-0.5 top-0.5 flex">
+          <button type="button" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`} className="inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]">
+            <Pencil size={14} />
+          </button>
+          <button type="button" onClick={() => onDelete(item)} aria-label={`Delete ${item.title}`} className="inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]">
+            <Trash2 size={14} />
+          </button>
+        </div>
       )}
     </li>
   );
@@ -108,6 +108,14 @@ export function CalendarWidget({ className }: { className?: string }) {
   const [from, setFrom] = useState(today);
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<EventToEdit | null>(null);
+  const edit = async (item: CalendarItem) => {
+    try {
+      setEditing(await eventToEdit(item.id));
+    } catch (err) {
+      toast.error('Could not open the event', (err as Error).message);
+    }
+  };
   const toast = useToast();
   const remove = async (item: CalendarItem) => {
     const effect = item.recurring ? 'It repeats: all its repeats disappear' : 'It disappears';
@@ -155,7 +163,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} day={day} onDelete={(i) => void remove(i)} />
+                        <Entry key={item.id} item={item} day={day} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
                       ))}
                     </ul>
                   ) : (
@@ -167,6 +175,7 @@ export function CalendarWidget({ className }: { className?: string }) {
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
           {adding && <AddEventDialog day={from} onClose={() => setAdding(false)} onAdded={reload} />}
+          {editing && <AddEventDialog day={from} edit={editing} onClose={() => setEditing(null)} onAdded={reload} />}
         </>
       )}
     </Widget>

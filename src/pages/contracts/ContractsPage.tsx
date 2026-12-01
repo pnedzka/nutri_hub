@@ -10,6 +10,7 @@ import { ContractDetail } from './ContractDetail';
 import { ContractForm } from './ContractForm';
 import { ContractList } from './ContractList';
 import { ContractSettings } from './ContractSettings';
+import { PackingListPage } from './PackingLists';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorNote } from '../../components/States';
@@ -33,12 +34,14 @@ export function ContractsPage() {
 
   const reviewer = Boolean(setup && (setup.me.isContractAdmin || setup.me.canSign));
   const trader = Boolean(setup && setup.owners.length > 0);
+  const packing = Boolean(setup?.me.preparesPacking);
   // People who accept or sign contracts start on what waits for them (S10 of the UI audit, 26.11.2026); their own
   // contracts are one tab further. Everyone else starts on their own contracts.
   const tabs = [
     ...(reviewer ? [{ to: '/contracts', label: 'To do' }] : []),
     { to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' },
     ...(reviewer ? [{ to: '/contracts/all', label: 'All contracts' }] : []),
+    ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
     { to: '/contracts/archive', label: 'Archive (intranet)' },
     ...(reviewer ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
@@ -65,11 +68,13 @@ export function ContractsPage() {
             <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
             {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
             {reviewer && <Route path="all" element={<ContractList scope="all" />} />}
+            {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
             {reviewer && <Route path="settings" element={<ContractSettings />} />}
             <Route path="archive" element={<ArchiveList />} />
             <Route path="archive/:id" element={<ArchiveDetail />} />
             <Route path="new" element={<ContractForm key={location.search} />} />
             <Route path=":id/edit" element={<ContractForm />} />
+            <Route path=":id/packing-lists/:plId" element={<PackingListPage key={location.pathname} />} />
             <Route path=":id" element={<ContractDetail />} />
           </Routes>
         </SetupContext.Provider>

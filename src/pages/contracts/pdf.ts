@@ -22,6 +22,8 @@ export const NUTRI_PARTNERS = {
   city: 'Rzeszów',
   country: 'Poland',
   vatId: 'PL8133925741',
+  /** EORI of Nutri Partners (Paweł, 30.11.2026), on the packing list. */
+  eori: 'PL8133925741000000',
   email: 'office@nutripartners.co, logistics@nutripartners.co',
   phone: '+48 668 211 231',
 };
@@ -191,7 +193,7 @@ export function contractDocument(contract: Contract, images: { logo?: string; si
   };
 }
 
-async function asDataUrl(url: string): Promise<string | undefined> {
+export async function asDataUrl(url: string): Promise<string | undefined> {
   try {
     const res = await fetch(url);
     if (!res.ok) return undefined;
@@ -207,11 +209,22 @@ async function asDataUrl(url: string): Promise<string | undefined> {
   }
 }
 
-/** Builds the contract PDF (named "<number>.pdf" when saved). */
-export async function contractPdfBlob(contract: Contract, signatureUrl: string | null): Promise<Blob> {
-  const [pdfModule, vfsModule, logo, signature] = await Promise.all([
-    import('pdfmake/build/pdfmake'),
-    import('pdfmake/build/vfs_fonts'),
+/** Shown when the PDF library cannot be loaded: usually a new version was deployed while the page was open. */
+export const STALE_PAGE = 'The Intranet was updated while this page was open. Refresh the page and try again.';
+
+/** Loads the PDF library; after a deployment the old page asks for files that no longer exist. */
+async function loadPdfMake() {
+  try {
+    return await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]);
+  } catch {
+    throw new Error(STALE_PAGE);
+  }
+}
+
+/** A PDF from a document definition built with the logo and (when there is one) the signature as data: URLs. */
+export async function buildPdf(signatureUrl: string | null, make: (images: { logo?: string; signature?: string }) => TDocumentDefinitions): Promise<Blob> {
+  const [[pdfModule, vfsModule], logo, signature] = await Promise.all([
+    loadPdfMake(),
     asDataUrl('/logo.png'),
     signatureUrl ? asDataUrl(signatureUrl) : Promise.resolve(undefined),
   ]);
@@ -219,7 +232,12 @@ export async function contractPdfBlob(contract: Contract, signatureUrl: string |
   const pdfMake = ((pdfModule as { default?: unknown }).default ?? pdfModule) as typeof import('pdfmake');
   const vfs = ((vfsModule as { default?: unknown }).default ?? vfsModule) as Parameters<typeof pdfMake.addVirtualFileSystem>[0];
   pdfMake.addVirtualFileSystem(vfs);
-  return pdfMake.createPdf(contractDocument(contract, { logo, signature })).getBlob();
+  return pdfMake.createPdf(make({ logo, signature })).getBlob();
+}
+
+/** Builds the contract PDF (named "<number>.pdf" when saved). */
+export async function contractPdfBlob(contract: Contract, signatureUrl: string | null): Promise<Blob> {
+  return buildPdf(signatureUrl, (images) => contractDocument(contract, images));
 }
 
 /** Builds the PDF and saves it as "<number>.pdf". */
@@ -227,10 +245,13 @@ export async function downloadContractPdf(contract: Contract, signatureUrl: stri
   saveBlob(await contractPdfBlob(contract, signatureUrl), `${contract.id}.pdf`);
 }
 
+/** Shown when a file link no longer works (links last 2 hours). */
+export const EXPIRED_LINK = 'The download link has expired. Refresh the page and try again.';
+
 /** A file from a signed link (the terms, the client's scan). */
 export async function fetchFile(url: string): Promise<Blob> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error('The file could not be downloaded. Try again.');
+  if (!res.ok) throw new Error(EXPIRED_LINK);
   return res.blob();
 }
 

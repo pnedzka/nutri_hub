@@ -16,6 +16,7 @@ export const APP_IDS = [
   'contracts-admin',
   'contracts-sign',
   'contracts-for-others',
+  'contracts-packing',
   'complaints',
   'complaints-admin',
   'intranet',
@@ -37,9 +38,10 @@ export const APP_NAMES: Record<AppId, string> = {
   'contracts-admin': 'Contract administration (accepts contracts)',
   'contracts-sign': 'Contract signing',
   'contracts-for-others': 'Create contracts for other traders',
+  'contracts-packing': 'Prepare packing lists',
   complaints: 'Complaints',
   'complaints-admin': 'Complaint administration',
-  intranet: 'Intranet',
+  intranet: 'Old intranet',
   'create-users': 'Create user accounts',
   'edit-users': 'Edit user profiles',
   'calendar-events': 'Add calendar events',
@@ -54,7 +56,7 @@ export const APP_NAMES: Record<AppId, string> = {
  * 25.11.2026), their administration too (Jadwiga Woźny). "Add calendar events" (decision of 30.11.2026) is ticked
  * for Board and Administration, by hand or by the migration that gave it to them.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'complaints', 'complaints-admin', 'calendar-events'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';

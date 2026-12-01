@@ -14,7 +14,7 @@
 // no notes.
 
 import { createSign } from 'node:crypto';
-import type { CleanCalendarEvent } from '../../shared/dashboard.js';
+import { HUB_FOOTER, type CleanCalendarEvent } from '../../shared/dashboard.js';
 import { parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { logError } from './monitoring.js';
 
@@ -76,7 +76,7 @@ export function toEvent(leave: CalendarLeave, hubUrl: string) {
   return {
     id: eventId(leave.id),
     summary: eventTitle(leave),
-    description: `Z centrum aplikacji Nutri Partners (Leave). Zmiany tylko w centrum: ${hubUrl}/leave`,
+    description: `Z Intranetu Nutri Partners (Leave). Zmiany tylko w Intranecie: ${hubUrl}/leave`,
     start: { date: leave.start },
     end: { date: toIso(after) },
     transparency: 'transparent',
@@ -150,6 +150,7 @@ interface GoogleEvent {
   recurrence?: string[];
   status?: string;
   summary?: string;
+  description?: string;
   location?: string;
   visibility?: string;
   start?: { date?: string; dateTime?: string };
@@ -201,7 +202,7 @@ export async function listEvents(timeMin: string, timeMax: string): Promise<Cale
 
 /** The event body of "Add event": who added it is in the description and in a private property. */
 export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string) {
-  const footer = `Dodane w centrum aplikacji Nutri Partners przez ${author.name}: ${hubUrl}`;
+  const footer = `${HUB_FOOTER}${author.name}: ${hubUrl}`;
   return {
     summary: event.title,
     ...(event.location ? { location: event.location } : {}),
@@ -229,22 +230,70 @@ export async function createEvent(event: CleanCalendarEvent, author: { id: strin
   return toRow((await response.json()) as GoogleEvent);
 }
 
-/**
- * Who added an event in the hub, or null (made in Google, or not found), and the event to delete: for an occurrence
- * of a repeating event, its whole series.
- */
-export async function hubEventAuthor(id: string): Promise<{ author: string; target: string } | null> {
-  const config = calendarConfig();
-  if (!config) return null;
-  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(id)}?fields=status,recurringEventId,extendedProperties`, {
+/** An event added in the hub, as "Edit event" needs it (the whole series for a repeating one). */
+export interface HubEvent {
+  author: string;
+  /** The event to change or delete: for an occurrence of a repeating event, its series. */
+  target: string;
+  title: string;
+  allDay: boolean;
+  start: string;
+  end: string;
+  location: string | null;
+  description: string | null;
+  recurrence?: string[];
+}
+
+async function getEvent(config: Config, id: string): Promise<GoogleEvent | null> {
+  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(id)}`, {
     headers: { authorization: `Bearer ${await accessToken(config)}` },
   });
   if (response.status === 404 || response.status === 410) return null;
   if (!response.ok) throw new Error(`Google Calendar get: HTTP ${response.status}`);
-  const event = (await response.json()) as GoogleEvent;
-  const own = event.extendedProperties?.private;
-  if (event.status === 'cancelled' || own?.source !== HUB_EVENT || !own.createdBy) return null;
-  return { author: own.createdBy, target: event.recurringEventId || id };
+  return (await response.json()) as GoogleEvent;
+}
+
+/** An event added in the hub, or null (made in Google, cancelled or not found). */
+export async function hubEvent(id: string): Promise<HubEvent | null> {
+  const config = calendarConfig();
+  if (!config) return null;
+  const found = await getEvent(config, id);
+  const own = found?.extendedProperties?.private;
+  if (!found || found.status === 'cancelled' || own?.source !== HUB_EVENT || !own.createdBy) return null;
+  const target = found.recurringEventId || id;
+  const series = target === id ? found : await getEvent(config, target);
+  if (!series?.start || !series.end) return null;
+  const allDay = Boolean(series.start.date);
+  return {
+    author: own.createdBy,
+    target,
+    title: series.summary?.trim() ?? '',
+    allDay,
+    start: allDay ? series.start.date! : series.start.dateTime!,
+    end: allDay ? series.end.date! : series.end.dateTime!,
+    location: series.location?.trim() || null,
+    description: series.description ?? null,
+    ...(series.recurrence?.length ? { recurrence: series.recurrence } : {}),
+  };
+}
+
+/** Who added an event in the hub and the event to delete (its series), or null. */
+export async function hubEventAuthor(id: string): Promise<{ author: string; target: string } | null> {
+  const event = await hubEvent(id);
+  return event && { author: event.author, target: event.target };
+}
+
+/** Replaces an event added in the hub (the caller checked hubEvent); the author stays the one who added it. */
+export async function updateEvent(target: string, event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string): Promise<CalendarEventRow | null> {
+  const config = calendarConfig();
+  if (!config) return null;
+  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(target)}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(newEventBody(event, author, hubUrl)),
+  });
+  if (!response.ok) throw new Error(`Google Calendar update: HTTP ${response.status}`);
+  return toRow((await response.json()) as GoogleEvent);
 }
 
 /** Deletes an event (the caller checked hubEventAuthor). */

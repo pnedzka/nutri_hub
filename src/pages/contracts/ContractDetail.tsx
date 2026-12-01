@@ -21,6 +21,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { CONTRACTS_API, dateTime, shortDate, uploadTo, useSetup } from './common';
 import { Section, StatusPill } from './ui';
+import { Shipments } from './PackingLists';
 import { contractPdfBlob, downloadContractPdf, downloadFile, fetchFile, saveBlobs } from './pdf';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
@@ -41,6 +42,12 @@ const ACTION_TEXT: Record<string, string> = {
   cancel: 'Cancelled',
   client_scan: 'Scan signed by the client uploaded',
   order_number: 'Internal order number set',
+  pl_created: 'Packing list prepared',
+  pl_updated: 'Packing list corrected',
+  pl_submit: 'Packing list sent for signature',
+  pl_sign: 'Packing list signed and issued',
+  pl_return: 'Packing list returned for corrections',
+  pl_cancel: 'Packing list cancelled',
 };
 
 function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
@@ -214,15 +221,24 @@ function Documents({ detail, onDone }: { detail: Detail; onDone: () => void }) {
     }
   };
 
-  const contractPdf = () => downloadContractPdf(contract, files.signature);
-  const termsUrl = () => {
-    if (!files.terms) throw new Error(`The ${TERMS_TITLE[contract.type]} are not uploaded yet. Administration adds them in Settings.`);
-    return files.terms;
+  // The file links last 2 hours; they are asked for again when a download starts, for a page left open longer.
+  const freshFiles = async () => {
+    try {
+      return (await api<Detail>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(contract.id)}`)).files;
+    } catch {
+      return files;
+    }
   };
-  const terms = () => downloadFile(termsUrl(), `${contract.id} - ${short}.pdf`);
+  const termsUrl = (now: Detail['files']) => {
+    if (!now.terms) throw new Error(`The ${TERMS_TITLE[contract.type]} are not uploaded yet. Administration adds them in Settings.`);
+    return now.terms;
+  };
+  const contractPdf = async () => downloadContractPdf(contract, (await freshFiles()).signature);
+  const terms = async () => downloadFile(termsUrl(await freshFiles()), `${contract.id} - ${short}.pdf`);
   // Both files are built first and then saved a moment apart, so the browser keeps both downloads.
   const both = async () => {
-    const [pdf, termsFile] = await Promise.all([contractPdfBlob(contract, files.signature), fetchFile(termsUrl())]);
+    const now = await freshFiles();
+    const [pdf, termsFile] = await Promise.all([contractPdfBlob(contract, now.signature), fetchFile(termsUrl(now))]);
     await saveBlobs([{ blob: pdf, fileName: `${contract.id}.pdf` }, { blob: termsFile, fileName: `${contract.id} - ${short}.pdf` }]);
   };
 
@@ -271,7 +287,7 @@ function Documents({ detail, onDone }: { detail: Detail; onDone: () => void }) {
         {contract.clientScan && files.scan && (
           <p className="text-sm text-gray-700">
             Signed by the client:{' '}
-            <button type="button" className="text-[#CC1F1F] hover:underline" onClick={() => wrap('scan-dl', () => downloadFile(files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
+            <button type="button" className="text-[#CC1F1F] hover:underline" onClick={() => wrap('scan-dl', async () => downloadFile((await freshFiles()).scan ?? files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
               {contract.clientScan.fileName}
             </button>{' '}
             <span className="text-gray-500">({contract.clientScan.email}, {dateTime(contract.clientScan.at)})</span>
@@ -345,6 +361,7 @@ export function ContractDetail() {
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
       {c.status !== 'cancelled' && <Documents detail={detail} onDone={load} />}
+      <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>
         <Rows rows={[

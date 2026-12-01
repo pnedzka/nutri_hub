@@ -11,7 +11,9 @@
 //   GET  ?resource=contracts&view=cn&q                         → { codes: CnHit[] } (CN code by product name or code)
 //   GET  ?resource=contracts&view=drafts                       → { drafts: DraftSummary[] } (own drafts)
 //   GET  ?resource=contracts&view=draft&id                     → { draft: Draft }
+//   GET  ?resource=contracts&view=packingLists&id              → PackingListsView (shared/packingList.ts)
 //   POST ?resource=contracts  body ContractRequest             → { contract }
+//   POST ?resource=contracts  body PackingListRequest          → { packingList } (shared/packingList.ts)
 //
 // The flow (decisions of 23.11.2026): the trader generates the contract → administration (Jadwiga) accepts it after
 // entering the order in enova → Marcin Niećko signs up to 100 000 EUR net, above that he approves and a board member
@@ -204,7 +206,8 @@ export interface ContractList {
   items: ContractSummary[];
 }
 
-export const LIST_SCOPES = ['mine', 'todo', 'all'] as const;
+/** shipping: accepted sales contracts, for people who prepare packing lists of every contract (contracts-packing). */
+export const LIST_SCOPES = ['mine', 'todo', 'all', 'shipping'] as const;
 export type ListScope = (typeof LIST_SCOPES)[number];
 
 export interface CompanyHit {
@@ -257,7 +260,7 @@ export interface ContractSetup {
   /** The number the contract would get now (the database gives the final one when it is saved). */
   numberPreview: string;
   owners: OwnerOption[];
-  me: { email: string; isContractAdmin: boolean; canSign: boolean };
+  me: { email: string; isContractAdmin: boolean; canSign: boolean; preparesPacking?: boolean };
 }
 
 /** A file of the module's settings: the terms (OWS, OWZ) and the signatures of the people who sign. */

@@ -10,6 +10,10 @@
 //                    Board department (decision of 24.11.2026; Marcin is in Board but is not an administrator).
 //   contracts-for-others  chosen people of administration (Klaudia Adamek): create contracts for any trader and handle
 //                    them like the trader (edit when returned, cancel, client scan); the approval flow stays the same.
+//   contracts-packing  Prepare packing lists (Paweł, 1.12.2026): sees accepted sales contracts (tab "To ship") and
+//                    prepares and corrects their packing lists; signing stays with contracts-sign and the board.
+// Packing lists of sales contracts (shared/packingList.ts): prepared by whoever handles the contract, signed and issued
+// by a person with contracts-sign or a board administrator (decision of 30.11.2026).
 
 import { randomUUID } from 'node:crypto';
 import { canUse, isAvailable, toApps, type AppId } from '../../shared/access.js';
@@ -41,6 +45,18 @@ import { logError } from './monitoring.js';
 import { contractMails, planContractMails, type ContractStep, type FlowPeople } from './contractMails.js';
 import { archiveViewerName, type ArchiveContract } from '../../shared/contractsArchive.js';
 import { notify as notifyBell } from './notifications.js';
+import {
+  blocksSaving,
+  SHIPPING_STATUSES,
+  canCreatePacking,
+  cleanPackingList,
+  packingActions,
+  type PackingAction,
+  type PackingList,
+  type PackingListRequest,
+  type PackingListsView,
+  type PackingViewer,
+} from '../../shared/packingList.js';
 import { sendPrepared } from './notify.js';
 import { db } from './supabase.js';
 
@@ -108,10 +124,17 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   );
 }
 
-/** Whether this person may see the contract: its owner, administration and the people who sign. */
-function maySee(contract: Pick<Contract, 'ownerEmail'> & { createdByEmail?: string }, me: Member): boolean {
+/** Prepare packing lists (contracts-packing, 1.12.2026): packing lists of every accepted sales contract. */
+const preparesPacking = (m: Member) => uses(m, 'contracts-packing');
+
+/**
+ * Whether this person may see the contract: its owner, administration, the people who sign and, for accepted sales
+ * contracts, the people who prepare packing lists (contracts-packing).
+ */
+function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { createdByEmail?: string }, me: Member): boolean {
   const v = viewerOf(me);
-  return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign;
+  return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign
+    || (preparesPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
 }
 
 async function getContract(id: string): Promise<Contract> {
@@ -120,8 +143,11 @@ async function getContract(id: string): Promise<Contract> {
   return contract;
 }
 
+/** How long the file links of a contract work (Paweł, 30.11.2026: 2 hours; the page also asks for new ones). */
+const SIGNED_LINK_SECONDS = 2 * 60 * 60;
+
 async function signedUrl(path: string): Promise<string | null> {
-  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, 600);
+  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, SIGNED_LINK_SECONDS);
   if (error) return null;
   return data.signedUrl;
 }
@@ -190,6 +216,14 @@ export function contractsGet(request: Request): Promise<Response> {
       case 'list': {
         const scope = (LIST_SCOPES as readonly string[]).includes(params.get('scope') ?? '') ? (params.get('scope') as ListScope) : 'mine';
         const all = viewer.isContractAdmin || viewer.canSign;
+        if (scope === 'shipping') {
+          if (!preparesPacking(me)) return json({ total: 0, items: [] });
+          const found = await call<{ total: number; items: { type: string }[] }>('list', {
+            p_owner: null, p_statuses: [...SHIPPING_STATUSES], p_q: params.get('q') || null, p_limit: 200, p_offset: 0,
+          });
+          const items = found.items.filter((c) => c.type === 'S');
+          return json({ total: items.length, items });
+        }
         const statuses = scope === 'todo' ? todoStatuses(viewer) : null;
         if (scope === 'todo' && !statuses?.length) return json({ total: 0, items: [] });
         return json(
@@ -216,6 +250,8 @@ export function contractsGet(request: Request): Promise<Response> {
         ]);
         return json({ contract, can, files: { terms, signature, scan } });
       }
+      case 'packingLists':
+        return json(await packingListsView(params.get('id') ?? '', me));
       case 'archive': {
         // Old contracts from the intranet, read only (db/central/contracts_archive.sql).
         const year = Number(params.get('year'));
@@ -258,7 +294,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const owner = list.find((o) => o.email === (params.get('owner') ?? me.email)) ?? list[0];
         const year = Number(params.get('year')) || new Date().getFullYear();
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
-        const setup: ContractSetup = { numberPreview, owners: list, me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign } };
+        const setup: ContractSetup = { numberPreview, owners: list, me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me) } };
         return json(setup);
       }
       case 'files': {
@@ -328,7 +364,7 @@ export function contractsPost(request: Request): Promise<Response> {
   return handle(async () => {
     const { me, people } = await requireContracts(request);
     const viewer = viewerOf(me);
-    const body = await readJson<ContractRequest>(request);
+    const body = await readJson<ContractRequest | PackingListRequest>(request);
     const actor = { email: me.email, name: me.name };
 
     if (body.action === 'create') {
@@ -361,6 +397,8 @@ export function contractsPost(request: Request): Promise<Response> {
       await call('draft_delete', { p_id: body.id });
       return json({ ok: true });
     }
+
+    if (isPackingRequest(body)) return json(await packingPost(request, body, me, people));
 
     if (body.action === 'settingsUploadUrl') {
       const key = String(body.key ?? '');
@@ -443,3 +481,139 @@ export function contractsPost(request: Request): Promise<Response> {
   });
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Packing lists (Contracts → a sales contract → Shipments)
+
+/** Sign and issue packing lists: people who hold contracts-sign and the board (not every administrator). */
+const signsPacking = (m: Member) => holds(m, 'contracts-sign') || isBoard(m);
+
+const packingViewer = (m: Member): PackingViewer => ({
+  email: m.email, isContractAdmin: viewerOf(m).isContractAdmin, canSignPacking: signsPacking(m), preparesAll: preparesPacking(m),
+});
+
+const PACKING_ACTIONS = ['plSave', 'plSubmit', 'plSign', 'plReturn', 'plCancel'];
+const isPackingRequest = (body: ContractRequest | PackingListRequest): body is PackingListRequest => PACKING_ACTIONS.includes(String(body.action));
+
+async function packingListsView(contractId: string, me: Member): Promise<PackingListsView> {
+  const contract = await getContract(contractId);
+  if (!maySee(contract, me)) throw new HttpError(403, 'This contract belongs to another trader.');
+  const viewer = packingViewer(me);
+  const lists = contract.type === 'S' ? await call<PackingList[]>('pl_list', { p_contract_id: contract.id }) : [];
+  const ids = [...new Set(contract.data.products.map((p) => p.productId).filter((id): id is number => Number.isInteger(id)))];
+  const [defaults, signatures] = await Promise.all([
+    ids.length && canCreatePacking(contract, viewer) ? call<PackingListsView['defaults']>('pl_defaults', { p_ids: ids }) : Promise.resolve({}),
+    Promise.all(lists.filter((l) => l.status === 'issued' && l.signedBy).map(async (l) => [l.id, await signedUrl(signatureFile(l.signedBy!.email))] as const)),
+  ]);
+  return {
+    lists,
+    canCreate: canCreatePacking(contract, viewer),
+    can: Object.fromEntries(lists.map((l) => [l.id, packingActions(l, contract, viewer)])),
+    defaults,
+    signatures: Object.fromEntries(signatures),
+  };
+}
+
+const fmtDay = (iso: string) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('pl-PL') : '–');
+
+async function packingPost(request: Request, body: PackingListRequest, me: Member, people: Member[]) {
+  const viewer = packingViewer(me);
+  const actor = { email: me.email, name: me.name };
+
+  if (body.action === 'plSave') {
+    const contract = await getContract(String(body.contractId ?? ''));
+    if (!maySee(contract, me)) throw new HttpError(403, 'This contract belongs to another trader.');
+    const all = await call<PackingList[]>('pl_list', { p_contract_id: contract.id });
+    const current = body.id ? all.find((l) => l.id === body.id) : undefined;
+    if (body.id && !current) throw new HttpError(404, `Packing list ${body.id} does not exist.`);
+    if (current ? !packingActions(current, contract, viewer).includes('edit') : !canCreatePacking(contract, viewer)) {
+      throw new HttpError(403, 'You cannot prepare packing lists for this contract now.');
+    }
+    const { packingList, problems } = cleanPackingList(body.packingList, contract, all.filter((l) => l.id !== body.id));
+    const blocking = blocksSaving(problems);
+    if (blocking.length) throw new HttpError(400, blocking[0].message);
+    const saved = await call<PackingList>('pl_save', { p_contract_id: contract.id, p_id: current?.id ?? null, p_data: packingList, p_actor: actor });
+    return { packingList: saved };
+  }
+
+  const list = await call<PackingList | null>('pl_get', { p_id: String(body.id ?? '') });
+  if (!list) throw new HttpError(404, 'This packing list does not exist.');
+  const contract = await getContract(list.contractId);
+  if (!maySee(contract, me)) throw new HttpError(403, 'This contract belongs to another trader.');
+  const need = (action: PackingAction) => {
+    if (!packingActions(list, contract, viewer).includes(action)) throw new HttpError(403, 'You cannot take this step on this packing list now.');
+  };
+  // Sending and signing need the complete document (what a draft may still miss).
+  const complete = async () => {
+    const others = (await call<PackingList[]>('pl_list', { p_contract_id: contract.id })).filter((l) => l.id !== list.id);
+    const { problems } = cleanPackingList(list.data, contract, others);
+    if (problems.length) throw new HttpError(400, `Complete the packing list first: ${problems[0].message}`);
+  };
+  const byEmail = (emails: string[]) => people.filter((p) => emails.includes(p.email));
+  const link = `/contracts/${encodeURIComponent(contract.id)}/packing-lists/${encodeURIComponent(list.id)}`;
+  const details: [string, string][] = [
+    ['Packing list', list.id],
+    ['Kontrakt', contract.id],
+    ['Klient', contract.companyName],
+    ['Data wysyłki', fmtDay(list.data.shipmentDate)],
+  ];
+  const tell = (to: Member[], kind: string, title: string, mail: { title: string; lead: string; todo?: string; comment?: string | null }) =>
+    notifyBell(appUrl(request), {
+      module: 'contracts',
+      kind: `contracts.packing.${kind}`,
+      to: to.map((p) => ({ id: p.id, email: p.email, name: p.name })),
+      actorId: me.id,
+      title,
+      body: `${list.id} · ${contract.companyName}`,
+      link,
+      email: { module: 'Kontrakty', ...mail, details, button: 'Otwórz packing list' },
+    });
+
+  switch (body.action) {
+    case 'plSubmit': {
+      need('submit');
+      await complete();
+      const next = await call<PackingList>('pl_act', { p_id: list.id, p_action: 'submit', p_actor: actor });
+      await tell(people.filter(signsPacking), 'submit', `Packing list ${list.id} waits for your signature`, {
+        title: `Packing list do podpisu: ${list.id}`,
+        lead: `${me.name} przygotował(a) packing list ${list.id} do kontraktu ${contract.id} (${contract.companyName}).`,
+        todo: 'Sprawdź dokument i podpisz go albo zwróć do poprawki. Wystarczy jedna osoba podpisująca.',
+      });
+      return { packingList: next };
+    }
+    case 'plSign': {
+      need('sign');
+      await complete();
+      const next = await call<PackingList>('pl_act', {
+        p_id: list.id, p_action: 'sign', p_actor: actor, p_comment: null, p_extra: { title: me.title || (isBoard(me) ? 'Board Member' : '') },
+      });
+      const lines = list.data.lines.map((l) => ({ ...l, productId: contract.data.products[l.contractLine]?.productId ?? null })).filter((l) => l.productId);
+      if (lines.length) await call('pl_learn', { p_lines: lines }).catch(() => undefined);
+      await tell(byEmail([list.preparedBy.email, contract.ownerEmail]), 'sign', `Packing list ${list.id} is signed`, {
+        title: `Packing list podpisana: ${list.id}`,
+        lead: `${me.name} podpisał(a) packing list ${list.id} do kontraktu ${contract.id} (${contract.companyName}).`,
+        todo: 'Pobierz PDF i dołącz go do wysyłki (kierowca, przewoźnik, klient).',
+      });
+      return { packingList: next };
+    }
+    case 'plReturn': {
+      need('return');
+      const comment = String(body.comment ?? '').trim().slice(0, 1000);
+      if (!comment) throw new HttpError(400, 'Write what needs to be corrected.');
+      const next = await call<PackingList>('pl_act', { p_id: list.id, p_action: 'return', p_actor: actor, p_comment: comment });
+      await tell(byEmail([list.preparedBy.email]), 'return', `Packing list ${list.id} was returned`, {
+        title: `Packing list do poprawki: ${list.id}`,
+        lead: `${me.name} zwrócił(a) packing list ${list.id} do kontraktu ${contract.id}.`,
+        todo: 'Popraw dokument i wyślij go ponownie do podpisu.',
+        comment,
+      });
+      return { packingList: next };
+    }
+    case 'plCancel': {
+      need('cancel');
+      const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : null;
+      return { packingList: await call<PackingList>('pl_act', { p_id: list.id, p_action: 'cancel', p_actor: actor, p_comment: comment }) };
+    }
+  }
+  throw new HttpError(400, 'Unknown action.');
+}

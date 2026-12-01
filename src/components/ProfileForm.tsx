@@ -111,7 +111,7 @@ export function ProfileForm({ person, offices, onSaved, asAdmin = false }: { per
               </Button>
             )}
           </div>
-          <p className="text-xs text-gray-500">A square photo of your face works best. It is visible to everyone signed in to the hub.</p>
+          <p className="text-xs text-gray-500">A square photo of your face works best. It is visible to everyone signed in to the Intranet.</p>
           <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => void upload(e.target.files?.[0])} />
         </div>
       </div>

@@ -117,7 +117,7 @@ export const APPS: AppTile[] = [
   },
   {
     id: 'intranet',
-    name: 'Intranet',
+    name: 'Old intranet',
     description: 'The company intranet.',
     url: 'https://intranet.nutripartners.co',
     icon: Building2,

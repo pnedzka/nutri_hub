@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
+import { accessChanges } from '../../shared/accessGroups.ts';
 import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { MailboxCard } from '../components/MailboxCard';
@@ -34,6 +35,21 @@ function eventDetails(event: ProfileEvent): string | null {
   return null;
 }
 
+/** What saving the apps would change: "+ Prepare packing lists", "− Leave". */
+function ChangeList({ before, after }: { before: AppId[]; after: AppId[] }) {
+  const { added, removed } = accessChanges(before, after);
+  return (
+    <ul className="flex flex-wrap gap-1.5 text-xs" aria-label="Changes to save">
+      {added.map((name) => (
+        <li key={`+${name}`} className="rounded-full bg-green-50 px-2 py-0.5 font-medium text-green-800">+ {name}</li>
+      ))}
+      {removed.map((name) => (
+        <li key={`-${name}`} className="rounded-full bg-red-50 px-2 py-0.5 font-medium text-red-800 line-through decoration-red-300">− {name}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** The apps the person may use (profiles.apps); administrators may use every app, so the list is then fixed. */
 function AccessCard({ user, onSaved }: { user: UserRow; onSaved: (apps: AppId[]) => void }) {
   const toast = useToast();
@@ -62,15 +78,19 @@ function AccessCard({ user, onSaved }: { user: UserRow; onSaved: (apps: AppId[])
       <CardBody className="space-y-4">
         <AppPicker value={apps} onChange={setApps} admin={admin} disabled={saving} />
         {!admin && (
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
-              Save apps
-            </Button>
-            {changed && (
-              <Button variant="ghost" onClick={() => setApps(user.apps)} disabled={saving}>
-                Cancel
+          // Stays at the bottom of the screen while the list scrolls, with what saving would change.
+          <div className="sticky bottom-0 -mx-6 -mb-4 rounded-b-xl border-t border-gray-100 bg-white/95 px-6 py-3 backdrop-blur safe-bottom space-y-2" aria-live="polite">
+            {changed && <ChangeList before={user.apps} after={apps} />}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+                Save apps
               </Button>
-            )}
+              {changed && (
+                <Button variant="ghost" onClick={() => setApps(user.apps)} disabled={saving}>
+                  Cancel
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </CardBody>
