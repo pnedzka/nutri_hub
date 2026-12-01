@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Archive as ArchiveIcon, Paperclip, Search } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { money } from '../../../shared/contractsApi.ts';
 import {
   archiveDate,
@@ -39,10 +39,12 @@ function OldStatus({ status, archived }: { status: string; archived: boolean }) 
 }
 
 export function ArchiveList() {
+  // The month filter of the contract list links here with the type and year of that month.
+  const [params] = useSearchParams();
   const [q, setQ] = useState('');
-  const [type, setType] = useState('');
+  const [type, setType] = useState(['S', 'P'].includes(params.get('type') ?? '') ? (params.get('type') as string) : '');
   const [owner, setOwner] = useState('');
-  const [year, setYear] = useState('');
+  const [year, setYear] = useState(/^\d{4}$/.test(params.get('year') ?? '') ? (params.get('year') as string) : '');
   const [list, setList] = useState<List | null>(null);
   const [more, setMore] = useState<ArchiveItem[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);

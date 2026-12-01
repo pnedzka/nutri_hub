@@ -33,6 +33,7 @@ import {
   type Contract,
   type ContractAction,
   type ContractInput,
+  type ContractList,
   type ContractRequest,
   type ContractSetup,
   type ClientOwner,
@@ -63,6 +64,8 @@ import {
   type PackingViewer,
 } from '../../shared/packingList.js';
 import { sendPrepared } from './notify.js';
+import { contractsBetween } from './intranetContracts.js';
+import { isMonth, monthStart, shiftMonth } from '../../shared/dashboard.js';
 import { db } from './supabase.js';
 
 export const isContractsRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'contracts';
@@ -291,17 +294,24 @@ export function contractsGet(request: Request): Promise<Response> {
         }
         const statuses = scope === 'todo' ? todoStatuses(viewer) : null;
         if (scope === 'todo' && !statuses?.length) return json({ total: 0, items: [] });
-        return json(
-          await call('list', {
-            p_owner: scope === 'mine' || !all ? me.email : null,
-            // Also the contracts this person created for other traders (db/central/contracts_for_others.sql).
-            ...(!all && uses(me, 'contracts-for-others') ? { p_created_by: me.email } : {}),
-            p_statuses: statuses,
-            p_q: params.get('q') || null,
-            p_limit: 100,
-            p_offset: 0,
-          }),
-        );
+        const month = params.get('month');
+        const filtered = isMonth(month);
+        const found = await call<ContractList>('list', {
+          p_owner: scope === 'mine' || !all ? me.email : null,
+          // Also the contracts this person created for other traders (db/central/contracts_for_others.sql).
+          ...(!all && uses(me, 'contracts-for-others') ? { p_created_by: me.email } : {}),
+          p_statuses: statuses,
+          p_q: params.get('q') || null,
+          p_limit: filtered ? 200 : 100,
+          p_offset: 0,
+        });
+        if (!filtered) return json(found);
+        // One month from the home page's Contracts widget: the same contracts it counts (dashboard_api.contracts).
+        const type = params.get('type') === 'S' || params.get('type') === 'P' ? params.get('type') : null;
+        const rows = (await contractsBetween(monthStart(month), monthStart(shiftMonth(month, 1)))).filter((r) => !type || r.contract_type === type);
+        const ids = new Set(rows.filter((r) => r.source === 'hub').map((r) => r.contract_id));
+        const items = found.items.filter((c) => ids.has(c.id));
+        return json({ total: items.length, items, intranet: rows.filter((r) => r.source !== 'hub').length });
       }
       case 'one': {
         const contract = await getContract(params.get('id') ?? '');
