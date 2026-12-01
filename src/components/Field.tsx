@@ -7,7 +7,7 @@ const controlClass = `w-full min-h-11 rounded-lg border border-gray-200 bg-white
 
 function Labelled({ id, label, hint, children }: { id?: string; label?: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5 min-w-0">
       {label && (
         <label htmlFor={id} className={labelClass}>
           {label}
