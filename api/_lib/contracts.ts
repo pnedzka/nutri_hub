@@ -10,6 +10,8 @@
 //                    Board department (decision of 24.11.2026; Marcin is in Board but is not an administrator).
 //   contracts-for-others  chosen people of administration (Klaudia Adamek): create contracts for any trader and handle
 //                    them like the trader (edit when returned, cancel, client scan); the approval flow stays the same.
+//   contracts-packing  Prepare packing lists (Paweł, 1.12.2026): sees accepted sales contracts (tab "To ship") and
+//                    prepares and corrects their packing lists; signing stays with contracts-sign and the board.
 // Packing lists of sales contracts (shared/packingList.ts): prepared by whoever handles the contract, signed and issued
 // by a person with contracts-sign or a board administrator (decision of 30.11.2026).
 
@@ -45,6 +47,7 @@ import { archiveViewerName, type ArchiveContract } from '../../shared/contractsA
 import { notify as notifyBell } from './notifications.js';
 import {
   blocksSaving,
+  SHIPPING_STATUSES,
   canCreatePacking,
   cleanPackingList,
   packingActions,
@@ -121,10 +124,17 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   );
 }
 
-/** Whether this person may see the contract: its owner, administration and the people who sign. */
-function maySee(contract: Pick<Contract, 'ownerEmail'> & { createdByEmail?: string }, me: Member): boolean {
+/** Prepare packing lists (contracts-packing, 1.12.2026): packing lists of every accepted sales contract. */
+const preparesPacking = (m: Member) => uses(m, 'contracts-packing');
+
+/**
+ * Whether this person may see the contract: its owner, administration, the people who sign and, for accepted sales
+ * contracts, the people who prepare packing lists (contracts-packing).
+ */
+function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { createdByEmail?: string }, me: Member): boolean {
   const v = viewerOf(me);
-  return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign;
+  return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign
+    || (preparesPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
 }
 
 async function getContract(id: string): Promise<Contract> {
@@ -206,6 +216,14 @@ export function contractsGet(request: Request): Promise<Response> {
       case 'list': {
         const scope = (LIST_SCOPES as readonly string[]).includes(params.get('scope') ?? '') ? (params.get('scope') as ListScope) : 'mine';
         const all = viewer.isContractAdmin || viewer.canSign;
+        if (scope === 'shipping') {
+          if (!preparesPacking(me)) return json({ total: 0, items: [] });
+          const found = await call<{ total: number; items: { type: string }[] }>('list', {
+            p_owner: null, p_statuses: [...SHIPPING_STATUSES], p_q: params.get('q') || null, p_limit: 200, p_offset: 0,
+          });
+          const items = found.items.filter((c) => c.type === 'S');
+          return json({ total: items.length, items });
+        }
         const statuses = scope === 'todo' ? todoStatuses(viewer) : null;
         if (scope === 'todo' && !statuses?.length) return json({ total: 0, items: [] });
         return json(
@@ -276,7 +294,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const owner = list.find((o) => o.email === (params.get('owner') ?? me.email)) ?? list[0];
         const year = Number(params.get('year')) || new Date().getFullYear();
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
-        const setup: ContractSetup = { numberPreview, owners: list, me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign } };
+        const setup: ContractSetup = { numberPreview, owners: list, me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me) } };
         return json(setup);
       }
       case 'files': {
@@ -470,7 +488,9 @@ export function contractsPost(request: Request): Promise<Response> {
 /** Sign and issue packing lists: people who hold contracts-sign and the board (not every administrator). */
 const signsPacking = (m: Member) => holds(m, 'contracts-sign') || isBoard(m);
 
-const packingViewer = (m: Member): PackingViewer => ({ email: m.email, isContractAdmin: viewerOf(m).isContractAdmin, canSignPacking: signsPacking(m) });
+const packingViewer = (m: Member): PackingViewer => ({
+  email: m.email, isContractAdmin: viewerOf(m).isContractAdmin, canSignPacking: signsPacking(m), preparesAll: preparesPacking(m),
+});
 
 const PACKING_ACTIONS = ['plSave', 'plSubmit', 'plSign', 'plReturn', 'plCancel'];
 const isPackingRequest = (body: ContractRequest | PackingListRequest): body is PackingListRequest => PACKING_ACTIONS.includes(String(body.action));
