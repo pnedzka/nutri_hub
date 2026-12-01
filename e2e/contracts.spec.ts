@@ -97,6 +97,19 @@ test.describe('new contract', () => {
     await expect(page.getByLabel('Internal order number (enova)')).toHaveCount(0);
   });
 
+  test('the history of a contract shows the newest step first', async ({ page }) => {
+    backend.seed({ id: '7-S-TT-2026', events: [
+      { at: '2026-11-24T08:00:00Z', actorEmail: TRADER.email, actorName: TRADER.name, action: 'create', fromStatus: null, toStatus: 'admin_review', comment: null },
+      { at: '2026-11-25T09:00:00Z', actorEmail: ADMINISTRATION.email, actorName: ADMINISTRATION.name, action: 'return', fromStatus: 'admin_review', toStatus: 'returned', comment: 'Fix the price' },
+    ] });
+    await backend.as(TRADER);
+    await page.goto('/contracts/7-S-TT-2026');
+    const items = section(page, 'History').getByRole('listitem');
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText('Fix the price');
+    await expect(items.last()).toContainText(TRADER.name);
+  });
+
   test('a client of another trader: the form warns, asks for a reason and the contract shows it', async ({ page }) => {
     backend.clientOwners.set('acme foods gmbh', { email: 'mia.owner@example.com', name: 'Mia Owner' });
     await backend.as(TRADER);

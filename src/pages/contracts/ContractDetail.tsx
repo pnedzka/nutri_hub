@@ -429,9 +429,10 @@ export function ContractDetail() {
         ]} />
       </Section>
 
+      {/* Newest first (Paweł, 1.12.2026). */}
       <Section title="History">
         <ol className="space-y-2 text-sm">
-          {(c.events ?? []).map((e, i) => (
+          {[...(c.events ?? [])].sort((x, y) => y.at.localeCompare(x.at)).map((e, i) => (
             <li key={i} className="flex flex-wrap gap-x-2">
               <span className="text-gray-500 whitespace-nowrap">{dateTime(e.at)}</span>
               <span className="text-gray-900">{ACTION_TEXT[e.action] ?? e.action}</span>
