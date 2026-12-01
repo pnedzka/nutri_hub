@@ -41,7 +41,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'contracts-packing': 'Prepare packing lists',
   complaints: 'Complaints',
   'complaints-admin': 'Complaint administration',
-  intranet: 'Intranet',
+  intranet: 'Old intranet',
   'create-users': 'Create user accounts',
   'edit-users': 'Edit user profiles',
   'calendar-events': 'Add calendar events',
