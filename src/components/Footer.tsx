@@ -9,8 +9,8 @@ import type { HeaderLink } from './AppHeader';
 const PlainLink: HeaderLink = ({ href, ...props }) => <a href={href} {...props} />;
 
 const TEXT = {
-  en: { apps: 'All apps', profile: 'My profile', version: 'Version', local: 'Local', label: 'Footer' },
-  pl: { apps: 'Wszystkie aplikacje', profile: 'Mój profil', version: 'Wersja', local: 'Lokalnie', label: 'Stopka' },
+  en: { apps: 'Intranet', profile: 'My profile', version: 'Version', local: 'Local', label: 'Footer' },
+  pl: { apps: 'Intranet', profile: 'Mój profil', version: 'Wersja', local: 'Lokalnie', label: 'Stopka' },
 } as const;
 
 const footerLink =

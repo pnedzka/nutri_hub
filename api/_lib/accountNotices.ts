@@ -71,7 +71,7 @@ export async function notifyJoined(baseUrl: string, userId: string): Promise<voi
         to: [inviter],
         actorId: userId,
         title: `${person.name} accepted your invitation`,
-        body: 'They can now sign in to the Nutri Partners apps.',
+        body: 'They can now sign in to the Nutri Partners Intranet.',
         link: '/team',
       });
     }
@@ -80,7 +80,7 @@ export async function notifyJoined(baseUrl: string, userId: string): Promise<voi
       kind: 'account.joined',
       to: all.filter((p) => p.id !== inviter?.id),
       actorId: userId,
-      title: `${person.name} joined the Nutri Partners apps`,
+      title: `${person.name} joined the Nutri Partners Intranet`,
       body: 'Say hello! Their profile is in Team.',
       link: '/team',
     });

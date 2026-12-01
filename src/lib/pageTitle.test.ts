@@ -8,7 +8,7 @@ describe('pageTitle', () => {
     expect(pageTitle('/contracts/14-S-TT-2026')).toBe('Contracts – Nutri Partners');
     expect(pageTitle('/users/abc')).toBe('User management – Nutri Partners');
   });
-  it('keeps "Apps" for other paths', () => {
-    expect(pageTitle('/sso')).toBe('Apps – Nutri Partners');
+  it('keeps "Intranet" for other paths', () => {
+    expect(pageTitle('/sso')).toBe('Intranet – Nutri Partners');
   });
 });

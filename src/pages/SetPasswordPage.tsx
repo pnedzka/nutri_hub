@@ -38,7 +38,7 @@ export function SetPasswordPage() {
         <div className="w-full max-w-sm">
           <div className="flex flex-col items-center mb-8">
             <img src="/logo.png" alt="Nutri Partners" width={180} height={35} />
-            <p className="mt-3 text-sm text-gray-500">Apps</p>
+            <p className="mt-3 text-sm text-gray-500">Intranet</p>
           </div>
           <Card>
             <CardBody className="py-6">
@@ -64,7 +64,7 @@ export function SetPasswordPage() {
           </Card>
         </div>
       </div>
-      <Footer appName="Apps" hubUrl="" links={false} />
+      <Footer appName="Intranet" hubUrl="" links={false} />
     </div>
   );
 }

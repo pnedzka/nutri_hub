@@ -76,7 +76,7 @@ language sql stable security definer set search_path = '' as $$
   order by c.made_at
 $$;
 
--- Od 1.12.2026 (decyzja właściciela) nowe kontrakty liczą się tylko z centrum; kontrakty starego intranetu utworzone
+-- Od 1.12.2026 (decyzja właściciela) nowe kontrakty liczą się tylko z Intranetu; kontrakty starego intranetu utworzone
 -- wcześniej zostają w liczeniu (historia). Stary intranet i jego synchronizacja się nie zmieniają (archiwum, core.deals).
 create or replace function dashboard_api.hub_only_since() returns timestamptz
 language sql immutable set search_path = '' as $$ select timestamptz '2026-12-01 00:00 Europe/Warsaw' $$;

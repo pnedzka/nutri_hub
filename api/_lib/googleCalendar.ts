@@ -76,7 +76,7 @@ export function toEvent(leave: CalendarLeave, hubUrl: string) {
   return {
     id: eventId(leave.id),
     summary: eventTitle(leave),
-    description: `Z centrum aplikacji Nutri Partners (Leave). Zmiany tylko w centrum: ${hubUrl}/leave`,
+    description: `Z Intranetu Nutri Partners (Leave). Zmiany tylko w Intranecie: ${hubUrl}/leave`,
     start: { date: leave.start },
     end: { date: toIso(after) },
     transparency: 'transparent',

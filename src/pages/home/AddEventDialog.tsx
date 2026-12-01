@@ -96,7 +96,7 @@ export function AddEventDialog({ day, edit, onClose, onAdded }: { day: string; e
         {edit?.form.repeatsOther && (
           <p className="text-xs text-amber-700">This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.</p>
         )}
-        <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the hub, and everyone who has the company Google Calendar sees it there.</p>
+        <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the Intranet, and everyone who has the company Google Calendar sees it there.</p>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </form>
     </Dialog>

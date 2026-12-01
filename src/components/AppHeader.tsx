@@ -23,8 +23,8 @@ export type HeaderLink = ComponentType<{ href: string; className?: string; title
 const PlainLink: HeaderLink = ({ href, ...props }) => <a href={href} {...props} />;
 
 const TEXT = {
-  en: { apps: 'All apps', profile: 'My profile', signOut: 'Sign out', admin: 'Admin', user: 'User' },
-  pl: { apps: 'Wszystkie aplikacje', profile: 'Mój profil', signOut: 'Wyloguj', admin: 'Admin', user: 'Użytkownik' },
+  en: { apps: 'Intranet', profile: 'My profile', signOut: 'Sign out', admin: 'Admin', user: 'User' },
+  pl: { apps: 'Intranet', profile: 'Mój profil', signOut: 'Wyloguj', admin: 'Admin', user: 'Użytkownik' },
 } as const;
 
 /** First and last word of the name, or the first letter of the e-mail (as in the hub). */
@@ -63,7 +63,7 @@ export function AppHeader({
   actions,
   Link = PlainLink,
 }: {
-  /** Shown next to the logo, e.g. "HubSpot owner lookup" ("Apps" in the hub). */
+  /** Shown next to the logo, e.g. "HubSpot owner lookup" ("Intranet" in the Intranet). */
   appName: string;
   /** The hub's address without a trailing slash; "" in the hub itself. */
   hubUrl: string;

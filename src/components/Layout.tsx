@@ -26,7 +26,7 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col">
       <AppHeader
-        appName="Apps"
+        appName="Intranet"
         hubUrl=""
         user={user && { name: user.name, email: user.email, role: user.role, avatarUrl: profile?.avatarUrl ?? null }}
         onSignOut={() => void signOut()}
@@ -46,7 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      <Footer appName="Apps" hubUrl="" Link={HubLink} />
+      <Footer appName="Intranet" hubUrl="" Link={HubLink} />
     </div>
   );
 }

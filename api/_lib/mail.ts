@@ -7,7 +7,7 @@ import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
 
 const FROM = () => process.env.MAIL_FROM?.trim() || 'Nutri APEX <no-reply@nutripartners.co>';
-const SYSTEM = 'Nutri Partners apps';
+const SYSTEM = 'Nutri Partners Intranet';
 const ACCENT = '#a50029';
 const COMPANY = 'Nutri Partners Sp. z o.o. · Prof. Ludwika Chmaja 6 str., 35-021 Rzeszów, Poland';
 
@@ -34,7 +34,7 @@ function appList(apps: AccountMail['apps']): string | null {
 export function accountMessage({ kind, email, url, appUrl, invitedBy, apps }: AccountMail) {
   const invite = kind === 'invite';
   const validity = hours(LINK_VALIDITY_HOURS[kind]);
-  const subject = invite ? 'Invitation to the Nutri Partners apps' : `${SYSTEM}: set a new password`;
+  const subject = invite ? 'Invitation to the Nutri Partners Intranet' : `${SYSTEM}: set a new password`;
   const paragraphs = invite
     ? [
         `Hello,`,

@@ -15,6 +15,7 @@ import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../sh
 import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import type { AppId } from '../shared/access.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -156,6 +157,8 @@ const NEXT_STATUS: Record<string, (c: Contract) => Contract['status']> = {
 };
 
 export async function startBackend(page: Page): Promise<Backend> {
+  // The apps of each account in User management, as the test people have them; saving the apps changes them.
+  const accountApps = new Map<string, AppId[]>([TRADER, ADMINISTRATION, LOGISTICS, SIGNER, ASSISTANT, TRADER_TWO, NEWCOMER].map((p) => [p.email, [...p.apps] as AppId[]]));
   let me: TestPerson = TRADER;
   const contracts = new Map<string, Contract>();
   const drafts = new Map<string, Draft>();
@@ -263,7 +266,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         const admins = [BOARD, PARTNER].map((p) => p.email);
         return json(route, {
           users: backend.people.map((p) => ({
-            id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: [], created_at: now(),
+            id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
             documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId,
           })),
         });
@@ -272,6 +275,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       accountChanges.push({ url: url.pathname, body });
       const person = backend.people.find((p) => p.id === body.id);
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
+      if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
