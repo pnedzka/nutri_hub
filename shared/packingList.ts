@@ -168,12 +168,14 @@ export interface PackingViewer {
   isContractAdmin: boolean;
   /** contracts-sign or a board administrator. */
   canSignPacking: boolean;
+  /** contracts-packing (Prepare packing lists, 1.12.2026): prepares and corrects packing lists of every sales contract. */
+  preparesAll?: boolean;
 }
 
-/** The trader of the contract, whoever created it for them, and administration prepare packing lists. */
+/** The trader of the contract, whoever created it for them, administration and contracts-packing prepare packing lists. */
 export function preparesFor(contract: Pick<Contract, 'ownerEmail'> & { createdByEmail?: string }, viewer: PackingViewer): boolean {
   const me = viewer.email.toLowerCase();
-  return viewer.isContractAdmin || contract.ownerEmail.toLowerCase() === me || (contract.createdByEmail ?? '').toLowerCase() === me;
+  return viewer.isContractAdmin || Boolean(viewer.preparesAll) || contract.ownerEmail.toLowerCase() === me || (contract.createdByEmail ?? '').toLowerCase() === me;
 }
 
 export function canCreatePacking(contract: Pick<Contract, 'type' | 'status' | 'ownerEmail'> & { createdByEmail?: string }, viewer: PackingViewer): boolean {

@@ -206,7 +206,8 @@ export interface ContractList {
   items: ContractSummary[];
 }
 
-export const LIST_SCOPES = ['mine', 'todo', 'all'] as const;
+/** shipping: accepted sales contracts, for people who prepare packing lists of every contract (contracts-packing). */
+export const LIST_SCOPES = ['mine', 'todo', 'all', 'shipping'] as const;
 export type ListScope = (typeof LIST_SCOPES)[number];
 
 export interface CompanyHit {
@@ -259,7 +260,7 @@ export interface ContractSetup {
   /** The number the contract would get now (the database gives the final one when it is saved). */
   numberPreview: string;
   owners: OwnerOption[];
-  me: { email: string; isContractAdmin: boolean; canSign: boolean };
+  me: { email: string; isContractAdmin: boolean; canSign: boolean; preparesPacking?: boolean };
 }
 
 /** A file of the module's settings: the terms (OWS, OWZ) and the signatures of the people who sign. */

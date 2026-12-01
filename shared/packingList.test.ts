@@ -156,3 +156,12 @@ describe('progress and permissions', () => {
     expect(packagesText(40, 'bag')).toBe('40 bags');
   });
 });
+
+describe('Prepare packing lists (contracts-packing)', () => {
+  it('prepares and corrects packing lists of any accepted sales contract, but does not sign', () => {
+    const logistics = { email: 'lou@example.com', isContractAdmin: false, canSignPacking: false, preparesAll: true };
+    expect(canCreatePacking(contract, logistics)).toBe(true);
+    expect(canCreatePacking({ ...contract, type: 'P' }, logistics)).toBe(false);
+    expect(packingActions({ status: 'signature' }, contract, logistics)).toEqual(['edit', 'cancel']);
+  });
+});
