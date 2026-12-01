@@ -38,6 +38,32 @@ html {
   }
 }
 
+/* Date and time fields (Leave, Contracts, Calendar, Packing lists…). Safari on iPad and iPhone gives them a wide
+   minimum size of their own, so two of them side by side overlapped and the second ran out of the card (1.12.2026).
+   They may shrink to their column like any other field; on iOS they also drop the native look (which ignores the
+   width) and keep the date on the left, where the other fields have their text. */
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'],
+input[type='month'],
+input[type='week'] {
+  min-width: 0;
+  max-width: 100%;
+}
+@supports (-webkit-touch-callout: none) {
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='month'],
+  input[type='week'] {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 /* Purchase Manager: a decided review card shows its outcome, then fades out. */
 @keyframes card-decided {
   0%,

@@ -154,3 +154,25 @@ test('@phone the menu and the bell keep the keyboard inside and give the focus b
   await expect(panel).toHaveCount(0);
   await expect(bell).toBeFocused();
 });
+
+// 1.12.2026: on an iPad in Safari the "First day" and "Last day" fields of a new leave request overlapped and the
+// second one ran out of the card, because Safari's date fields do not shrink to their column. Chromium does not
+// reproduce Safari's minimum size, so the test checks the layout and that the fields and their wrappers may shrink.
+test('@phone two date fields side by side stay in their columns and inside the card', async ({ page }) => {
+  await page.setViewportSize({ width: 1210, height: 834 });
+  const backend = await startBackend(page);
+  await moduleStubs(page);
+  await backend.as(EVERYTHING);
+  await page.goto('/leave');
+  const first = page.locator('#leave-start');
+  const last = page.locator('#leave-end');
+  await expect(last).toBeVisible();
+  const card = first.locator('xpath=ancestor::form[1]');
+  const [a, b, c] = [await first.boundingBox(), await last.boundingBox(), await card.boundingBox()];
+  expect(a!.x + a!.width, 'the fields do not overlap').toBeLessThanOrEqual(b!.x);
+  expect(b!.x + b!.width, 'the last field stays inside the card').toBeLessThanOrEqual(c!.x + c!.width);
+  for (const field of [first, last]) {
+    const [own, wrapper] = await field.evaluate((el) => [getComputedStyle(el).minWidth, getComputedStyle(el.closest('.flex-col')!).minWidth]);
+    expect([own, wrapper]).toEqual(['0px', '0px']);
+  }
+});
