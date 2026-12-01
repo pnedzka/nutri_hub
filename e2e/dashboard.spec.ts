@@ -121,6 +121,34 @@ test('an administrator adds an event to the company calendar and deletes it agai
   await expect(widget.getByText('Supplier audit')).toHaveCount(0);
 });
 
+test('a click on an event opens its details; its author also gets Edit and Delete there (1.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  // An event from Google: when, place, description; nothing to change.
+  await widget.getByRole('button', { name: 'Details of Meeting Board' }).click();
+  const details = page.getByRole('dialog', { name: 'Meeting Board' });
+  await expect(details.getByText(/09:00–10:00/)).toBeVisible();
+  await expect(details.getByRole('link', { name: 'Rzeszów' })).toHaveAttribute('href', /google\.com\/maps\/search/);
+  await expect(details.getByText(/Agenda:\s+1\. Budget\s+2\. Hiring/)).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  // An event added here: who added it, and Edit opens the form.
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await add.getByLabel('Title').fill('Team lunch');
+  await add.getByLabel('Description (optional)').fill('Pizza for everyone.');
+  await add.getByRole('button', { name: 'Add event' }).click();
+  await expect(add).toHaveCount(0);
+  await widget.getByRole('button', { name: 'Details of Team lunch' }).click();
+  const mine = page.getByRole('dialog', { name: 'Team lunch' });
+  await expect(mine.getByText('Pizza for everyone.')).toBeVisible();
+  await expect(mine.getByText('Added by Bo Board')).toBeVisible();
+  await mine.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Title')).toHaveValue('Team lunch');
+});
+
 test('"Add calendar events" gives the button to a person outside Board and Administration', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
   await page.goto('/');

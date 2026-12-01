@@ -216,7 +216,7 @@ export const CALENDAR_DAYS = 7;
 
 /**
  * One entry of the calendar widget:
- * - event: from the company's Google Calendar (title, time, place; no description, attendees or links);
+ * - event: from the company's Google Calendar (title, time, place, the description as text; no attendees);
  * - absence: approved leave from Leave (title = the person; detail = the type for those who may see it, else "Absent");
  * - holiday: a Polish public holiday.
  */
@@ -234,6 +234,10 @@ export interface CalendarItem {
   canDelete?: boolean;
   /** One occurrence of a repeating event (deleting it deletes the whole series). */
   recurring?: boolean;
+  /** Events: the description from Google as plain text, without the line the Intranet adds (eventDescription). */
+  description?: string | null;
+  /** Events added in the Intranet: who added them (from that line). */
+  addedBy?: string | null;
 }
 
 export interface CalendarWeek {
@@ -383,6 +387,44 @@ export function cleanEvent(input: unknown): CleanCalendarEvent {
 export const HUB_FOOTER = 'Dodane w Intranecie Nutri Partners przez ';
 /** The line events added before the rename (1.12.2026) carry; still cut off in the Edit form. */
 const OLD_HUB_FOOTER = 'Dodane w centrum aplikacji Nutri Partners przez ';
+
+/** The longest description the widget gets (the details window); Google allows 8 KB. */
+export const DESCRIPTION_MAX = 2000;
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ' };
+
+/**
+ * The description of a Google event as plain text for the details window (1.12.2026): Google Calendar keeps what is
+ * typed there as HTML, so line breaks stay and tags go (the page never shows HTML). The line the Intranet adds
+ * ("Dodane w Intranecie Nutri Partners przez <name>: <link>") becomes `addedBy`.
+ */
+export function eventDescription(raw: string | null | undefined): { text: string | null; addedBy: string | null } {
+  if (!raw) return { text: null, addedBy: null };
+  let text = raw.replace(/\r\n?/g, '\n');
+  if (/<[a-z/][^>]*>/i.test(text)) {
+    text = text
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '• ')
+      .replace(/<[^>]*>/g, '');
+  }
+  text = text.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITIES[name]);
+  let addedBy: string | null = null;
+  for (const footer of [HUB_FOOTER, OLD_HUB_FOOTER]) {
+    const at = text.lastIndexOf(footer);
+    if (at === -1 || (at > 0 && !text.slice(0, at).endsWith('\n'))) continue;
+    const line = text.slice(at + footer.length).trim();
+    const name = line.replace(/:\s*https?:\/\/\S*$/, '').trim();
+    if (name && !name.includes('\n')) {
+      addedBy = name;
+      text = text.slice(0, at);
+    }
+    break;
+  }
+  text = text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length > DESCRIPTION_MAX) text = `${text.slice(0, DESCRIPTION_MAX).trimEnd()}…`;
+  return { text: text || null, addedBy };
+}
 
 const WARSAW_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' });
 const WARSAW_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

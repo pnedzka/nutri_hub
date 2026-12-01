@@ -142,6 +142,8 @@ export interface CalendarEventRow {
   createdBy?: string | null;
   /** An occurrence of a repeating event. */
   recurring?: boolean;
+  /** As kept in Google (may be HTML); the widget gets it as text (eventDescription). */
+  description?: string | null;
 }
 
 interface GoogleEvent {
@@ -172,6 +174,7 @@ const toRow = (e: GoogleEvent): CalendarEventRow => {
     end: allDay ? e.end!.date! : e.end!.dateTime!,
     allDay,
     location: hidden ? null : e.location?.trim() || null,
+    description: hidden ? null : e.description ?? null,
     ...(own?.source === HUB_EVENT && own.createdBy ? { createdBy: own.createdBy } : {}),
     ...(e.recurringEventId || e.recurrence?.length ? { recurring: true } : {}),
   };
@@ -187,7 +190,7 @@ export async function listEvents(timeMin: string, timeMax: string): Promise<Cale
   if (!config) return null;
   const query = new URLSearchParams({
     singleEvents: 'true', orderBy: 'startTime', timeMin, timeMax, maxResults: '250', timeZone: 'Europe/Warsaw',
-    fields: 'items(id,recurringEventId,status,summary,location,visibility,start,end,extendedProperties)',
+    fields: 'items(id,recurringEventId,status,summary,description,location,visibility,start,end,extendedProperties)',
   });
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events?${query}`, {
     headers: { authorization: `Bearer ${await accessToken(config)}` },
