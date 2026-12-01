@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  otherTradersClient,
   allowedActions,
   cleanContract,
   contractTotal,
@@ -201,5 +202,23 @@ describe('product notes', () => {
     c.products[0] = { ...c.products[0], notes: 'x'.repeat(900) } as (typeof c.products)[0];
     expect(cleanContract(c, '2026-11-24').contract.products[0].notes).toHaveLength(500);
     expect(cleanContract(valid(), '2026-11-24').contract.products[0].notes).toBe('');
+  });
+});
+
+describe('otherTradersClient (a client of another trader, 1.12.2026)', () => {
+  const found = { companyId: 7, companyName: 'Acme', ownerEmail: 'Mia@example.com', ownerName: 'Mia (HubSpot)' };
+  const active = [{ email: 'mia@example.com', name: 'Mia Owner' }, { email: 'tom@example.com', name: 'Tom' }];
+  it('warns about a sales contract for a company another active person owns', () => {
+    expect(otherTradersClient('S', found, 'tom@example.com', active)).toEqual({ email: 'mia@example.com', name: 'Mia Owner', companyId: 7, companyName: 'Acme' });
+  });
+  it('stays quiet for own clients, purchase contracts, unknown companies and owners who left', () => {
+    expect(otherTradersClient('S', found, 'MIA@example.com', active)).toBeNull();
+    expect(otherTradersClient('P', found, 'tom@example.com', active)).toBeNull();
+    expect(otherTradersClient('S', null, 'tom@example.com', active)).toBeNull();
+    expect(otherTradersClient('S', { ...found, ownerEmail: null }, 'tom@example.com', active)).toBeNull();
+    expect(otherTradersClient('S', found, 'tom@example.com', [active[1]])).toBeNull();
+  });
+  it('keeps the reason from the form, trimmed and limited', () => {
+    expect(cleanContract({ clientOwnerReason: `  ${'x'.repeat(600)} ` }).contract.clientOwnerReason).toHaveLength(500);
   });
 });

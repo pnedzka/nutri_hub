@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Building2, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Building2, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   COMMON_INCOTERMS,
@@ -73,7 +73,8 @@ const restoreLine = (l: Partial<ProductLine>): ProductLine => ({
 });
 
 function fromContract(c: Contract): ContractInput {
-  const form: ContractInput = { type: c.type, submissionDate: c.submissionDate, ownerEmail: c.ownerEmail, companyId: c.companyId, currency: c.currency, ...c.data };
+  const { clientOwner, ...data } = c.data;
+  const form: ContractInput = { type: c.type, submissionDate: c.submissionDate, ownerEmail: c.ownerEmail, companyId: c.companyId, currency: c.currency, ...data, clientOwnerReason: clientOwner?.reason ?? '' };
   return { ...form, products: form.products.map(restoreLine) };
 }
 
@@ -363,6 +364,29 @@ export function ContractForm() {
     return () => controller.abort();
   }, [id, form.type, form.ownerEmail, year]);
 
+  // Is the company a client of another trader (its owner in HubSpot)? A warning and a reason, not a block (1.12.2026).
+  const [checked, setChecked] = useState<{ key: string; owner: { name: string; companyName: string } | null }>({ key: '', owner: null });
+  const [reasonMissing, setReasonMissing] = useState(false);
+  const companyKey = [form.type, form.companyId ?? '', form.party.companyName.trim(), form.party.vatId.trim(), form.ownerEmail].join('|');
+  const checkable = form.type === 'S' && Boolean(form.companyId || form.party.companyName.trim().length >= 3 || form.party.vatId.trim().length >= 5);
+  const clientOwner = checkable && checked.key === companyKey ? checked.owner : null;
+  useEffect(() => {
+    if (!checkable) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const q = new URLSearchParams({ view: 'clientOwner', type: form.type, owner: form.ownerEmail, name: form.party.companyName, vat: form.party.vatId });
+      if (form.companyId) q.set('companyId', String(form.companyId));
+      api<{ clientOwner: { name: string; companyName: string } | null }>(`${CONTRACTS_API}&${q}`, { signal: controller.signal })
+        .then((r) => setChecked({ key: companyKey, owner: r.clientOwner }))
+        .catch(() => undefined);
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyKey]);
+
   const errors = useMemo(() => Object.fromEntries(problems.map((p) => [p.field, p.message])), [problems]);
   const total = contractTotal(form.products);
   const sale = form.type === 'S';
@@ -384,6 +408,13 @@ export function ContractForm() {
     e.preventDefault();
     const { contract, problems: found } = cleanContract(form, today());
     setProblems(found);
+    const noReason = Boolean(clientOwner) && !contract.clientOwnerReason;
+    setReasonMissing(noReason);
+    if (noReason && !found.length) {
+      toast.error('Write the reason', `${clientOwner!.companyName} is a client of ${clientOwner!.name}.`);
+      document.getElementById('client-owner-reason')?.focus();
+      return;
+    }
     if (found.length) {
       toast.error('Check the contract', found.length === 1 ? found[0].message : `${found.length} fields need attention, marked in red.`);
       return;
@@ -461,6 +492,21 @@ export function ContractForm() {
       <Section title={partyRole} aside={form.companyId ? <span className="inline-flex items-center gap-1 text-xs text-gray-500"><Building2 size={14} /> From the company database</span> : undefined}>
         <div className="space-y-4">
           <CompanySearch onPick={pickCompany} />
+          {clientOwner && (
+            <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 space-y-3">
+              <p className="flex items-start gap-2 text-sm text-amber-900">
+                <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+                <span>
+                  <span className="font-semibold">{clientOwner.companyName} is a client of {clientOwner.name}</span> (owner in HubSpot). You can still make
+                  the contract: write why, and {clientOwner.name} and the administrators will be told.
+                </span>
+              </p>
+              <Textarea id="client-owner-reason" label="Why are you making this contract?" rows={2} maxLength={500}
+                value={form.clientOwnerReason ?? ''} onChange={(e) => { set('clientOwnerReason', e.target.value); setReasonMissing(false); }}
+                placeholder={`e.g. agreed with ${clientOwner.name}, the client asked me directly`} className="text-base sm:text-sm" />
+              {reasonMissing && <p className="text-xs text-red-600">Write the reason before you send the contract.</p>}
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Company name" value={p.companyName} error={errors['party.companyName']}
               onChange={(e) => setParty({ companyName: e.target.value })} className="text-base sm:text-sm" />

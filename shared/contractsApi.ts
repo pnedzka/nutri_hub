@@ -133,10 +133,50 @@ export interface ContractInput {
   delivery: Delivery;
   payment: Payment;
   documents: RequiredDocument[];
+  /** Why the trader makes a sales contract for a client of another trader (required then, see otherTradersClient). */
+  clientOwnerReason?: string;
+}
+
+/** The HubSpot owner of the contract's company (contracts_api.client_owner, the main company after merging duplicates). */
+export interface ClientOwner {
+  companyId: number;
+  companyName: string;
+  ownerEmail: string | null;
+  ownerName: string | null;
+}
+
+/** Kept in the contract when a sales contract is for a client of another trader (decision of 1.12.2026). */
+export interface ClientOwnerNote {
+  email: string;
+  name: string;
+  companyId: number;
+  companyName: string;
+  reason: string;
+}
+
+/**
+ * The other trader whose client this is: only sales contracts, only when the company's owner in HubSpot is someone
+ * else with an active account in the Intranet (clients of people who left are free). Warning, not a block.
+ */
+export function otherTradersClient(
+  type: ContractType,
+  found: ClientOwner | null,
+  contractOwnerEmail: string,
+  active: readonly { email: string; name: string }[],
+): { email: string; name: string; companyId: number; companyName: string } | null {
+  if (type !== 'S' || !found?.ownerEmail) return null;
+  const email = found.ownerEmail.trim().toLowerCase();
+  if (!email || email === contractOwnerEmail.trim().toLowerCase()) return null;
+  const person = active.find((p) => p.email.toLowerCase() === email);
+  if (!person) return null;
+  return { email, name: person.name || found.ownerName || email, companyId: found.companyId, companyName: found.companyName };
 }
 
 /** The stored content (contracts.contracts.data). */
-export type ContractData = Pick<ContractInput, 'party' | 'products' | 'delivery' | 'payment' | 'documents'>;
+export type ContractData = Pick<ContractInput, 'party' | 'products' | 'delivery' | 'payment' | 'documents'> & {
+  /** Set when the company is a client of another trader (otherTradersClient). */
+  clientOwner?: ClientOwnerNote | null;
+};
 
 export const STATUSES = ['admin_review', 'signature', 'board', 'signed', 'client_signed', 'returned', 'cancelled'] as const;
 export type ContractStatus = (typeof STATUSES)[number];
@@ -517,6 +557,7 @@ export function cleanContract(raw: unknown, today = new Date().toISOString().sli
     delivery,
     payment,
     documents,
+    clientOwnerReason: text(r.clientOwnerReason, 500),
   };
   return { contract, problems };
 }
