@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, Check, Copy, KeyRound, Mail, RotateCcw, Search, ShieldCheck, SquarePen, Trash2, UserPlus, Users } from 'lucide-react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { AccessMatrix } from './AccessMatrix';
 import { APP_NAMES, canEditProfiles, canUse, type AppId, type Role } from '../../shared/access.ts';
 import type { TeamMember } from '../../shared/profile.ts';
 import { available } from '../apps';
@@ -85,6 +86,9 @@ export function UsersPage() {
   const toast = useToast();
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [query, setQuery] = useState('');
+  // Accounts (the list) or Access (who has what), kept in the address so the view can be linked.
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'access' ? 'access' : 'accounts';
   const load = useCallback(async () => {
     if (!canList) return;
     try {
@@ -231,10 +235,25 @@ export function UsersPage() {
         {canList && (
           <Card>
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-gray-900">
-                <Users size={16} className="text-[#CC1F1F]" />
-                Accounts {users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}
-              </h2>
+              <div className="flex items-center gap-1" role="tablist" aria-label="View">
+                {(['accounts', 'access'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === v}
+                    onClick={() => setParams(v === 'access' ? { view: 'access' } : {}, { replace: true })}
+                    className={`inline-flex items-center gap-2 min-h-11 sm:min-h-9 rounded-lg px-3 text-sm font-semibold ${
+                      view === v ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    {v === 'accounts' ? <Users size={16} /> : <KeyRound size={16} />}
+                    {v === 'accounts'
+                      ? `Accounts ${users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}`
+                      : 'Access'}
+                  </button>
+                ))}
+              </div>
               <div className="sm:w-72">
                 <Input
                   id="users-search"
@@ -247,6 +266,8 @@ export function UsersPage() {
                 />
               </div>
             </CardHeader>
+            {view === 'access' && <AccessMatrix users={shown} />}
+            {view === 'accounts' && (<>
             {/* Phones: one card per account. */}
             <ul className="md:hidden divide-y divide-gray-100">
               {shown.map((u) => (
@@ -293,6 +314,7 @@ export function UsersPage() {
                 </tbody>
               </table>
             </div>
+            </>)}
           </Card>
         )}
         {isAdmin && <OfficesCard />}

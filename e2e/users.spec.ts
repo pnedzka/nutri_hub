@@ -100,3 +100,51 @@ test('Deactivate asks in the hub\'s window: Cancel changes nothing, Deactivate s
   await dialog.getByRole('button', { name: 'Deactivate' }).click();
   await expect.poll(() => backend.accountChanges[0]?.body).toEqual({ id: expect.any(String), active: false });
 });
+
+// Permission management (1.12.2026): Access shows who has what; on Edit the modules fold, a template ticks a typical
+// set and the changes are listed before saving.
+
+test('Access lists who has what and narrows to who has one role', async ({ page }) => {
+  await backend.as(PARTNER);
+  await page.goto('/users');
+  await page.getByRole('tab', { name: 'Access' }).click();
+  await expect(page).toHaveURL(/view=access/);
+  const table = page.getByRole('table');
+  await expect(table.getByRole('link', { name: new RegExp(ADMINISTRATION.name) })).toBeVisible();
+  await page.getByLabel('Who has').selectOption({ label: 'Contract administration (accepts contracts)' });
+  await expect(table.getByRole('link', { name: new RegExp(ADMINISTRATION.name) })).toBeVisible();
+  await expect(table.getByRole('link', { name: new RegExp(TRADER.name) })).toHaveCount(0);
+  // Administrators have everything, so they stay in the list.
+  await expect(table.getByRole('link', { name: new RegExp(PARTNER.name) })).toBeVisible();
+  await table.getByRole('link', { name: new RegExp(ADMINISTRATION.name) }).click();
+  await expect(page.getByRole('heading', { name: ADMINISTRATION.name })).toBeVisible();
+});
+
+test('on Edit a template ticks a typical set and the changes are shown before saving', async ({ page }) => {
+  await backend.as(PARTNER);
+  await page.goto('/users');
+  await page.getByRole('tab', { name: 'Access' }).click();
+  await page.getByRole('table').getByRole('link', { name: new RegExp(TRADER.name) }).click();
+  await expect(page.getByRole('heading', { name: 'Apps and access' })).toBeVisible();
+
+  // Contracts is on, so its roles are in sight; folding it leaves a summary.
+  await expect(page.getByRole('checkbox', { name: /Prepare packing lists/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide the roles in Contracts' }).click();
+  await expect(page.getByRole('checkbox', { name: /Prepare packing lists/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Logistics' }).click();
+  await expect(page.getByRole('button', { name: 'Logistics' })).toHaveAttribute('aria-pressed', 'true');
+  const changes = page.getByRole('list', { name: 'Changes to save' });
+  await expect(changes).toContainText('+ Prepare packing lists');
+  await expect(changes).toContainText('+ Leave');
+
+  // The search finds a role of a folded module.
+  await page.getByLabel('Search apps and permissions').fill('sign');
+  await expect(page.getByRole('checkbox', { name: /^Contract signing/ })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^News/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Save apps' }).click();
+  await expect
+    .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
+    .toEqual(['news', 'leave', 'contracts', 'contracts-packing']);
+});
