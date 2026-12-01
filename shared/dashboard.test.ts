@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addsCalendarEvents, calendarDays, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
@@ -252,5 +252,23 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
   it('links a place to Google Maps', async () => {
     const { mapsLink } = await import('./dashboard');
     expect(mapsLink('Main Street 5, Sample Town')).toBe('https://www.google.com/maps/search/?api=1&query=Main%20Street%205%2C%20Sample%20Town');
+  });
+});
+
+describe('eventDescription (the details window, 1.12.2026)', () => {
+  it('keeps the text and takes who added it from the line the Intranet adds', () => {
+    expect(eventDescription('Bring the samples.\n\nDodane w Intranecie Nutri Partners przez Ann Example: https://example.com')).toEqual({ text: 'Bring the samples.', addedBy: 'Ann Example' });
+    expect(eventDescription('Dodane w centrum aplikacji Nutri Partners przez Ann Example: https://example.com')).toEqual({ text: null, addedBy: 'Ann Example' });
+  });
+  it('turns the HTML of Google Calendar into lines of text, never markup', () => {
+    expect(eventDescription('<b>Agenda</b><br>1. Budget &amp; plan<br/><a href="https://x.example">link</a><script>x</script>')).toEqual({
+      text: 'Agenda\n1. Budget & plan\nlinkx', addedBy: null,
+    });
+    expect(eventDescription('<ul><li>One</li><li>Two</li></ul>').text).toBe('• One\n• Two');
+  });
+  it('leaves a quoted footer inside the text alone and cuts very long descriptions', () => {
+    expect(eventDescription('See: Dodane w Intranecie Nutri Partners przez X: https://a').addedBy).toBeNull();
+    expect(eventDescription(null)).toEqual({ text: null, addedBy: null });
+    expect(eventDescription('a'.repeat(3000)).text).toHaveLength(2001);
   });
 });

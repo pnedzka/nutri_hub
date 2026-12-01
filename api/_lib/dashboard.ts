@@ -33,6 +33,7 @@ import {
   monthOf,
   monthStart,
   rank,
+  eventDescription,
   shiftMonth,
   summarize,
   type LeaderboardPerson,
@@ -113,9 +114,14 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[] },
  * An event of the company calendar as the widget shows it; one added in the hub may be changed and deleted by its
  * author or an administrator (decision of 30.11.2026), as long as they keep "Add calendar events".
  */
-function eventItem({ createdBy, ...e }: CalendarEventRow, viewer: Viewer & { id: string }): CalendarItem {
+function eventItem({ createdBy, description, ...e }: CalendarEventRow, viewer: Viewer & { id: string }): CalendarItem {
   const canDelete = !!createdBy && addsCalendarEvents(viewer) && (createdBy === viewer.id || viewer.role === 'admin');
-  return { ...e, id: `event-${e.id}`, kind: 'event', detail: null, ...(canDelete ? { canDelete } : {}) };
+  const about = eventDescription(description);
+  return {
+    ...e, id: `event-${e.id}`, kind: 'event', detail: null, description: about.text,
+    ...(createdBy && about.addedBy ? { addedBy: about.addedBy } : {}),
+    ...(canDelete ? { canDelete } : {}),
+  };
 }
 
 /** Who may add and delete events: people with "Add calendar events" (addsCalendarEvents; administrators too). */

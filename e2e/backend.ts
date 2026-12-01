@@ -232,7 +232,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         try {
           const e = cleanEvent(body);
           saved.set(body.id, e);
-          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
           return json(route, { event: added[index] });
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);
@@ -247,7 +247,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
         try {
           const e = cleanEvent(request.postDataJSON());
-          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
           saved.set(item.id, e);
           return json(route, { event: item }, 201);
@@ -520,7 +520,7 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknow
       const admin = me.role === 'admin';
       const items: CalendarItem[] = from !== today ? [] : [
         { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: admin ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
-        ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów' }] : []),
+        ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
       ];
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
       const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd, items: [...items, ...(admin || canAdd ? added : [])] };

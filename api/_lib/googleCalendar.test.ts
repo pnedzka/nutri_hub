@@ -45,13 +45,13 @@ describe('events for the dashboard', () => {
     expect(await listEvents('2026-11-23T23:00:00.000Z', '2026-11-30T23:00:00.000Z')).toBeNull();
   });
 
-  it('sends titles, times and places only, hides private events and leaves out the copies of Leave', async () => {
+  it('sends titles, times, places and descriptions (the details window, 1.12.2026), hides private events and leaves out the copies of Leave', async () => {
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     vi.stubEnv('GOOGLE_CALENDAR_ID', 'team@example.com');
     vi.stubEnv('GOOGLE_SERVICE_ACCOUNT', JSON.stringify({ client_email: 'hub@example.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }));
     const items = [
-      { id: 'a', summary: 'Meeting Board', start: { dateTime: '2026-11-24T09:00:00+01:00' }, end: { dateTime: '2026-11-24T10:00:00+01:00' }, location: 'Rzeszów', description: 'secret' },
-      { id: 'b', summary: 'Doctor', visibility: 'private', location: 'Clinic', start: { dateTime: '2026-11-25T10:00:00+01:00' }, end: { dateTime: '2026-11-25T11:00:00+01:00' } },
+      { id: 'a', summary: 'Meeting Board', start: { dateTime: '2026-11-24T09:00:00+01:00' }, end: { dateTime: '2026-11-24T10:00:00+01:00' }, location: 'Rzeszów', description: 'Agenda' },
+      { id: 'b', summary: 'Doctor', visibility: 'private', location: 'Clinic', description: 'secret', start: { dateTime: '2026-11-25T10:00:00+01:00' }, end: { dateTime: '2026-11-25T11:00:00+01:00' } },
       { id: 'c', summary: 'Anna: urlop', start: { date: '2026-11-26' }, end: { date: '2026-11-27' }, extendedProperties: { private: { source: 'nutri-hub-leave' } } },
       { id: 'd', status: 'cancelled', start: { date: '2026-11-26' }, end: { date: '2026-11-27' } },
       { id: 'e', start: { date: '2026-11-27' }, end: { date: '2026-11-28' } },
@@ -61,9 +61,9 @@ describe('events for the dashboard', () => {
     vi.stubGlobal('fetch', fetchMock);
     const events = await listEvents('2026-11-23T23:00:00.000Z', '2026-11-30T23:00:00.000Z');
     expect(events).toEqual([
-      { id: 'a', title: 'Meeting Board', start: '2026-11-24T09:00:00+01:00', end: '2026-11-24T10:00:00+01:00', allDay: false, location: 'Rzeszów' },
-      { id: 'b', title: 'Private event', start: '2026-11-25T10:00:00+01:00', end: '2026-11-25T11:00:00+01:00', allDay: false, location: null },
-      { id: 'e', title: '(No title)', start: '2026-11-27', end: '2026-11-28', allDay: true, location: null },
+      { id: 'a', title: 'Meeting Board', start: '2026-11-24T09:00:00+01:00', end: '2026-11-24T10:00:00+01:00', allDay: false, location: 'Rzeszów', description: 'Agenda' },
+      { id: 'b', title: 'Private event', start: '2026-11-25T10:00:00+01:00', end: '2026-11-25T11:00:00+01:00', allDay: false, location: null, description: null },
+      { id: 'e', title: '(No title)', start: '2026-11-27', end: '2026-11-28', allDay: true, location: null, description: null },
     ]);
     const listUrl = String(fetchMock.mock.calls.at(-1)?.[0]);
     expect(listUrl).toContain('singleEvents=true');
