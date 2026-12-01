@@ -13,7 +13,7 @@ import {
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
-import { blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
+import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -39,6 +39,8 @@ export const ADMINISTRATION: TestPerson = {
   apps: ['contracts', 'contracts-admin'],
   isContractAdmin: true,
 };
+/** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
+export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
 
 /** Administration who creates contracts for traders but does not accept them (Klaudia, contracts-for-others). */
@@ -167,7 +169,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
-  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard) });
+  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -177,7 +179,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: viewer(),
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing') },
   } as ContractSetup);
 
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
@@ -342,7 +344,13 @@ export async function startBackend(page: Page): Promise<Backend> {
             signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
           });
         }
-        case 'list': return json(route, { items: [...contracts.values()], total: contracts.size });
+        case 'list': {
+          if (url.searchParams.get('scope') === 'shipping') {
+            const items = [...contracts.values()].filter((c) => c.type === 'S' && SHIPPING_STATUSES.includes(c.status));
+            return json(route, { items, total: items.length });
+          }
+          return json(route, { items: [...contracts.values()], total: contracts.size });
+        }
         case 'one': {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);

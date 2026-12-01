@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
-import { SIGNER, TRADER, startBackend, type Backend } from './backend';
+import { LOGISTICS, SIGNER, TRADER, startBackend, type Backend } from './backend';
 
 // Packing lists of sales contracts (Contracts → a contract → Shipments), in a real browser (see e2e/backend.ts).
 
@@ -89,4 +89,27 @@ test('packing lists wait for administration, and purchase contracts have none', 
   await page.goto('/contracts/13-P-TT-2026');
   await expect(page.getByRole('heading', { name: 'Goods' })).toBeVisible();
   await expect(section(page, 'Shipments')).toHaveCount(0);
+});
+
+test('logistics with "Prepare packing lists" finds accepted sales contracts and prepares their packing lists', async ({ page }) => {
+  backend.seed({ id: '12-S-TT-2026', status: 'signed' });
+  backend.seed({ id: '13-S-TT-2026', status: 'admin_review', companyName: 'Waiting Ltd' });
+  backend.seed({ id: '14-P-TT-2026', type: 'P', status: 'signed', companyName: 'Supplier Ltd' });
+  await backend.as(LOGISTICS);
+  await page.goto('/contracts');
+  await page.getByRole('link', { name: 'To ship' }).click();
+  await expect(page.getByText('12-S-TT-2026')).toBeVisible();
+  await expect(page.getByText('Waiting Ltd')).toHaveCount(0);
+  await expect(page.getByText('Supplier Ltd')).toHaveCount(0);
+  await page.goto('/contracts/12-S-TT-2026');
+  await section(page, 'Shipments').getByRole('button', { name: 'New packing list' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Packing list PL-12-S-TT-2026-1' })).toBeVisible();
+  expect(backend.packingLists[0].preparedBy.email).toBe(LOGISTICS.email);
+  // Logistics corrects it, but does not sign it.
+  await completeIt(page);
+  await page.getByRole('button', { name: 'Send for signature' }).last().click();
+  await expect(page.getByText('Waiting for signature').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Correct' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign and issue' })).toHaveCount(0);
 });
