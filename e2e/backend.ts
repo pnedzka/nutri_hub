@@ -365,6 +365,14 @@ export async function startBackend(page: Page): Promise<Backend> {
             const items = [...contracts.values()].filter((c) => c.type === 'S' && SHIPPING_STATUSES.includes(c.status));
             return json(route, { items, total: items.length });
           }
+          // A month from the home page's Contracts widget: made that month (Polish time), of that type, not cancelled;
+          // two more of that month come from the old intranet.
+          const month = url.searchParams.get('month');
+          if (month) {
+            const type = url.searchParams.get('type');
+            const items = [...contracts.values()].filter((c) => monthOf(new Date(c.createdAt)) === month && (!type || c.type === type) && c.status !== 'cancelled');
+            return json(route, { items, total: items.length, intranet: 2 });
+          }
           return json(route, { items: [...contracts.values()], total: contracts.size });
         }
         case 'one': {

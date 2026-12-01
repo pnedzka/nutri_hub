@@ -244,6 +244,16 @@ export type ContractSummary = Pick<
 export interface ContractList {
   total: number;
   items: ContractSummary[];
+  /** With a month filter: how many of that month's contracts were made in the old intranet (they are in the Archive). */
+  intranet?: number;
+}
+
+/**
+ * All contracts of one month (and one type), as the home page's Contracts widget counts them: made in that month in
+ * Polish time, without cancelled ones. People who do not see all contracts get their own (the route falls back).
+ */
+export function monthListLink(month: string, type?: 'S' | 'P'): string {
+  return `/contracts/all?month=${month}${type ? `&type=${type}` : ''}`;
 }
 
 /** shipping: accepted sales contracts, for people who prepare packing lists of every contract (contracts-packing). */
