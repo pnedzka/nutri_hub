@@ -1,6 +1,6 @@
 // "Mailbox in the knowledge base" (My profile): a person connects their company mailbox to the central database
 // themselves. The server (api/_lib/mailbox.ts) checks the password with the mail server, stores it only in n8n (as an
-// IMAP credential) and creates an n8n workflow from buildIngestWorkflow() that copies Inbox and Sent to raw.emails.
+// IMAP credential) and creates an n8n workflow from buildIngestWorkflow() that copies Inbox, Sent and Spam to raw.emails.
 // The central database (db/central/mailbox_api.sql) keeps only the state of the connection.
 //
 //   GET    /api/people?resource=mailbox            → MailboxStatus (the signed-in person's mailbox), or
@@ -72,6 +72,17 @@ export function pickSentFolder(folders: readonly { path: string; specialUse?: st
   return named?.path ?? 'Sent';
 }
 
+/**
+ * The Spam folder on the mail server (enquiries sometimes land there): the one marked \Junk, otherwise a usual name,
+ * otherwise none (then Spam is not read).
+ */
+export function pickSpamFolder(folders: readonly { path: string; specialUse?: string | null }[]): string | null {
+  const marked = folders.find((f) => f.specialUse === '\\Junk');
+  if (marked) return marked.path;
+  const named = folders.find((f) => /^(inbox[./])?(spam|junk|junk e-mail|junk email|wiadomości-śmieci)$/i.test(f.path));
+  return named?.path ?? null;
+}
+
 /** Collecting has probably stopped when nothing came in for this many days (e.g. the password was changed). */
 export const QUIET_DAYS = 4;
 
@@ -100,14 +111,15 @@ export function readFrom(lastAt: string | null, historyDays: number, now = new D
 
 // The same query and mapping as in "Central DB - Mail ingest" (j.chrobak@ and purchase@), so every mailbox lands in
 // raw.emails the same way. Duplicates are skipped (unique mailbox + message_id).
-const INSERT_QUERY = `insert into raw.emails(mailbox, message_id, thread_key, in_reply_to, direction, from_address, to_addresses, cc_addresses, subject, body_text, attachments, sent_at)
+// raw.emails.folder: null for Inbox and Sent, 'spam' for Spam (central-db/mail_spam_folder.sql filters Spam before AI).
+const INSERT_QUERY = `insert into raw.emails(mailbox, message_id, thread_key, in_reply_to, direction, from_address, to_addresses, cc_addresses, subject, body_text, attachments, sent_at, folder)
 select j->>'mailbox', j->>'messageId', j->>'thread', j->>'inReplyTo', j->>'direction', lower(j->>'from'),
   array(select lower(jsonb_array_elements_text(j->'to'))), array(select lower(jsonb_array_elements_text(j->'cc'))),
-  j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz
+  j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz, nullif(j->>'folder', '')
 from (select $1::jsonb j) s
 on conflict (mailbox, message_id) do nothing;`;
 
-const INSERT_VALUES = String.raw`={{ [JSON.stringify({ mailbox: $json.np_mailbox, direction: $json.np_direction, messageId: $json.messageId || ($json.np_mailbox + ":" + ($json.date || "") + ":" + ($json.subject || "")), inReplyTo: $json.inReplyTo || null, thread: [].concat($json.references || [])[0] || $json.inReplyTo || $json.messageId || null, from: (($json.from && $json.from.value) || []).map(v => v.address)[0] || null, to: [].concat($json.to || []).flatMap(t => (t.value || []).map(v => v.address)), cc: [].concat($json.cc || []).flatMap(t => (t.value || []).map(v => v.address)), subject: $json.subject || null, body: String($json.text || String($json.html || "").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).slice(0, 100000), attachments: JSON.parse($json.np_attachments || "[]"), date: $json.date || null })] }}`;
+const INSERT_VALUES = String.raw`={{ [JSON.stringify({ mailbox: $json.np_mailbox, direction: $json.np_direction, messageId: $json.messageId || ($json.np_mailbox + ":" + ($json.date || "") + ":" + ($json.subject || "")), inReplyTo: $json.inReplyTo || null, thread: [].concat($json.references || [])[0] || $json.inReplyTo || $json.messageId || null, from: (($json.from && $json.from.value) || []).map(v => v.address)[0] || null, to: [].concat($json.to || []).flatMap(t => (t.value || []).map(v => v.address)), cc: [].concat($json.cc || []).flatMap(t => (t.value || []).map(v => v.address)), subject: $json.subject || null, body: String($json.text || String($json.html || "").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).slice(0, 100000), attachments: JSON.parse($json.np_attachments || "[]"), date: $json.date || null, folder: $json.np_folder || null })] }}`;
 
 const ATTACHMENTS = '={{ JSON.stringify(Object.values($binary || {}).map(b => ({ name: b.fileName, type: b.mimeType, size: b.fileSize }))) }}';
 
@@ -118,8 +130,10 @@ export interface IngestWorkflowInput {
   imapCredential: { id: string; name: string };
   dbCredential: { id: string; name: string };
   sentFolder: string;
-  /** Where Inbox and Sent start being read (readFrom). */
-  since: { in: Date; out: Date };
+  /** The Spam folder (pickSpamFolder), or null when the mailbox has none. */
+  spamFolder?: string | null;
+  /** Where Inbox, Sent and Spam start being read (readFrom); Spam starts with Inbox when not given. */
+  since: { in: Date; out: Date; spam?: Date };
   errorWorkflowId?: string;
   /**
    * The n8n sub-workflow "Central DB - Invoice files (PDF)": it saves PDF attachments that look like invoices to
@@ -131,12 +145,13 @@ export interface IngestWorkflowInput {
 
 const INVOICE_FILES = 'Faktury PDF -> baza';
 
-/** The n8n workflow of one mailbox: Inbox and Sent (not marked as read) → raw.emails (+ invoice PDFs, if set). */
+/** The n8n workflow of one mailbox: Inbox, Sent and Spam (not marked as read) → raw.emails (+ invoice PDFs, if set). */
 export function buildIngestWorkflow(input: IngestWorkflowInput) {
-  const folders = [
-    { key: 'in' as const, label: 'Odebrane', folder: 'INBOX', y: 0 },
-    { key: 'out' as const, label: 'Wyslane', folder: input.sentFolder, y: 192 },
+  const folders: { key: HistoryFolder; label: string; folder: string; y: number }[] = [
+    { key: 'in', label: 'Odebrane', folder: 'INBOX', y: 0 },
+    { key: 'out', label: 'Wyslane', folder: input.sentFolder, y: 192 },
   ];
+  if (input.spamFolder) folders.push({ key: 'spam', label: 'Spam', folder: input.spamFolder, y: 384 });
   const nodes: Record<string, unknown>[] = [];
   const connections: Record<string, unknown> = {};
   for (const f of folders) {
@@ -153,7 +168,7 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
           postProcessAction: 'nothing',
           format: 'resolved',
           dataPropertyAttachmentsPrefixName: 'attachment_',
-          options: { customEmailConfig: JSON.stringify(['ALL', ['SINCE', imapSince(input.since[f.key])]]), trackLastMessageId: true },
+          options: { customEmailConfig: JSON.stringify(['ALL', ['SINCE', imapSince(input.since[f.key] ?? input.since.in)]]), trackLastMessageId: true },
         },
         credentials: { imap: input.imapCredential },
       },
@@ -167,7 +182,8 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
           assignments: {
             assignments: [
               { id: 'mb', name: 'np_mailbox', value: input.mailbox, type: 'string' },
-              { id: 'dir', name: 'np_direction', value: f.key, type: 'string' },
+              { id: 'dir', name: 'np_direction', value: f.key === 'out' ? 'out' : 'in', type: 'string' },
+              { id: 'fld', name: 'np_folder', value: f.key === 'spam' ? 'spam' : '', type: 'string' },
               { id: 'att', name: 'np_attachments', value: ATTACHMENTS, type: 'string' },
             ],
           },
@@ -185,7 +201,7 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       name: 'Zapisz mail w bazie',
       type: 'n8n-nodes-base.postgres',
       typeVersion: 2.7,
-      position: [448, 96],
+      position: [448, input.spamFolder ? 192 : 96],
       parameters: { operation: 'executeQuery', query: INSERT_QUERY, options: { queryReplacement: INSERT_VALUES } },
       credentials: { postgres: input.dbCredential },
     },
@@ -197,7 +213,8 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       parameters: {
         content:
           `## ${input.mailbox} -> raw.emails\nZałożony automatycznie przez Intranet (My profile), gdy pracownik podłączył skrzynkę. ` +
-          'Nie edytuj ręcznie: odłączenie w Intranecie usuwa ten workflow i dane logowania. Maile nie są oznaczane jako przeczytane.',
+          'Nie edytuj ręcznie: odłączenie w Intranecie usuwa ten workflow i dane logowania. Maile nie są oznaczane jako przeczytane. ' +
+          'Spam: w bazie filtr regułą przepuszcza do AI tylko maile wyglądające na zapytania lub oferty.',
         width: 260,
         height: 220,
         color: 7,
@@ -209,7 +226,7 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
       name: INVOICE_FILES,
       type: 'n8n-nodes-base.executeWorkflow',
       typeVersion: 1.2,
-      position: [448, 288],
+      position: [448, input.spamFolder ? 384 : 288],
       onError: 'continueRegularOutput',
       parameters: {
         source: 'database',
@@ -234,10 +251,11 @@ export function buildIngestWorkflow(input: IngestWorkflowInput) {
 // --- history, read by the hub ---------------------------------------------------------------------------------------
 // The IMAP trigger of n8n does not read a folder's history from the SINCE date (it starts with what arrives after it
 // is switched on), so the hub reads the history itself when a mailbox is connected: Inbox first, then Sent, in
-// batches that fit one request. The page keeps calling `POST …&action=history` with the password (kept only in the
+// batches that fit one request (then Spam, when the mailbox has one). The page keeps calling `POST …&action=history` with the password (kept only in the
 // page's memory) and the cursor until `done`. Duplicates of what n8n already saved are skipped by the database.
 
-export type HistoryFolder = 'in' | 'out';
+/** Inbox, Sent or Spam. Spam is saved as received mail (direction 'in') with folder 'spam'. */
+export type HistoryFolder = 'in' | 'out' | 'spam';
 
 /** Where reading the history stopped: the folder and the last UID read in it. */
 export interface HistoryCursor {
@@ -262,7 +280,7 @@ export function historyInput(body: unknown): { password: string; cursor: History
   if (typeof b.password !== 'string' || !b.password || b.password.length > 256) throw new MailboxInputError('Enter the password of your mailbox.');
   const c = b.cursor as { folder?: unknown; uid?: unknown } | null | undefined;
   if (c == null) return { password: b.password, cursor: null };
-  if ((c.folder !== 'in' && c.folder !== 'out') || typeof c.uid !== 'number' || !Number.isInteger(c.uid) || c.uid < 0) {
+  if ((c.folder !== 'in' && c.folder !== 'out' && c.folder !== 'spam') || typeof c.uid !== 'number' || !Number.isInteger(c.uid) || c.uid < 0) {
     throw new MailboxInputError('The history cursor is not valid.');
   }
   return { password: b.password, cursor: { folder: c.folder, uid: c.uid } };
@@ -323,7 +341,9 @@ export function firstReference(header: string | undefined): string | null {
 }
 
 export interface HistoryEmail {
-  direction: HistoryFolder;
+  direction: 'in' | 'out';
+  /** 'spam' for the Spam folder, otherwise null. */
+  folder: 'spam' | null;
   messageId: string;
   inReplyTo: string | null;
   thread: string | null;
@@ -343,7 +363,7 @@ interface Address {
 /** One e-mail as mailbox_api.save_emails expects it (the same fields the n8n workflow writes). */
 export function historyEmail(
   mailbox: string,
-  direction: HistoryFolder,
+  folderKey: HistoryFolder,
   message: {
     envelope?: { messageId?: string; inReplyTo?: string; subject?: string; date?: Date | string; from?: Address[]; to?: Address[]; cc?: Address[] };
     internalDate?: Date | string;
@@ -359,7 +379,8 @@ export function historyEmail(
   const addresses = (list?: Address[]) => (list ?? []).map((a) => a.address).filter((a): a is string => !!a);
   const text = body ? (body.html ? htmlToText(body.text) : body.text) : '';
   return {
-    direction,
+    direction: folderKey === 'out' ? 'out' : 'in',
+    folder: folderKey === 'spam' ? 'spam' : null,
     messageId,
     inReplyTo: e.inReplyTo || null,
     thread: firstReference(message.references) ?? (e.inReplyTo || null) ?? messageId,

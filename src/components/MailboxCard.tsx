@@ -131,12 +131,12 @@ function ConnectForm({
         <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#CC1F1F]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         {owner ? (
           <span>
-            {owner} agreed that Nutri Partners copies e-mails from their company mailbox (Inbox and Sent) to the company knowledge base, where
+            {owner} agreed that Nutri Partners copies e-mails from their company mailbox (Inbox, Sent and Spam) to the company knowledge base, where
             they are read by AI to find inquiries, offers and orders. They can disconnect it in My profile at any time.
           </span>
         ) : (
           <span>
-            I agree that Nutri Partners copies e-mails from my company mailbox (Inbox and Sent) to the company knowledge base, where they are
+            I agree that Nutri Partners copies e-mails from my company mailbox (Inbox, Sent and Spam) to the company knowledge base, where they are
             read by AI to find inquiries, offers and orders. I can disconnect the mailbox here at any time.
           </span>
         )}
@@ -246,7 +246,7 @@ export function MailboxCard({ admin = false, userId, owner }: { admin?: boolean;
                     profile. Do it only with their agreement; the connection is recorded as made by you.
                   </p>
                   <ul className="list-disc pl-5 space-y-1">
-                    <li>Only Inbox and Sent are copied. Nothing is sent, deleted or marked as read in the mailbox.</li>
+                    <li>Only Inbox, Sent and Spam are copied (from Spam, only e-mails that look like enquiries or offers go on to AI). Nothing is sent, deleted or marked as read in the mailbox.</li>
                     <li>The password goes straight to the mail collector, where it is stored encrypted. This page does not keep it.</li>
                     <li>{other} sees the connection in My profile and can disconnect it there.</li>
                   </ul>
@@ -259,7 +259,7 @@ export function MailboxCard({ admin = false, userId, owner }: { admin?: boolean;
                     is how the team sees response times and gets better proposals.
                   </p>
                   <ul className="list-disc pl-5 space-y-1">
-                    <li>Only Inbox and Sent are copied. Nothing is sent, deleted or marked as read in your mailbox.</li>
+                    <li>Only Inbox, Sent and Spam are copied (from Spam, only e-mails that look like enquiries or offers go on to AI). Nothing is sent, deleted or marked as read in your mailbox.</li>
                     <li>
                       Your password goes straight to the mail collector, where it is stored encrypted. Nobody at Nutri Partners sees it and this
                       page does not keep it.
