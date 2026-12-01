@@ -4,6 +4,8 @@ Repo `pnedzka/nutri_hub` to **Intranet Nutri Partners**: https://nutripartners.v
 
 Właściciel: Paweł Nędzka. Rozmawiamy po polsku, interfejs jest po angielsku.
 
+**Nazewnictwo (decyzja właściciela 1.12.2026):** to repo to **Intranet** (dawniej „centrum aplikacji”, „hub”); aplikacja na Firebase (`nutri-partnersapp`, intranet.nutripartners.co) to **stary intranet** („Old intranet” w interfejsie). Nazwy techniczne zostają: `HUB_URL`, `VITE_HUB_*`, tag Sentry `hub`, uprawnienie `intranet` (kafelek starego intranetu).
+
 ## Aplikacje (zespół Vercel `nutri-partners`, `team_J6D6ialuxylLwb8dN8Gy8YKc`)
 
 | Aplikacja | Produkcja | Dev (`develop`) | Projekt Vercel | Repo |
