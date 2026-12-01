@@ -33,11 +33,12 @@ returns int language plpgsql security definer set search_path = raw, core, publi
 declare v_mailbox text := mailbox_api.shared_begin(p_mailbox); v_count int;
 begin
   insert into raw.emails (mailbox, message_id, thread_key, in_reply_to, direction, from_address, to_addresses,
-    cc_addresses, subject, body_text, attachments, sent_at)
+    cc_addresses, subject, body_text, attachments, sent_at, folder)
   select v_mailbox, j->>'messageId', j->>'thread', j->>'inReplyTo', j->>'direction', lower(j->>'from'),
     array(select lower(jsonb_array_elements_text(coalesce(j->'to', '[]'::jsonb)))),
     array(select lower(jsonb_array_elements_text(coalesce(j->'cc', '[]'::jsonb)))),
-    j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz
+    j->>'subject', j->>'body', coalesce(j->'attachments', '[]'::jsonb), (j->>'date')::timestamptz,
+    case when j->>'folder' = 'spam' then 'spam' end
   from jsonb_array_elements(p_emails) j
   where j->>'direction' in ('in', 'out') and coalesce(j->>'messageId', '') <> ''
   on conflict (mailbox, message_id) do nothing;
