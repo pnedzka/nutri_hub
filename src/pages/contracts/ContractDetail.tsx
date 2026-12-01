@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, Pencil, Upload } from 'lucide-react';
+import { AlertTriangle, Download, FileText, Pencil, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
@@ -348,9 +348,20 @@ export function ContractDetail() {
         <div className="flex flex-wrap items-center gap-2">
           {c.factoring && <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Factoring</span>}
           {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
+          {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
           <StatusPill status={c.status} />
         </div>
       </div>
+
+      {c.data.clientOwner && (
+        <p role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-semibold">{c.data.clientOwner.companyName} is a client of {c.data.clientOwner.name}</span> (owner in HubSpot).
+            Reason from the trader: {c.data.clientOwner.reason}
+          </span>
+        </p>
+      )}
 
       {c.status === 'returned' && c.returnComment && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -418,9 +429,10 @@ export function ContractDetail() {
         ]} />
       </Section>
 
+      {/* Newest first (Paweł, 1.12.2026). */}
       <Section title="History">
         <ol className="space-y-2 text-sm">
-          {(c.events ?? []).map((e, i) => (
+          {[...(c.events ?? [])].sort((x, y) => y.at.localeCompare(x.at)).map((e, i) => (
             <li key={i} className="flex flex-wrap gap-x-2">
               <span className="text-gray-500 whitespace-nowrap">{dateTime(e.at)}</span>
               <span className="text-gray-900">{ACTION_TEXT[e.action] ?? e.action}</span>

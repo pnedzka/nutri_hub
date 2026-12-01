@@ -12,6 +12,8 @@
 //                    them like the trader (edit when returned, cancel, client scan); the approval flow stays the same.
 //   contracts-packing  Prepare packing lists (Paweł, 1.12.2026): sees accepted sales contracts (tab "To ship") and
 //                    prepares and corrects their packing lists; signing stays with contracts-sign and the board.
+// A sales contract for a client of another trader (the company's owner in HubSpot, decision of 1.12.2026): a warning
+// in the form, a required reason kept in data.clientOwner, and a notice to that trader and the administrators. No block.
 // Packing lists of sales contracts (shared/packingList.ts): prepared by whoever handles the contract, signed and issued
 // by a person with contracts-sign or a board administrator (decision of 30.11.2026).
 
@@ -23,6 +25,7 @@ import {
   TERMS_TITLE,
   allowedActions,
   cleanContract,
+  otherTradersClient,
   contractTotal,
   initialsOf,
   signatureFile,
@@ -32,6 +35,8 @@ import {
   type ContractInput,
   type ContractRequest,
   type ContractSetup,
+  type ClientOwner,
+  type ClientOwnerNote,
   type Draft,
   type ListScope,
   type OwnerOption,
@@ -131,9 +136,11 @@ const preparesPacking = (m: Member) => uses(m, 'contracts-packing');
  * Whether this person may see the contract: its owner, administration, the people who sign and, for accepted sales
  * contracts, the people who prepare packing lists (contracts-packing).
  */
-function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { createdByEmail?: string }, me: Member): boolean {
+function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { createdByEmail?: string; data?: Contract['data'] }, me: Member): boolean {
   const v = viewerOf(me);
   return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign
+    // The trader whose client it is (data.clientOwner) sees the contract they were told about.
+    || contract.data?.clientOwner?.email === me.email
     || (preparesPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
 }
 
@@ -202,6 +209,64 @@ async function notify(request: Request, contract: Contract, step: ContractStep, 
     });
   }
   return sendPrepared(contractMails(contract, step, { email: actor.email, name: actor.name }, flow, url, comment), 'contracts');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Clients of other traders (decision of 1.12.2026: warning + notice)
+
+/** The company of the contract in the central database and its HubSpot owner; a failure never blocks a contract. */
+async function findClientOwner(input: Pick<ContractInput, 'companyId' | 'party'>): Promise<ClientOwner | null> {
+  try {
+    return await call<ClientOwner | null>('client_owner', { p_company_id: input.companyId, p_name: input.party.companyName || null, p_vat: input.party.vatId || null });
+  } catch {
+    return null; // logged by call()
+  }
+}
+
+/** Whether a sales contract of this owner is for another trader's client, and the company it was matched to. */
+async function clientCheck(input: ContractInput, ownerEmail: string, people: Member[]) {
+  const found = await findClientOwner(input);
+  return { found, other: otherTradersClient(input.type, found, ownerEmail, people) };
+}
+
+/** The reason is required for another trader's client; the note goes into the contract's data. */
+function clientNote(other: ReturnType<typeof otherTradersClient>, input: ContractInput): ClientOwnerNote | null {
+  if (!other) return null;
+  const reason = (input.clientOwnerReason ?? '').trim();
+  if (!reason) throw new HttpError(409, `${other.companyName} is a client of ${other.name} in HubSpot. Write why you are making this contract.`);
+  return { ...other, reason };
+}
+
+/** The bell for that trader and the administrators, and an e-mail to that trader (they may not use Contracts). */
+async function notifyClientOwner(request: Request, contract: Contract, note: ClientOwnerNote, actor: Member, people: Member[]) {
+  const owner = people.find((p) => p.email === note.email);
+  const to = [...(owner ? [owner] : []), ...people.filter((p) => p.isAdmin)].map((p) => ({ id: p.id, email: p.email, name: p.name }));
+  const byAdmin = actor.email !== contract.ownerEmail ? ` (created by ${actor.name})` : '';
+  await notifyBell(appUrl(request), {
+    module: 'contracts',
+    kind: 'contracts.client_of_other',
+    to,
+    actorId: actor.id,
+    title: `${contract.ownerName} made contract ${contract.id} for ${note.name}'s client`,
+    body: `${note.companyName}${byAdmin}. Reason: ${note.reason}`,
+    link: `/contracts/${encodeURIComponent(contract.id)}`,
+    emailTo: owner ? [owner.id] : [],
+    email: {
+      module: 'Kontrakty',
+      title: `Kontrakt dla Twojego klienta: ${note.companyName}`,
+      lead: `W Intranecie powstał kontrakt ${contract.id} dla firmy ${note.companyName}, której jesteś opiekunem w HubSpot. Kontrakt prowadzi ${contract.ownerName}.`,
+      comment: `Powód podany przez tradera: ${note.reason}`,
+      details: [
+        ['Kontrakt', contract.id],
+        ['Firma', note.companyName],
+        ['Trader', contract.ownerName],
+        ...(byAdmin ? ([['Utworzone przez', actor.name]] as [string, string][]) : []),
+        ['Wartość netto', `${contract.amountNet.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${contract.currency}`],
+      ],
+      button: 'Otwórz kontrakt',
+      footer: 'Dostajesz tę wiadomość, bo jesteś opiekunem tej firmy w HubSpot. Jeśli to pomyłka, porozmawiaj z traderem albo z administratorem.',
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -278,6 +343,17 @@ export function contractsGet(request: Request): Promise<Response> {
       }
       case 'companies':
         return json({ companies: await call('company_search', { p_q: params.get('q') ?? '', p_limit: 10 }) });
+      case 'clientOwner': {
+        // The warning in the form: is this company a client of another trader (sales contracts only)?
+        const companyId = Number(params.get('companyId'));
+        const ownerEmail = (params.get('owner') || me.email).toLowerCase();
+        const found = await findClientOwner({
+          companyId: Number.isInteger(companyId) && companyId > 0 ? companyId : null,
+          party: { companyName: params.get('name') ?? '', vatId: params.get('vat') ?? '' } as ContractInput['party'],
+        });
+        const other = otherTradersClient(params.get('type') === 'P' ? 'P' : 'S', found, ownerEmail, people);
+        return json({ clientOwner: other ? { name: other.name, companyName: other.companyName } : null });
+      }
       case 'products':
         return json({ products: await call('product_search', { p_q: params.get('q') ?? '', p_limit: 15 }) });
       case 'cn':
@@ -358,7 +434,11 @@ async function learnCn(data: Contract['data']) {
   }
 }
 
-const content = ({ party, products, delivery, payment, documents }: ContractInput) => ({ party, products, delivery, payment, documents });
+const content = ({ party, products, delivery, payment, documents }: ContractInput, clientOwner: ClientOwnerNote | null = null) =>
+  ({ party, products, delivery, payment, documents, ...(clientOwner ? { clientOwner } : {}) });
+
+/** The company found in the database replaces a merged duplicate, or links a company the trader typed by hand. */
+const withCompany = (input: ContractInput, found: ClientOwner | null) => ({ ...meta(input), companyId: found?.companyId ?? input.companyId });
 
 export function contractsPost(request: Request): Promise<Response> {
   return handle(async () => {
@@ -372,12 +452,15 @@ export function contractsPost(request: Request): Promise<Response> {
       const input = validInput(body.contract);
       const owner = owners(me, people).find((o) => o.email === (input.ownerEmail || me.email));
       if (!owner) throw new HttpError(400, 'Choose the trader who owns the contract.');
-      const contract = await call<Contract>('create_contract', { p_data: content(input), p_meta: meta(input), p_owner: owner, p_actor: actor });
+      const check = await clientCheck(input, owner.email, people);
+      const note = clientNote(check.other, input);
+      const contract = await call<Contract>('create_contract', { p_data: content(input, note), p_meta: withCompany(input, check.found), p_owner: owner, p_actor: actor });
       await learnCn(contract.data);
       if (body.draftId && UUID.test(body.draftId)) {
         await getDraft(body.draftId, me).then(() => call('draft_delete', { p_id: body.draftId }), () => undefined);
       }
       await notify(request, contract, 'create', me, people);
+      if (note) await notifyClientOwner(request, contract, note, me, people);
       return json({ contract });
     }
 
@@ -423,9 +506,13 @@ export function contractsPost(request: Request): Promise<Response> {
       case 'update': {
         need('edit');
         const input = validInput(body.contract);
-        const contract = await call<Contract>('update_contract', { p_id: id, p_data: content(input), p_meta: { ...meta(input), type: current.type }, p_actor: actor });
+        const check = await clientCheck({ ...input, type: current.type }, current.ownerEmail, people);
+        const note = clientNote(check.other, input);
+        const contract = await call<Contract>('update_contract', { p_id: id, p_data: content(input, note), p_meta: { ...withCompany(input, check.found), type: current.type }, p_actor: actor });
         await learnCn(contract.data);
         await notify(request, contract, 'update', me, people);
+        // Told again only when the client was not someone else's before, or is now another trader's.
+        if (note && current.data.clientOwner?.email !== note.email) await notifyClientOwner(request, contract, note, me, people);
         return json({ contract });
       }
       case 'accept':
