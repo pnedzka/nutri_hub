@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  monthListLink,
   otherTradersClient,
   allowedActions,
   cleanContract,
@@ -220,5 +221,12 @@ describe('otherTradersClient (a client of another trader, 1.12.2026)', () => {
   });
   it('keeps the reason from the form, trimmed and limited', () => {
     expect(cleanContract({ clientOwnerReason: `  ${'x'.repeat(600)} ` }).contract.clientOwnerReason).toHaveLength(500);
+  });
+});
+
+describe('monthListLink', () => {
+  it('opens one month of all contracts, of one type or both', () => {
+    expect(monthListLink('2026-12', 'S')).toBe('/contracts/all?month=2026-12&type=S');
+    expect(monthListLink('2026-11')).toBe('/contracts/all?month=2026-11');
   });
 });

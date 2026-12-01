@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { FilePen, Search, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { FilePen, Search, Trash2, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { money, type ContractList as List, type DraftSummary, type ListScope } from '../../../shared/contractsApi.ts';
+import { isMonth, monthLabel } from '../../../shared/dashboard.ts';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
@@ -62,7 +63,45 @@ function Drafts() {
   );
 }
 
+/**
+ * One month (and type) from the home page's Contracts widget: the same contracts it counts. Contracts of that month
+ * from the old intranet are in the Archive tab.
+ */
+function MonthFilter({ month, type, intranet }: { month: string; type: 'S' | 'P' | null; intranet: number }) {
+  const [, setParams] = useSearchParams();
+  const year = month.slice(0, 4);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm shadow-sm">
+      <span className="font-medium text-gray-900">
+        {monthLabel(month)}
+        {type ? ` · ${type === 'S' ? 'Sales' : 'Purchases'}` : ''}
+      </span>
+      <span className="text-gray-500">made in this month, without cancelled ones</span>
+      <button
+        type="button"
+        onClick={() => setParams({}, { replace: true })}
+        className="ml-auto inline-flex min-h-11 sm:min-h-0 items-center gap-1 rounded-lg px-2 py-1 text-gray-600 hover:bg-gray-100"
+      >
+        <X size={14} aria-hidden="true" />
+        Show all
+      </button>
+      {intranet > 0 && (
+        <p className="w-full text-xs text-gray-500">
+          {intranet} more {intranet === 1 ? 'contract' : 'contracts'} of this month from the old intranet:{' '}
+          <Link to={`/contracts/archive?year=${year}${type ? `&type=${type}` : ''}`} className="font-medium text-[#CC1F1F] hover:underline">
+            Archive (intranet)
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ContractList({ scope }: { scope: ListScope }) {
+  const [params] = useSearchParams();
+  const month = isMonth(params.get('month')) ? (params.get('month') as string) : null;
+  const type = month && (params.get('type') === 'S' || params.get('type') === 'P') ? (params.get('type') as 'S' | 'P') : null;
+  const filter = month ? `&month=${month}${type ? `&type=${type}` : ''}` : '';
   const [q, setQ] = useState('');
   const [list, setList] = useState<List | null>(null);
   const [error, setError] = useState('');
@@ -70,7 +109,7 @@ export function ContractList({ scope }: { scope: ListScope }) {
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      api<List>(`${CONTRACTS_API}&view=list&scope=${scope}&q=${encodeURIComponent(q.trim())}`, { signal: controller.signal })
+      api<List>(`${CONTRACTS_API}&view=list&scope=${scope}&q=${encodeURIComponent(q.trim())}${filter}`, { signal: controller.signal })
         .then((l) => {
           setList(l);
           setError('');
@@ -81,11 +120,12 @@ export function ContractList({ scope }: { scope: ListScope }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [scope, q]);
+  }, [scope, q, filter]);
 
   return (
     <div className="space-y-4">
-      {scope === 'mine' && <Drafts />}
+      {scope === 'mine' && !month && <Drafts />}
+      {month && <MonthFilter month={month} type={type} intranet={list?.intranet ?? 0} />}
       <Input
         aria-label="Search contracts"
         placeholder="Search by number, company or trader"
@@ -95,7 +135,7 @@ export function ContractList({ scope }: { scope: ListScope }) {
         className="text-base sm:text-sm"
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {list && !list.items.length && <EmptyState card>{q ? 'No contracts match your search.' : EMPTY[scope]}</EmptyState>}
+      {list && !list.items.length && <EmptyState card>{q ? 'No contracts match your search.' : month ? `No contracts made in the Intranet in ${monthLabel(month)}.` : EMPTY[scope]}</EmptyState>}
       {list && list.items.length > 0 && (
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {list.items.map((c) => (

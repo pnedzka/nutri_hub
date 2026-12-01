@@ -67,7 +67,8 @@ export function ContractsPage() {
             <Route index element={<ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
             <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
             {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
-            {reviewer && <Route path="all" element={<ContractList scope="all" />} />}
+            {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}
+            <Route path="all" element={<ContractList key="all" scope={reviewer ? 'all' : 'mine'} />} />
             {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
             {reviewer && <Route path="settings" element={<ContractSettings />} />}
             <Route path="archive" element={<ArchiveList />} />

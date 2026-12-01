@@ -168,3 +168,22 @@ function shiftDayIso(days: number): string {
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+// Contracts widget (1.12.2026, Paweł's ask): Sales and Purchases open that month's contracts in the Contracts module.
+test('the contracts widget opens the month\'s contracts of that type', async ({ page }) => {
+  await backend.as(BOARD);
+  backend.seed({ id: '21-S-TT-2026', companyName: 'Sales Client Ltd' });
+  backend.seed({ id: '22-P-TT-2026', type: 'P', companyName: 'Purchase Supplier Ltd' });
+  backend.seed({ id: '23-S-TT-2026', companyName: 'Last Month Client', createdAt: '2020-01-15T10:00:00Z' });
+  await page.goto('/');
+  await page.getByRole('region', { name: 'Contracts' }).getByRole('link', { name: /Sales/ }).click();
+  await expect(page).toHaveURL(/\/contracts\/all\?month=\d{4}-\d{2}&type=S$/);
+  await expect(page.getByText(/· Sales$/)).toBeVisible();
+  await expect(page.getByText('Sales Client Ltd')).toBeVisible();
+  await expect(page.getByText('Purchase Supplier Ltd')).toHaveCount(0);
+  await expect(page.getByText('Last Month Client')).toHaveCount(0);
+  await expect(page.getByText(/2 more contracts of this month from the old intranet/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show all' }).click();
+  await expect(page).toHaveURL(/\/contracts\/all$/);
+  await expect(page.getByText('Last Month Client')).toBeVisible();
+});
