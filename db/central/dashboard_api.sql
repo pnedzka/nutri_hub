@@ -76,6 +76,11 @@ language sql stable security definer set search_path = '' as $$
   order by c.made_at
 $$;
 
+-- Od 1.12.2026 (decyzja właściciela) nowe kontrakty liczą się tylko z centrum; kontrakty starego intranetu utworzone
+-- wcześniej zostają w liczeniu (historia). Stary intranet i jego synchronizacja się nie zmieniają (archiwum, core.deals).
+create or replace function dashboard_api.hub_only_since() returns timestamptz
+language sql immutable set search_path = '' as $$ select timestamptz '2026-12-01 00:00 Europe/Warsaw' $$;
+
 -- Oba źródła (30.11.2026): kontrakty intranetu i kontrakty z generatora kontraktów w centrum (contracts.contracts).
 -- Centrum: bez anulowanych (cancelled), miesiąc z created_at, wartość = amount_eur (kurs z dnia kontraktu, zapisany
 -- przy tworzeniu). Status zostaje z modułu (admin_review, signature, board, returned = czeka; signed, client_signed).
@@ -97,7 +102,7 @@ language sql stable security definer set search_path = '' as $$
   where h.status <> 'cancelled' and h.created_at >= p_from and h.created_at < p_to
   union all
   select i.contract_id, i.contract_type, i.status, i.owner_name, i.created_at, i.value_eur, 'intranet'
-  from dashboard_api.intranet_contracts(p_from, p_to) i
+  from dashboard_api.intranet_contracts(p_from, least(p_to, dashboard_api.hub_only_since())) i
   where not exists (select 1 from contracts.contracts h where h.id = i.contract_id)
   order by 5
 $$;
