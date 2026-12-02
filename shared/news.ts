@@ -23,14 +23,20 @@ export interface NewsImage {
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 export const IMAGE_PATH = new RegExp(`^news/${UUID}/${UUID}\\.(jpg|png|webp)$`);
 
-/** The images of a post as sent by the browser; null when anything is off. */
-export function parseImages(value: unknown): NewsImage[] | null {
-  if (!Array.isArray(value) || value.length > IMAGES_MAX) return null;
+/** Photos in one comment. */
+export const COMMENT_IMAGES_MAX = 6;
+/** A comment's photo: news/comments/<author id>/<file id>.jpg, so a comment can only show photos its author uploaded. */
+export const commentImagePath = (userId: string) => new RegExp(`^news/comments/${userId.replace(/[^0-9a-f-]/gi, '')}/${UUID}\\.jpg$`);
+
+/** The images of a post (or, with a comment's pattern and limit, of a comment) as sent by the browser; null when
+ * anything is off. */
+export function parseImages(value: unknown, pattern: RegExp = IMAGE_PATH, max: number = IMAGES_MAX): NewsImage[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
   const images: NewsImage[] = [];
   for (const item of value) {
     if (!item || typeof item !== 'object') return null;
     const { path, width, height } = item as Record<string, unknown>;
-    if (typeof path !== 'string' || !IMAGE_PATH.test(path)) return null;
+    if (typeof path !== 'string' || !pattern.test(path)) return null;
     const w = Number(width);
     const h = Number(height);
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 10000 || h > 10000) return null;

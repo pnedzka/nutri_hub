@@ -37,6 +37,8 @@ export interface NewsComment {
   id: string;
   author: Person | null;
   body: string;
+  /** Photos added to the comment (signed links), shown as thumbnails. */
+  images: ShownImage[];
   createdAt: string;
   edited: boolean;
   canEdit: boolean;
@@ -101,9 +103,11 @@ export interface ManagerResponse {
   authors: Person[];
 }
 
-/** POST /api/news/upload → signed upload links for the images (editors) */
+/** POST /api/news/upload → signed upload links for the images (a post's: editors; a comment's: everyone with News) */
 export interface UploadRequest {
   types: ImageType[];
+  /** 'comment': photos for a comment (JPEG only, at most COMMENT_IMAGES_MAX). */
+  for?: 'post' | 'comment';
 }
 
 export interface UploadResponse {
@@ -114,8 +118,8 @@ export interface UploadResponse {
 export type NewsInteraction =
   | { action: 'like' | 'unlike'; postId: string }
   | { action: 'set-status'; postId: string; status: PostStatus }
-  | { action: 'comment'; postId: string; body: string }
-  | { action: 'edit-comment'; id: string; body: string }
+  | { action: 'comment'; postId: string; body: string; images?: NewsImage[] }
+  | { action: 'edit-comment'; id: string; body: string; images?: NewsImage[] }
   | { action: 'delete-comment'; id: string };
 
 /** GET /api/news/editors (administrators) */

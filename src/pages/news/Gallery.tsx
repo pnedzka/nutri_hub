@@ -92,3 +92,39 @@ export function Gallery({ images }: { images: ShownImage[] }) {
     </>
   );
 }
+
+/** Small square thumbnails (comments); a click opens the photos full screen. `onRemove` shows a remove button on each
+ * (the comment form). */
+export function Thumbnails({ images, onRemove, label = 'photo' }: { images: ShownImage[]; onRemove?: (index: number) => void; label?: string }) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (!images.length) return null;
+  return (
+    <>
+      <ul className="flex flex-wrap gap-2" aria-label="Photos">
+        {images.map((image, i) => (
+          <li key={image.path} className="relative">
+            <button
+              type="button"
+              className="block h-20 w-20 overflow-hidden rounded-lg bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] focus-visible:ring-offset-2 sm:h-24 sm:w-24"
+              onClick={() => setOpen(i)}
+              aria-label={`Open ${label} ${i + 1} of ${images.length}`}
+            >
+              <img src={image.url} alt="" loading="lazy" className="h-full w-full object-cover transition-transform hover:scale-[1.04]" />
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full bg-gray-900/80 text-white hover:bg-gray-900 pointer-coarse:h-11 pointer-coarse:w-11"
+                aria-label={`Remove ${label} ${i + 1}`}
+                onClick={() => onRemove(i)}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {open !== null && <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
