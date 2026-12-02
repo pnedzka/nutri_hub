@@ -306,6 +306,7 @@ test.describe('approval flow', () => {
     await backend.as(ADMINISTRATION);
     await page.goto('/contracts/13-S-TT-2026');
     await expect(page.getByRole('textbox', { name: 'Internal order number (enova)' })).toHaveValue('ZO/7');
+    await expect(page.getByRole('note').filter({ hasText: `Edited after acceptance by ${TRADER.name}` })).toBeVisible();
   });
 
   test('administration edits an accepted contract: it goes back to the trader with a note', async ({ page }) => {
@@ -333,6 +334,9 @@ test.describe('approval flow', () => {
     await page.getByRole('button', { name: 'Correct the contract' }).click();
     await page.getByRole('button', { name: 'Send again to administration' }).click();
     await expect.poll(() => backend.contracts.get('15-S-TT-2026')!.status).toBe('admin_review');
+    await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/15-S-TT-2026');
+    await expect(page.getByRole('note').filter({ hasText: `Edited after acceptance by ${ADMINISTRATION.name}` })).toBeVisible();
   });
 });
 

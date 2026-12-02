@@ -351,6 +351,11 @@ export function ContractDetail() {
   // Sent back after someone else's edit (2.12.2026), not returned with a comment.
   const lastReturn = [...(c.events ?? [])].filter((e) => e.toStatus === 'returned').sort((x, y) => y.at.localeCompare(x.at))[0];
   const changedBy = lastReturn?.action === 'edited_returned' ? lastReturn.actorName : null;
+  // Changed after it was accepted (2.12.2026): everyone who accepts again sees why it is back in the flow.
+  const reopened = [...(c.events ?? [])]
+    .filter((e) => (e.action === 'edited' || e.action === 'edited_returned') && !['admin_review', 'returned'].includes(e.fromStatus ?? ''))
+    .sort((x, y) => y.at.localeCompare(x.at))[0];
+  const showReopened = reopened && !['signed', 'client_signed', 'cancelled'].includes(c.status);
   const sale = c.type === 'S';
 
   return (
@@ -377,6 +382,16 @@ export function ContractDetail() {
           <span>
             <span className="font-semibold">{c.data.clientOwner.companyName} is a client of {c.data.clientOwner.name}</span> (owner in HubSpot).
             Reason from the trader: {c.data.clientOwner.reason}
+          </span>
+        </p>
+      )}
+
+      {showReopened && (
+        <p role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-semibold">Edited after acceptance</span> by {reopened.actorName} on {dateTime(reopened.at)} (it was {STATUS_LABELS[reopened.fromStatus as Contract['status']] ?? reopened.fromStatus}).
+            The earlier acceptance and signatures no longer apply: the contract goes through the approval again.
           </span>
         </p>
       )}
