@@ -17,24 +17,20 @@ describe('templates by department', () => {
     expect(trade.apps).not.toContain('signatures');
     expect(admin.apps).toContain('signatures');
   });
-  it('leave the old intranet and complaint administration to be ticked by hand', () => {
-    for (const t of TEMPLATES) {
-      expect(t.apps).not.toContain('intranet');
-      expect(t.apps).not.toContain('complaints-admin');
-    }
+  it('leave complaint administration to be ticked by hand', () => {
+    for (const t of TEMPLATES) expect(t.apps).not.toContain('complaints-admin');
   });
   it('give a module role only with its module', () => {
     for (const t of TEMPLATES)
       for (const [parent, subs] of Object.entries(SUB)) for (const sub of subs ?? []) if (t.apps.includes(sub)) expect(t.apps).toContain(parent);
   });
   it('replace the ticks that can be given here and keep the rest', () => {
-    const value: AppId[] = ['purchase', 'intranet', 'contracts-sign', 'contracts'];
+    const value: AppId[] = ['purchase', 'contracts-sign', 'contracts'];
     const next = applyTemplate(trade, value, shown);
     expect(next).toContain('purchase');
-    expect(next).not.toContain('intranet');
     expect(next).not.toContain('contracts-sign');
     expect(matchingTemplate(next, shown)?.id).toBe('trade');
-    expect(matchingTemplate([...next, 'intranet'], shown)).toBeUndefined();
+    expect(matchingTemplate([...next, 'signatures'], shown)).toBeUndefined();
   });
 });
 

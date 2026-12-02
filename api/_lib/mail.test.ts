@@ -14,6 +14,6 @@ describe('accountMessage', () => {
 
   it('says "all apps" for an administrator and leaves the list out of a reset', () => {
     expect(accountMessage({ ...base, kind: 'invite', apps: 'all' }).text).toContain('Your apps: all apps (administrator)');
-    expect(accountMessage({ ...base, kind: 'recovery', apps: ['intranet'] }).text).not.toContain('Your apps');
+    expect(accountMessage({ ...base, kind: 'recovery', apps: ['news'] }).text).not.toContain('Your apps');
   });
 });
