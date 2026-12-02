@@ -3,6 +3,7 @@ import {
   monthListLink,
   otherTradersClient,
   allowedActions,
+  contractChanges,
   editStarts,
   isAuthor,
   cleanContract,
@@ -239,5 +240,36 @@ describe('monthListLink', () => {
   it('opens one month of all contracts, of one type or both', () => {
     expect(monthListLink('2026-12', 'S')).toBe('/contracts/all?month=2026-12&type=S');
     expect(monthListLink('2026-11')).toBe('/contracts/all?month=2026-11');
+  });
+});
+
+describe('what changed between two versions', () => {
+  const base = {
+    party: { companyName: 'Acme', vatId: 'DE1', street: 'A 1', postalCode: '1', city: 'Berlin', country: 'DE', contactFirstName: 'Anna', contactLastName: 'S', contactPosition: '', email: 'a@x.de', phone: '' },
+    products: [{ name: 'Whey 80', productId: 1, cnCode: '', notes: '', quantity: 1000, unit: 'KG', unitPrice: 4.25, priceUnit: 'KG' }],
+    delivery: { incoterm: 'DAP', byAir: false, street: '', postalCode: '', city: 'Berlin', country: 'DE', dateFrom: '2026-12-01', dateTo: '2026-12-15', instructions: '', contactName: '', contactEmail: '', contactPhone: '' },
+    payment: { prepaymentPercent: 30, days: 30, from: 'delivery', factoring: false, notes: '' },
+    documents: ['Invoice'],
+  } as never as Parameters<typeof contractChanges>[0] & object;
+
+  it('lists only the fields that differ, old and new value', () => {
+    const next = JSON.parse(JSON.stringify(base));
+    next.products[0].quantity = 1200;
+    next.payment.factoring = true;
+    next.documents = ['Invoice', 'COA'];
+    expect(contractChanges(base, next)).toEqual([
+      { field: 'Product 1', before: 'Whey 80 · 1000 KG · 4.25 per KG', after: 'Whey 80 · 1200 KG · 4.25 per KG' },
+      { field: 'Factoring', before: 'No', after: 'Yes' },
+      { field: 'Documents', before: 'Invoice', after: 'Invoice, COA' },
+    ]);
+  });
+
+  it('shows added and removed products, and nothing without both versions', () => {
+    const next = JSON.parse(JSON.stringify(base));
+    next.products.push({ ...next.products[0], name: 'Casein' });
+    expect(contractChanges(base, next)).toEqual([{ field: 'Product 2', before: '', after: 'Casein · 1000 KG · 4.25 per KG' }]);
+    expect(contractChanges(next, base)[0]).toMatchObject({ field: 'Product 2', after: '' });
+    expect(contractChanges(null, base)).toEqual([]);
+    expect(contractChanges(base, JSON.parse(JSON.stringify(base)))).toEqual([]);
   });
 });
