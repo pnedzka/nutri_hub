@@ -297,6 +297,11 @@ test.describe('approval flow', () => {
     await page.getByRole('textbox', { name: 'Quantity' }).fill('1200');
     await page.getByRole('button', { name: 'Send again to administration' }).click();
     await expect(page.getByText('Edited: the approval starts again')).toBeVisible();
+    // The history shows what changed since the version before.
+    await page.getByRole('button', { name: 'Show changes (1)' }).click();
+    await expect(page.getByText('Product 1:')).toBeVisible();
+    await expect(page.getByText('Whey protein concentrate 80% · 1200 KG · 4.25 per KG')).toBeVisible();
+    await expect(page.getByText('Whey protein concentrate 80% · 1000 KG · 4.25 per KG')).toBeVisible();
     const c = backend.contracts.get('13-S-TT-2026')!;
     expect(c.status).toBe('admin_review');
     expect(c.signedBy).toBeNull();

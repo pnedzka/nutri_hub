@@ -5,7 +5,10 @@ import {
   BOARD_THRESHOLD_EUR,
   INCOTERM_NAMES,
   STATUS_LABELS,
+  contractChanges,
   editStarts,
+  type ContractChange,
+  type ContractEvent,
   TERMS_TITLE,
   countryName,
   lineTotal,
@@ -35,6 +38,7 @@ interface Detail {
 
 const ACTION_TEXT: Record<string, string> = {
   create: 'Generated',
+  created: 'Generated',
   update: 'Corrected and sent again',
   corrected: 'Corrected and sent again',
   edited: 'Edited: the approval starts again',
@@ -53,6 +57,41 @@ const ACTION_TEXT: Record<string, string> = {
   pl_return: 'Packing list returned for corrections',
   pl_cancel: 'Packing list cancelled',
 };
+
+/** The history newest first; a step that saved a new version gets the fields changed since the version before it. */
+function historyWithChanges(events: ContractEvent[]): { event: ContractEvent; changes: ContractChange[] | null }[] {
+  const ordered = [...events].sort((x, y) => x.at.localeCompare(y.at));
+  let previous: ContractEvent['snapshot'] = null;
+  const rows = ordered.map((event) => {
+    if (!event.snapshot) return { event, changes: null };
+    const changes = previous ? contractChanges(previous, event.snapshot) : null;
+    previous = event.snapshot;
+    return { event, changes };
+  });
+  return rows.reverse();
+}
+
+function Changes({ changes }: { changes: ContractChange[] }) {
+  const [open, setOpen] = useState(false);
+  if (!changes.length) return <span className="w-full text-xs text-gray-500">No changes to the content.</span>;
+  return (
+    <div className="w-full">
+      <button type="button" className="min-h-11 sm:min-h-0 text-xs font-medium text-[#CC1F1F] hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide changes' : `Show changes (${changes.length})`}
+      </button>
+      {open && (
+        <ul className="mt-1 space-y-1 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs">
+          {changes.map((ch, j) => (
+            <li key={j} className="break-words">
+              <span className="font-medium text-gray-700">{ch.field}:</span>{' '}
+              <span className="text-gray-500 line-through">{ch.before || '(empty)'}</span> → <span className="text-gray-900">{ch.after || '(empty)'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
@@ -462,15 +501,16 @@ export function ContractDetail() {
         ]} />
       </Section>
 
-      {/* Newest first (Paweł, 1.12.2026). */}
+      {/* Newest first (Paweł, 1.12.2026); each new version can show what changed (2.12.2026). */}
       <Section title="History">
         <ol className="space-y-2 text-sm">
-          {[...(c.events ?? [])].sort((x, y) => y.at.localeCompare(x.at)).map((e, i) => (
+          {historyWithChanges(c.events ?? []).map(({ event: e, changes }, i) => (
             <li key={i} className="flex flex-wrap gap-x-2">
               <span className="text-gray-500 whitespace-nowrap">{dateTime(e.at)}</span>
               <span className="text-gray-900">{ACTION_TEXT[e.action] ?? e.action}</span>
               <span className="text-gray-500">· {e.actorName}</span>
               {e.comment && <span className="w-full text-gray-600 italic">“{e.comment}”</span>}
+              {changes && <Changes changes={changes} />}
             </li>
           ))}
         </ol>
