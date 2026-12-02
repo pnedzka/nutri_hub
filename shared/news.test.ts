@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocks, excerpt, inline, paragraphs, parseImages, plainText, segments } from './news';
+import { blocks, COMMENT_IMAGES_MAX, commentImagePath, excerpt, inline, paragraphs, parseImages, plainText, segments } from './news';
 
 const id = '0b6f4b7e-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
 const other = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
@@ -17,6 +17,26 @@ describe('parseImages', () => {
     const image = { path: `news/${id}/${other}.jpg`, width: 1, height: 1 };
     expect(parseImages([image, image])).toBeNull();
     expect(parseImages('x')).toBeNull();
+  });
+});
+
+describe('parseImages for comments', () => {
+  const mine = commentImagePath(id);
+  const photo = (owner: string, file = other) => ({ path: `news/comments/${owner}/${file}.jpg`, width: 800, height: 600 });
+
+  it('accepts only photos the author uploaded, up to the limit', () => {
+    expect(parseImages([photo(id)], mine, COMMENT_IMAGES_MAX)).toEqual([photo(id)]);
+    // Someone else's comment photo, a post's photo or another type is refused.
+    expect(parseImages([photo(other)], mine, COMMENT_IMAGES_MAX)).toBeNull();
+    expect(parseImages([{ path: `news/${id}/${other}.jpg`, width: 1, height: 1 }], mine, COMMENT_IMAGES_MAX)).toBeNull();
+    expect(parseImages([{ ...photo(id), path: `news/comments/${id}/${other}.png` }], mine, COMMENT_IMAGES_MAX)).toBeNull();
+    const many = Array.from({ length: COMMENT_IMAGES_MAX + 1 }, (_, i) => photo(id, other.slice(0, -1) + i.toString(16)));
+    expect(parseImages(many.slice(0, COMMENT_IMAGES_MAX), mine, COMMENT_IMAGES_MAX)).toHaveLength(COMMENT_IMAGES_MAX);
+    expect(parseImages(many, mine, COMMENT_IMAGES_MAX)).toBeNull();
+  });
+
+  it('a post does not take comment photos', () => {
+    expect(parseImages([photo(id)])).toBeNull();
   });
 });
 

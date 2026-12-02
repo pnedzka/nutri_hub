@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Heart, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Heart, ImagePlus, Pencil, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
@@ -7,12 +7,13 @@ import { Textarea } from '../../components/Field';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
-import { COMMENT_MAX } from '../../../shared/news';
-import type { NewsComment, NewsInteraction, NewsPostDetail } from '../../../shared/newsApi';
+import { COMMENT_IMAGES_MAX, COMMENT_MAX, type NewsImage } from '../../../shared/news';
+import type { NewsComment, NewsInteraction, NewsPostDetail, ShownImage } from '../../../shared/newsApi';
 import type { Person } from '../../../shared/leaveApi';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
-import { Gallery } from './Gallery';
+import { Gallery, Thumbnails } from './Gallery';
+import { uploadPhotos } from './images';
 import { formatWhen } from './format';
 import { DraftBadge, FormattedText, PageHeader, RichText } from './ui';
 import { askConfirm } from '../../lib/confirm';
@@ -63,17 +64,57 @@ function Likes({ post, myId, reload }: { post: NewsPostDetail; myId?: string; re
   );
 }
 
-function CommentForm({ initial = '', submitLabel, onSubmit, onCancel }: { initial?: string; submitLabel: string; onSubmit: (body: string) => Promise<void>; onCancel?: () => void }) {
+/** What a comment form sends: the text and the photos (path and size, without the links). */
+type CommentInput = { body: string; images: NewsImage[] };
+
+function CommentForm({
+  initial = '',
+  initialImages = [],
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: string;
+  initialImages?: ShownImage[];
+  submitLabel: string;
+  onSubmit: (comment: CommentInput) => Promise<void>;
+  onCancel?: () => void;
+}) {
   const [body, setBody] = useState(initial);
+  const [images, setImages] = useState<ShownImage[]>(initialImages);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const previews = useRef<string[]>([]);
+  useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
+
+  const addPhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+    const chosen = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (!chosen.length) return;
+    const room = COMMENT_IMAGES_MAX - images.length;
+    setError(chosen.length > room ? `A comment can have at most ${COMMENT_IMAGES_MAX} photos.` : null);
+    if (room <= 0) return;
+    setUploading(true);
+    try {
+      const added = await uploadPhotos(chosen.slice(0, room), () => undefined, previews.current, 'comment');
+      setImages((current) => [...current, ...added]);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(body);
+      await onSubmit({ body, images: images.map(({ path, width, height }) => ({ path, width, height })) });
       setBody('');
+      setImages([]);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -82,17 +123,32 @@ function CommentForm({ initial = '', submitLabel, onSubmit, onCancel }: { initia
   };
   return (
     <form onSubmit={submit} className="space-y-2">
-      <Textarea aria-label="Comment" rows={3} maxLength={COMMENT_MAX} required value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment…" />
+      <Textarea aria-label="Comment" rows={3} maxLength={COMMENT_MAX} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment…" />
+      <Thumbnails images={images} label="added photo" onRemove={(i) => setImages((current) => current.filter((_, j) => j !== i))} />
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <div className="flex justify-end gap-2">
-        {onCancel && (
-          <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
-        <Button type="submit" className="min-h-11 sm:min-h-0" isLoading={busy} disabled={!body.trim()}>
-          {submitLabel}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" aria-label="Choose photos for the comment" onChange={addPhotos} />
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 sm:min-h-0"
+          isLoading={uploading}
+          disabled={uploading || busy || images.length >= COMMENT_IMAGES_MAX}
+          onClick={() => input.current?.click()}
+        >
+          <ImagePlus size={16} />
+          {uploading ? 'Adding photos…' : 'Add photos'}
         </Button>
+        <div className="ml-auto flex gap-2">
+          {onCancel && (
+            <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          <Button type="submit" className="min-h-11 sm:min-h-0" isLoading={busy} disabled={uploading || (!body.trim() && !images.length)}>
+            {submitLabel}
+          </Button>
+        </div>
       </div>
     </form>
   );
@@ -141,17 +197,25 @@ function Comment({ comment, reload }: { comment: NewsComment; reload: () => void
         <div className="mt-2">
           <CommentForm
             initial={comment.body}
+            initialImages={comment.images}
             submitLabel="Save"
             onCancel={() => setEditing(false)}
-            onSubmit={async (body) => {
-              await interact({ action: 'edit-comment', id: comment.id, body });
+            onSubmit={async ({ body, images }) => {
+              await interact({ action: 'edit-comment', id: comment.id, body, images });
               setEditing(false);
               reload();
             }}
           />
         </div>
       ) : (
-        <RichText text={comment.body} className="mt-1 text-sm text-gray-700" />
+        <>
+          {comment.body && <RichText text={comment.body} className="mt-1 text-sm text-gray-700" />}
+          {comment.images.length > 0 && (
+            <div className="mt-2">
+              <Thumbnails images={comment.images} />
+            </div>
+          )}
+        </>
       )}
     </li>
   );
@@ -247,8 +311,8 @@ export function PostView({ id }: { id: string }) {
           )}
           <CommentForm
             submitLabel="Comment"
-            onSubmit={async (body) => {
-              await interact({ action: 'comment', postId: post.id, body });
+            onSubmit={async ({ body, images }) => {
+              await interact({ action: 'comment', postId: post.id, body, images });
               reload();
             }}
           />
