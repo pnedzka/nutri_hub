@@ -27,6 +27,7 @@ import {
   cleanContract,
   otherTradersClient,
   contractTotal,
+  editStarts,
   initialsOf,
   signatureFile,
   todoStatuses,
@@ -518,9 +519,17 @@ export function contractsPost(request: Request): Promise<Response> {
         const input = validInput(body.contract);
         const check = await clientCheck({ ...input, type: current.type }, current.ownerEmail, people);
         const note = clientNote(check.other, input);
-        const contract = await call<Contract>('update_contract', { p_id: id, p_data: content(input, note), p_meta: { ...withCompany(input, check.found), type: current.type }, p_actor: actor });
+        // At every stage (2.12.2026): the author's edit goes to administration again, anyone else's back to the author;
+        // acceptance, signatures and the client's scan are cleared (db/central/contracts_edit_any_stage.sql).
+        const byAuthor = editStarts(current, me.email) === 'admin_review';
+        const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
+        const contract = await call<Contract>('edit_contract', {
+          p_id: id, p_data: content(input, note), p_meta: { ...withCompany(input, check.found), type: current.type }, p_actor: actor,
+          p_by_author: byAuthor, p_comment: comment || null,
+        });
         await learnCn(contract.data);
-        await notify(request, contract, 'update', me, people);
+        const step: ContractStep = !byAuthor ? 'edit_other' : ['returned', 'admin_review'].includes(current.status) ? 'update' : 'reopen';
+        await notify(request, contract, step, me, people, comment || null);
         // Told again only when the client was not someone else's before, or is now another trader's.
         if (note && current.data.clientOwner?.email !== note.email) await notifyClientOwner(request, contract, note, me, people);
         return json({ contract });

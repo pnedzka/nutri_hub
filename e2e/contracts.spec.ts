@@ -282,6 +282,62 @@ test.describe('approval flow', () => {
     const sent = backend.posts.find((p) => p.action === 'update') as { contract: { products: { quantity: number }[] } };
     expect(sent.contract.products[0].quantity).toBe(1500.25);
   });
+
+  test('the trader edits a signed contract: the approval starts again at administration', async ({ page }) => {
+    backend.seed({
+      id: '13-S-TT-2026', status: 'signed', enovaOrder: 'ZO/7',
+      acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-11-24T10:00:00Z' },
+      signedBy: { email: SIGNER.email, name: SIGNER.name, title: 'Sales Director', at: '2026-11-24T11:00:00Z' },
+    });
+    await backend.as(TRADER);
+    await page.goto('/contracts/13-S-TT-2026');
+    await expect(page.getByText('Changes clear the acceptance and the signatures.')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit the contract' }).click();
+    await expect(page.getByText('Saving the changes clears the acceptance and the signatures')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Quantity' }).fill('1200');
+    await page.getByRole('button', { name: 'Send again to administration' }).click();
+    await expect(page.getByText('Edited: the approval starts again')).toBeVisible();
+    const c = backend.contracts.get('13-S-TT-2026')!;
+    expect(c.status).toBe('admin_review');
+    expect(c.signedBy).toBeNull();
+    expect(c.acceptedBy).toBeNull();
+
+    // Administration accepts it again; the order number from before is suggested.
+    await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/13-S-TT-2026');
+    await expect(page.getByRole('textbox', { name: 'Internal order number (enova)' })).toHaveValue('ZO/7');
+    await expect(page.getByRole('note').filter({ hasText: `Edited after acceptance by ${TRADER.name}` })).toBeVisible();
+  });
+
+  test('administration edits an accepted contract: it goes back to the trader with a note', async ({ page }) => {
+    backend.seed({ id: '15-S-TT-2026', status: 'signature', enovaOrder: 'ZO/8', acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-11-24T10:00:00Z' } });
+    await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/15-S-TT-2026');
+    await expect(page.getByText(`goes back to ${TRADER.name} to check and send again`)).toBeVisible();
+    await page.getByRole('button', { name: 'Edit the contract' }).click();
+    await page.getByRole('textbox', { name: 'Quantity' }).fill('900');
+    const save = page.getByRole('button', { name: `Save and send back to ${TRADER.name}` });
+    await save.click();
+    await expect(page.getByText('Write what you changed before you save.')).toBeVisible();
+    expect(backend.posts.some((p) => p.action === 'update')).toBe(false);
+    await page.getByRole('textbox', { name: 'What did you change?' }).fill('Quantity 900 kg as agreed with the client');
+    await save.click();
+    await expect(page.getByText('Edited and sent back to the trader')).toBeVisible();
+    const c = backend.contracts.get('15-S-TT-2026')!;
+    expect(c.status).toBe('returned');
+    expect(c.returnComment).toBe('Quantity 900 kg as agreed with the client');
+
+    // The trader checks it and sends it again: the approval starts from administration.
+    await backend.as(TRADER);
+    await page.goto('/contracts/15-S-TT-2026');
+    await expect(page.getByText(`Changed by ${ADMINISTRATION.name}, check it and send it again: Quantity 900 kg as agreed with the client`)).toBeVisible();
+    await page.getByRole('button', { name: 'Correct the contract' }).click();
+    await page.getByRole('button', { name: 'Send again to administration' }).click();
+    await expect.poll(() => backend.contracts.get('15-S-TT-2026')!.status).toBe('admin_review');
+    await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/15-S-TT-2026');
+    await expect(page.getByRole('note').filter({ hasText: `Edited after acceptance by ${ADMINISTRATION.name}` })).toBeVisible();
+  });
 });
 
 test('@phone the form fits a phone and amounts can be typed', async ({ page }) => {
