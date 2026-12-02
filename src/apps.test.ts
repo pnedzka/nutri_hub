@@ -8,7 +8,7 @@ const ids = (user: Parameters<typeof sectionsFor>[0], modules: string | undefine
 
 describe('sectionsFor', () => {
   it('shows a user only the apps they may use', () => {
-    expect(ids({ role: 'user', apps: ['neutralizer', 'intranet'] })).toEqual([['Your apps', ['neutralizer', 'team', 'intranet']]]);
+    expect(ids({ role: 'user', apps: ['neutralizer', 'intranet' as never] })).toEqual([['Your apps', ['neutralizer', 'team']]]);
   });
 
   it('shows the New user accounts tile to people allowed to create accounts, not to administrators', () => {
@@ -31,7 +31,7 @@ describe('sectionsFor', () => {
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'purchase', 'team', 'intranet']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'purchase', 'team']],
       ['Administration', ['users', 'contests']],
     ]);
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
@@ -39,7 +39,7 @@ describe('sectionsFor', () => {
 
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'purchase', 'team', 'intranet']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'purchase', 'team']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
@@ -58,8 +58,8 @@ describe('APPS', () => {
     for (const app of APPS) expect(app.url.startsWith('/') || new URL(app.url).protocol === 'https:').toBe(true);
   });
 
-  it('opens only the intranet in a new tab', () => {
-    expect(APPS.filter((a) => a.newTab).map((a) => a.id)).toEqual(['intranet']);
+  it('opens no tile in a new tab since the old intranet was switched off', () => {
+    expect(APPS.filter((a) => a.newTab).map((a) => a.id)).toEqual([]);
   });
 });
 
@@ -67,9 +67,9 @@ describe('navSectionsFor', () => {
   const nav = (user: Parameters<typeof navSectionsFor>[0]) => navSectionsFor(user, APPS, MODULES).map((s) => [s.title, s.apps.map((a) => a.id)]);
 
   it('splits the apps into modules of the hub, separate apps and administration', () => {
-    expect(nav({ role: 'user', apps: ['news', 'owner-lookup', 'intranet', 'create-users'] })).toEqual([
+    expect(nav({ role: 'user', apps: ['news', 'owner-lookup', 'create-users'] })).toEqual([
       ['Work', ['news', 'team']],
-      ['Tools', ['owner-lookup', 'intranet']],
+      ['Tools', ['owner-lookup']],
       ['Administration', ['create-users']],
     ]);
   });
@@ -87,10 +87,9 @@ describe('navSectionsFor', () => {
 
 describe('tileTarget', () => {
   const tile = (id: string) => APPS.find((a) => a.id === id)!;
-  it('keeps hub paths, sends our apps through one sign-in and links the intranet directly', () => {
+  it('keeps hub paths, sends our apps through one sign-in', () => {
     expect(tileTarget(tile('news'), () => false)).toEqual({ path: '/news' });
     expect(tileTarget(tile('owner-lookup'), (id) => id === 'owner-lookup')).toEqual({ path: '/sso?app=owner-lookup' });
-    expect(tileTarget(tile('intranet'), () => false)).toEqual({ href: 'https://intranet.nutripartners.co' });
   });
 });
 
