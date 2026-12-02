@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, FileText, Pencil, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Download, FileText, Pencil, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
   INCOTERM_NAMES,
   STATUS_LABELS,
+  approvalPath,
   contractChanges,
   editStarts,
   type ContractChange,
@@ -15,6 +16,7 @@ import {
   money,
   formatCn,
   paymentText,
+  type ApprovalPeople,
   type Contract,
   type ContractAction,
 } from '../../../shared/contractsApi.ts';
@@ -34,6 +36,41 @@ interface Detail {
   contract: Contract;
   can: ContractAction[];
   files: { terms: string | null; signature: string | null; scan: string | null };
+  /** Who takes each step (2.12.2026): the trader sees who is next. */
+  path?: ApprovalPeople;
+}
+
+/** The approval path with who does each step and the step the contract waits for. */
+function ApprovalPath({ contract, people }: { contract: Contract; people: ApprovalPeople }) {
+  const steps = approvalPath(contract, people);
+  if (!steps.length) return null;
+  return (
+    <Section title="Approval path">
+      <ol aria-label="Approval path" className="flex flex-col gap-3 sm:flex-row sm:gap-2">
+        {steps.map((step, i) => (
+          <li
+            key={step.key}
+            aria-current={step.state === 'current' ? 'step' : undefined}
+            className={`flex-1 rounded-lg border px-3 py-2 text-sm ${
+              step.state === 'current'
+                ? 'border-[#CC1F1F] bg-red-50'
+                : step.state === 'done'
+                  ? 'border-green-200 bg-green-50'
+                  : 'border-gray-100 bg-white'
+            }`}
+          >
+            <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+              {step.state === 'done' ? <Check size={14} className="text-green-700" aria-hidden /> : <span aria-hidden>{i + 1}.</span>}
+              {step.state === 'done' ? 'Done' : step.state === 'current' ? 'Waiting now' : 'Next'}
+            </p>
+            <p className="font-medium text-gray-900">{step.by ?? step.who}</p>
+            <p className="text-gray-600">{step.label}</p>
+            {step.at && <p className="text-xs text-gray-500">{dateTime(step.at)}</p>}
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
 }
 
 const ACTION_TEXT: Record<string, string> = {
@@ -441,6 +478,7 @@ export function ContractDetail() {
         </p>
       )}
 
+      {detail.path && <ApprovalPath contract={c} people={detail.path} />}
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
       {c.status !== 'cancelled' && <Documents detail={detail} onDone={load} />}
