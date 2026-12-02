@@ -96,6 +96,13 @@ describe('contract e-mails: who gets what', () => {
     const scanned = contract({ status: 'client_signed', acceptedBy: stamp('admin@example.com', 'Ada Admin'), signedBy: { ...stamp('signer@example.com', 'Sam Signer'), title: 'CEO' } });
     expect(summary(planContractMails(scanned, 'client_scan', trader, people))).toEqual({ 'admin@example.com': 'turn', 'signer@example.com': 'info' });
   });
+
+  it('an edit after acceptance (2.12.2026): by the author back to administration, by anyone else back to the author', () => {
+    const reopened = contract({ status: 'admin_review', version: 2 });
+    expect(summary(planContractMails(reopened, 'reopen', trader, people))).toEqual({ 'admin@example.com': 'turn', 'signer@example.com': 'info' });
+    const changed = contract({ status: 'returned', version: 2, returnComment: 'Price changed' });
+    expect(summary(planContractMails(changed, 'edit_other', admin, people))).toEqual({ 'trader@example.com': 'turn', 'signer@example.com': 'info' });
+  });
 });
 
 describe('contract e-mails: everyone who accepts hears about each step (24.11.2026)', () => {

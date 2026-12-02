@@ -13,6 +13,7 @@ import {
   QUANTITY_UNITS,
   cleanContract,
   contractTotal,
+  editStarts,
   emptyDelivery,
   emptyParty,
   formatCn,
@@ -318,6 +319,10 @@ export function ContractForm() {
   const [loaded, setLoaded] = useState(!id && !draftId);
   const [savingDraft, setSavingDraft] = useState(false);
   const [returnComment, setReturnComment] = useState<string | null>(null);
+  // The contract being edited: its stage and whose it is (an edit by anyone else goes back to its author, 2.12.2026).
+  const [editing, setEditing] = useState<Pick<Contract, 'status' | 'ownerEmail' | 'ownerName' | 'createdByEmail'> | null>(null);
+  const [changeNote, setChangeNote] = useState('');
+  const [changeNoteMissing, setChangeNoteMissing] = useState(false);
   const [numberPreview, setNumberPreview] = useState(id ?? setup.numberPreview);
   const [moreIncoterms, setMoreIncoterms] = useState(false);
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -328,7 +333,8 @@ export function ContractForm() {
     api<{ contract: Contract }>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(id)}`)
       .then(({ contract }) => {
         setForm(fromContract(contract));
-        setReturnComment(contract.returnComment);
+        setReturnComment(contract.status === 'returned' ? contract.returnComment : null);
+        setEditing({ status: contract.status, ownerEmail: contract.ownerEmail, ownerName: contract.ownerName, createdByEmail: contract.createdByEmail });
         setMoreIncoterms(!COMMON_INCOTERMS.includes(contract.data.delivery.incoterm));
         setLoaded(true);
       })
@@ -387,6 +393,11 @@ export function ContractForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyKey]);
 
+  // Saving an edit by someone other than the author sends the contract back to the author; after acceptance every edit
+  // clears the acceptance and signatures (decision of 2.12.2026).
+  const toAuthor = Boolean(editing) && editStarts(editing!, setup.me.email) === 'returned';
+  const afterAcceptance = Boolean(editing) && !['admin_review', 'returned'].includes(editing!.status);
+
   const errors = useMemo(() => Object.fromEntries(problems.map((p) => [p.field, p.message])), [problems]);
   const total = contractTotal(form.products);
   const sale = form.type === 'S';
@@ -419,13 +430,21 @@ export function ContractForm() {
       toast.error('Check the contract', found.length === 1 ? found[0].message : `${found.length} fields need attention, marked in red.`);
       return;
     }
+    const noNote = toAuthor && !changeNote.trim();
+    setChangeNoteMissing(noNote);
+    if (noNote) {
+      toast.error('Write what you changed', `${editing!.ownerName} gets it with the contract.`);
+      document.getElementById('change-note')?.focus();
+      return;
+    }
     setSaving(true);
     try {
       const { contract: saved } = await api<{ contract: Contract }>(CONTRACTS_API, {
         method: 'POST',
-        body: id ? { action: 'update', id, contract } : { action: 'create', contract, ...(draftId ? { draftId } : {}) },
+        body: id ? { action: 'update', id, contract, ...(changeNote.trim() ? { comment: changeNote.trim() } : {}) } : { action: 'create', contract, ...(draftId ? { draftId } : {}) },
       });
-      toast.success(id ? 'Contract sent again' : `Contract ${saved.id} generated`, 'Administration got an e-mail to accept it.');
+      if (toAuthor) toast.success('Changes saved', `The contract went back to ${editing!.ownerName} to check and send again.`);
+      else toast.success(id ? 'Contract sent again' : `Contract ${saved.id} generated`, 'Administration got an e-mail to accept it.');
       navigate(`/contracts/${encodeURIComponent(saved.id)}`);
     } catch (error) {
       toast.error('The contract was not saved', (error as Error).message);
@@ -463,7 +482,19 @@ export function ContractForm() {
         </p>
       )}
 
-      <Section title={id ? `Correct contract ${id}` : 'New contract'} aside={!id && numberPreview ? <span className="text-xs text-gray-500">Number: {numberPreview} (final when saved)</span> : undefined}>
+      {editing && (toAuthor || afterAcceptance) && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            {afterAcceptance && 'Saving the changes clears the acceptance and the signatures: the approval starts again. '}
+            {toAuthor
+              ? `The contract goes back to ${editing.ownerName}, who checks it and sends it again to administration.`
+              : 'The contract goes to administration again.'}
+          </span>
+        </div>
+      )}
+
+      <Section title={id ? `${editing?.status === 'returned' && !toAuthor ? 'Correct' : 'Edit'} contract ${id}` : 'New contract'} aside={!id && numberPreview ? <span className="text-xs text-gray-500">Number: {numberPreview} (final when saved)</span> : undefined}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Type</span>
@@ -650,6 +681,14 @@ export function ContractForm() {
         {errors.documents && <p className="mt-2 text-xs text-red-600">{errors.documents}</p>}
       </Section>
 
+      {toAuthor && (
+        <Section title={`Note for ${editing!.ownerName}`}>
+          <Textarea id="change-note" label="What did you change?" rows={2} maxLength={1000} value={changeNote}
+            onChange={(e) => { setChangeNote(e.target.value); setChangeNoteMissing(false); }} className="text-base sm:text-sm" />
+          {changeNoteMissing && <p className="mt-2 text-xs text-red-600">Write what you changed before you save.</p>}
+        </Section>
+      )}
+
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 safe-bottom">
         <Button type="button" variant="secondary" className="min-h-11" onClick={() => navigate(id ? `/contracts/${encodeURIComponent(id)}` : '/contracts')}>
           Cancel
@@ -660,7 +699,7 @@ export function ContractForm() {
           </Button>
         )}
         <Button type="submit" className="min-h-11" isLoading={saving}>
-          {id ? 'Send again to administration' : 'Generate and send to administration'}
+          {toAuthor ? `Save and send back to ${editing!.ownerName}` : id ? 'Send again to administration' : 'Generate and send to administration'}
         </Button>
       </div>
     </form>

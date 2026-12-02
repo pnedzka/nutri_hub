@@ -5,7 +5,9 @@
 
 import { BOARD_THRESHOLD_EUR, type Contract, type ContractAction } from '../../shared/contractsApi.js';
 
-export type ContractStep = Exclude<ContractAction, 'edit'> | 'create' | 'update';
+/** reopen: the author changed a contract already in the flow (back to administration); edit_other: someone else changed it
+ * (back to the author). Decision of 2.12.2026. */
+export type ContractStep = Exclude<ContractAction, 'edit'> | 'create' | 'update' | 'reopen' | 'edit_other';
 
 /** The people of the flow, already resolved by the server (e-mails in lower case). */
 export interface FlowPeople {
@@ -81,6 +83,28 @@ export function planContractMails(contract: Contract, step: ContractStep, actor:
       info([contract.createdByEmail], { title: `Kontrakt ${id} jest u administracji`, lead: `${who} ${verb} kontrakt ${id}. ${next}` });
       break;
     }
+    case 'reopen':
+      turn(people.administration, {
+        title: `Kontrakt ${id} został zmieniony i czeka na Twoją akceptację`,
+        lead: `${who} zmienił(a) kontrakt ${kind} ${id} dla ${contract.companyName}. Akceptacja i podpisy zostały wyzerowane, obieg zaczyna się od nowa.`,
+        todo: 'Sprawdź zmiany (popraw zamówienie w enova, jeśli trzeba) i zaakceptuj kontrakt ponownie albo zwróć go do poprawki z komentarzem.',
+      });
+      info([...traders, ...circle], {
+        title: `Kontrakt ${id} został zmieniony: obieg od nowa`,
+        lead: `${who} zmienił(a) kontrakt ${id} dla ${contract.companyName}. Wcześniejsza akceptacja i podpisy nie obowiązują; kontrakt jest znów u administracji.`,
+      });
+      break;
+    case 'edit_other':
+      turn(traders, {
+        title: `Kontrakt ${id} został zmieniony: sprawdź go`,
+        lead: `${who} zmienił(a) Twój kontrakt ${id} dla ${contract.companyName}. Akceptacja i podpisy zostały wyzerowane.`,
+        todo: 'Sprawdź zmiany i wyślij kontrakt ponownie (przycisk „Correct the contract”). Wtedy obieg akceptacji zacznie się od nowa.',
+      });
+      info(circle, {
+        title: `Kontrakt ${id} został zmieniony i wrócił do handlowca`,
+        lead: `${who} zmienił(a) kontrakt ${id} dla ${contract.companyName}. Kontrakt wrócił do handlowca; po jego sprawdzeniu obieg zacznie się od nowa.`,
+      });
+      break;
     case 'accept':
       turn(signers, {
         title: contract.boardRequired ? `Kontrakt ${id} czeka na Twoje zatwierdzenie` : `Kontrakt ${id} czeka na Twój podpis`,

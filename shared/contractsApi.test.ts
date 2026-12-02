@@ -3,6 +3,8 @@ import {
   monthListLink,
   otherTradersClient,
   allowedActions,
+  editStarts,
+  isAuthor,
   cleanContract,
   contractTotal,
   formatCn,
@@ -107,16 +109,17 @@ describe('who may do what', () => {
   const c = (status: string, boardRequired = false) => ({ status, ownerEmail: 'trader@np.co', boardRequired }) as never;
 
   it('follows the flow', () => {
-    expect(allowedActions(c('admin_review'), jadwiga)).toEqual(['accept', 'return', 'cancel']);
-    expect(allowedActions(c('admin_review'), trader)).toEqual(['cancel']);
-    expect(allowedActions(c('admin_review'), marcin)).toEqual([]);
-    expect(allowedActions(c('signature'), marcin)).toEqual(['sign', 'return']);
-    expect(allowedActions(c('signature', true), marcin)).toEqual(['approve', 'return']);
-    expect(allowedActions(c('board', true), marcin)).toEqual([]);
-    expect(allowedActions(c('board', true), board)).toEqual(['sign', 'return', 'cancel', 'order_number']);
-    expect(allowedActions(c('signed'), jadwiga)).toEqual(['client_scan', 'order_number']);
+    expect(allowedActions(c('admin_review'), jadwiga)).toEqual(['accept', 'return', 'edit', 'cancel']);
+    expect(allowedActions(c('admin_review'), trader)).toEqual(['edit', 'cancel']);
+    expect(allowedActions(c('admin_review'), marcin)).toEqual(['edit']);
+    expect(allowedActions(c('signature'), marcin)).toEqual(['sign', 'return', 'edit']);
+    expect(allowedActions(c('signature', true), marcin)).toEqual(['approve', 'return', 'edit']);
+    expect(allowedActions(c('board', true), marcin)).toEqual(['edit']);
+    expect(allowedActions(c('board', true), board)).toEqual(['sign', 'return', 'edit', 'cancel', 'order_number']);
+    expect(allowedActions(c('signed'), jadwiga)).toEqual(['client_scan', 'edit', 'order_number']);
     expect(allowedActions(c('admin_review'), jadwiga)).not.toContain('order_number');
-    expect(allowedActions(c('signed'), trader)).toEqual(['client_scan']);
+    expect(allowedActions(c('signed'), trader)).toEqual(['client_scan', 'edit']);
+    expect(allowedActions(c('client_signed'), trader)).toEqual(['client_scan', 'edit']);
     expect(allowedActions(c('returned'), trader)).toEqual(['edit', 'cancel']);
     expect(allowedActions(c('cancelled'), board)).toEqual([]);
   });
@@ -124,11 +127,19 @@ describe('who may do what', () => {
   it('whoever created the contract for a trader handles it like the trader, but does not accept it', () => {
     const klaudia: Viewer = { email: 'k@np.co', isContractAdmin: false, canSign: false, isBoard: false };
     const made = (status: string) => ({ status, ownerEmail: 'trader@np.co', createdByEmail: 'K@np.co', boardRequired: false }) as never;
-    expect(allowedActions(made('admin_review'), klaudia)).toEqual(['cancel']);
+    expect(allowedActions(made('admin_review'), klaudia)).toEqual(['edit', 'cancel']);
     expect(allowedActions(made('returned'), klaudia)).toEqual(['edit', 'cancel']);
-    expect(allowedActions(made('signed'), klaudia)).toEqual(['client_scan']);
-    expect(allowedActions(made('signature'), klaudia)).toEqual(['cancel']);
+    expect(allowedActions(made('signed'), klaudia)).toEqual(['client_scan', 'edit']);
+    expect(allowedActions(made('signature'), klaudia)).toEqual(['edit', 'cancel']);
     expect(allowedActions(c('returned'), klaudia)).toEqual([]);
+  });
+
+  it('an edit by the author goes to administration again, an edit by anyone else back to the author', () => {
+    const made = { ownerEmail: 'trader@np.co', createdByEmail: 'k@np.co' } as never;
+    expect(editStarts(made, 'Trader@np.co')).toBe('admin_review');
+    expect(editStarts(made, 'k@np.co')).toBe('admin_review');
+    expect(editStarts(made, 'j@np.co')).toBe('returned');
+    expect(isAuthor(made, 'j@np.co')).toBe(false);
   });
 
   it('lists what waits for each person', () => {
