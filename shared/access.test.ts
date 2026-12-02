@@ -3,7 +3,7 @@ import { DEFAULT_APPS, canEditProfiles, canUse, grantableApps, isAvailable, newA
 
 describe('toApps', () => {
   it('keeps known apps once, in a fixed order', () => {
-    expect(toApps(['intranet', 'neutralizer', 'intranet', 'crm', 7])).toEqual(['neutralizer', 'intranet']);
+    expect(toApps(['intranet', 'neutralizer', 'neutralizer', 'crm', 7])).toEqual(['neutralizer']);
     expect(toApps(null)).toEqual([]);
     expect(toApps(['leave', 'news', 'owner-lookup'])).toEqual(['owner-lookup', 'news', 'leave']);
   });

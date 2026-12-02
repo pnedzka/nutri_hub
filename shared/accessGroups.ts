@@ -23,7 +23,7 @@ export interface AccessGroup {
 
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
-  { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup', 'intranet'] },
+  { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
   { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
   { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events'] },
 ];
@@ -33,7 +33,6 @@ export const SHORT_NAMES: Record<AppId, string> = {
   neutralizer: 'Neutralizer',
   signatures: 'Signatures',
   'owner-lookup': 'Owner lookup',
-  intranet: 'Old intranet',
   contracts: 'Contracts',
   'contracts-admin': 'Accept',
   'contracts-sign': 'Sign',
@@ -69,7 +68,7 @@ const TRADE: AppId[] = ['contracts', 'complaints', 'leave', 'news', 'neutralizer
 
 /**
  * Typical sets by department (decision of the owner of 1.12.2026). Applying one replaces the ticks; they can be changed
- * afterwards. Without the old intranet, which is being switched off; Complaint administration stays a choice by hand
+ * afterwards. Complaint administration stays a choice by hand
  * (only Jadwiga Woźny, decision of 25.11.2026).
  */
 export const TEMPLATES: AccessTemplate[] = [

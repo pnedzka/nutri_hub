@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { CalendarDays, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import type { AppUser } from './lib/user';
@@ -114,16 +114,6 @@ export const APPS: AppTile[] = [
     url: '/team',
     icon: UsersRound,
     audience: 'everyone',
-  },
-  {
-    id: 'intranet',
-    name: 'Old intranet',
-    description: 'The company intranet.',
-    url: 'https://intranet.nutripartners.co',
-    icon: Building2,
-    audience: 'app',
-    newTab: true,
-    note: 'Separate sign-in',
   },
   {
     // The "Create user accounts" permission: User management with only the form for a new account.
