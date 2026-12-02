@@ -334,7 +334,7 @@ export type ContractRequest =
   | { action: 'create'; contract: ContractInput; draftId?: string }
   | { action: 'saveDraft'; id?: string; contract: ContractInput }
   | { action: 'deleteDraft'; id: string }
-  | { action: 'update'; id: string; contract: ContractInput }
+  | { action: 'update'; id: string; contract: ContractInput; comment?: string }
   | { action: 'accept'; id: string; enovaOrder: string; comment?: string }
   | { action: 'order_number'; id: string; enovaOrder: string }
   | { action: 'approve' | 'sign'; id: string; comment?: string }
@@ -427,14 +427,29 @@ export function allowedActions(contract: Pick<Contract, 'status' | 'ownerEmail' 
     case 'client_signed':
       if (own || viewer.isContractAdmin) can.push('client_scan');
       break;
-    case 'returned':
-      if (own || viewer.isContractAdmin) can.push('edit');
-      break;
   }
+  // The contract may be edited at every stage but cancelled (decision of 2.12.2026): by its author, administration and
+  // the people who sign. Every edit starts the approval again (editStarts).
+  if (contract.status !== 'cancelled' && (own || viewer.isContractAdmin || viewer.canSign)) can.push('edit');
   if (['admin_review', 'signature', 'board', 'returned'].includes(contract.status) && (own || viewer.isContractAdmin)) can.push('cancel');
   // Administration may add or correct the internal enova order number after accepting the contract.
   if (['signature', 'board', 'signed', 'client_signed'].includes(contract.status) && viewer.isContractAdmin) can.push('order_number');
   return can;
+}
+
+/** Whether this person is the contract's author: its trader or whoever created it for them (contracts-for-others). */
+export function isAuthor(contract: Pick<Contract, 'ownerEmail'> & { createdByEmail?: string }, email: string): boolean {
+  const me = email.toLowerCase();
+  return contract.ownerEmail.toLowerCase() === me || (contract.createdByEmail ?? '').toLowerCase() === me;
+}
+
+/**
+ * What saving an edit does (decision of 2.12.2026): the author's edit sends the contract to administration again; an
+ * edit by anyone else sends it back to the author, who checks it and sends it again. Accepting, approving, signing and
+ * the client's scan are always cleared.
+ */
+export function editStarts(contract: Pick<Contract, 'ownerEmail'> & { createdByEmail?: string }, email: string): 'admin_review' | 'returned' {
+  return isAuthor(contract, email) ? 'admin_review' : 'returned';
 }
 
 /** The statuses waiting for this person, for the "To do" list. */

@@ -5,6 +5,7 @@ import {
   BOARD_THRESHOLD_EUR,
   INCOTERM_NAMES,
   STATUS_LABELS,
+  editStarts,
   TERMS_TITLE,
   countryName,
   lineTotal,
@@ -35,6 +36,9 @@ interface Detail {
 const ACTION_TEXT: Record<string, string> = {
   create: 'Generated',
   update: 'Corrected and sent again',
+  corrected: 'Corrected and sent again',
+  edited: 'Edited: the approval starts again',
+  edited_returned: 'Edited and sent back to the trader',
   accept: 'Accepted by administration',
   approve: 'Approved (for the board)',
   sign: 'Signed',
@@ -70,7 +74,8 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
   const { contract, can } = detail;
   const toast = useToast();
   const navigate = useNavigate();
-  const [enovaOrder, setEnovaOrder] = useState('');
+  // After an edit the contract is accepted again: the order number from before is suggested.
+  const [enovaOrder, setEnovaOrder] = useState(contract.enovaOrder ?? '');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<'return' | 'cancel' | null>(null);
@@ -92,6 +97,15 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
   };
 
   const main = can.find((a) => a === 'accept' || a === 'approve' || a === 'sign');
+  // Editing at every stage (2.12.2026): the author's edit goes to administration again, anyone else's back to the author.
+  const author = setup ? editStarts(contract, setup.me.email) === 'admin_review' : false;
+  const correcting = contract.status === 'returned' && author;
+  const afterAcceptance = !['admin_review', 'returned'].includes(contract.status);
+  const editText = correcting
+    ? 'Correct the contract and send it again to administration.'
+    : `${afterAcceptance ? 'Changes clear the acceptance and the signatures. ' : ''}${
+        author ? 'After saving, the contract goes to administration again.' : `After saving, the contract goes back to ${contract.ownerName} to check and send again.`
+      }`;
   if (!main && !can.includes('edit') && !can.includes('return') && !can.includes('cancel')) return null;
 
   return (
@@ -131,10 +145,11 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
           </div>
         )}
         {can.includes('edit') && (
-          <div className="space-y-3">
-            <p className="text-sm text-gray-700">Correct the contract and send it again to administration.</p>
-            <Button className="min-h-11 inline-flex items-center gap-1.5" onClick={() => navigate(`/contracts/${encodeURIComponent(contract.id)}/edit`)}>
-              <Pencil size={16} /> Correct the contract
+          <div className={`space-y-3 ${main ? 'border-t border-gray-100 pt-4' : ''}`}>
+            <p className="text-sm text-gray-700">{editText}</p>
+            <Button variant={correcting ? 'primary' : 'secondary'} className="min-h-11 inline-flex items-center gap-1.5"
+              onClick={() => navigate(`/contracts/${encodeURIComponent(contract.id)}/edit`)}>
+              <Pencil size={16} /> {correcting ? 'Correct the contract' : 'Edit the contract'}
             </Button>
           </div>
         )}
@@ -333,6 +348,14 @@ export function ContractDetail() {
   if (!detail) return <Loading />;
   const c = detail.contract;
   const { party, products, delivery, payment, documents } = c.data;
+  // Sent back after someone else's edit (2.12.2026), not returned with a comment.
+  const lastReturn = [...(c.events ?? [])].filter((e) => e.toStatus === 'returned').sort((x, y) => y.at.localeCompare(x.at))[0];
+  const changedBy = lastReturn?.action === 'edited_returned' ? lastReturn.actorName : null;
+  // Changed after it was accepted (2.12.2026): everyone who accepts again sees why it is back in the flow.
+  const reopened = [...(c.events ?? [])]
+    .filter((e) => (e.action === 'edited' || e.action === 'edited_returned') && !['admin_review', 'returned'].includes(e.fromStatus ?? ''))
+    .sort((x, y) => y.at.localeCompare(x.at))[0];
+  const showReopened = reopened && !['signed', 'client_signed', 'cancelled'].includes(c.status);
   const sale = c.type === 'S';
 
   return (
@@ -363,9 +386,19 @@ export function ContractDetail() {
         </p>
       )}
 
+      {showReopened && (
+        <p role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-semibold">Edited after acceptance</span> by {reopened.actorName} on {dateTime(reopened.at)} (it was {STATUS_LABELS[reopened.fromStatus as Contract['status']] ?? reopened.fromStatus}).
+            The earlier acceptance and signatures no longer apply: the contract goes through the approval again.
+          </span>
+        </p>
+      )}
+
       {c.status === 'returned' && c.returnComment && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <span className="font-semibold">Returned for corrections:</span> {c.returnComment}
+          <span className="font-semibold">{changedBy ? `Changed by ${changedBy}, check it and send it again:` : 'Returned for corrections:'}</span> {c.returnComment}
         </p>
       )}
 

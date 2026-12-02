@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test';
 import {
   BOARD_THRESHOLD_EUR,
   allowedActions,
+  editStarts,
   cleanContract,
   contractTotal,
   type Contract,
@@ -461,7 +462,7 @@ export async function startBackend(page: Page): Promise<Backend> {
 
     const c = contracts.get(String(body.id));
     if (!c) return json(route, { error: 'No such contract.' }, 404);
-    if (!allowedActions(c, viewer()).includes(action as never)) return json(route, { error: 'You cannot take this step on this contract now.' }, 403);
+    if (!allowedActions(c, viewer()).includes((action === 'update' ? 'edit' : action) as never)) return json(route, { error: 'You cannot take this step on this contract now.' }, 403);
     if (action === 'accept') {
       const order = String(body.enovaOrder ?? '').trim();
       if (!order) return json(route, { error: 'Enter the internal order number from enova.' }, 400);
@@ -471,6 +472,22 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (action === 'order_number') {
       c.enovaOrder = String(body.enovaOrder ?? '').trim();
       c.events = [...(c.events ?? []), event(c, 'order_number', c.enovaOrder)];
+      return json(route, { contract: c });
+    }
+    if (action === 'update') {
+      // As contracts_api.edit_contract: every edit clears the stamps; the author's goes to administration, anyone else's back to the author.
+      const { contract: input, problems } = cleanContract(body.contract);
+      if (problems.length) return json(route, { error: problems[0].message, problems }, 400);
+      const byAuthor = editStarts(c, me.email) === 'admin_review';
+      const from = c.status;
+      const amount = contractTotal(input.products);
+      Object.assign(c, {
+        data: { ...c.data, party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents },
+        companyName: input.party.companyName, amountNet: amount, amountEur: amount, boardRequired: amount > BOARD_THRESHOLD_EUR,
+        status: byAuthor ? 'admin_review' : 'returned', version: c.version + 1, acceptedBy: null, approvedBy: null, signedBy: null, clientScan: null,
+        returnComment: byAuthor ? null : String(body.comment ?? '') || `Changed by ${me.name}. Check the contract and send it again.`,
+      });
+      c.events = [...(c.events ?? []), { ...event(c, byAuthor ? 'edited' : 'edited_returned', (body.comment as string) || null), fromStatus: from, toStatus: c.status }];
       return json(route, { contract: c });
     }
     if (action === 'return' && !String(body.comment ?? '').trim()) return json(route, { error: 'Write what needs to be corrected.' }, 400);
