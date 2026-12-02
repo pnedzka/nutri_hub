@@ -404,7 +404,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         ...(input.ownerEmail ? { ownerEmail: input.ownerEmail, ownerName: [TRADER, ADMINISTRATION].find((p) => p.email === input.ownerEmail)?.name ?? input.ownerEmail } : {}),
         createdByEmail: me.email,
       });
-      c.events = [event(c, 'create')];
+      c.events = [{ ...event(c, 'created'), snapshot: JSON.parse(JSON.stringify(c.data)) }];
       contracts.set(id, c);
       if (typeof body.draftId === 'string') drafts.delete(body.draftId);
       return json(route, { contract: c });
@@ -487,7 +487,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         status: byAuthor ? 'admin_review' : 'returned', version: c.version + 1, acceptedBy: null, approvedBy: null, signedBy: null, clientScan: null,
         returnComment: byAuthor ? null : String(body.comment ?? '') || `Changed by ${me.name}. Check the contract and send it again.`,
       });
-      c.events = [...(c.events ?? []), { ...event(c, byAuthor ? 'edited' : 'edited_returned', (body.comment as string) || null), fromStatus: from, toStatus: c.status }];
+      c.events = [...(c.events ?? []), { ...event(c, byAuthor ? 'edited' : 'edited_returned', (body.comment as string) || null), fromStatus: from, toStatus: c.status, snapshot: JSON.parse(JSON.stringify(c.data)) }];
       return json(route, { contract: c });
     }
     if (action === 'return' && !String(body.comment ?? '').trim()) return json(route, { error: 'Write what needs to be corrected.' }, 400);
@@ -520,6 +520,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     },
     seed(patch) {
       const c = sampleContract(patch);
+      // As the database: the first version of the content is saved with "created".
+      if (!patch.events) c.events = [{ at: '2026-11-24T08:00:00Z', actorEmail: c.ownerEmail, actorName: c.ownerName, action: 'created', fromStatus: null, toStatus: 'admin_review', comment: null, snapshot: JSON.parse(JSON.stringify(c.data)) }];
       contracts.set(c.id, c);
       return c;
     },

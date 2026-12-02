@@ -234,6 +234,8 @@ export interface ContractEvent {
   fromStatus: ContractStatus | null;
   toStatus: ContractStatus | null;
   comment: string | null;
+  /** The content of the contract saved with this step (created, corrected, edited): db/central/contracts_history_changes.sql. */
+  snapshot?: Partial<Contract['data']> | null;
 }
 
 export type ContractSummary = Pick<
@@ -675,4 +677,61 @@ export function formatCn(code: string): string {
   const digits = code.replace(/[^0-9]/g, '');
   if (digits.length <= 4) return digits;
   return [digits.slice(0, 4), ...(digits.slice(4).match(/.{1,2}/g) ?? [])].join(' ');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What changed between two versions (the history's "Show changes", 2.12.2026)
+
+export interface ContractChange {
+  field: string;
+  before: string;
+  after: string;
+}
+
+const PARTY_FIELDS: [keyof Party, string][] = [
+  ['companyName', 'Company'], ['vatId', 'VAT ID'], ['street', 'Street'], ['postalCode', 'Postal code'], ['city', 'City'],
+  ['country', 'Country'], ['contactFirstName', 'Contact first name'], ['contactLastName', 'Contact last name'],
+  ['contactPosition', 'Contact position'], ['email', 'E-mail'], ['phone', 'Phone'],
+];
+const DELIVERY_FIELDS: [keyof Delivery, string][] = [
+  ['incoterm', 'Incoterms'], ['byAir', 'By air'], ['street', 'Delivery street'], ['postalCode', 'Delivery postal code'],
+  ['city', 'Delivery city'], ['country', 'Delivery country'], ['dateFrom', 'Delivery from'], ['dateTo', 'Delivery to'],
+  ['instructions', 'Delivery instructions'], ['contactName', 'Delivery contact'], ['contactEmail', 'Delivery contact e-mail'],
+  ['contactPhone', 'Delivery contact phone'],
+];
+const PAYMENT_FIELDS: [keyof Payment, string][] = [
+  ['prepaymentPercent', 'Prepayment %'], ['days', 'Payment days'], ['from', 'Payment counted'], ['factoring', 'Factoring'], ['notes', 'Payment notes'],
+];
+
+const shown = (value: unknown): string => {
+  if (value === true) return 'Yes';
+  if (value === false) return 'No';
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+};
+
+const lineText = (l: Partial<ProductLine>) =>
+  [`${shown(l.quantity)} ${shown(l.unit)}`, `${shown(l.unitPrice)} per ${shown(l.priceUnit)}`, l.cnCode ? `CN ${l.cnCode}` : '', l.notes ? shown(l.notes) : '']
+    .filter(Boolean)
+    .join(' · ');
+
+/** The fields that differ between two saved versions of a contract's content, in the order of the form. */
+export function contractChanges(before: Partial<Contract['data']> | null | undefined, after: Partial<Contract['data']> | null | undefined): ContractChange[] {
+  if (!before || !after) return [];
+  const changes: ContractChange[] = [];
+  const add = (field: string, a: unknown, b: unknown) => {
+    if (shown(a) !== shown(b)) changes.push({ field, before: shown(a), after: shown(b) });
+  };
+  for (const [key, label] of PARTY_FIELDS) add(label, before.party?.[key], after.party?.[key]);
+  const oldLines = before.products ?? [];
+  const newLines = after.products ?? [];
+  for (let i = 0; i < Math.max(oldLines.length, newLines.length); i++) {
+    const text = (l?: Partial<ProductLine>) => (l ? `${shown(l.name)} · ${lineText(l)}` : '');
+    add(`Product ${i + 1}`, text(oldLines[i]), text(newLines[i]));
+  }
+  for (const [key, label] of DELIVERY_FIELDS) add(label, before.delivery?.[key], after.delivery?.[key]);
+  for (const [key, label] of PAYMENT_FIELDS) add(label, before.payment?.[key], after.payment?.[key]);
+  add('Documents', (before.documents ?? []).join(', '), (after.documents ?? []).join(', '));
+  add('Reason (client of another trader)', before.clientOwner?.reason, after.clientOwner?.reason);
+  return changes;
 }
