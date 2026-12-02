@@ -269,6 +269,21 @@ test.describe('approval flow', () => {
     await expect(page.getByText('Signed by Nutri Partners').first()).toBeVisible();
   });
 
+  test('the trader sees the approval path: who accepts and signs, and which step it waits for', async ({ page }) => {
+    backend.seed({ id: '12-S-TT-2026', status: 'signature', boardRequired: true, amountNet: 250000, amountEur: 250000, enovaOrder: 'ZO/4',
+      acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-12-02T09:00:00Z' } });
+    await backend.as(TRADER);
+    await page.goto('/contracts/12-S-TT-2026');
+    const path = page.getByRole('list', { name: 'Approval path' });
+    await expect(path.getByRole('listitem')).toHaveCount(5);
+    await expect(path.getByRole('listitem').nth(1)).toContainText('Done');
+    await expect(path.getByRole('listitem').nth(1)).toContainText(ADMINISTRATION.name);
+    const current = path.locator('[aria-current="step"]');
+    await expect(current).toContainText(SIGNER.name);
+    await expect(current).toContainText('Waiting now');
+    await expect(path.getByRole('listitem').nth(3)).toContainText(BOARD.name);
+  });
+
   test('a trader corrects a returned contract and sends it again', async ({ page }) => {
     backend.seed({ id: '10-S-TT-2026', status: 'returned', returnComment: 'Change the quantity' });
     await backend.as(TRADER);

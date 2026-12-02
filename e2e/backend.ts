@@ -379,7 +379,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         case 'one': {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
-          return json(route, { contract: c, can: allowedActions(c, viewer()), files });
+          return json(route, { contract: c, can: allowedActions(c, viewer()), files, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] } });
         }
         default: return json(route, { error: `Unknown view ${view}` }, 400);
       }

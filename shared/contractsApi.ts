@@ -409,6 +409,67 @@ export interface Viewer {
 }
 
 /** The steps this person may take on the contract now. */
+/** Who takes each step of the approval (names), so the trader sees who is next (2.12.2026). */
+export interface ApprovalPeople {
+  administration: string[];
+  signers: string[];
+  board: string[];
+}
+
+export interface PathStep {
+  key: 'trader' | 'accept' | 'approve' | 'sign' | 'board' | 'client';
+  label: string;
+  /** Who does it: one name or "A or B". */
+  who: string;
+  state: 'done' | 'current' | 'next';
+  /** Who did it and when, for done steps. */
+  by?: string;
+  at?: string;
+}
+
+const anyOf = (names: string[], fallback: string) => {
+  const list = [...new Set(names.filter(Boolean))];
+  if (!list.length) return fallback;
+  return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+};
+
+/**
+ * The whole approval path of a contract with the step it waits for: the trader sends it, administration accepts it,
+ * then the signer signs (up to the threshold) or approves and the board signs (above it), and the trader uploads the
+ * client's signed scan. Empty for cancelled contracts.
+ */
+export function approvalPath(
+  contract: Pick<Contract, 'status' | 'ownerName' | 'boardRequired' | 'acceptedBy' | 'approvedBy' | 'signedBy' | 'clientScan'>,
+  people: ApprovalPeople,
+): PathStep[] {
+  if (contract.status === 'cancelled') return [];
+  const returned = contract.status === 'returned';
+  const steps: Omit<PathStep, 'state'>[] = [
+    { key: 'trader', label: returned ? 'Corrects and sends again' : 'Sends the contract', who: contract.ownerName },
+    { key: 'accept', label: 'Accepts (order in enova)', who: anyOf(people.administration, 'Administration'), by: contract.acceptedBy?.name, at: contract.acceptedBy?.at },
+    ...(contract.boardRequired
+      ? [
+          { key: 'approve' as const, label: `Approves (above ${BOARD_THRESHOLD_EUR.toLocaleString('en-GB')} EUR)`, who: anyOf(people.signers, 'Signer'), by: contract.approvedBy?.name, at: contract.approvedBy?.at },
+          { key: 'board' as const, label: 'Signs for the board', who: anyOf(people.board, 'Board'), by: contract.signedBy?.name, at: contract.signedBy?.at },
+        ]
+      : [{ key: 'sign' as const, label: 'Signs', who: anyOf(people.signers, 'Signer'), by: contract.signedBy?.name, at: contract.signedBy?.at }]),
+    { key: 'client', label: "Uploads the client's signed scan", who: contract.ownerName, at: contract.clientScan?.at },
+  ];
+  const done = (step: Omit<PathStep, 'state'>) => {
+    if (step.key === 'trader') return !returned;
+    if (returned) return false;
+    if (step.key === 'client') return Boolean(contract.clientScan);
+    return Boolean(step.by);
+  };
+  let current = false;
+  return steps.map((step) => {
+    if (done(step)) return { ...step, state: 'done' as const };
+    const state = current ? ('next' as const) : ('current' as const);
+    current = true;
+    return { ...step, by: undefined, at: undefined, state };
+  });
+}
+
 export function allowedActions(contract: Pick<Contract, 'status' | 'ownerEmail' | 'boardRequired'> & { createdByEmail?: string }, viewer: Viewer): ContractAction[] {
   // Whoever created the contract for a trader (contracts-for-others) handles it like the trader; accepting and signing
   // stay with administration and the signers.
