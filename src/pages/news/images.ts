@@ -1,4 +1,7 @@
+import { api } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 import { IMAGE_MAX_SIDE } from '../../../shared/news';
+import type { ShownImage, UploadRequest, UploadResponse } from '../../../shared/newsApi';
 
 /** A photo made smaller in the browser before upload: at most IMAGE_MAX_SIDE px on the longer side, JPEG. */
 export async function preparePhoto(file: File): Promise<{ blob: Blob; width: number; height: number }> {
@@ -24,4 +27,29 @@ export async function preparePhoto(file: File): Promise<{ blob: Blob; width: num
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
   if (!blob) throw new Error(`${file.name}: the photo could not be prepared.`);
   return { blob, width, height };
+}
+
+/** Uploads photos (made smaller in the browser) straight to storage, for a post or for a comment; returns them as they
+ * are shown, with a local preview link that the caller revokes (`previews`). */
+export async function uploadPhotos(
+  files: File[],
+  onProgress: (done: number) => void,
+  previews: string[],
+  purpose: NonNullable<UploadRequest['for']> = 'post',
+): Promise<ShownImage[]> {
+  if (!files.length || !supabase) return [];
+  const request: UploadRequest = { types: files.map(() => 'image/jpeg'), ...(purpose === 'comment' ? { for: 'comment' as const } : {}) };
+  const { uploads } = await api<UploadResponse>('/api/news/upload', { method: 'POST', body: request });
+  const result: ShownImage[] = [];
+  for (const [i, file] of files.entries()) {
+    const photo = await preparePhoto(file);
+    const { path, token } = uploads[i];
+    const { error: uploadError } = await supabase.storage.from('intranet').uploadToSignedUrl(path, token, photo.blob, { contentType: 'image/jpeg' });
+    if (uploadError) throw new Error(`${file.name}: ${uploadError.message}`);
+    const url = URL.createObjectURL(photo.blob);
+    previews.push(url);
+    result.push({ path, width: photo.width, height: photo.height, url });
+    onProgress(i + 1);
+  }
+  return result;
 }

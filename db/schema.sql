@@ -128,6 +128,11 @@ alter table public.news_posts add column if not exists created_by uuid reference
 alter table public.news_posts add column if not exists legacy_id text;
 alter table public.news_posts add column if not exists legacy_author text;
 alter table public.news_comments add column if not exists legacy_author text;
+-- Photos in comments (2.12.2026): a comment has text, photos or both (news/comments/<author id>/<file>.jpg).
+alter table public.news_comments add column if not exists images jsonb not null default '[]'::jsonb;
+alter table public.news_comments drop constraint if exists news_comments_body_check;
+alter table public.news_comments add constraint news_comments_body_check
+  check (char_length(body) <= 2000 and (char_length(btrim(body)) >= 1 or jsonb_array_length(images) >= 1));
 update public.news_posts set published_at = created_at where status = 'published' and published_at is null;
 update public.news_posts set created_by = author_id where created_by is null;
 do $$

@@ -7,13 +7,12 @@ import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { supabase } from '../../lib/supabase';
 import { useToast } from '../../lib/toast';
 import { BODY_MAX, IMAGES_MAX, SUMMARY_MAX, TITLE_MAX } from '../../../shared/news';
-import type { AuthorsResponse, NewsPostDetail, NewsPostInput, PostStatus, ShownImage, UploadResponse } from '../../../shared/newsApi';
+import type { AuthorsResponse, NewsPostDetail, NewsPostInput, PostStatus, ShownImage } from '../../../shared/newsApi';
 import { ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
-import { preparePhoto } from './images';
+import { uploadPhotos } from './images';
 import { DraftBadge, FormattedText, PageHeader } from './ui';
 
 function PhotoGrid({ images, onChange, coverChosen }: { images: ShownImage[]; onChange: (images: ShownImage[]) => void; coverChosen: boolean }) {
@@ -45,24 +44,6 @@ function PhotoGrid({ images, onChange, coverChosen }: { images: ShownImage[]; on
       ))}
     </ul>
   );
-}
-
-/** Uploads photos (made smaller in the browser) straight to storage; returns them as they are shown. */
-async function uploadPhotos(files: File[], onProgress: (done: number) => void, previews: string[]): Promise<ShownImage[]> {
-  if (!files.length || !supabase) return [];
-  const { uploads } = await api<UploadResponse>('/api/news/upload', { method: 'POST', body: { types: files.map(() => 'image/jpeg') } });
-  const result: ShownImage[] = [];
-  for (const [i, file] of files.entries()) {
-    const photo = await preparePhoto(file);
-    const { path, token } = uploads[i];
-    const { error: uploadError } = await supabase.storage.from('intranet').uploadToSignedUrl(path, token, photo.blob, { contentType: 'image/jpeg' });
-    if (uploadError) throw new Error(`${file.name}: ${uploadError.message}`);
-    const url = URL.createObjectURL(photo.blob);
-    previews.push(url);
-    result.push({ path, width: photo.width, height: photo.height, url });
-    onProgress(i + 1);
-  }
-  return result;
 }
 
 type Mark = { label: string; title: string; icon: typeof Bold; apply: (selected: string) => { text: string; select?: [number, number] }; line?: true };

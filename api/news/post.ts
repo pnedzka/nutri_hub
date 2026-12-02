@@ -5,11 +5,13 @@
 //                                                              access to News; set-status: as PUT)
 //   POST   /api/news/post      body ImportRequest → ImportResult (administrators; api/_lib/newsImport.ts)
 //
-// A comment is edited by its author and deleted by its author or an administrator.
+// A comment is edited by its author and deleted by its author or an administrator. It has text, photos (up to
+// COMMENT_IMAGES_MAX, uploaded by its author: api/news/upload.ts) or both; photos taken out of a comment, or of a deleted
+// comment or post, are removed.
 // A post is e-mailed once, when it is first published; editing, unpublishing and publishing again do not e-mail.
 // Images taken out of a post, or of a deleted post, are removed.
 
-import { COMMENT_MAX } from '../../shared/news.js';
+import { COMMENT_IMAGES_MAX, COMMENT_MAX, commentImagePath, parseImages, type NewsImage } from '../../shared/news.js';
 import type { NewsComment, NewsInteraction, NewsPostDetail, NewsPostInput, PostStatus } from '../../shared/newsApi.js';
 import type { ImportRequest } from '../../shared/newsImport.js';
 import { requireApp, type AppUser } from '../_lib/auth.js';
@@ -94,10 +96,12 @@ export function GET(request: Request): Promise<Response> {
       appPeople('news'),
       isEditor(viewer),
       db().from('news_likes').select('user_id, created_at').eq('post_id', id).order('created_at'),
-      db().from('news_comments').select('id, author_id, legacy_author, body, created_at, updated_at').eq('post_id', id).order('created_at'),
+      db().from('news_comments').select('id, author_id, legacy_author, body, images, created_at, updated_at').eq('post_id', id).order('created_at'),
     ]);
     if (likesError) throw likesError;
     if (commentsError) throw commentsError;
+    // All comment photos are signed in one call.
+    const commentImages = new Map((await signImages((comments ?? []).flatMap((c) => toImages(c.images)))).map((i) => [i.path, i]));
     const canEdit = canEditPost(viewer, row, editor);
     if (statusOf(row) === 'draft' && !canEdit) throw new HttpError(404, 'This post does not exist.');
     const byId = new Map(people.map((p) => [p.id, p]));
@@ -122,6 +126,7 @@ export function GET(request: Request): Promise<Response> {
           id: String(c.id),
           author: authorOf(byId, c),
           body: String(c.body),
+          images: toImages(c.images).flatMap((i) => commentImages.get(i.path) ?? []),
           createdAt: String(c.created_at),
           edited: Boolean(c.updated_at),
           canEdit: canEditComment(viewer, (c.author_id as string | null) ?? null),
@@ -174,18 +179,23 @@ export function DELETE(request: Request): Promise<Response> {
     if (!canEditPost(viewer, row, await isEditor(viewer))) {
       throw new HttpError(403, 'Only the author or an administrator can delete this post.');
     }
+    const { data: comments, error: commentsError } = await db().from('news_comments').select('images').eq('post_id', String(row.id));
+    if (commentsError) throw commentsError;
     const { error } = await db().from('news_posts').delete().eq('id', String(row.id));
     if (error) throw error;
-    await removeImages(pathsOf(row));
+    await removeImages([...pathsOf(row), ...(comments ?? []).flatMap((c) => toImages(c.images).map((i) => i.path))]);
     return json({ ok: true });
   });
 }
 
-function commentText(value: unknown): string {
-  const text = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
-  if (!text) throw new HttpError(400, 'Write a comment first.');
+/** A comment's text and photos from the browser, checked: text, photos or both. */
+function readComment(viewer: AppUser, body: { body?: unknown; images?: unknown }): { text: string; images: NewsImage[] } {
+  const text = typeof body.body === 'string' ? body.body.replace(/\r\n?/g, '\n').trim() : '';
+  const images = parseImages(body.images ?? [], commentImagePath(viewer.id), COMMENT_IMAGES_MAX);
+  if (!images) throw new HttpError(400, `Some photos could not be saved (at most ${COMMENT_IMAGES_MAX}). Add them again.`);
+  if (!text && !images.length) throw new HttpError(400, 'Write a comment or add a photo first.');
   if (text.length > COMMENT_MAX) throw new HttpError(400, `A comment can have at most ${COMMENT_MAX} characters.`);
-  return text;
+  return { text, images };
 }
 
 async function requirePost(postId: unknown): Promise<string> {
@@ -198,10 +208,10 @@ async function requirePost(postId: unknown): Promise<string> {
 
 async function requireComment(commentId: unknown) {
   const id = typeof commentId === 'string' ? commentId : '';
-  const { data, error } = id ? await db().from('news_comments').select('id, author_id').eq('id', id).maybeSingle() : { data: null, error: null };
+  const { data, error } = id ? await db().from('news_comments').select('id, author_id, images').eq('id', id).maybeSingle() : { data: null, error: null };
   if (error) throw error;
   if (!data) throw new HttpError(404, 'This comment no longer exists.');
-  return { id, authorId: (data.author_id as string | null) ?? null };
+  return { id, authorId: (data.author_id as string | null) ?? null, paths: toImages(data.images).map((i) => i.path) };
 }
 
 export function POST(request: Request): Promise<Response> {
@@ -231,17 +241,20 @@ export function POST(request: Request): Promise<Response> {
       }
       case 'comment': {
         const postId = await requirePost(body.postId);
-        const text = commentText(body.body);
-        const { error } = await db().from('news_comments').insert({ post_id: postId, author_id: viewer.id, body: text });
+        const { text, images } = readComment(viewer, body);
+        const { error } = await db().from('news_comments').insert({ post_id: postId, author_id: viewer.id, body: text, images });
         if (error) throw error;
-        await notifyComment(request, viewer, postId, text);
+        await notifyComment(request, viewer, postId, text || `Added ${images.length === 1 ? 'a photo' : `${images.length} photos`}.`);
         break;
       }
       case 'edit-comment': {
         const comment = await requireComment(body.id);
         if (!canEditComment(viewer, comment.authorId)) throw new HttpError(403, 'Only the author can edit this comment.');
-        const { error } = await db().from('news_comments').update({ body: commentText(body.body), updated_at: new Date().toISOString() }).eq('id', comment.id);
+        const { text, images } = readComment(viewer, body);
+        const { error } = await db().from('news_comments').update({ body: text, images, updated_at: new Date().toISOString() }).eq('id', comment.id);
         if (error) throw error;
+        const kept = new Set(images.map((i) => i.path));
+        await removeImages(comment.paths.filter((p) => !kept.has(p)));
         break;
       }
       case 'delete-comment': {
@@ -249,6 +262,7 @@ export function POST(request: Request): Promise<Response> {
         if (!canDeleteComment(viewer, comment.authorId)) throw new HttpError(403, 'Only the author or an administrator can delete this comment.');
         const { error } = await db().from('news_comments').delete().eq('id', comment.id);
         if (error) throw error;
+        await removeImages(comment.paths);
         break;
       }
       default:
