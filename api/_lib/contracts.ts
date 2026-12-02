@@ -31,6 +31,7 @@ import {
   initialsOf,
   signatureFile,
   todoStatuses,
+  type ApprovalPeople,
   type Contract,
   type ContractAction,
   type ContractInput,
@@ -186,16 +187,27 @@ function owners(me: Member, people: Member[]): OwnerOption[] {
 
 /** E-mails and bell notifications (K1–K7, README "Powiadomienia") after a step to everyone involved
  * (contractMails.ts plans who gets what). */
-async function notify(request: Request, contract: Contract, step: ContractStep, actor: Member, people: Member[], comment?: string | null) {
+function flowOf(people: Member[]): FlowPeople {
   const admins = people.filter((p) => holds(p, 'contracts-admin'));
   const signers = people.filter((p) => uses(p, 'contracts-sign'));
   const firstSigners = signers.filter((p) => holds(p, 'contracts-sign') && !isBoard(p));
-  const flow: FlowPeople = {
+  return {
     administration: (admins.length ? admins : people.filter((p) => p.isAdmin)).map((p) => p.email),
     firstSigners: (firstSigners.length ? firstSigners : signers.filter((p) => !isBoard(p))).map((p) => p.email),
     board: signers.filter(isBoard).map((p) => p.email),
     names: Object.fromEntries(people.map((p) => [p.email, p.name])),
   };
+}
+
+/** The same people as the e-mails of each step, by name: the approval path in the contract's detail. */
+function approvalPeople(people: Member[]): ApprovalPeople {
+  const flow = flowOf(people);
+  const names = (emails: string[]) => emails.map((e) => flow.names[e] ?? e);
+  return { administration: names(flow.administration), signers: names(flow.firstSigners), board: names(flow.board) };
+}
+
+async function notify(request: Request, contract: Contract, step: ContractStep, actor: Member, people: Member[], comment?: string | null) {
+  const flow = flowOf(people);
   const url = `${appUrl(request)}/contracts/${encodeURIComponent(contract.id)}`;
   const byEmail = new Map(people.map((p) => [p.email.toLowerCase(), p]));
   const link = `/contracts/${encodeURIComponent(contract.id)}`;
@@ -324,7 +336,7 @@ export function contractsGet(request: Request): Promise<Response> {
           signedPerson ? signedUrl(signatureFile(signedPerson)) : Promise.resolve(null),
           contract.clientScan ? signedUrl(contract.clientScan.path) : Promise.resolve(null),
         ]);
-        return json({ contract, can, files: { terms, signature, scan } });
+        return json({ contract, can, files: { terms, signature, scan }, path: approvalPeople(people) });
       }
       case 'packingLists':
         return json(await packingListsView(params.get('id') ?? '', me));

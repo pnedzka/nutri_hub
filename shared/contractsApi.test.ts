@@ -3,6 +3,7 @@ import {
   monthListLink,
   otherTradersClient,
   allowedActions,
+  approvalPath,
   contractChanges,
   editStarts,
   isAuthor,
@@ -271,5 +272,41 @@ describe('what changed between two versions', () => {
     expect(contractChanges(next, base)[0]).toMatchObject({ field: 'Product 2', after: '' });
     expect(contractChanges(null, base)).toEqual([]);
     expect(contractChanges(base, JSON.parse(JSON.stringify(base)))).toEqual([]);
+  });
+});
+
+describe('approvalPath', () => {
+  const people = { administration: ['Jadwiga Woźny'], signers: ['Marcin Niećko'], board: ['Paweł Nędzka', 'Kacper Rudolf'] };
+  const base = { ownerName: 'Tom Trader', boardRequired: false, acceptedBy: null, approvedBy: null, signedBy: null, clientScan: null };
+  const stamp = (name: string) => ({ email: 'x@example.com', name, at: '2026-12-02T10:00:00Z' });
+
+  it('waiting for administration: the signer is next', () => {
+    const path = approvalPath({ ...base, status: 'admin_review' }, people);
+    expect(path.map((s) => [s.key, s.state, s.who])).toEqual([
+      ['trader', 'done', 'Tom Trader'],
+      ['accept', 'current', 'Jadwiga Woźny'],
+      ['sign', 'next', 'Marcin Niećko'],
+      ['client', 'next', 'Tom Trader'],
+    ]);
+  });
+
+  it('above the threshold: approval and the board, either board member', () => {
+    const path = approvalPath({ ...base, status: 'board', boardRequired: true, acceptedBy: stamp('Jadwiga Woźny'), approvedBy: stamp('Marcin Niećko') }, people);
+    expect(path.map((s) => [s.key, s.state])).toEqual([['trader', 'done'], ['accept', 'done'], ['approve', 'done'], ['board', 'current'], ['client', 'next']]);
+    expect(path[3].who).toBe('Paweł Nędzka or Kacper Rudolf');
+    expect(path[2].by).toBe('Marcin Niećko');
+  });
+
+  it('returned: the trader corrects it and nothing after counts', () => {
+    const path = approvalPath({ ...base, status: 'returned' }, people);
+    expect(path[0]).toMatchObject({ state: 'current', label: 'Corrects and sends again' });
+    expect(path.slice(1).every((s) => s.state === 'next')).toBe(true);
+  });
+
+  it('signed by the client: all done; cancelled: no path', () => {
+    const scan = { path: 'p', fileName: 'f.pdf', email: 'x@example.com', at: '2026-12-03T10:00:00Z' };
+    const path = approvalPath({ ...base, status: 'client_signed', acceptedBy: stamp('A'), signedBy: { ...stamp('M'), title: 'CEO' }, clientScan: scan }, people);
+    expect(path.every((s) => s.state === 'done')).toBe(true);
+    expect(approvalPath({ ...base, status: 'cancelled' }, people)).toEqual([]);
   });
 });
