@@ -101,6 +101,20 @@ export interface IctLevel {
   org_cost_eur_q: number | null;
   zero_level_eur_q: number | null;
   activity_bonus_eur: number | null;
+  calls_per_day: number | null;
+  meetings_in_person: number | null;
+  meetings_video: number | null;
+  active_customers_q: number | null;
+  transactions_q: number | null;
+  /** Pay is in PLN per month (owner's decision of 3.12.2026). */
+  base_salary_pln: number | null;
+  activity_bonus_pln: number | null;
+  /** Result, target and break-even are in EUR per quarter. */
+  break_even_eur_q: number | null;
+  target_eur_q: number | null;
+  /** Commission % at or above the target, and below it. */
+  commission_pct: number | null;
+  commission_pct_reduced: number | null;
   activity_period: string;
   result_period: string;
 }
@@ -318,6 +332,20 @@ export interface SettingsLevel {
   org_cost_eur_q: number | null;
   zero_level_eur_q: number | null;
   activity_bonus_eur: number | null;
+  calls_per_day: number | null;
+  meetings_in_person: number | null;
+  meetings_video: number | null;
+  active_customers_q: number | null;
+  transactions_q: number | null;
+  /** Pay is in PLN per month (owner's decision of 3.12.2026). */
+  base_salary_pln: number | null;
+  activity_bonus_pln: number | null;
+  /** Result, target and break-even are in EUR per quarter. */
+  break_even_eur_q: number | null;
+  target_eur_q: number | null;
+  /** Commission % at or above the target, and below it. */
+  commission_pct: number | null;
+  commission_pct_reduced: number | null;
   updated_at: string | null;
   updated_by: string | null;
 }
@@ -331,6 +359,8 @@ export interface SettingsTrader {
   ict_level: string | null;
   level_since: string | null;
   salary_cost_eur_q: number | null;
+  /** Own base salary in PLN per month, when it differs from the position's. */
+  base_salary_pln: number | null;
 }
 
 export interface SalesSettings {
@@ -340,7 +370,7 @@ export interface SalesSettings {
   months: string[];
   targets: { employee_id: number; month: string; target_eur: number }[];
   alerts: { code: AlertCode | string; threshold: number; unit: string | null; is_active: boolean }[];
-  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean };
+  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number };
 }
 
 export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';

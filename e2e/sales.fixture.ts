@@ -53,7 +53,7 @@ export const BOARD_DATA: SalesBoard = {
   thresholds: { drop_30d: 30, client_share: 25, no_contract: 21, complaints: 1 },
   targetMonth: { month: '2026-12-01', targetEur: null, eurWithTarget: 0, tradersWithTarget: 0 },
   ictLevels: [
-    { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, activity_period: 'month', result_period: 'quarter' },
+    { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, calls_per_day: 11, meetings_in_person: 1, meetings_video: 7, active_customers_q: 4, transactions_q: 9, base_salary_pln: null, activity_bonus_pln: null, break_even_eur_q: 20000, target_eur_q: null, commission_pct: null, commission_pct_reduced: null, activity_period: 'month', result_period: 'quarter' },
   ],
 };
 

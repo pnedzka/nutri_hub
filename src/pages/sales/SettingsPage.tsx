@@ -6,11 +6,11 @@ import {
   eur,
   monthLabel,
   parseAmount,
-  zeroLevel,
   type AlertCode,
   type SalesSettings,
   type SettingsSection,
 } from '../../../shared/salesApi.ts';
+import { EXAMPLE_TARGET_SHARES, pln, quarterPay, type PayStandard } from '../../../shared/salesPay.ts';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
 import { Select } from '../../components/Field';
@@ -116,14 +116,69 @@ function amounts<K extends string>(draft: Draft, fields: Record<K, string>): Rec
   return out;
 }
 
-const LEVEL_FIELDS = {
-  calls_target: 'Calls per month',
-  meetings_target: 'Meetings per month',
-  salary_cost_eur_q: 'Salary per quarter',
-  org_cost_eur_q: 'Running costs per quarter',
-  activity_bonus_eur: 'Activity bonus',
+const ACTIVITY_FIELDS = {
+  calls_per_day: ['Calls per day', 'Calls / day', ''],
+  meetings_in_person: ['Meetings in person per month', 'Meetings in person / month', ''],
+  meetings_video: ['Video calls per month', 'Video calls / month', ''],
+  active_customers_q: ['Active customers per quarter', 'Active customers / quarter', ''],
+  transactions_q: ['Transactions per quarter', 'Transactions / quarter', ''],
 } as const;
+const PAY_FIELDS = {
+  base_salary_pln: ['Base salary', 'Base salary / month', 'PLN'],
+  activity_bonus_pln: ['Activity bonus', 'Activity bonus / month', 'PLN'],
+  break_even_eur_q: ['Break-even per quarter', 'Break-even / quarter', 'EUR'],
+  target_eur_q: ['Target per quarter', 'Target / quarter', 'EUR'],
+  commission_pct: ['Commission at or above target', 'Commission at or above target', '%'],
+  commission_pct_reduced: ['Commission below target', 'Commission below target', '%'],
+} as const;
+const LEVEL_FIELDS = { ...ACTIVITY_FIELDS, ...PAY_FIELDS };
 type LevelField = keyof typeof LEVEL_FIELDS;
+const LEVEL_LABELS = Object.fromEntries(Object.entries(LEVEL_FIELDS).map(([k, v]) => [k, v[0]])) as Record<LevelField, string>;
+
+/** What a quarter pays at 80%, 100% and 120% of the target, as in the owner's sheet (an example, not a trader's pay). */
+function PayExample({ draft, rate }: { draft: Draft; rate: number | null }) {
+  const level: PayStandard = {
+    base_salary_pln: amountOrNull(draft.base_salary_pln),
+    activity_bonus_pln: amountOrNull(draft.activity_bonus_pln),
+    break_even_eur_q: amountOrNull(draft.break_even_eur_q),
+    target_eur_q: amountOrNull(draft.target_eur_q),
+    commission_pct: amountOrNull(draft.commission_pct),
+    commission_pct_reduced: amountOrNull(draft.commission_pct_reduced),
+  };
+  const target = level.target_eur_q;
+  const rows = target == null ? [] : EXAMPLE_TARGET_SHARES.map((share) => ({ share, result: (target * share) / 100, pay: quarterPay(level, (target * share) / 100, rate) }));
+  if (!rows.length || rows.some((r) => r.pay == null)) {
+    return <p className="text-xs text-gray-500">Example pay appears once the salary, break-even, target and both commission rates are set.</p>;
+  }
+  return (
+    <div className="-mx-4 overflow-x-auto">
+      <table className="min-w-full text-sm" aria-label="Example pay per quarter">
+        <thead>
+          <tr className="border-b border-gray-100 text-xs text-gray-500">
+            <th scope="col" className="px-4 py-2 text-left font-medium">Result (example)</th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">Commission</th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">Quarter pay</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Per month</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ share, result, pay }) => (
+            <tr key={share} className="border-b border-gray-50 last:border-0">
+              <td className="whitespace-nowrap px-4 py-2 text-gray-900">
+                {share}% · {eur(result)}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                {eur(pay!.commissionEur)} <span className="text-gray-500">({pay!.ratePct}%)</span>
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pln(pay!.totalPln)}</td>
+              <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{pln(pay!.monthlyPln)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (s: SalesSettings) => void }) {
   const toast = useToast();
@@ -131,9 +186,16 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
   const [draft, setDraft] = useState(initial);
   const { saving, save } = useSave(onSaved);
   const changed = JSON.stringify(draft) !== JSON.stringify(initial());
+  const rate = settings.general.eur_pln_rate ?? null;
   const submit = () => {
     try {
-      const data = settings.levels.map((l) => ({ level: l.level, ...amounts(draft[l.level], LEVEL_FIELDS) }));
+      const data = settings.levels.map((l) => {
+        const values = amounts(draft[l.level], LEVEL_LABELS);
+        for (const key of ['commission_pct', 'commission_pct_reduced'] as const) {
+          if ((values[key] ?? 0) > 100) throw new Error(`${LEVEL_LABELS[key]} must be between 0 and 100.`);
+        }
+        return { level: l.level, ...values };
+      });
       void save('levels', data, 'Positions saved');
     } catch (e) {
       toast.error('Check the values', (e as Error).message);
@@ -143,7 +205,13 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
     <SettingsCard
       title="Positions and KPIs"
       icon={<Gauge size={18} className="text-[#CC1F1F]" aria-hidden="true" />}
-      intro="Calls and meetings are counted per month: a trader who reaches both gets the activity bonus on top of the quarterly bonus. The break-even (level zero) is per quarter: salary plus running costs of the organisation. Empty = not set."
+      intro={
+        <>
+          Activity is counted per month (calls per working day; meetings: enough in person <em>or</em> enough video calls), customers and transactions per quarter. Pay
+          is in PLN per month; the result (sum of margins on sales contracts, purchases do not count), target and break-even in EUR per quarter. Commission = (result − break-even) × the rate: the full rate once the result
+          reaches the target, the reduced one below it. It is paid in PLN at {rate == null ? 'the rate set under General' : `${rate} PLN per EUR (General)`}. Empty = not set.
+        </>
+      }
       onSubmit={submit}
       saving={saving === 'levels'}
       changed={changed}
@@ -152,31 +220,28 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
       <div className="space-y-4">
         {settings.levels.map((l) => {
           const d = draft[l.level];
-          const zero = zeroLevel(amountOrNull(d.salary_cost_eur_q), amountOrNull(d.org_cost_eur_q));
-          const field = (key: LevelField, label: string, suffix?: string) => (
-            <Input
-              id={`level-${l.level}-${key}`}
-              label={suffix ? `${label} (${suffix})` : label}
-              inputMode="decimal"
-              value={d[key]}
-              placeholder="not set"
-              onChange={(e) => setDraft({ ...draft, [l.level]: { ...d, [key]: e.target.value } })}
-            />
-          );
+          const field = (key: LevelField) => {
+            const [, label, unit] = LEVEL_FIELDS[key];
+            return (
+              <Input
+                key={key}
+                id={`level-${l.level}-${key}`}
+                label={unit ? `${label} (${unit})` : label}
+                inputMode="decimal"
+                value={d[key]}
+                placeholder="not set"
+                onChange={(e) => setDraft({ ...draft, [l.level]: { ...d, [key]: e.target.value } })}
+              />
+            );
+          };
           return (
-            <fieldset key={l.level} className="rounded-lg border border-gray-100 p-4">
+            <fieldset key={l.level} className="space-y-3 rounded-lg border border-gray-100 p-4">
               <legend className="px-1 text-sm font-semibold text-gray-900">{l.level}</legend>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {field('calls_target', 'Calls / month')}
-                {field('meetings_target', 'Meetings / month')}
-                {field('activity_bonus_eur', 'Activity bonus', 'EUR')}
-                {field('salary_cost_eur_q', 'Salary / quarter', 'EUR')}
-                {field('org_cost_eur_q', 'Running costs / quarter', 'EUR')}
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Break-even / quarter</span>
-                  <p className="flex min-h-11 items-center text-sm font-medium text-gray-900 tabular-nums">{zero == null ? <span className="text-gray-400">salary + costs</span> : eur(zero)}</p>
-                </div>
-              </div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Activity</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{(Object.keys(ACTIVITY_FIELDS) as LevelField[]).map(field)}</div>
+              <p className="pt-1 text-xs font-semibold uppercase tracking-wider text-gray-500">Pay and result</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{(Object.keys(PAY_FIELDS) as LevelField[]).map(field)}</div>
+              <PayExample draft={d} rate={rate} />
             </fieldset>
           );
         })}
@@ -193,7 +258,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
       in_ranking: t.in_ranking,
       ict_level: t.ict_level ?? '',
       level_since: t.level_since ?? '',
-      salary_cost_eur_q: text(t.salary_cost_eur_q),
+      base_salary_pln: text(t.base_salary_pln),
     }));
   const [rows, setRows] = useState(initial);
   const { saving, save } = useSave(onSaved);
@@ -212,7 +277,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
             ict_level: r.ict_level || null,
             // A new level without a date starts today (the database sets it).
             level_since: r.ict_level !== old?.ict_level && r.level_since === old?.level_since ? null : r.level_since || null,
-            salary_cost_eur_q: parseAmount(r.salary_cost_eur_q, 'Salary per quarter'),
+            base_salary_pln: parseAmount(r.base_salary_pln, 'Own base salary'),
           };
         });
       void save('traders', data, 'Traders saved');
@@ -224,7 +289,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     <SettingsCard
       title="Traders"
       icon={<Users size={18} className="text-[#CC1F1F]" aria-hidden="true" />}
-      intro="Who is in the ranking, their position and from when. Salary per quarter only if it differs from the level's."
+      intro="Who is in the ranking, their position and from when. Own base salary only if it differs from the position's."
       onSubmit={submit}
       saving={saving === 'traders'}
       changed={changed}
@@ -255,11 +320,11 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
             <Input id={`trader-${t.employee_id}-since`} label="Level since" type="date" value={rows[i].level_since} onChange={(e) => set(i, { level_since: e.target.value })} />
             <Input
               id={`trader-${t.employee_id}-salary`}
-              label="Own salary / quarter (EUR)"
+              label="Own base salary / month (PLN)"
               inputMode="decimal"
-              placeholder="as the level"
-              value={rows[i].salary_cost_eur_q}
-              onChange={(e) => set(i, { salary_cost_eur_q: e.target.value })}
+              placeholder="as the position"
+              value={rows[i].base_salary_pln}
+              onChange={(e) => set(i, { base_salary_pln: e.target.value })}
             />
           </li>
         ))}
@@ -392,6 +457,7 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     auto_publish_trader_comment: Boolean(settings.general.auto_publish_trader_comment),
     meetings_individual_only: settings.general.meetings_individual_only !== false,
     min_call_seconds: text(settings.general.min_call_seconds ?? 40),
+    eur_pln_rate: text(settings.general.eur_pln_rate ?? 4.3),
   });
   const [draft, setDraft] = useState(initial);
   const { saving, save } = useSave(onSaved);
@@ -400,7 +466,9 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     try {
       const seconds = parseAmount(draft.min_call_seconds, 'Minimum call length');
       if (seconds == null || seconds > 3600) throw new Error('Minimum call length must be 0–3600 seconds.');
-      void save('general', { ...draft, min_call_seconds: Math.round(seconds) }, 'Settings saved');
+      const rate = parseAmount(draft.eur_pln_rate, 'EUR to PLN rate');
+      if (rate == null || rate <= 0 || rate > 100) throw new Error('EUR to PLN rate must be between 0 and 100.');
+      void save('general', { ...draft, min_call_seconds: Math.round(seconds), eur_pln_rate: rate }, 'Settings saved');
     } catch (e) {
       toast.error('Check the values', (e as Error).message);
     }
@@ -436,6 +504,15 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
           inputMode="numeric"
           value={draft.min_call_seconds}
           onChange={(e) => setDraft({ ...draft, min_call_seconds: e.target.value })}
+        />
+      </div>
+      <div className="max-w-xs">
+        <Input
+          id="eur-pln-rate"
+          label="EUR to PLN rate for commission"
+          inputMode="decimal"
+          value={draft.eur_pln_rate}
+          onChange={(e) => setDraft({ ...draft, eur_pln_rate: e.target.value })}
         />
       </div>
       <p className="text-xs text-gray-500">The call length can be applied once the phone module reads single calls; the T-Mobile invoice gives only totals.</p>

@@ -26,6 +26,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pill } from '../../components/Pill';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
+import { meetingsLabel } from '../../../shared/salesPay.ts';
 import { BarChart, Legend, PercentLines, Scatter, ShareBar, Sparkline } from './charts';
 import { REFERENCE, SERIES_1, SERIES_2 } from './chartScale';
 
@@ -394,36 +395,40 @@ function ApexTable({ board }: { board: SalesBoard }) {
 }
 
 function IctLevels({ board }: { board: SalesBoard }) {
-  const set = (v: number | null) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
+  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
   return (
     <>
       <div className="-mx-6 overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-100 text-xs text-gray-500">
-              <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Level</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Calls / month</th>
+              <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Position</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Calls / day</th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Meetings / month</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Salary + running costs of the organisation, per quarter">Break-even / quarter</th>
-              <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Activity bonus</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Active customers / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Transactions / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium" title="The result that covers the trader's cost, per quarter">Break-even / quarter</th>
+              <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Target / quarter</th>
             </tr>
           </thead>
           <tbody>
             {board.ictLevels.map((l) => (
               <tr key={l.level} className="border-b border-gray-50 last:border-0">
                 <td className="px-3 py-2 pl-6 font-medium text-gray-900">{l.level}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.calls_target)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.meetings_target)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{l.zero_level_eur_q == null ? set(null) : eur(l.zero_level_eur_q)}</td>
-                <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{l.activity_bonus_eur == null ? set(null) : eur(l.activity_bonus_eur)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.calls_per_day)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{meetingsLabel(l.meetings_in_person ?? null, l.meetings_video ?? null) ?? set(null)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.active_customers_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.transactions_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{l.break_even_eur_q == null ? set(null) : eur(l.break_even_eur_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{l.target_eur_q == null ? set(null) : eur(l.target_eur_q)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="mt-3 text-xs text-gray-500">
-        Calls and meetings are counted monthly, the break-even (salary + running costs, entered by hand) quarterly. Calls will come from Phone calls
-        analyser, meetings are entered by hand.
+        Calls and meetings are counted monthly (meetings: in person or video), customers, transactions and the result quarterly. Calls will come from Phone calls
+        analyser, meetings are entered by hand. Pay and commission are set under Settings.
       </p>
     </>
   );
