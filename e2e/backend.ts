@@ -19,6 +19,7 @@ import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, sh
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import type { AppId } from '../shared/access.ts';
+import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -122,6 +123,8 @@ export interface Backend {
   clientOwners: Map<string, { email: string; name: string }>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
+  /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
+  doorCodes: DoorCodesFake;
   /** Signs in as this person (call before page.goto). */
   as(person: TestPerson): Promise<void>;
   /** Adds a contract as if another person had generated it. */
@@ -176,6 +179,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
   const transfers: Backend['transfers'] = new Map();
+  const doorCodes = doorCodesFake();
+  const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
     email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin),
@@ -267,6 +272,10 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
       }
       return json(route, dashboard(url, me, added));
+    }
+    if (url.searchParams.get('resource') === 'door-codes') {
+      const answer = await doorCodesAnswer(doorCodes, request, url, me, challenges);
+      return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
     if (url.pathname === '/api/news') {
@@ -544,6 +553,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       backend.people = list;
     },
     contracts,
+    doorCodes,
     clientOwners,
     transfers,
     packingLists,

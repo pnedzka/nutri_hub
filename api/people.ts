@@ -10,6 +10,7 @@
 // `?resource=complaints` is Complaints (api/_lib/complaints.ts, shared/complaintsApi.ts).
 // `?resource=mailbox` is "Mailbox in the knowledge base" on My profile (api/_lib/mailbox.ts, shared/mailboxApi.ts).
 // `?resource=dashboard` is the data of the home page's sales widgets (api/_lib/dashboard.ts, shared/dashboard.ts).
+// `?resource=door-codes` is Office door codes on the home page (api/_lib/doorCodes.ts, shared/doorCodes.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -21,6 +22,7 @@ import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
 import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
+import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from './_lib/doorCodes.js';
 import { handle, HttpError, json, readJson } from './_lib/http.js';
 import { isQuotesRequest, quotesGet } from './_lib/quotes.js';
 import { isMailboxRequest, mailboxDelete, mailboxGet, mailboxPost } from './_lib/mailbox.js';
@@ -47,6 +49,7 @@ export function GET(request: Request): Promise<Response> {
   if (isMailboxRequest(request)) return mailboxGet(request);
   if (isDashboardRequest(request)) return dashboardGet(request);
   if (isQuotesRequest(request)) return quotesGet();
+  if (isDoorCodesRequest(request)) return doorCodesGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const [{ data, error }, officeList] = await Promise.all([
@@ -78,6 +81,7 @@ export function POST(request: Request): Promise<Response> {
   if (isComplaintsRequest(request)) return complaintsPost(request);
   if (isMailboxRequest(request)) return mailboxPost(request);
   if (isDashboardRequest(request)) return dashboardPost(request);
+  if (isDoorCodesRequest(request)) return doorCodesPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const body = await readJson<{ id?: unknown }>(request);
@@ -99,6 +103,7 @@ const officeInput = (body: { name?: unknown; address?: unknown }) => {
 };
 
 export function PUT(request: Request): Promise<Response> {
+  if (isDoorCodesRequest(request)) return doorCodesPut(request);
   return handle(async () => {
     await requireAdmin(request);
     const body = await readJson<{ id?: unknown; name?: unknown; address?: unknown }>(request);

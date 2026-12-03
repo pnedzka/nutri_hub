@@ -22,6 +22,7 @@ export const APP_IDS = [
   'create-users',
   'edit-users',
   'calendar-events',
+  'door-codes-admin',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
 
@@ -43,6 +44,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'create-users': 'Create user accounts',
   'edit-users': 'Edit user profiles',
   'calendar-events': 'Add calendar events',
+  'door-codes-admin': 'Manage door codes',
 };
 
 /**
@@ -52,9 +54,10 @@ export const APP_NAMES: Record<AppId, string> = {
  * Contract generator (accepting contracts: administration; signing: Marcin Niećko and the board; creating contracts
  * for other traders: chosen people of administration, e.g. Klaudia Adamek). Complaints are ticked by hand (decision of
  * 25.11.2026), their administration too (Jadwiga Woźny). "Add calendar events" (decision of 30.11.2026) is ticked
- * for Board and Administration, by hand or by the migration that gave it to them.
+ * for Board and Administration, by hand or by the migration that gave it to them. "Manage door codes" (3.12.2026)
+ * changes the PINs of the office doors (every active account sees them anyway); ticked by hand, e.g. Jadwiga Woźny.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events', 'door-codes-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
