@@ -8,6 +8,7 @@ import { firstName } from '../lib/user';
 import { CalendarWidget } from './home/CalendarWidget';
 import { ContestWidget } from './home/ContestWidget';
 import { ContractsWidget } from './home/ContractsWidget';
+import { DoorCodesWidget } from './home/DoorCodesWidget';
 import { LeaderboardWidget } from './home/LeaderboardWidget';
 import { WelcomeCard } from './home/WelcomeCard';
 
@@ -33,6 +34,9 @@ export function HomePage() {
       {/* Latest news right under the greeting, so new posts are seen as soon as the hub opens (owner's request,
           26.11.2026). */}
       {news && <LatestNews />}
+      {/* Office door codes next (3.12.2026): near the top for someone standing at the door with a phone. Hidden until
+          there are codes, except for those who add them. */}
+      <DoorCodesWidget />
       <ContestWidget />
       {/* Wide screens (xl): Contracts (two columns) beside the leaderboard; either alone takes the whole width. Every
           card keeps its own height (items-start). Narrower screens (an iPad upright, phones): one column. */}

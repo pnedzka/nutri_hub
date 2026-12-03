@@ -120,7 +120,7 @@ export function UsersPage() {
   const setActive = async (u: UserRow, active: boolean) => {
     const question = active
       ? `Reactivate the account ${u.email}?\n\nThe person can sign in again and gets back their apps.`
-      : `Deactivate the account ${u.email}?\n\nUse this when someone leaves: they can no longer sign in (within an hour in apps that are already open) and disappear from Team. Their documents, leave and posts stay. You can reactivate the account later.`;
+      : `Deactivate the account ${u.email}?\n\nUse this when someone leaves: they can no longer sign in (within an hour in apps that are already open) and disappear from Team. Their documents, leave and posts stay. You can reactivate the account later.\n\nThey may still remember the office door codes: consider changing them (home page → Office door codes → Edit).`;
     if (!(await askConfirm(question))) return;
     await update(u.id, { active }, active ? `Account ${u.email} reactivated` : `Account ${u.email} deactivated`);
   };
