@@ -62,15 +62,15 @@ test('@phone the calendar shows only the days with entries on a phone, all seven
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('the latest news are right under the greeting, before the other widgets', async ({ page }) => {
+test('the latest news are right under the greeting and the door codes, before the other widgets', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/');
   const news = page.getByRole('region', { name: 'Latest news' });
   await expect(news.getByText('Team breakfast')).toBeVisible();
   await expect(calendar(page)).toBeVisible();
-  // The element right after the greeting card is Latest news.
-  const next = await page.getByRole('region', { name: 'Welcome' }).evaluate((el) => el.nextElementSibling?.getAttribute('aria-labelledby'));
-  expect(next).toBe('section-latest-news');
+  // Right after the greeting card: Office door codes (collapsed, 3.12.2026), then Latest news.
+  const order = await page.getByRole('region', { name: 'Welcome' }).evaluate((el) => [el.nextElementSibling, el.nextElementSibling?.nextElementSibling].map((e) => e?.getAttribute('aria-labelledby')));
+  expect(order).toEqual(['widget-door-codes', 'section-latest-news']);
 });
 
 test('an administrator adds an event to the company calendar and deletes it again (30.11.2026)', async ({ page }) => {
