@@ -72,7 +72,7 @@ export function NewUserPage() {
   // Right after creating the account: their personal door PINs (User management → Edit → Door codes).
   const setsDoorCodes = !!me && canManageDoorCodes(me) && canEditProfiles(me);
   const [people, setPeople] = useState<UserRow[]>([]);
-  // The ICT level (Sales performance): administrators, where the module is on.
+  // The position in the sales team (Sales performance): administrators, where the module is on.
   const setsLevel = isAdmin && available('sales');
 
   // The manager is chosen from the existing accounts (administrators only; others cannot list accounts).

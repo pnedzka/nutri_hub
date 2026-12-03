@@ -146,7 +146,8 @@ function ManagerCard({ user, people, onSaved }: { user: UserRow; people: UserRow
 }
 
 /**
- * The person's position as a trader: one of three ICT levels (owner's decision of 3.12.2026). Kept with the sales
+ * The person's position in the sales team (Junior ICT, ICT, Senior ICT, Business Development Manager; owner's
+ * decisions of 3.12.2026). Kept with the sales
  * reports in the central database (by e-mail), so Sales performance → Settings shows the same value.
  */
 function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void }) {

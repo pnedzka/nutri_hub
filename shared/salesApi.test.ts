@@ -111,6 +111,7 @@ describe('settings', () => {
     expect(targetPct(75000, 150000)).toBe(50);
     expect(targetPct(75000, null)).toBeNull();
     expect(isIctLevel('Senior ICT')).toBe(true);
+    expect(isIctLevel('Business Development Manager')).toBe(true);
     expect(isIctLevel('Manager')).toBe(false);
   });
 });

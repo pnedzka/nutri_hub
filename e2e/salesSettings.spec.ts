@@ -11,7 +11,7 @@ let backend: Backend;
 let saved: { section: string; data: unknown }[];
 
 const SETTINGS: SalesSettings = {
-  levels: ['Junior ICT', 'ICT', 'Senior ICT'].map((level) => ({
+  levels: ['Junior ICT', 'ICT', 'Senior ICT', 'Business Development Manager'].map((level) => ({
     level, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, updated_at: null, updated_by: null,
   })),
   traders: [
@@ -67,13 +67,13 @@ test.beforeEach(async ({ page }) => {
   await fakeSales(page);
 });
 
-test('the board sets the KPIs of an ICT level and sees the break-even', async ({ page }) => {
+test('the board sets the KPIs of a position and sees the break-even', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/sales');
   await page.getByRole('navigation', { name: 'Sales performance' }).getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/sales\/settings$/);
 
-  const levels = page.getByRole('form', { name: 'ICT levels and KPIs' });
+  const levels = page.getByRole('form', { name: 'Positions and KPIs' });
   await expect(levels.getByRole('button', { name: 'Save' })).toBeDisabled();
   await levels.getByLabel('Calls / month').nth(1).fill('120');
   await levels.getByLabel('Meetings / month').nth(1).fill('8');
@@ -119,10 +119,10 @@ test('an administrator sets a trader\'s position under Edit', async ({ page }) =
   await backend.as(BOARD);
   await page.goto(`/users/${backend.people.find((p) => p.email === TRADER.email)!.id}`);
   const card = page.getByRole('region', { name: 'Position' });
-  await expect(card.getByLabel('Position (ICT level)')).toHaveValue('');
-  await card.getByLabel('Position (ICT level)').selectOption('Senior ICT');
+  await expect(card.getByLabel('Position')).toHaveValue('');
+  await card.getByLabel('Position').selectOption('Business Development Manager');
   await card.getByRole('button', { name: 'Save position' }).click();
-  await expect.poll(() => saved.at(-1)).toEqual({ section: 'level', data: { userId: backend.people.find((p) => p.email === TRADER.email)!.id, level: 'Senior ICT' } });
+  await expect.poll(() => saved.at(-1)).toEqual({ section: 'level', data: { userId: backend.people.find((p) => p.email === TRADER.email)!.id, level: 'Business Development Manager' } });
   await expect(card.getByRole('button', { name: 'Save position' })).toBeDisabled();
 });
 
@@ -135,7 +135,7 @@ test('a new account gets its position right after it is created', async ({ page 
   );
   await page.goto('/users/new');
   await page.getByLabel('E-mail', { exact: true }).fill('new.trader@example.com');
-  await page.getByLabel('Position (ICT level)').selectOption('Junior ICT');
+  await page.getByLabel('Position', { exact: true }).selectOption('Junior ICT');
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await expect.poll(() => saved.at(-1)?.section).toBe('level');
   expect((saved.at(-1)?.data as { level: string }).level).toBe('Junior ICT');

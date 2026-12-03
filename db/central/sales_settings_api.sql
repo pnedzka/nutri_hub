@@ -202,3 +202,8 @@ grant execute on function dashboard_api.settings_amount(jsonb, text) to service_
 grant execute on function dashboard_api.sales_settings_save(text, jsonb, text) to service_role;
 grant execute on function dashboard_api.trader_levels() to service_role;
 grant execute on function dashboard_api.set_trader_level(text, text, text, text) to service_role;
+
+-- Czwarte stanowisko (decyzja właściciela 3.12.2026, migracja reports_level_bdm).
+insert into reports.ict_levels (level, sort, activity_period, result_period, updated_by)
+values ('Business Development Manager', 4, 'month', 'quarter', 'p.nedzka@nutripartners.co (decyzja 3.12.2026)')
+on conflict (level) do nothing;

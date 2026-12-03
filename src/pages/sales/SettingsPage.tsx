@@ -20,7 +20,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 
-// Sales performance → Settings (administrators, owner's request of 3.12.2026): the ICT levels' KPI thresholds and
+// Sales performance → Settings (administrators, owner's request of 3.12.2026): the positions' KPI thresholds and
 // break-even, each trader's level and place in the ranking, monthly targets, alert thresholds and general settings.
 // Saved in the central database (dashboard_api.sales_settings_save), which dev and production share.
 
@@ -134,14 +134,14 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
   const submit = () => {
     try {
       const data = settings.levels.map((l) => ({ level: l.level, ...amounts(draft[l.level], LEVEL_FIELDS) }));
-      void save('levels', data, 'ICT levels saved');
+      void save('levels', data, 'Positions saved');
     } catch (e) {
       toast.error('Check the values', (e as Error).message);
     }
   };
   return (
     <SettingsCard
-      title="ICT levels and KPIs"
+      title="Positions and KPIs"
       icon={<Gauge size={18} className="text-[#CC1F1F]" aria-hidden="true" />}
       intro="Calls and meetings are counted per month: a trader who reaches both gets the activity bonus on top of the quarterly bonus. The break-even (level zero) is per quarter: salary plus running costs of the organisation. Empty = not set."
       onSubmit={submit}
@@ -224,7 +224,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     <SettingsCard
       title="Traders"
       icon={<Users size={18} className="text-[#CC1F1F]" aria-hidden="true" />}
-      intro="Who is in the ranking, their ICT level and from when. Salary per quarter only if it differs from the level's."
+      intro="Who is in the ranking, their position and from when. Salary per quarter only if it differs from the level's."
       onSubmit={submit}
       saving={saving === 'traders'}
       changed={changed}
@@ -244,7 +244,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
               <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={rows[i].in_ranking} onChange={(e) => set(i, { in_ranking: e.target.checked })} />
               In the ranking
             </label>
-            <Select id={`trader-${t.employee_id}-level`} label="ICT level" value={rows[i].ict_level} onChange={(e) => set(i, { ict_level: e.target.value })}>
+            <Select id={`trader-${t.employee_id}-level`} label="Position" value={rows[i].ict_level} onChange={(e) => set(i, { ict_level: e.target.value })}>
               <option value="">Not set</option>
               {ICT_LEVELS.map((l) => (
                 <option key={l} value={l}>

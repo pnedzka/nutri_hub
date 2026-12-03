@@ -175,7 +175,7 @@ function Ranking({ board }: { board: SalesBoard }) {
                   {r.full_name}
                 </Link>
                 <div className="flex gap-1 text-xs text-gray-500">
-                  {r.ict_level ?? 'ICT level not set'}
+                  {r.ict_level ?? 'Position not set'}
                   {r.email_history_gap && (
                     <Pill tone="amber" title={`E-mails only from ${shortDate(r.email_data_since)}`}>
                       short e-mail history
@@ -263,7 +263,7 @@ function RankingCards({
                 <Link to={`/sales/${r.employee_id}`} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
                   {i + 1}. {r.full_name}
                 </Link>
-                <p className="-mt-2 text-xs text-gray-500">{r.ict_level ?? 'ICT level not set'}</p>
+                <p className="-mt-2 text-xs text-gray-500">{r.ict_level ?? 'Position not set'}</p>
               </div>
               <Sparkline values={r.monthly.map(Number)} label={`${r.full_name}: sales by month, ${months[0]} – ${months[months.length - 1]}`} />
             </div>
@@ -497,7 +497,7 @@ function Board() {
           <ApexTable board={data} />
         </SectionCard>
         <SectionCard
-          title="ICT levels and KPIs"
+          title="Positions and KPIs"
           note={
             <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
               Edit in Settings
@@ -558,7 +558,7 @@ function TraderReport() {
       {header(
         s.full_name,
         <>
-          {s.ict_level ?? 'ICT level not set'} · {data.ownedCustomers} assigned clients{s.territory ? ` · countries: ${s.territory}` : ''}
+          {s.ict_level ?? 'Position not set'} · {data.ownedCustomers} assigned clients{s.territory ? ` · countries: ${s.territory}` : ''}
         </>,
       )}
 

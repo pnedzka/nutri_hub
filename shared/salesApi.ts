@@ -6,7 +6,7 @@
 //   GET /api/admin/users?resource=sales&trader=<id> → SalesTrader
 //   GET /api/admin/users?resource=sales&view=settings → SalesSettings
 //   POST /api/admin/users?resource=sales { section, data } → SalesSettings (saves one section of Settings)
-//   GET /api/admin/users?resource=sales&view=levels → { levels: TraderLevel[] } (ICT level by e-mail, User management)
+//   GET /api/admin/users?resource=sales&view=levels → { levels: TraderLevel[] } (position by e-mail, User management)
 //   POST /api/admin/users?resource=sales { section: 'level', data: { email, fullName, level } } → { level }
 //
 // Field names follow the database (snake_case in the views, camelCase in what the functions build).
@@ -305,7 +305,8 @@ export function traderIdOf(value: string | null | undefined): number | null {
 
 // ---- Settings (administrators) ----
 
-export const ICT_LEVELS = ['Junior ICT', 'ICT', 'Senior ICT'] as const;
+/** The positions of the sales team (owner's decisions of 3.12.2026: three ICT levels, then Business Development Manager). */
+export const ICT_LEVELS = ['Junior ICT', 'ICT', 'Senior ICT', 'Business Development Manager'] as const;
 export type IctLevelName = (typeof ICT_LEVELS)[number];
 export const isIctLevel = (value: unknown): value is IctLevelName => typeof value === 'string' && (ICT_LEVELS as readonly string[]).includes(value);
 
@@ -345,7 +346,7 @@ export interface SalesSettings {
 export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['levels', 'traders', 'targets', 'alerts', 'general'];
 
-/** An ICT level of a person, by e-mail (User management). */
+/** The position of a person, by e-mail (User management). */
 export interface TraderLevel {
   email: string;
   employee_id: number;
