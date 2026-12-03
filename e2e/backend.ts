@@ -176,7 +176,11 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
   const transfers: Backend['transfers'] = new Map();
-  const transferViewer = () => ({ email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin) });
+    // As the server: the new owner's manager decides too (Team: managerId).
+  const transferViewer = (newOwner: string) => ({
+    email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin),
+    managesNewOwner: backend.people.some((p) => p.email === newOwner && p.managerId === backend.people.find((x) => x.email === me.email)?.id),
+  });
   // As the server (otherTradersClient): a sales contract for a company another person owns in HubSpot.
   const otherOwner = (type: string, companyName: string, ownerEmail: string) => {
     const found = clientOwners.get(companyName.trim().toLowerCase());
@@ -388,7 +392,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           const transfer = transfers.get(c.id) ?? null;
           return json(route, {
             contract: c, can: allowedActions(c, viewer()), files, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
-            transfer, transferCan: transferActions(c, transfer, transferViewer()),
+            transfer, transferCan: transferActions(c, transfer, transferViewer(transfer?.toEmail ?? c.ownerEmail)),
           });
         }
         default: return json(route, { error: `Unknown view ${view}` }, 400);
@@ -423,7 +427,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       const c = contracts.get(String(body.id));
       if (!c) return json(route, { error: 'No such contract.' }, 404);
       const current = transfers.get(c.id) ?? null;
-      const can = transferActions(c, current, transferViewer());
+      const can = transferActions(c, current, transferViewer(current?.toEmail ?? c.ownerEmail));
       if (action === 'transfer_request') {
         if (!can.request || !c.data.clientOwner) return json(route, { error: 'You cannot ask to move this client now.' }, 403);
         const t: ClientTransfer = {
@@ -436,7 +440,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         c.events = [...(c.events ?? []), { ...event(c, 'transfer_request'), fromStatus: null, toStatus: null, comment: `${t.companyName}: ${t.fromName} → ${t.toName} · ${t.reason}` }];
         return json(route, { transfer: t });
       }
-      if (!can.decide || !current) return json(route, { error: 'Only an administrator can decide on this request.' }, 403);
+      if (!can.decide || !current) return json(route, { error: "Only administration or the trader's manager can decide on this request." }, 403);
       const t: ClientTransfer = { ...current, status: body.approve ? 'approved' : 'rejected', decidedByName: me.name, decidedAt: now(), decisionComment: String(body.comment ?? '') || null };
       transfers.set(c.id, t);
       c.events = [...(c.events ?? []), { ...event(c, body.approve ? 'transfer_approve' : 'transfer_reject'), fromStatus: null, toStatus: null, comment: `${t.companyName}: ${t.fromName} → ${t.toName}${t.decisionComment ? ` · ${t.decisionComment}` : ''}` }];

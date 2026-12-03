@@ -199,18 +199,23 @@ export interface ClientTransfer {
   error: string | null;
 }
 
-/** What this person may do with the client transfer of a contract: ask for it (the author) or decide (administrators). */
+/** What this person may do with the client transfer of a contract: ask for it (the author) or decide (administrators,
+ * contract administration, the new owner's manager). */
 export function transferActions(
   contract: Pick<Contract, 'type' | 'status' | 'ownerEmail' | 'createdByEmail'> & { data: Pick<ContractData, 'clientOwner'> },
-  transfer: Pick<ClientTransfer, 'status' | 'contractId'> | null,
-  me: { email: string; isAdmin: boolean; isContractAdmin: boolean },
+  transfer: Pick<ClientTransfer, 'status' | 'contractId' | 'toEmail'> | null,
+  me: { email: string; isAdmin: boolean; isContractAdmin: boolean; managesNewOwner?: boolean },
 ): { request: boolean; decide: boolean } {
   const email = me.email.toLowerCase();
   const author = contract.ownerEmail === email || (contract.createdByEmail ?? '').toLowerCase() === email || me.isContractAdmin;
   const open = transfer && ['pending', 'approved'].includes(transfer.status);
   const request = contract.type === 'S' && Boolean(contract.data.clientOwner) && contract.status !== 'cancelled' && author && !open
     && transfer?.status !== 'done';
-  const decide = me.isAdmin && Boolean(transfer) && (transfer!.status === 'pending' || transfer!.status === 'failed');
+  // Administrators, contract administration and the manager of the trader who takes the client over (Paweł, 3.12.2026);
+  // never the trader who takes it over.
+  const decider = me.isAdmin || me.isContractAdmin || Boolean(me.managesNewOwner);
+  const decide = decider && Boolean(transfer) && transfer!.toEmail.toLowerCase() !== email
+    && (transfer!.status === 'pending' || transfer!.status === 'failed');
   return { request, decide };
 }
 

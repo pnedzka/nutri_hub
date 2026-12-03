@@ -86,11 +86,13 @@ interface Member {
   department: string;
   isAdmin: boolean;
   apps: AppId[];
+  /** The person's manager (profiles.manager_id): approves moving a client to this trader (3.12.2026). */
+  managerId: string | null;
 }
 
 /** Everyone with an active account, with what the Contract generator needs to know about them. */
 async function members(): Promise<Member[]> {
-  const { data, error } = await db().from('profiles').select('id, email, full_name, role, apps, job_title, department').is('deactivated_at', null);
+  const { data, error } = await db().from('profiles').select('id, email, full_name, role, apps, job_title, department, manager_id').is('deactivated_at', null);
   if (error) throw error;
   return (data ?? []).map((row) => ({
     id: String(row.id),
@@ -100,6 +102,7 @@ async function members(): Promise<Member[]> {
     department: (row.department as string | null)?.trim() || '',
     isAdmin: row.role === 'admin',
     apps: toApps(row.apps),
+    managerId: row.manager_id ? String(row.manager_id) : null,
   }));
 }
 
@@ -292,7 +295,16 @@ async function notifyClientOwner(request: Request, contract: Contract, note: Cli
 // ---------------------------------------------------------------------------------------------------------------
 // Moving the client in HubSpot (decision of 3.12.2026: the author asks, an administrator decides, n8n moves it)
 
-const transferViewer = (me: Member) => ({ email: me.email, isAdmin: me.isAdmin, isContractAdmin: viewerOf(me).isContractAdmin });
+/** The new owner's manager approves too (Paweł, 3.12.2026). */
+// (also opens the contract for it, when the manager would not see it otherwise)
+const decidesTransferOf = (contract: Contract, me: Member, people: Member[]) =>
+  Boolean(contract.data?.clientOwner) && managesNewOwner(me, people, contract.ownerEmail);
+const managesNewOwner = (me: Member, people: Member[], newOwnerEmail: string) =>
+  people.some((p) => p.email === newOwnerEmail.toLowerCase() && p.managerId === me.id);
+
+const transferViewer = (me: Member, people: Member[], newOwnerEmail: string) => ({
+  email: me.email, isAdmin: me.isAdmin, isContractAdmin: viewerOf(me).isContractAdmin, managesNewOwner: managesNewOwner(me, people, newOwnerEmail),
+});
 
 async function findTransfer(contractId: string): Promise<ClientTransfer | null> {
   try {
@@ -312,11 +324,13 @@ async function transferPost(
   people: Member[],
 ): Promise<ClientTransfer> {
   const current = await findTransfer(contract.id);
-  const can = transferActions(contract, current, transferViewer(me));
+  const can = transferActions(contract, current, transferViewer(me, people, current?.toEmail ?? contract.ownerEmail));
   const actor = { email: me.email, name: me.name };
   const link = `/contracts/${encodeURIComponent(contract.id)}`;
   const byEmail = (email: string) => people.find((p) => p.email === email.toLowerCase());
-  const admins = people.filter((p) => p.isAdmin);
+  // Who decides: administrators, contract administration and the new owner's manager (3.12.2026).
+  const deciders = (newOwnerEmail: string) => people.filter((p) => p.email !== newOwnerEmail.toLowerCase()
+    && (p.isAdmin || viewerOf(p).isContractAdmin || managesNewOwner(p, people, newOwnerEmail)));
 
   if (body.action === 'transfer_request') {
     if (!can.request) throw new HttpError(403, 'You cannot ask to move this client now.');
@@ -326,7 +340,7 @@ async function transferPost(
     const details: [string, string][] = [['Firma', t.companyName], ['Obecny opiekun', t.fromName], ['Nowy opiekun', t.toName], ['Kontrakt', contract.id]];
     // Administrators decide (bell + e-mail); the current owner is told (bell + e-mail).
     await notifyBell(appUrl(request), {
-      module: 'contracts', kind: 'contracts.transfer_requested', to: admins.map(recipient), actorId: me.id, link,
+      module: 'contracts', kind: 'contracts.transfer_requested', to: deciders(t.toEmail).map(recipient), actorId: me.id, link,
       title: `${t.toName} asks to take over ${t.companyName} from ${t.fromName}`,
       body: t.reason ? `Reason: ${t.reason}` : `Contract ${contract.id}`,
       email: {
@@ -334,17 +348,17 @@ async function transferPost(
         lead: `${me.name} prosi o przepisanie klienta ${t.companyName} z ${t.fromName} na ${t.toName}. Zatwierdź albo odrzuć wniosek w kontrakcie. Po zatwierdzeniu klient zmieni opiekuna w HubSpot w ciągu 15 minut w dni robocze 7–19.`,
         comment: t.reason ? `Powód podany przez tradera: ${t.reason}` : undefined,
         details, button: 'Otwórz kontrakt',
-        footer: 'Dostajesz tę wiadomość, bo jesteś administratorem Intranetu.',
+        footer: 'Dostajesz tę wiadomość, bo zatwierdzasz przepisania klientów (administrator, administracja kontraktów albo przełożony tradera).',
       },
     });
     if (from) {
       await notifyBell(appUrl(request), {
         module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, link,
         title: `${t.toName} asks to take over your client ${t.companyName}`,
-        body: 'An administrator decides.',
+        body: 'Administration or the trader\'s manager decides.',
         email: {
           module: 'Kontrakty', title: `Wniosek o przejęcie Twojego klienta: ${t.companyName}`,
-          lead: `${t.toName} prosi o przepisanie na siebie klienta ${t.companyName}, którego jesteś opiekunem w HubSpot. Decyzję podejmie administrator.`,
+          lead: `${t.toName} prosi o przepisanie na siebie klienta ${t.companyName}, którego jesteś opiekunem w HubSpot. Decyzję podejmie administrator, administracja kontraktów albo przełożony tradera.`,
           comment: t.reason ? `Powód podany przez tradera: ${t.reason}` : undefined,
           details, button: 'Otwórz kontrakt',
           footer: 'Jeśli się z tym nie zgadzasz, porozmawiaj z administratorem, zanim zatwierdzi wniosek.',
@@ -354,7 +368,7 @@ async function transferPost(
     return t;
   }
 
-  if (!can.decide || !current || current.id !== body.transferId) throw new HttpError(403, 'Only an administrator can decide on this request.');
+  if (!can.decide || !current || current.id !== body.transferId) throw new HttpError(403, 'Only administration or the trader\'s manager can decide on this request.');
   const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
   const t = await call<ClientTransfer>('transfer_decide', { p_id: current.id, p_approve: Boolean(body.approve), p_actor: actor, p_comment: comment || null });
   const approved = t.status === 'approved';
@@ -423,7 +437,7 @@ export function contractsGet(request: Request): Promise<Response> {
       }
       case 'one': {
         const contract = await getContract(params.get('id') ?? '');
-        if (!maySee(contract, me)) throw new HttpError(403, 'This contract belongs to another trader.');
+        if (!maySee(contract, me) && !decidesTransferOf(contract, me, people)) throw new HttpError(403, 'This contract belongs to another trader.');
         const can = allowedActions(contract, viewer);
         const signedPerson = contract.signedBy ? contract.signedBy.email : null;
         const [terms, signature, scan] = await Promise.all([
@@ -434,7 +448,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const transfer = contract.data.clientOwner ? await findTransfer(contract.id) : null;
         return json({
           contract, can, files: { terms, signature, scan }, path: approvalPeople(people),
-          transfer, transferCan: transferActions(contract, transfer, transferViewer(me)),
+          transfer, transferCan: transferActions(contract, transfer, transferViewer(me, people, transfer?.toEmail ?? contract.ownerEmail)),
         });
       }
       case 'packingLists':
@@ -618,7 +632,8 @@ export function contractsPost(request: Request): Promise<Response> {
 
     const id = String((body as { id?: unknown }).id ?? '');
     const current = await getContract(id);
-    if (!maySee(current, me)) throw new HttpError(403, 'This contract belongs to another trader.');
+    const transferStep = body.action === 'transfer_request' || body.action === 'transfer_decide';
+    if (!maySee(current, me) && !(transferStep && decidesTransferOf(current, me, people))) throw new HttpError(403, 'This contract belongs to another trader.');
     const can = allowedActions(current, viewer);
     const need = (action: ContractAction) => {
       if (!can.includes(action)) throw new HttpError(403, 'You cannot take this step on this contract now.');

@@ -72,13 +72,13 @@ function ClientTransferBox({ detail, onDone }: { detail: Detail; onDone: () => v
   const state = !t
     ? null
     : t.status === 'pending'
-      ? `${t.requestedByName} asked on ${dateTime(t.requestedAt)} to move ${t.companyName} from ${t.fromName} to ${t.toName}${other}. Waiting for an administrator.`
+      ? `${t.requestedByName} asked on ${dateTime(t.requestedAt)} to move ${t.companyName} from ${t.fromName} to ${t.toName}${other}. Waiting for administration or the trader's manager.`
       : t.status === 'approved'
         ? `${t.decidedByName} approved moving ${t.companyName} to ${t.toName}${other}. HubSpot changes within 15 minutes on working days (7–19).`
         : t.status === 'done'
           ? `${t.companyName} was moved to ${t.toName} in HubSpot on ${dateTime(t.processedAt ?? t.decidedAt ?? t.requestedAt)} (approved by ${t.decidedByName}).`
           : t.status === 'failed'
-            ? `Approved by ${t.decidedByName}, but HubSpot was not changed${t.error ? `: ${t.error}` : ''}. An administrator can approve it again.`
+            ? `Approved by ${t.decidedByName}, but HubSpot was not changed${t.error ? `: ${t.error}` : ''}. Administration can approve it again.`
             : `${t.decidedByName} rejected moving ${t.companyName} to ${t.toName}${t.decisionComment ? `: ${t.decisionComment}` : ''}.`;
 
   return (
@@ -89,7 +89,7 @@ function ClientTransferBox({ detail, onDone }: { detail: Detail; onDone: () => v
           <div className="space-y-2">
             <p>
               {owner.companyName} is a client of {owner.name}. You can ask to move the client to {detail.contract.ownerName} in HubSpot:
-              an administrator decides, and {owner.name} is told.
+              administration or your manager decides, and {owner.name} is told.
             </p>
             <Button className="min-h-11" isLoading={busy === 'request'} onClick={() => post('request', { action: 'transfer_request' }, 'Request sent to the administrators')}>
               Ask to take over this client

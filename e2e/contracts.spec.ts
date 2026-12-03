@@ -133,7 +133,7 @@ test.describe('new contract', () => {
     await expect(page.getByText('Client of Mia Owner', { exact: true })).toBeVisible();
   });
 
-  test('the trader asks to take over the client and an administrator approves the move', async ({ page }) => {
+  test("the trader asks to take over the client and the trader's manager approves the move", async ({ page }) => {
     backend.clientOwners.set('acme foods gmbh', { email: 'mia.owner@example.com', name: 'Mia Owner' });
     await backend.as(TRADER);
     await page.goto('/contracts/new');
@@ -149,11 +149,12 @@ test.describe('new contract', () => {
     // The trader cannot decide.
     await expect(box.getByRole('button', { name: 'Approve the move' })).toHaveCount(0);
 
-    await backend.as(BOARD);
+    // Tom's manager in Team (Sam Signer) decides; administrators and contract administration could too.
+    await backend.as(SIGNER);
     await page.goto('/contracts/14-S-TT-2026');
     await box.getByLabel('Comment (optional)').fill('OK with Mia');
     await box.getByRole('button', { name: 'Approve the move' }).click();
-    await expect(box.getByLabel('Client transfer')).toContainText('Bo Board approved moving Acme Foods GmbH to Tom Trader');
+    await expect(box.getByLabel('Client transfer')).toContainText('Sam Signer approved moving Acme Foods GmbH to Tom Trader');
     const decided = backend.posts.find((p) => p.action === 'transfer_decide');
     expect(decided).toMatchObject({ id: '14-S-TT-2026', approve: true, comment: 'OK with Mia' });
     // The request and the decision are separate entries in the history (Paweł, 3.12.2026), newest first.

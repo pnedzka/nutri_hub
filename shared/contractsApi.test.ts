@@ -319,7 +319,7 @@ describe('transferActions', () => {
   });
   const trader = { email: 'tom@x.pl', isAdmin: false, isContractAdmin: false };
   const admin = { email: 'bo@x.pl', isAdmin: true, isContractAdmin: true };
-  const t = (status: 'pending' | 'approved' | 'rejected' | 'done' | 'failed') => ({ status, contractId: 'c' });
+  const t = (status: 'pending' | 'approved' | 'rejected' | 'done' | 'failed') => ({ status, contractId: 'c', toEmail: 'tom@x.pl' });
 
   it('lets the author ask once, while nothing is open', () => {
     expect(transferActions(contract(), null, trader)).toEqual({ request: true, decide: false });
@@ -340,6 +340,14 @@ describe('transferActions', () => {
     expect(transferActions(contract(), t('pending'), admin).decide).toBe(true);
     expect(transferActions(contract(), t('failed'), admin).decide).toBe(true);
     expect(transferActions(contract(), t('approved'), admin).decide).toBe(false);
-    expect(transferActions(contract(), t('pending'), { ...trader, isContractAdmin: true }).decide).toBe(false);
+    expect(transferActions(contract(), t('pending'), trader).decide).toBe(false);
+  });
+
+  it('lets contract administration and the new owner\'s manager decide, never the new owner', () => {
+    const jadwiga = { email: 'jw@x.pl', isAdmin: false, isContractAdmin: true };
+    const manager = { email: 'boss@x.pl', isAdmin: false, isContractAdmin: false, managesNewOwner: true };
+    expect(transferActions(contract(), t('pending'), jadwiga).decide).toBe(true);
+    expect(transferActions(contract(), t('pending'), manager).decide).toBe(true);
+    expect(transferActions(contract(), t('pending'), { ...trader, isContractAdmin: true, isAdmin: true }).decide).toBe(false);
   });
 });
