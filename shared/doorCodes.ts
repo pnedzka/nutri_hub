@@ -3,7 +3,7 @@
 // "Manage door codes" change them. Rules and types only; the server is api/_lib/doorCodes.ts, the widget
 // src/pages/home/DoorCodesWidget.tsx. README "Kody do drzwi".
 
-import { canUse, type AppId, type Role } from './access.ts';
+import { canUse, type AppId, type Role } from './access.js';
 
 /** How long revealed codes stay on the screen. */
 export const REVEAL_SECONDS = 30;
