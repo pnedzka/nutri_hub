@@ -56,9 +56,6 @@ export function quarterPay(level: PayStandard, resultEur: number, eurPln: number
   };
 }
 
-/** The example results shown in Settings: 80%, 100% and 120% of the target. */
-export const EXAMPLE_TARGET_SHARES = [80, 100, 120] as const;
-
 /** Meetings threshold: N meetings in person or M video calls a month. */
 export function meetingsLabel(inPerson: number | null, video: number | null): string | null {
   if (inPerson == null && video == null) return null;

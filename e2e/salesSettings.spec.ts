@@ -73,7 +73,7 @@ test.beforeEach(async ({ page }) => {
   await fakeSales(page);
 });
 
-test('the board sets the standards of a position and sees the example pay', async ({ page }) => {
+test('the board sets the standards of a position', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/sales');
   await page.getByRole('navigation', { name: 'Sales performance' }).getByRole('link', { name: 'Settings' }).click();
@@ -92,14 +92,8 @@ test('the board sets the standards of a position and sees the example pay', asyn
   await ict.getByLabel('Break-even / quarter (EUR)').fill('20000');
   await ict.getByLabel('Commission at or above target (%)').fill('10');
   await ict.getByLabel('Commission below target (%)').fill('8');
-  await expect(ict.getByText('Example pay appears once')).toBeVisible();
   await ict.getByLabel('Target / quarter (EUR)').fill('40,000');
 
-  // 100% of a 40,000 EUR target: (40,000 − 20,000) × 10% = 2,000 EUR × 4.3 + (1,000 + 100) × 3 = 11,900 PLN.
-  const example = ict.getByRole('table', { name: 'Example pay per quarter' });
-  await expect(example.getByRole('row', { name: /100% · 40,000 EUR/ })).toContainText('11,900 PLN');
-  // 80%: reduced rate, (32,000 − 20,000) × 8% = 960 EUR.
-  await expect(example.getByRole('row', { name: /80% · 32,000 EUR/ })).toContainText('960 EUR');
 
   // A wrong value is not sent.
   await ict.getByLabel('Commission below target (%)').fill('180');

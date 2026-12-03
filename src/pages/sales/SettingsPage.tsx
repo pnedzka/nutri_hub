@@ -10,7 +10,6 @@ import {
   type SalesSettings,
   type SettingsSection,
 } from '../../../shared/salesApi.ts';
-import { EXAMPLE_TARGET_SHARES, pln, quarterPay, type PayStandard } from '../../../shared/salesPay.ts';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
 import { Select } from '../../components/Field';
@@ -135,51 +134,6 @@ const LEVEL_FIELDS = { ...ACTIVITY_FIELDS, ...PAY_FIELDS };
 type LevelField = keyof typeof LEVEL_FIELDS;
 const LEVEL_LABELS = Object.fromEntries(Object.entries(LEVEL_FIELDS).map(([k, v]) => [k, v[0]])) as Record<LevelField, string>;
 
-/** What a quarter pays at 80%, 100% and 120% of the target, as in the owner's sheet (an example, not a trader's pay). */
-function PayExample({ draft, rate }: { draft: Draft; rate: number | null }) {
-  const level: PayStandard = {
-    base_salary_pln: amountOrNull(draft.base_salary_pln),
-    activity_bonus_pln: amountOrNull(draft.activity_bonus_pln),
-    break_even_eur_q: amountOrNull(draft.break_even_eur_q),
-    target_eur_q: amountOrNull(draft.target_eur_q),
-    commission_pct: amountOrNull(draft.commission_pct),
-    commission_pct_reduced: amountOrNull(draft.commission_pct_reduced),
-  };
-  const target = level.target_eur_q;
-  const rows = target == null ? [] : EXAMPLE_TARGET_SHARES.map((share) => ({ share, result: (target * share) / 100, pay: quarterPay(level, (target * share) / 100, rate) }));
-  if (!rows.length || rows.some((r) => r.pay == null)) {
-    return <p className="text-xs text-gray-500">Example pay appears once the salary, break-even, target and both commission rates are set.</p>;
-  }
-  return (
-    <div className="-mx-4 overflow-x-auto">
-      <table className="min-w-full text-sm" aria-label="Example pay per quarter">
-        <thead>
-          <tr className="border-b border-gray-100 text-xs text-gray-500">
-            <th scope="col" className="px-4 py-2 text-left font-medium">Result (example)</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Commission</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Quarter pay</th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">Per month</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ share, result, pay }) => (
-            <tr key={share} className="border-b border-gray-50 last:border-0">
-              <td className="whitespace-nowrap px-4 py-2 text-gray-900">
-                {share}% · {eur(result)}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                {eur(pay!.commissionEur)} <span className="text-gray-500">({pay!.ratePct}%)</span>
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pln(pay!.totalPln)}</td>
-              <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{pln(pay!.monthlyPln)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (s: SalesSettings) => void }) {
   const toast = useToast();
   const initial = () => Object.fromEntries(settings.levels.map((l) => [l.level, Object.fromEntries((Object.keys(LEVEL_FIELDS) as LevelField[]).map((k) => [k, text(l[k])]))])) as Record<string, Draft>;
@@ -241,7 +195,6 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{(Object.keys(ACTIVITY_FIELDS) as LevelField[]).map(field)}</div>
               <p className="pt-1 text-xs font-semibold uppercase tracking-wider text-gray-500">Pay and result</p>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{(Object.keys(PAY_FIELDS) as LevelField[]).map(field)}</div>
-              <PayExample draft={d} rate={rate} />
             </fieldset>
           );
         })}
