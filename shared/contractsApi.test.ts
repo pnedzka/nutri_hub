@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  transferActions,
   monthListLink,
   otherTradersClient,
   allowedActions,
@@ -308,5 +309,45 @@ describe('approvalPath', () => {
     const path = approvalPath({ ...base, status: 'client_signed', acceptedBy: stamp('A'), signedBy: { ...stamp('M'), title: 'CEO' }, clientScan: scan }, people);
     expect(path.every((s) => s.state === 'done')).toBe(true);
     expect(approvalPath({ ...base, status: 'cancelled' }, people)).toEqual([]);
+  });
+});
+
+describe('transferActions', () => {
+  const contract = (over: Record<string, unknown> = {}) => ({
+    type: 'S' as const, status: 'admin_review' as const, ownerEmail: 'tom@x.pl', createdByEmail: 'tom@x.pl',
+    data: { clientOwner: { email: 'mia@x.pl', name: 'Mia', companyId: 1, companyName: 'Acme', reason: 'r' } }, ...over,
+  });
+  const trader = { email: 'tom@x.pl', isAdmin: false, isContractAdmin: false };
+  const admin = { email: 'bo@x.pl', isAdmin: true, isContractAdmin: true };
+  const t = (status: 'pending' | 'approved' | 'rejected' | 'done' | 'failed') => ({ status, contractId: 'c', toEmail: 'tom@x.pl' });
+
+  it('lets the author ask once, while nothing is open', () => {
+    expect(transferActions(contract(), null, trader)).toEqual({ request: true, decide: false });
+    expect(transferActions(contract(), t('pending'), trader).request).toBe(false);
+    expect(transferActions(contract(), t('approved'), trader).request).toBe(false);
+    expect(transferActions(contract(), t('done'), trader).request).toBe(false);
+    expect(transferActions(contract(), t('rejected'), trader).request).toBe(true);
+  });
+
+  it('only for sales contracts of another trader\'s client, not cancelled, not for other people', () => {
+    expect(transferActions(contract({ data: { clientOwner: null } }), null, trader).request).toBe(false);
+    expect(transferActions(contract({ type: 'P' }), null, trader).request).toBe(false);
+    expect(transferActions(contract({ status: 'cancelled' }), null, trader).request).toBe(false);
+    expect(transferActions(contract(), null, { ...trader, email: 'eve@x.pl' }).request).toBe(false);
+  });
+
+  it('lets administrators decide on pending requests and approve failed ones again', () => {
+    expect(transferActions(contract(), t('pending'), admin).decide).toBe(true);
+    expect(transferActions(contract(), t('failed'), admin).decide).toBe(true);
+    expect(transferActions(contract(), t('approved'), admin).decide).toBe(false);
+    expect(transferActions(contract(), t('pending'), trader).decide).toBe(false);
+  });
+
+  it('lets contract administration and the new owner\'s manager decide, never the new owner', () => {
+    const jadwiga = { email: 'jw@x.pl', isAdmin: false, isContractAdmin: true };
+    const manager = { email: 'boss@x.pl', isAdmin: false, isContractAdmin: false, managesNewOwner: true };
+    expect(transferActions(contract(), t('pending'), jadwiga).decide).toBe(true);
+    expect(transferActions(contract(), t('pending'), manager).decide).toBe(true);
+    expect(transferActions(contract(), t('pending'), { ...trader, isContractAdmin: true, isAdmin: true }).decide).toBe(false);
   });
 });

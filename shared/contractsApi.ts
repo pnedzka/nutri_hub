@@ -172,6 +172,53 @@ export function otherTradersClient(
   return { email, name: person.name || found.ownerName || email, companyId: found.companyId, companyName: found.companyName };
 }
 
+/**
+ * A request to move the client of another trader to the contract's owner in HubSpot (decision of 3.12.2026): the author
+ * asks, an administrator approves or rejects, then n8n moves the company, its contacts and open tasks in HubSpot
+ * (db/central/contracts_client_transfers.sql).
+ */
+export type TransferStatus = 'pending' | 'approved' | 'rejected' | 'done' | 'failed';
+
+export interface ClientTransfer {
+  id: string;
+  contractId: string;
+  companyId: number;
+  companyName: string;
+  fromEmail: string;
+  fromName: string;
+  toEmail: string;
+  toName: string;
+  reason: string;
+  status: TransferStatus;
+  requestedByName: string;
+  requestedAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionComment: string | null;
+  processedAt: string | null;
+  error: string | null;
+}
+
+/** What this person may do with the client transfer of a contract: ask for it (the author) or decide (administrators,
+ * contract administration, the new owner's manager). */
+export function transferActions(
+  contract: Pick<Contract, 'type' | 'status' | 'ownerEmail' | 'createdByEmail'> & { data: Pick<ContractData, 'clientOwner'> },
+  transfer: Pick<ClientTransfer, 'status' | 'contractId' | 'toEmail'> | null,
+  me: { email: string; isAdmin: boolean; isContractAdmin: boolean; managesNewOwner?: boolean },
+): { request: boolean; decide: boolean } {
+  const email = me.email.toLowerCase();
+  const author = contract.ownerEmail === email || (contract.createdByEmail ?? '').toLowerCase() === email || me.isContractAdmin;
+  const open = transfer && ['pending', 'approved'].includes(transfer.status);
+  const request = contract.type === 'S' && Boolean(contract.data.clientOwner) && contract.status !== 'cancelled' && author && !open
+    && transfer?.status !== 'done';
+  // Administrators, contract administration and the manager of the trader who takes the client over (Paweł, 3.12.2026);
+  // never the trader who takes it over.
+  const decider = me.isAdmin || me.isContractAdmin || Boolean(me.managesNewOwner);
+  const decide = decider && Boolean(transfer) && transfer!.toEmail.toLowerCase() !== email
+    && (transfer!.status === 'pending' || transfer!.status === 'failed');
+  return { request, decide };
+}
+
 /** The stored content (contracts.contracts.data). */
 export type ContractData = Pick<ContractInput, 'party' | 'products' | 'delivery' | 'payment' | 'documents'> & {
   /** Set when the company is a client of another trader (otherTradersClient). */
@@ -343,7 +390,9 @@ export type ContractRequest =
   | { action: 'return' | 'cancel'; id: string; comment: string }
   | { action: 'scanUploadUrl'; id: string; fileName: string }
   | { action: 'client_scan'; id: string; path: string; fileName: string }
-  | { action: 'settingsUploadUrl'; key: string };
+  | { action: 'settingsUploadUrl'; key: string }
+  | { action: 'transfer_request'; id: string }
+  | { action: 'transfer_decide'; id: string; transferId: string; approve: boolean; comment?: string };
 
 export class ContractInputError extends Error {}
 

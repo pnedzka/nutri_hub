@@ -529,7 +529,8 @@ export function ContractForm() {
                 <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
                 <span>
                   <span className="font-semibold">{clientOwner.companyName} is a client of {clientOwner.name}</span> (owner in HubSpot). You can still make
-                  the contract: write why, and {clientOwner.name} and the administrators will be told.
+                  the contract: write why, and {clientOwner.name} and the administrators will be told. To take the client over in HubSpot,
+                  ask for it on the contract's page after saving.
                 </span>
               </p>
               <Textarea id="client-owner-reason" label="Why are you making this contract?" rows={2} maxLength={500}

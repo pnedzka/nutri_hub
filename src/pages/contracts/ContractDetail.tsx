@@ -17,6 +17,7 @@ import {
   formatCn,
   paymentText,
   type ApprovalPeople,
+  type ClientTransfer,
   type Contract,
   type ContractAction,
 } from '../../../shared/contractsApi.ts';
@@ -38,6 +39,81 @@ interface Detail {
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Who takes each step (2.12.2026): the trader sees who is next. */
   path?: ApprovalPeople;
+  /** The request to move the client of another trader in HubSpot (3.12.2026). */
+  transfer?: ClientTransfer | null;
+  transferCan?: { request: boolean; decide: boolean };
+}
+
+/** Asking to take over the client of another trader, and the administrator's decision (3.12.2026). */
+function ClientTransferBox({ detail, onDone }: { detail: Detail; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
+  const t = detail.transfer ?? null;
+  const can = detail.transferCan ?? { request: false, decide: false };
+  const owner = detail.contract.data.clientOwner;
+  if (!owner || (!t && !can.request)) return null;
+
+  const post = async (key: string, body: Record<string, unknown>, done: string) => {
+    setBusy(key);
+    try {
+      await api(CONTRACTS_API, { method: 'POST', body: { id: detail.contract.id, ...body } });
+      toast.success(done);
+      setComment('');
+      onDone();
+    } catch (error) {
+      toast.error('Not saved', (error as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const other = t && t.contractId !== detail.contract.id ? ` (from contract ${t.contractId})` : '';
+  const state = !t
+    ? null
+    : t.status === 'pending'
+      ? `${t.requestedByName} asked on ${dateTime(t.requestedAt)} to move ${t.companyName} from ${t.fromName} to ${t.toName}${other}. Waiting for administration or the trader's manager.`
+      : t.status === 'approved'
+        ? `${t.decidedByName} approved moving ${t.companyName} to ${t.toName}${other}. HubSpot changes within 15 minutes on working days (7–19).`
+        : t.status === 'done'
+          ? `${t.companyName} was moved to ${t.toName} in HubSpot on ${dateTime(t.processedAt ?? t.decidedAt ?? t.requestedAt)} (approved by ${t.decidedByName}).`
+          : t.status === 'failed'
+            ? `Approved by ${t.decidedByName}, but HubSpot was not changed${t.error ? `: ${t.error}` : ''}. Administration can approve it again.`
+            : `${t.decidedByName} rejected moving ${t.companyName} to ${t.toName}${t.decisionComment ? `: ${t.decisionComment}` : ''}.`;
+
+  return (
+    <Section title="Client in HubSpot">
+      <div className="space-y-3 text-sm text-gray-700">
+        {state && <p aria-label="Client transfer">{state}</p>}
+        {can.request && (
+          <div className="space-y-2">
+            <p>
+              {owner.companyName} is a client of {owner.name}. You can ask to move the client to {detail.contract.ownerName} in HubSpot:
+              administration or your manager decides, and {owner.name} is told.
+            </p>
+            <Button className="min-h-11" isLoading={busy === 'request'} onClick={() => post('request', { action: 'transfer_request' }, 'Request sent to the administrators')}>
+              Ask to take over this client
+            </Button>
+          </div>
+        )}
+        {can.decide && t && (
+          <div className="space-y-2">
+            <Textarea id="transfer-comment" label="Comment (optional)" rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
+            <div className="flex flex-wrap gap-2">
+              <Button className="min-h-11" isLoading={busy === 'approve'} onClick={() => post('approve', { action: 'transfer_decide', transferId: t.id, approve: true, comment }, 'Approved: HubSpot changes within 15 minutes')}>
+                Approve the move
+              </Button>
+              {t.status === 'pending' && (
+                <Button variant="secondary" className="min-h-11" isLoading={busy === 'reject'} onClick={() => post('reject', { action: 'transfer_decide', transferId: t.id, approve: false, comment }, 'Request rejected')}>
+                  Reject
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
 }
 
 /** The approval path with who does each step and the step the contract waits for. */
@@ -93,6 +169,11 @@ const ACTION_TEXT: Record<string, string> = {
   pl_sign: 'Packing list signed and issued',
   pl_return: 'Packing list returned for corrections',
   pl_cancel: 'Packing list cancelled',
+  transfer_request: 'Asked to take over the client in HubSpot',
+  transfer_approve: 'Client move approved',
+  transfer_reject: 'Client move rejected',
+  transfer_done: 'Client moved in HubSpot',
+  transfer_failed: 'Client move in HubSpot failed',
 };
 
 /** The history newest first; a step that saved a new version gets the fields changed since the version before it. */
@@ -461,6 +542,8 @@ export function ContractDetail() {
           </span>
         </p>
       )}
+
+      <ClientTransferBox detail={detail} onDone={load} />
 
       {showReopened && (
         <p role="note" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
