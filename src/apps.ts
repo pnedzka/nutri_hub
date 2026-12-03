@@ -1,11 +1,11 @@
-import { CalendarDays, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
-  /** 'users', 'calls' and 'contests' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'contests';
+  /** 'users', 'calls', 'sales' and 'contests' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -150,6 +150,14 @@ export const APPS: AppTile[] = [
     audience: 'admin',
   },
   {
+    id: 'sales',
+    name: 'Sales performance',
+    description: 'The sales team at a glance: alerts, ranking, trends and a report for each trader.',
+    url: '/sales',
+    icon: BarChart3,
+    audience: 'admin',
+  },
+  {
     id: 'contests',
     name: 'Sales contests',
     description: 'Set up sales contests: participants, days, prize and what counts.',
@@ -185,7 +193,7 @@ export function sectionsFor(
     },
   ];
   if (user.role === 'admin') {
-    sections.push({ title: 'Administration', apps: apps.filter((a) => a.audience === 'admin' && (a.id !== 'calls' || available(a.id, enabledModules))) });
+    sections.push({ title: 'Administration', apps: apps.filter((a) => a.audience === 'admin' && (!(a.id === 'calls' || a.id === 'sales') || available(a.id, enabledModules))) });
   }
   return sections.filter((s) => s.apps.length > 0);
 }

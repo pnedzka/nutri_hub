@@ -24,7 +24,8 @@
 // hidden from Team and the modules, while its documents, leave and posts stay. `active: true` restores it.
 //
 // `?resource=calls` is Phone calls analyser (api/_lib/calls.ts) and `?resource=purchase` Purchase Manager
-// (api/_lib/purchase.ts, not only administrators) and `?resource=contests` sales contests (api/_lib/contests.ts), here because the Hobby plan's 12 functions are used.
+// (api/_lib/purchase.ts, not only administrators) and `?resource=contests` sales contests (api/_lib/contests.ts) and `?resource=sales` Sales performance
+// (api/_lib/sales.ts, administrators only), here because the Hobby plan's 12 functions are used.
 
 import type { User } from '@supabase/supabase-js';
 import { newAccountProblem, toApps } from '../../shared/access.js';
@@ -40,6 +41,7 @@ import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
+import { isSalesRequest, salesGet } from '../_lib/sales.js';
 
 const MIN_PASSWORD = 10;
 
@@ -90,6 +92,7 @@ export function GET(request: Request): Promise<Response> {
   if (isCallsRequest(request)) return callsGet(request);
   if (isPurchaseRequest(request)) return purchaseGet(request);
   if (isContestsRequest(request)) return contestsGet(request);
+  if (isSalesRequest(request)) return salesGet(request);
   return handle(async () => {
     await requireProfileEditor(request);
     const historyOf = new URL(request.url).searchParams.get('history');

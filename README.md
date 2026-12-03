@@ -157,6 +157,16 @@ Admin wgrywa miesięczną fakturę T-Mobile (PDF), a Intranet pokazuje, kto ile 
 - **Dane:** tabele `phone_invoices`, `phone_invoice_lines` (numery pracowników na fakturze), `phone_usage` (sumy na numer i kategorię), `phone_call_records` (pusta, na przyszłe bilingi), funkcja `import_phone_invoice` (import w jednej transakcji, tylko `service_role`) i widok `v_phone_monthly_kpi` (`db/schema.sql`). RLS bez polityk: tylko serwer Intranetu.
 - **Prywatność:** czas rozmów pracowników to dane osobowe z monitoringu pracy: dostęp tylko dla adminów, w logach i Sentry tylko kody błędów, bez numerów i danych o rozmowach. **Do repo (publicznego) nie trafiają faktury ani prawdziwe numery.** Pracownicy powinni być o tym poinformowani (regulamin, RODO).
 
+## Sales performance (moduł „Sales performance”, faza 1, tylko dev)
+
+`/sales`, kafelek w Administration, **tylko admini** (faza 1 planu „Moduł „Wyniki handlowców””: widok zarządu dla Pawła i Kacpra Rudolfa). Moduł jest w `DEV_MODULES` (`sales`), więc działa tylko tam, gdzie `VITE_HUB_MODULES` go wymienia (Preview i Development); na produkcję trafi dopiero na polecenie właściciela.
+
+- **Ekran zespołu:** wskaźniki (sprzedaż 90 i 30 dni, mediana kontraktu, udział 3 największych klientów, % kontraktów z własnymi klientami, cel), alerty (spadek sprzedaży, brak kontraktu, za duży klient, sygnały reklamacji w mailach), sprzedaż zespołu po miesiącach, ranking z sortowaniem po każdej kolumnie, wykres aktywności mailowej wobec odpowiedzi klientów, najwięksi klienci, propozycje Apex i progi KPI dla poziomów ICT.
+- **Raport handlowca** (`/sales/<id>`, klik w nazwisko): wskaźniki na tle zespołu, alerty, sprzedaż po miesiącach ze średnią zespołu, maile po tygodniach, klienci, propozycje Apex i kontrakty z 90 dni.
+- **Dane:** liczy je schemat `reports` w `nutri-central-db` (widoki `v_*`, tabele ustawień: `traders`, `customer_owners`, `targets`, `alert_rules`, `ict_levels`, `settings`, `meetings`). Serwer woła tylko `dashboard_api.sales_board()` i `dashboard_api.sales_trader(id)` (`db/central/sales_reports_api.sql`, w bazie od 3.12.2026) kluczem `CENTRAL_DB_SECRET_KEY`; API: `api/_lib/sales.ts` przez `api/admin/users.ts?resource=sales` (limit funkcji). Typy i reguły: `shared/salesApi.ts`, wykresy SVG bez biblioteki: `src/pages/sales/charts.tsx`.
+- Podział na handlowców: po klientach (`reports.customer_owners`, decyzja właściciela z 3.12.2026), kraje tylko informacyjnie. Do 1.01.2027 liczby obejmują też kontrakty starego intranetu.
+- Odpowiedzi API zawierają nazwy klientów i kontrakty: tylko dla adminów, nic z nich w logach ani w Sentry. Repo jest publiczne: w testach (`e2e/sales.spec.ts`) wyłącznie zmyślone dane.
+
 ## Purchase Manager
 
 Ekran Purchase Managera (Michał Roman) w projekcie Apex 2.0. Dane są w **centralnej bazie** (Supabase `nutri-central-db`, `blbcudymvackpudywdyy`), nie w bazie użytkowników Intranetu, i ta sama w dev i na produkcji. Wydany 29.10.2026 (usunięty z `DEV_MODULES`, więc działa bez `VITE_HUB_MODULES`).
