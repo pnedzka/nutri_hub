@@ -38,13 +38,13 @@ const num = (v: number | null | undefined) => (v == null ? '–' : Number(v).toL
 
 function SectionCard({ title, icon, note, children, className = '' }: { title: ReactNode; icon?: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Card className={className}>
+    <Card className={`min-w-0 ${className}`}>
       <CardHeader className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="flex items-center gap-2 font-semibold text-gray-900">
           {icon}
           {title}
         </h2>
-        {note && <p className="text-xs text-gray-500">{note}</p>}
+        {note && <div className="text-xs text-gray-500">{note}</div>}
       </CardHeader>
       <CardBody>{children}</CardBody>
     </Card>
@@ -144,7 +144,9 @@ function Ranking({ board }: { board: SalesBoard }) {
   const months = board.teamMonthly.map((m) => monthLabel(m.month, true));
   const toggle = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== 'full_name' && key !== 'days_since_last_contract' }));
   return (
-    <div className="-mx-6 overflow-x-auto">
+    <>
+      <RankingCards rows={rows} sort={sort} onSort={setSort} noContractDays={board.thresholds.no_contract ?? 21} months={months} />
+      <div className="-mx-6 hidden overflow-x-auto md:block">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-gray-100 text-xs text-gray-500">
@@ -199,6 +201,86 @@ function Ranking({ board }: { board: SalesBoard }) {
           ))}
         </tbody>
       </table>
+      </div>
+    </>
+  );
+}
+
+/** The ranking on a phone (decision of 3.12.2026: the table did not fit): one card per trader, sorting from a list. */
+function RankingCards({
+  rows,
+  sort,
+  onSort,
+  noContractDays,
+  months,
+}: {
+  rows: SalesBoard['traders'];
+  sort: { key: SortKey; desc: boolean };
+  onSort: (sort: { key: SortKey; desc: boolean }) => void;
+  noContractDays: number;
+  months: string[];
+}) {
+  const fact = (label: string, value: ReactNode, alert = false) => (
+    <div className="min-w-0">
+      <dt className="text-xs text-gray-500">{label}</dt>
+      <dd className={`tabular-nums ${alert ? 'font-medium text-red-700' : 'text-gray-900'}`}>{value}</dd>
+    </div>
+  );
+  return (
+    <div className="md:hidden">
+      <label className="flex min-w-0 items-center gap-2 text-sm text-gray-600">
+        <span className="shrink-0">Sort by</span>
+        <select
+          className="min-h-11 w-full min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900"
+          value={`${sort.key}:${sort.desc ? 'desc' : 'asc'}`}
+          onChange={(e) => {
+            const [key, dir] = e.target.value.split(':');
+            onSort({ key: key as SortKey, desc: dir === 'desc' });
+          }}
+        >
+          {COLUMNS.map((c) => {
+            const lowFirst = c.key === 'full_name' || c.key === 'days_since_last_contract';
+            return (
+              <option key={c.key} value={`${c.key}:${lowFirst ? 'asc' : 'desc'}`}>
+                {c.label}
+              </option>
+            );
+          })}
+        </select>
+      </label>
+      <ul className="mt-3 divide-y divide-gray-100">
+        {rows.map((r, i) => (
+          <li key={r.employee_id} className="py-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Link to={`/sales/${r.employee_id}`} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                  {i + 1}. {r.full_name}
+                </Link>
+                <p className="-mt-2 text-xs text-gray-500">{r.ict_level ?? 'ICT level not set'}</p>
+              </div>
+              <Sparkline values={r.monthly.map(Number)} label={`${r.full_name}: sales by month, ${months[0]} – ${months[months.length - 1]}`} />
+            </div>
+            <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
+              {fact('Sales 90 d', eur(r.eur_90d, true))}
+              {fact('Contracts', num(r.contracts_90d))}
+              {fact('Median', eur(r.median_eur_90d, true))}
+              {fact('Sales 30 d', eur(r.eur_30d, true))}
+              {fact('vs prev. 30 d', <Change value={change30d(r)} />)}
+              {fact('Last contract', r.days_since_last_contract == null ? '–' : `${r.days_since_last_contract} d`, Number(r.days_since_last_contract) >= noContractDays)}
+              {fact('Clients', num(r.customers_90d))}
+              {fact('Own clients', pct(r.own_market_pct_90d))}
+              {fact('E-mails 6 w', num(r.emails_sent_6w))}
+              {fact('Replied', pct(r.threads_replied_pct_6w))}
+              {fact('< 24 h', pct(r.within24h_pct_6w))}
+            </dl>
+            {r.email_history_gap && (
+              <p className="mt-1">
+                <Pill tone="amber">short e-mail history (from {shortDate(r.email_data_since)})</Pill>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -575,7 +657,7 @@ function TraderReport() {
                   <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Contract</th>
                   <th scope="col" className="px-3 py-2 text-left font-medium">Date</th>
                   <th scope="col" className="px-3 py-2 text-left font-medium">Client</th>
-                  <th scope="col" className="px-3 py-2 text-left font-medium">Products</th>
+                  <th scope="col" className="hidden px-3 py-2 text-left font-medium sm:table-cell">Products</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">kg</th>
                   <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Value</th>
                 </tr>
@@ -591,7 +673,7 @@ function TraderReport() {
                     <td className="px-3 py-2">
                       {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-400">{c.country}</span>}
                     </td>
-                    <td className="max-w-xs truncate px-3 py-2 text-gray-600" title={c.products ?? undefined}>
+                    <td className="hidden max-w-xs truncate px-3 py-2 text-gray-600 sm:table-cell" title={c.products ?? undefined}>
                       {c.products ?? '–'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(c.kg == null ? null : Math.round(Number(c.kg)))}</td>

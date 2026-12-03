@@ -1,10 +1,31 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 // Small SVG charts of Sales performance, without a chart library. Rules (dataviz guide): one axis, thin marks,
 // rounded data ends, recessive grid, a hover tooltip on every mark, a legend when there is more than one series,
 // text in text colours (never the series colour), a table of the same numbers elsewhere on the page.
 
 import { AXIS_TEXT, GRID, REFERENCE, SERIES_1, niceMax } from './chartScale';
+
+
+/**
+ * The chart's width in CSS pixels, so the drawing uses the real width and the 11 px labels stay 11 px on a phone
+ * (a fixed viewBox scaled down to a phone made them unreadable).
+ */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.max(Math.round(el.clientWidth), 260));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
 
 function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   // x and y in % of the chart box; the box keeps it inside the chart.
@@ -50,11 +71,13 @@ interface BarPoint {
 /** Vertical bars over time (one series), optionally with a dashed reference line (another series on the same axis). */
 export function BarChart({ points, format, ariaLabel, height = 260 }: { points: BarPoint[]; format: (v: number) => string; ariaLabel: string; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 900;
-  const H = height;
-  const pad = { top: 12, right: 8, bottom: 24, left: 56 };
+  const { ref, width: W } = useWidth(900);
+  const H = W < 480 ? Math.round(height * 0.8) : height;
+  const pad = { top: 12, right: 8, bottom: 24, left: 48 };
   const innerW = W - pad.left - pad.right;
   const innerH = H - pad.top - pad.bottom;
+  // On a narrow screen every second month gets a label.
+  const labelEvery = innerW / Math.max(points.length, 1) < 34 ? 2 : 1;
   const max = niceMax(Math.max(...points.map((p) => Math.max(p.value, p.reference ?? 0)), 0));
   const y = (v: number) => pad.top + innerH - (v / max) * innerH;
   const slot = innerW / Math.max(points.length, 1);
@@ -64,7 +87,7 @@ export function BarChart({ points, format, ariaLabel, height = 260 }: { points: 
   const h = hover == null ? null : points[hover];
 
   return (
-    <div className="relative">
+    <div ref={ref} className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
@@ -88,9 +111,11 @@ export function BarChart({ points, format, ariaLabel, height = 260 }: { points: 
                   opacity={hover == null || hover === i ? 1 : 0.55}
                 />
               )}
-              <text x={pad.left + slot * i + slot / 2} y={H - 6} textAnchor="middle" fontSize="11" fill={AXIS_TEXT}>
-                {p.label}
-              </text>
+              {(i % labelEvery === 0 || i === points.length - 1) && (
+                <text x={pad.left + slot * i + slot / 2} y={H - 6} textAnchor="middle" fontSize="11" fill={AXIS_TEXT}>
+                  {p.label}
+                </text>
+              )}
               {/* The hit area is the whole column, bigger than the bar. */}
               <rect x={pad.left + slot * i} y={pad.top} width={slot} height={innerH} fill="transparent" onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />
             </g>
@@ -120,8 +145,8 @@ export function PercentLines({
   tooltip: (i: number) => ReactNode;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 900;
-  const H = 240;
+  const { ref, width: W } = useWidth(900);
+  const H = W < 480 ? 200 : 240;
   const pad = { top: 12, right: 12, bottom: 24, left: 40 };
   const innerW = W - pad.left - pad.right;
   const innerH = H - pad.top - pad.bottom;
@@ -129,7 +154,7 @@ export function PercentLines({
   const x = (i: number) => pad.left + (n <= 1 ? innerW / 2 : (innerW * i) / (n - 1));
   const y = (v: number) => pad.top + innerH - (Math.min(Math.max(v, 0), 100) / 100) * innerH;
   return (
-    <div className="relative">
+    <div ref={ref} className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
         {[0, 25, 50, 75, 100].map((t) => (
           <g key={t}>
@@ -140,7 +165,7 @@ export function PercentLines({
           </g>
         ))}
         {labels.map((l, i) =>
-          i % Math.ceil(n / 6) === 0 || i === n - 1 ? (
+          i % Math.ceil(n / (W < 480 ? 3 : 6)) === 0 || i === n - 1 ? (
             <text key={l + i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} fontSize="11" fill={AXIS_TEXT}>
               {l}
             </text>
@@ -200,7 +225,7 @@ export function Scatter({
   ariaLabel: string;
 }) {
   const [hover, setHover] = useState<string | null>(null);
-  const W = 460;
+  const { ref, width: W } = useWidth(460);
   const H = 300;
   const pad = { top: 16, right: 24, bottom: 40, left: 48 };
   const innerW = W - pad.left - pad.right;
@@ -210,7 +235,7 @@ export function Scatter({
   const py = (v: number) => pad.top + innerH - (Math.min(Math.max(v, 0), 100) / 100) * innerH;
   const h = points.find((p) => p.id === hover);
   return (
-    <div className="relative">
+    <div ref={ref} className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={ariaLabel} onMouseLeave={() => setHover(null)}>
         {[0, 25, 50, 75, 100].map((t) => (
           <g key={`y${t}`}>
