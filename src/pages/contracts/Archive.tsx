@@ -89,7 +89,7 @@ export function ArchiveList() {
       </p>
       <Input
         aria-label="Search the archive"
-        placeholder="Search by number, company or product"
+        placeholder="Search everything: number, company, product, buyer, delivery, invoice…"
         leftIcon={<Search size={16} />}
         value={q}
         onChange={(e) => setQ(e.target.value)}
