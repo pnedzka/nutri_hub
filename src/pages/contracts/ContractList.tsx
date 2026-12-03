@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FilePen, Search, Trash2, X } from 'lucide-react';
+import { FilePen, Loader2, Search, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { money, type ContractList as List, type DraftSummary, type ListScope } from '../../../shared/contractsApi.ts';
+import { money, searchSnippet, type ContractList as List, type DraftSummary, type ListScope, type SearchMatch } from '../../../shared/contractsApi.ts';
 import { isMonth, monthLabel } from '../../../shared/dashboard.ts';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
@@ -97,6 +97,22 @@ function MonthFilter({ month, type, intranet }: { month: string; type: 'S' | 'P'
   );
 }
 
+/** Where a searched word was found when the row does not show it, e.g. "Product: Whey protein 80" with the word marked. */
+function Match({ match, q }: { match: SearchMatch; q: string }) {
+  return (
+    <p className="mt-0.5 text-xs text-gray-600 break-words" data-testid="search-match">
+      <span className="font-medium text-gray-700">{match.label}:</span>{' '}
+      {searchSnippet(match.value, q).map((part, i) =>
+        part.hit ? (
+          <mark key={i} className="rounded-sm bg-yellow-100 px-0.5 text-gray-900">{part.text}</mark>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </p>
+  );
+}
+
 export function ContractList({ scope }: { scope: ListScope }) {
   const [params] = useSearchParams();
   const month = isMonth(params.get('month')) ? (params.get('month') as string) : null;
@@ -104,18 +120,23 @@ export function ContractList({ scope }: { scope: ListScope }) {
   const filter = month ? `&month=${month}${type ? `&type=${type}` : ''}` : '';
   const [q, setQ] = useState('');
   const [list, setList] = useState<List | null>(null);
+  // The query the shown list was found with (the highlight follows the results, not the typing).
+  const [shownQ, setShownQ] = useState('');
   const [error, setError] = useState('');
+  const searching = !error && q.trim() !== shownQ;
 
   useEffect(() => {
     const controller = new AbortController();
+    const query = q.trim();
     const timer = setTimeout(() => {
-      api<List>(`${CONTRACTS_API}&view=list&scope=${scope}&q=${encodeURIComponent(q.trim())}${filter}`, { signal: controller.signal })
+      api<List>(`${CONTRACTS_API}&view=list&scope=${scope}&q=${encodeURIComponent(query)}${filter}`, { signal: controller.signal })
         .then((l) => {
           setList(l);
+          setShownQ(query);
           setError('');
         })
         .catch((e: Error) => e.name !== 'AbortError' && setError(e.message));
-    }, q ? 300 : 0);
+    }, query ? 250 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -128,14 +149,19 @@ export function ContractList({ scope }: { scope: ListScope }) {
       {month && <MonthFilter month={month} type={type} intranet={list?.intranet ?? 0} />}
       <Input
         aria-label="Search contracts"
-        placeholder="Search by number, company or trader"
-        leftIcon={<Search size={16} />}
+        placeholder="Search everything: number, company, product, CN code, enova, notes, people…"
+        leftIcon={searching ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         className="text-base sm:text-sm"
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {list && !list.items.length && <EmptyState card>{q ? 'No contracts match your search.' : month ? `No contracts made in the Intranet in ${monthLabel(month)}.` : EMPTY[scope]}</EmptyState>}
+      {list && shownQ && list.items.length > 0 && (
+        <p className="text-xs text-gray-500" aria-live="polite">
+          {list.total === 1 ? '1 contract matches' : `${list.total} contracts match`} “{shownQ}”
+        </p>
+      )}
+      {list && !list.items.length && <EmptyState card>{shownQ ? `No contracts match “${shownQ}”. Every word must appear somewhere in the contract.` : month ? `No contracts made in the Intranet in ${monthLabel(month)}.` : EMPTY[scope]}</EmptyState>}
       {list && list.items.length > 0 && (
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {list.items.map((c) => (
@@ -146,6 +172,7 @@ export function ContractList({ scope }: { scope: ListScope }) {
                   <p className="text-xs text-gray-500">
                     {c.id} · {c.type === 'S' ? 'Sales' : 'Purchase'} · {c.ownerName} · {shortDate(c.submissionDate)}
                   </p>
+                  {c.match && shownQ && <Match match={c.match} q={shownQ} />}
                 </div>
                 <div className="text-right">
                   <p className="text-sm font-medium text-gray-900 whitespace-nowrap">{money(c.amountNet, c.currency)}</p>

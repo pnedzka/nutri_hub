@@ -288,7 +288,66 @@ export interface ContractEvent {
 export type ContractSummary = Pick<
   Contract,
   'id' | 'type' | 'status' | 'ownerEmail' | 'ownerName' | 'companyName' | 'currency' | 'amountNet' | 'amountEur' | 'boardRequired' | 'submissionDate' | 'updatedAt'
->;
+> & {
+  /** With a search: the field where a searched word was found when the list row does not show it (db/central/contracts_search.sql). */
+  match?: SearchMatch;
+};
+
+/** A field of a contract that matched the search, e.g. { label: 'Product', value: 'Whey protein 80' }. */
+export interface SearchMatch {
+  label: string;
+  value: string;
+}
+
+// Search (3.12.2026): every word of the query must be somewhere in the contract, in any order, without case and Polish
+// characters. The database does the matching (contracts_api.search_words, search_norm); these mirror it for highlighting.
+const FROM = 'ąćęłńóśźżäöüéèáíúåøçñ';
+const TO = 'acelnoszzaoueeaiuaocn';
+
+/** Lower case without Polish (and a few other) diacritics; keeps the length, like translate() in contracts_api.search_norm. */
+export function searchNorm(text: string): string {
+  return text.split('').map((ch) => {
+    const lower = ch.toLowerCase().length === 1 ? ch.toLowerCase() : ch;
+    const i = FROM.indexOf(lower);
+    return i < 0 ? lower : TO[i];
+  }).join('');
+}
+
+/** The words of a search query. */
+export function searchWords(q: string): string[] {
+  return searchNorm(q.trim()).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * A matched value cut around the first searched word and split into plain and highlighted parts (for <mark>).
+ * Long notes become "…text around the word…".
+ */
+export function searchSnippet(value: string, q: string, around = 50): { text: string; hit: boolean }[] {
+  const words = searchWords(q);
+  const norm = searchNorm(value);
+  const first = Math.min(...words.map((w) => norm.indexOf(w)).filter((i) => i >= 0));
+  let start = 0;
+  let end = value.length;
+  if (Number.isFinite(first) && value.length > around * 2) {
+    start = Math.max(0, first - around);
+    end = Math.min(value.length, first + around * 2);
+  }
+  const text = value.slice(start, end);
+  const part = norm.slice(start, end);
+  const marks = new Array<boolean>(text.length).fill(false);
+  for (const w of words) {
+    for (let i = part.indexOf(w); i >= 0; i = part.indexOf(w, i + 1)) marks.fill(true, i, i + w.length);
+  }
+  const parts: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last.hit === marks[i]) last.text += text[i];
+    else parts.push({ text: text[i], hit: marks[i] });
+  }
+  if (start > 0) parts.unshift({ text: '…', hit: false });
+  if (end < value.length) parts.push({ text: '…', hit: false });
+  return parts;
+}
 
 export interface ContractList {
   total: number;

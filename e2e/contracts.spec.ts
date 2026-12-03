@@ -511,3 +511,33 @@ test.describe('first tab', () => {
     await expect(page.getByRole('link', { name: 'My contracts' })).toHaveAttribute('aria-current', 'page');
   });
 });
+
+test.describe('search', () => {
+  test('finds contracts as you type by any data and shows where the word was found', async ({ page }) => {
+    backend.seed({ id: '7-S-TT-2026', enovaOrder: 'ZO/77/2026' });
+    const other = backend.seed({ id: '8-S-TT-2026', status: 'returned', returnComment: 'Pack it in drums, please' });
+    other.companyName = 'Nordic Łódź Oy';
+    await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/all');
+    const search = page.getByLabel('Search contracts');
+    const rows = page.getByRole('link', { name: /-S-TT-2026/ });
+
+    await search.fill('zo/77');
+    await expect(page.getByText('1 contract matches “zo/77”')).toBeVisible();
+    await expect(page.getByTestId('search-match')).toHaveText('Enova order: ZO/77/2026');
+    await expect(page.getByTestId('search-match').locator('mark')).toHaveText('ZO/77');
+
+    // A word from a product note and one from the company, without Polish characters and in any order.
+    await search.fill('drums lodz');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('8-S-TT-2026');
+    await expect(page.getByTestId('search-match')).toHaveText('Return comment: Pack it in drums, please');
+
+    await search.fill('04041002');
+    await expect(page.getByText('2 contracts match “04041002”')).toBeVisible();
+    await expect(page.getByTestId('search-match').first()).toHaveText('CN code: 04041002');
+
+    await search.fill('whey nothing-like-this');
+    await expect(page.getByText(/No contracts match “whey nothing-like-this”/)).toBeVisible();
+  });
+});
