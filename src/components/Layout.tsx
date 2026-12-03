@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
 import { useMyProfile, usePeople } from '../lib/people';
@@ -10,7 +10,11 @@ import { NotificationBell } from './NotificationBell';
 import { MobileNav, SideNav } from './SideNav';
 
 /** Links inside the hub go through the router, so the page does not reload. */
-const HubLink: HeaderLink = ({ href, ...props }) => <Link to={href} {...props} />;
+const HubLink: HeaderLink = ({ href, ...props }) => {
+  const { pathname } = useLocation();
+  // On the page it leads to (e.g. the logo on the home screen) the link goes back to the top of the page.
+  return <Link to={href} onClick={() => href === pathname && window.scrollTo({ top: 0, behavior: 'smooth' })} {...props} />;
+};
 
 export function Layout({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
@@ -23,6 +27,15 @@ export function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.title = pageTitle(pathname);
   }, [pathname]);
+  // A new page (a link, the logo, the menu) opens at the top; Back and Forward keep the browser's position.
+  // Only a change of the path counts: a replace on the same page (e.g. Save draft in a contract) keeps the position.
+  const navigationType = useNavigationType();
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
   return (
     <div className="min-h-screen flex flex-col">
       <AppHeader
