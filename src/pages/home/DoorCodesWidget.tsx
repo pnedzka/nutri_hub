@@ -1,21 +1,16 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { Copy, EyeOff, History, KeyRound, Pencil, Plus, ScanFace, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, History, KeyRound, Pencil, ScanFace } from 'lucide-react';
 import {
-  CODE_PATTERN,
-  LABEL_MAX,
-  MAX_CODES_PER_OFFICE,
   REVEAL_SECONDS,
   shortWhen,
-  type DoorCode,
   type DoorCodeEvent,
-  type DoorCodeHolder,
   type DoorCodesState,
   type OfficeDoors,
 } from '../../../shared/doorCodes';
 import { Button } from '../../components/Button';
+import { DOOR_CODES_URL, DoorCodesForm } from '../../components/DoorCodesForm';
 import { Dialog } from '../../components/Dialog';
-import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
@@ -27,7 +22,7 @@ import { Widget, WidgetState } from './Widget';
 // REVEAL_SECONDS. Administrators and people with "Manage door codes" enter them here (never seeing anyone's personal
 // code); administrators also see who looked at them (Activity).
 
-const URL_BASE = '/api/people?resource=door-codes';
+const URL_BASE = DOOR_CODES_URL;
 
 /** The browser's own messages are technical; a cancelled or timed-out prompt gets a plain one. */
 function passkeyProblem(error: unknown): string {
@@ -148,7 +143,7 @@ export function DoorCodesWidget() {
       }
     >
       {!withCodes.length ? (
-        <WidgetState kind="empty">No door codes for you yet. Enter codes with Edit.</WidgetState>
+        <WidgetState kind="empty">No door codes for you yet. Shared codes: Edit. Personal codes: User management → Edit.</WidgetState>
       ) : (
         <div className="space-y-4">
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -239,180 +234,20 @@ export function DoorCodesWidget() {
   );
 }
 
-type Row = { key: string; id: string | null; label: string; code: string };
-let rowKey = 0;
-const rowsOf = (codes: readonly Pick<DoorCode, 'id' | 'label'>[], revealed: OfficeDoors | undefined): Row[] =>
-  codes.map((c) => ({ key: `r${rowKey++}`, id: c.id, label: c.label, code: revealed?.codes.find((r) => r.id === c.id)?.code ?? '' }));
-
-const SHARED = '';
-
-/**
- * "Edit door codes": the doors of one office with their codes, shared by everyone or one person's own. An empty code
- * of a saved door keeps it, so whoever edits never needs to see someone's personal code.
- */
+/** "Edit door codes" on the home page: the shared codes; personal ones are set in User management. */
 function EditDoorCodes({ offices, revealed, onClose, onSaved }: {
   offices: OfficeDoors[];
   revealed: OfficeDoors[] | null;
   onClose: () => void;
   onSaved: (state: DoorCodesState) => void;
 }) {
-  const toast = useToast();
-  const [holders, setHolders] = useState<DoorCodeHolder[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [owner, setOwner] = useState(SHARED);
-  const [officeId, setOfficeId] = useState(offices[0]?.officeId ?? '');
-  const [rows, setRows] = useState<Row[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  /** The saved doors of this owner in this office (labels and ids only). */
-  const savedOf = useCallback(
-    (who: string, office: string, list: DoorCodeHolder[] | null) =>
-      who === SHARED
-        ? (offices.find((o) => o.officeId === office)?.codes ?? []).filter((c) => !c.personal)
-        : (list?.find((h) => h.id === who)?.codes ?? []).filter((c) => c.officeId === office),
-    [offices],
-  );
-  const pick = (who: string, office: string, list = holders) => {
-    setOwner(who);
-    setOfficeId(office);
-    setRows(rowsOf(savedOf(who, office, list), revealed?.find((o) => o.officeId === office)));
-  };
-
-  useEffect(() => {
-    api<{ holders: DoorCodeHolder[] }>(`${URL_BASE}&action=holders`)
-      .then((data) => {
-        setHolders(data.holders);
-        setRows(rowsOf(savedOf(SHARED, offices[0]?.officeId ?? '', data.holders), revealed?.find((o) => o.officeId === offices[0]?.officeId)));
-      })
-      .catch((err: Error) => setLoadError(err.message));
-    // Once, when the dialog opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const change = (key: string, patch: Partial<Row>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const office = offices.find((o) => o.officeId === officeId);
-  const holder = holders?.find((h) => h.id === owner);
-  const ready = holders !== null;
-
-  const save = async (e?: FormEvent) => {
-    e?.preventDefault();
-    if (!ready) return;
-    setBusy(true);
-    try {
-      const next = await api<DoorCodesState>(URL_BASE, {
-        method: 'PUT',
-        body: { officeId, userId: owner || null, codes: rows.map(({ id, label, code }) => ({ id, label, code })) },
-      });
-      toast.success(
-        holder ? `${holder.name}: door codes of ${office?.office ?? 'the office'} saved` : `Door codes of ${office?.office ?? 'the office'} saved`,
-        holder ? 'They got a notification (without the code).' : 'Everyone got a notification (without the codes).',
-      );
-      onSaved(next);
-    } catch (err) {
-      toast.error('Could not save the door codes', (err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!offices.length) {
-    return (
-      <Dialog title="Edit door codes" onClose={onClose} footer={<Button type="button" variant="secondary" onClick={onClose}>Close</Button>}>
-        Add the offices first (User management → Offices).
-      </Dialog>
-    );
-  }
-  const summary = (h: DoorCodeHolder) => {
-    const count = h.codes.length;
-    const codes = count === 0 ? 'no code' : count === 1 ? '1 code' : `${count} codes`;
-    return h.deactivated ? `${h.name} (deactivated, ${codes}: remove from the lock)` : `${h.name} (${codes})`;
-  };
+  const savedOf = (officeId: string) =>
+    (offices.find((o) => o.officeId === officeId)?.codes ?? [])
+      .filter((c) => !c.personal)
+      .map((c) => ({ id: c.id, label: c.label, code: revealed?.find((o) => o.officeId === officeId)?.codes.find((r) => r.id === c.id)?.code }));
   return (
-    <Dialog
-      title="Edit door codes"
-      onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="button" onClick={() => void save()} isLoading={busy} disabled={!ready}>Save</Button>
-        </>
-      }
-    >
-      <form onSubmit={save} className="space-y-4">
-        <div>
-          <label htmlFor="door-owner" className="mb-1 block text-sm font-medium text-gray-700">Whose codes</label>
-          <select
-            id="door-owner"
-            value={owner}
-            disabled={!ready}
-            onChange={(e) => pick(e.target.value, officeId)}
-            className="min-h-11 sm:min-h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm text-gray-900 focus:border-[#CC1F1F] focus:outline-none"
-          >
-            <option value={SHARED}>Shared: everyone sees them</option>
-            {(holders ?? []).map((h) => (
-              <option key={h.id} value={h.id}>{summary(h)}</option>
-            ))}
-          </select>
-          {loadError && <p className="mt-1 text-sm text-red-600">{loadError}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Office">
-          {offices.map((o) => (
-            <button
-              key={o.officeId}
-              type="button"
-              role="radio"
-              aria-checked={o.officeId === officeId}
-              onClick={() => pick(owner, o.officeId)}
-              className={`min-h-11 sm:min-h-9 rounded-lg border px-3 text-sm font-medium ${o.officeId === officeId ? 'border-[#CC1F1F] bg-[#CC1F1F]/5 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
-            >
-              {o.office}
-            </button>
-          ))}
-        </div>
-        {!rows.length && <p className="text-sm text-gray-500">{holder ? `${holder.name} has no code for ${office?.office ?? 'this office'} yet.` : `No shared codes for ${office?.office ?? 'this office'}.`}</p>}
-        <ul className="space-y-3">
-          {rows.map((row, i) => (
-            <li key={row.key} className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <Input id={`door-label-${i}`} label="Door" maxLength={LABEL_MAX} placeholder="e.g. Downstairs door" value={row.label} onChange={(e) => change(row.key, { label: e.target.value })} />
-              </div>
-              <div className="w-28 shrink-0">
-                <Input
-                  id={`door-code-${i}`}
-                  label="Code"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={16}
-                  placeholder={row.id ? 'Unchanged' : '1234'}
-                  value={row.code}
-                  onChange={(e) => change(row.key, { code: e.target.value.toUpperCase() })}
-                  aria-invalid={row.code !== '' && !CODE_PATTERN.test(row.code.replace(/\s+/g, ''))}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setRows((list) => list.filter((r) => r.key !== row.key))}
-                className="mb-1 rounded-lg p-2 pointer-coarse:p-3 text-gray-400 hover:bg-red-50 hover:text-red-600"
-                aria-label={`Remove ${row.label || 'this door'}`}
-                title="Remove"
-              >
-                <Trash2 size={15} />
-              </button>
-            </li>
-          ))}
-        </ul>
-        {ready && rows.length < MAX_CODES_PER_OFFICE && (
-          <Button type="button" size="sm" variant="secondary" onClick={() => setRows((list) => [...list, { key: `r${rowKey++}`, id: null, label: '', code: '' }])}>
-            <Plus size={14} /> Add door
-          </Button>
-        )}
-        <p className="text-xs text-gray-500">
-          {holder
-            ? 'Only this person sees their code, after Face ID / fingerprint. You will not see it again: leave a code empty to keep it. After saving, they get a notification without the code.'
-            : 'Leave a code empty to keep it. After saving, everyone gets a notification that the codes changed, without the codes themselves.'}
-        </p>
-        <button type="submit" hidden />
-      </form>
+    <Dialog title="Edit shared door codes" onClose={onClose} footer={<Button type="button" variant="ghost" onClick={onClose}>Close</Button>}>
+      <DoorCodesForm offices={offices} savedOf={savedOf} userId={null} onSaved={onSaved} />
     </Dialog>
   );
 }

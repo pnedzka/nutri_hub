@@ -77,33 +77,37 @@ test('the codes hide by themselves after 30 seconds', async ({ page }) => {
   await expect(widget(page).getByText('1357')).toHaveCount(0);
 });
 
-test('with "Manage door codes" Administration gives a trader a personal code; only that trader is notified', async ({ page }) => {
-  await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'door-codes-admin'] });
-  await page.goto('/');
-  await openWidget(page);
-  const codes = widget(page);
-  await expect(codes.getByRole('button', { name: 'Activity' })).toHaveCount(0);
-  await codes.getByRole('button', { name: 'Edit' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit door codes' });
-  await dialog.getByLabel('Whose codes').selectOption({ label: 'Tia Trade (1 code)' });
-  await dialog.getByRole('radio', { name: 'Lublin' }).click();
-  await expect(dialog.getByLabel('Door', { exact: true }).first()).toHaveValue('Entrance');
+test('with "Manage door codes" Administration sets a trader\'s personal code in User management; only that trader is notified', async ({ page }) => {
+  await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'edit-users', 'door-codes-admin'] });
+  const tia = backend.people.find((p) => p.name === 'Tia Trade')!;
+  await page.goto(`/users/${tia.id}`);
+  const card = page.getByRole('region', { name: 'Door codes', exact: true });
+  await expect(card.getByText(/Saved: .*Lublin 1/)).toBeVisible();
+  await card.getByRole('radio', { name: 'Lublin' }).click();
+  await expect(card.getByLabel('Door', { exact: true }).first()).toHaveValue('Entrance');
   // The old code is not shown; an empty code keeps it.
-  await expect(dialog.getByLabel('Code', { exact: true }).first()).toHaveValue('');
-  await dialog.getByRole('radio', { name: 'Rzeszów' }).click();
-  await expect(dialog.getByText('Tia Trade has no code for Rzeszów yet.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add door' }).click();
-  await dialog.getByLabel('Door', { exact: true }).first().fill('Upstairs door');
-  await dialog.getByLabel('Code', { exact: true }).first().fill('4321');
-  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByLabel('Code', { exact: true }).first()).toHaveValue('');
+  await card.getByRole('radio', { name: 'Rzeszów' }).click();
+  await expect(card.getByText('Tia Trade has no code for Rzeszów yet.')).toBeVisible();
+  await card.getByRole('button', { name: 'Add door' }).click();
+  await card.getByLabel('Door', { exact: true }).first().fill('Upstairs door');
+  await card.getByLabel('Code', { exact: true }).first().fill('4321');
+  await card.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Tia Trade: door codes of Rzeszów saved')).toBeVisible();
+  await expect(card.getByText(/Saved: .*Rzeszów 1/)).toBeVisible();
   const rzeszow = backend.doorCodes.offices.find((o) => o.name === 'Rzeszów')!;
   expect(rzeszow.codes.map((c) => [c.label, c.code, c.userId === null])).toEqual([['Downstairs door', '1357', true], ['Upstairs door', '2468', false], ['Upstairs door', '4321', false]]);
   // Tia's Lublin code is untouched, and only she hears about the new one.
   expect(backend.doorCodes.offices.find((o) => o.name === 'Lublin')!.codes.map((c) => c.code)).toEqual(['9090', '5555']);
   expect(backend.doorCodes.notices).toEqual([{ title: 'Your door code for Rzeszów is ready', to: ['Tia Trade'] }]);
-  // Administration does not see Tia's code on its own card.
-  await expect(codes.getByText('Upstairs door')).toHaveCount(0);
+});
+
+test('without "Manage door codes" User management has no door codes', async ({ page }) => {
+  await backend.as({ ...ADMINISTRATION, apps: ['edit-users'] });
+  const tia = backend.people.find((p) => p.name === 'Tia Trade')!;
+  await page.goto(`/users/${tia.id}`);
+  await expect(page.getByRole('heading', { name: 'Contact details' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Door codes', exact: true })).toHaveCount(0);
 });
 
 test('a changed shared code keeps the other doors and notifies everyone', async ({ page }) => {
@@ -111,8 +115,7 @@ test('a changed shared code keeps the other doors and notifies everyone', async 
   await page.goto('/');
   await openWidget(page);
   await widget(page).getByRole('button', { name: 'Edit' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit door codes' });
-  await expect(dialog.getByLabel('Whose codes')).toHaveValue('');
+  const dialog = page.getByRole('dialog', { name: 'Edit shared door codes' });
   await dialog.getByRole('radio', { name: 'Rzeszów' }).click();
   await expect(dialog.getByLabel('Door', { exact: true })).toHaveCount(1);
   await dialog.getByLabel('Code', { exact: true }).first().fill('8642');
@@ -129,7 +132,7 @@ test('a wrong code is refused with a message', async ({ page }) => {
   await page.goto('/');
   await openWidget(page);
   await widget(page).getByRole('button', { name: 'Edit' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit door codes' });
+  const dialog = page.getByRole('dialog', { name: 'Edit shared door codes' });
   await dialog.getByRole('button', { name: 'Add door' }).click();
   await dialog.getByLabel('Door', { exact: true }).first().fill('Entrance');
   await dialog.getByLabel('Code', { exact: true }).first().fill('12x');
