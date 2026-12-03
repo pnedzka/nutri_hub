@@ -7,7 +7,9 @@ import { AppPicker } from '../components/AppPicker';
 import { accessChanges } from '../../shared/accessGroups.ts';
 import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
+import { DOOR_CODES_URL, DoorCodesForm } from '../components/DoorCodesForm';
 import { MailboxCard } from '../components/MailboxCard';
+import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
 import { ManagerSelect } from '../components/ManagerSelect';
 import { ProfileForm } from '../components/ProfileForm';
 import { api } from '../lib/api';
@@ -140,12 +142,72 @@ function ManagerCard({ user, people, onSaved }: { user: UserRow; people: UserRow
 }
 
 /**
+ * The person's own door PINs (owner's decision of 3.12.2026: every employee has their own, entered by administrators
+ * or "Manage door codes"; set here, as the owner suggested). Only labels come back: the codes are never shown here.
+ */
+function DoorCodesCard({ user }: { user: UserRow }) {
+  const [offices, setOffices] = useState<{ officeId: string; office: string }[] | null>(null);
+  const [holder, setHolder] = useState<DoorCodeHolder | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const name = user.full_name || user.email;
+
+  useEffect(() => {
+    Promise.all([api<DoorCodesState>(DOOR_CODES_URL), api<{ holders: DoorCodeHolder[] }>(`${DOOR_CODES_URL}&action=holders`)])
+      .then(([state, { holders }]) => {
+        setOffices(state.offices.map((o) => ({ officeId: o.officeId, office: o.office })));
+        setHolder(holders.find((h) => h.id === user.id) ?? { id: user.id, name, deactivated: user.status === 'deactivated', codes: [] });
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [user.id, user.status, name, version]);
+
+  return (
+    <section aria-labelledby="door-codes-card">
+      <Card>
+        <CardHeader className="flex items-center gap-2">
+          <KeyRound size={16} className="text-[#CC1F1F]" />
+          <h2 id="door-codes-card" className="text-sm font-semibold text-gray-900">Door codes</h2>
+        </CardHeader>
+        <CardBody className="space-y-4">
+          {error ? (
+            <ErrorNote>{error}</ErrorNote>
+          ) : !offices || !holder ? (
+            <Loading />
+          ) : (
+            <>
+              <p className="text-sm text-gray-600">
+                {user.status === 'deactivated'
+                  ? holder.codes.length
+                    ? 'This account is deactivated: delete these codes from the lock, then remove them here.'
+                    : 'This account is deactivated and has no door codes.'
+                  : `${name}'s own PINs. Only they see them, on the home page after Face ID / fingerprint.`}
+                {holder.codes.length > 0 && ` Saved: ${offices.map((o) => `${o.office} ${holder.codes.filter((c) => c.officeId === o.officeId).length}`).join(', ')}.`}
+              </p>
+              <DoorCodesForm
+                key={version}
+                offices={offices}
+                savedOf={(officeId) => holder.codes.filter((c) => c.officeId === officeId)}
+                userId={user.id}
+                holder={name}
+                onSaved={() => setVersion((v) => v + 1)}
+              />
+            </>
+          )}
+        </CardBody>
+      </Card>
+    </section>
+  );
+}
+
+/**
  * User management → Edit: an administrator (or someone with "Edit user profiles": without apps and the mailbox)
  * changes a person's contact details and photo, and sees the history.
  */
 export function UserEditPage() {
   const { id } = useParams();
   const isAdmin = useAuth((s) => s.user?.role === 'admin');
+  const managesDoors = useAuth((s) => (s.user ? canManageDoorCodes(s.user) : false));
   const toast = useToast();
   const { offices, load: loadPeople } = usePeople();
   const [user, setUser] = useState<UserRow | null | undefined>(undefined);
@@ -228,6 +290,7 @@ export function UserEditPage() {
           }}
         />
       )}
+      {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
       {user && isAdmin && user.status !== 'deactivated' && <MailboxCard key={`mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && (
         <Card>

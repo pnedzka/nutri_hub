@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CheckCircle2, KeyRound, Mail, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { DEFAULT_APPS, grantableApps, type AppId, type Role } from '../../shared/access.ts';
+import { canManageDoorCodes } from '../../shared/doorCodes.ts';
+import { canEditProfiles, DEFAULT_APPS, grantableApps, type AppId, type Role } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
@@ -64,7 +65,9 @@ export function NewUserPage() {
   });
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<{ email: string; password: string | null } | null>(null);
+  const [created, setCreated] = useState<{ id: string | null; email: string; password: string | null } | null>(null);
+  // Right after creating the account: their personal door PINs (User management → Edit → Door codes).
+  const setsDoorCodes = !!me && canManageDoorCodes(me) && canEditProfiles(me);
   const [people, setPeople] = useState<UserRow[]>([]);
 
   // The manager is chosen from the existing accounts (administrators only; others cannot list accounts).
@@ -80,9 +83,9 @@ export function NewUserPage() {
     setBusy(true);
     try {
       const body = { ...form, password: form.invite ? undefined : form.password, managerId: isAdmin ? form.managerId || null : undefined };
-      await api('/api/admin/users', { method: 'POST', body });
+      const answer = await api<{ user?: { id?: string } }>('/api/admin/users', { method: 'POST', body });
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
-      setCreated({ email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password });
+      setCreated({ id: answer?.user?.id ?? null, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password });
       setForm(emptyForm());
     } catch (err) {
       toast.error('Could not create the account', (err as Error).message);
@@ -127,7 +130,12 @@ export function NewUserPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setCreated(null)}>
+              {setsDoorCodes && created.id && (
+                <Link to={`/users/${created.id}`} className="inline-flex items-center gap-2 min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium bg-[#CC1F1F] text-white hover:bg-[#B01B1B]">
+                  <KeyRound size={16} /> Set their door codes
+                </Link>
+              )}
+              <Button variant={setsDoorCodes && created.id ? 'secondary' : 'primary'} onClick={() => setCreated(null)}>
                 <UserPlus size={16} /> Add another user
               </Button>
               <Link to={back.to} className="inline-flex items-center min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">
