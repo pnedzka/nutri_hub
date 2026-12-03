@@ -1,60 +1,129 @@
 // Sales performance (/sales): the board's view of the sales team (phase 1: administrators only, i.e. the board).
 // Served by api/admin/users.ts with ?resource=sales, because the Hobby plan allows 12 functions and all are used.
 //
-//   GET ?resource=sales             → SalesBoard  (shared/salesApi.ts)
-//   GET ?resource=sales&trader=<id> → SalesTrader (id = core.employees.id of the central database)
+//   GET  ?resource=sales                 → SalesBoard     (shared/salesApi.ts)
+//   GET  ?resource=sales&trader=<id>     → SalesTrader    (id = core.employees.id of the central database)
+//   GET  ?resource=sales&view=settings   → SalesSettings  (Settings tab)
+//   GET  ?resource=sales&view=levels     → { levels: TraderLevel[] } (ICT level by e-mail, User management)
+//   POST ?resource=sales { section: SettingsSection, data } → SalesSettings (saves one section of Settings)
+//   POST ?resource=sales { section: 'level', data: { userId, level } } → { level, created } (User management)
 //
-// The numbers are computed in the central database (schema reports) and read through dashboard_api.sales_board and
-// dashboard_api.sales_trader (db/central/sales_reports_api.sql). The answers name clients and contracts: they never
-// leave the server for anyone but an administrator, and nothing of them goes to the logs or Sentry.
+// The numbers and settings live in the central database (schema reports) and are read and written only through the
+// dashboard_api functions of db/central/sales_reports_api.sql and db/central/sales_settings_api.sql. The central
+// database is shared by dev and production, so a setting saved in dev is the production setting too. The answers name
+// clients, contracts and salaries: they never leave the server for anyone but an administrator, and nothing of them
+// goes to the logs or Sentry.
 
 import { isAvailable } from '../../shared/access.js';
-import { traderIdOf, type SalesBoard, type SalesTrader } from '../../shared/salesApi.js';
+import {
+  SETTINGS_SECTIONS,
+  isIctLevel,
+  traderIdOf,
+  type SalesBoard,
+  type SalesSettings,
+  type SalesTrader,
+  type SettingsSection,
+  type TraderLevel,
+} from '../../shared/salesApi.js';
+import { isUuid } from '../../shared/profile.js';
 import { requireAdmin } from './auth.js';
 import { centralDb } from './central.js';
-import { HttpError, handle, json } from './http.js';
+import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
+import { logProfileEvent } from './profiles.js';
+import { db } from './supabase.js';
 
 export const isSalesRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'sales';
 
-/** A minute of caching per server instance: the views are computed live and take a moment. */
+/** Whether the module is on here (VITE_HUB_MODULES): User management shows the ICT level only where it is. */
+export const salesAvailable = () => isAvailable('sales', process.env.VITE_HUB_MODULES);
+
+/** A minute of caching per server instance for the reports (not for settings): the views are computed live. */
 const CACHE_MS = 60 * 1000;
 const cache = new Map<string, { at: number; value: unknown }>();
 
-async function call<T>(fn: 'sales_board' | 'sales_trader', args: Record<string, unknown>): Promise<T | null> {
+type Fn = 'sales_board' | 'sales_trader' | 'sales_settings' | 'sales_settings_save' | 'trader_levels' | 'set_trader_level';
+
+async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
   const key = `${fn}:${JSON.stringify(args)}`;
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as T | null;
+  const hit = cached ? cache.get(key) : undefined;
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as T;
   const { data, error } = await centralDb().schema('dashboard_api').rpc(fn, args);
   if (error) {
+    // P0001: a check of the database function failed; its message is written for the person (English).
+    if (error.code === 'P0001') throw new HttpError(400, error.message);
     logError(`sales.${fn}`, new Error(`dashboard_api.${fn} failed (${error.code ?? 'unknown'})`), { code: error.code });
     throw new HttpError(
       error.code?.startsWith('PGRST') ? 503 : 500,
       error.code?.startsWith('PGRST')
-        ? 'The central database is not ready for Sales performance yet (dashboard_api.sales_board). Tell your administrator.'
+        ? 'The central database is not ready for Sales performance yet (dashboard_api). Tell your administrator.'
         : 'The central database did not answer. Try again in a moment.',
     );
   }
-  cache.set(key, { at: Date.now(), value: data });
-  return data as T | null;
+  if (cached) cache.set(key, { at: Date.now(), value: data });
+  return data as T;
+}
+
+/** After a change of settings the reports show it at once. */
+const forgetReports = () => cache.clear();
+
+function requireSales(): void {
+  if (!salesAvailable()) throw new HttpError(404, 'Sales performance is not available yet.');
 }
 
 export function salesGet(request: Request): Promise<Response> {
-  return handle(() => board(request));
+  return handle(async () => {
+    requireSales();
+    await requireAdmin(request);
+    const params = new URL(request.url).searchParams;
+    const view = params.get('view');
+    if (view === 'settings') return json(await call<SalesSettings>('sales_settings', {}));
+    if (view === 'levels') return json({ levels: (await call<TraderLevel[] | null>('trader_levels', {})) ?? [] });
+    if (params.has('trader')) {
+      const id = traderIdOf(params.get('trader'));
+      if (id == null) throw new HttpError(400, 'Unknown trader.');
+      const trader = await call<SalesTrader | null>('sales_trader', { p_employee_id: id }, true);
+      if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
+      return json(trader);
+    }
+    const board = await call<SalesBoard | null>('sales_board', {}, true);
+    if (!board) throw new HttpError(500, 'The central database returned no report.');
+    return json(board);
+  });
 }
 
-async function board(request: Request): Promise<Response> {
-  if (!isAvailable('sales', process.env.VITE_HUB_MODULES)) throw new HttpError(404, 'Sales performance is not available yet.');
-  await requireAdmin(request);
-  const params = new URL(request.url).searchParams;
-  if (params.has('trader')) {
-    const id = traderIdOf(params.get('trader'));
-    if (id == null) throw new HttpError(400, 'Unknown trader.');
-    const trader = await call<SalesTrader>('sales_trader', { p_employee_id: id });
-    if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
-    return json(trader);
-  }
-  const board = await call<SalesBoard>('sales_board', {});
-  if (!board) throw new HttpError(500, 'The central database returned no report.');
-  return json(board);
+export function salesPost(request: Request): Promise<Response> {
+  return handle(async () => {
+    requireSales();
+    const admin = await requireAdmin(request);
+    const body = await readJson<{ section?: unknown; data?: unknown }>(request);
+    if (body.section === 'level') return json(await saveLevel(body.data, admin.id, admin.email));
+    if (typeof body.section !== 'string' || !SETTINGS_SECTIONS.includes(body.section as SettingsSection)) throw new HttpError(400, 'Unknown settings section.');
+    if (body.data === null || typeof body.data !== 'object') throw new HttpError(400, 'Nothing to save.');
+    const settings = await call<SalesSettings>('sales_settings_save', { p_section: body.section, p_data: body.data, p_actor: admin.email });
+    forgetReports();
+    return json(settings);
+  });
+}
+
+/**
+ * The ICT level of an account (User management: Add user and Edit). The e-mail and the name come from the account,
+ * not from the request; the change goes to the account's history.
+ */
+async function saveLevel(data: unknown, actorId: string, actorEmail: string) {
+  const { userId, level } = (data ?? {}) as { userId?: unknown; level?: unknown };
+  if (typeof userId !== 'string' || !isUuid(userId)) throw new HttpError(400, 'User ID is invalid.');
+  if (level !== null && !isIctLevel(level)) throw new HttpError(400, 'Choose the position from the list.');
+  const { data: person, error } = await db().from('profiles').select('id, email, full_name').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  if (!person) throw new HttpError(404, 'User not found.');
+  const saved = await call<{ employeeId: number | null; level: string | null; created: boolean }>('set_trader_level', {
+    p_email: person.email,
+    p_full_name: person.full_name,
+    p_level: level,
+    p_actor: actorEmail,
+  });
+  forgetReports();
+  await logProfileEvent(userId, actorId, 'ict_level', { to: level });
+  return { level: saved.level, created: saved.created };
 }

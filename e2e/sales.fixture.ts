@@ -29,6 +29,8 @@ const trader = (id: number, name: string, extra: Partial<TraderRow> = {}): Sales
   email_data_since: '2026-09-01T00:00:00Z',
   monthly: Array.from({ length: 12 }, (_, i) => i * 1000),
   customersOwned: 4,
+  targetMonthEur: null,
+  eurMonth: 0,
   ...extra,
 });
 
@@ -49,6 +51,7 @@ export const BOARD_DATA: SalesBoard = {
   apex: [{ employeeId: 1, fullName: 'Alice Alpha', proposals: 10, withReaction: 4, boughtAny: 2, boughtSameProduct: 1 }],
   ownership: { customers: 20, auto: 20, toReview: 2 },
   thresholds: { drop_30d: 30, client_share: 25, no_contract: 21, complaints: 1 },
+  targetMonth: { month: '2026-12-01', targetEur: null, eurWithTarget: 0, tradersWithTarget: 0 },
   ictLevels: [
     { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, activity_period: 'month', result_period: 'quarter' },
   ],

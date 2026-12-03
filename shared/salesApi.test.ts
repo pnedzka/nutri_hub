@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, change30d, eur, monthLabel, pct, sortAlerts, sortTraders, traderIdOf, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, change30d, eur, isIctLevel, monthLabel, parseAmount, pct, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -90,5 +90,27 @@ describe('traderIdOf', () => {
     expect(traderIdOf('15')).toBe(15);
     expect(traderIdOf('15; drop')).toBeNull();
     expect(traderIdOf(undefined)).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  it('reads amounts typed in different ways', () => {
+    expect(parseAmount('12 500', 'X')).toBe(12500);
+    expect(parseAmount('12,500', 'X')).toBe(12500);
+    expect(parseAmount('12,500.50', 'X')).toBe(12500.5);
+    expect(parseAmount('12500,5', 'X')).toBe(12500.5);
+    expect(parseAmount('', 'X')).toBeNull();
+    expect(() => parseAmount('-5', 'Calls')).toThrow('Calls must be a number.');
+    expect(() => parseAmount('abc', 'Calls')).toThrow('Calls must be a number.');
+    expect(() => parseAmount('200000000', 'Target')).toThrow('Target must be between 0 and 100,000,000.');
+  });
+
+  it('works out the break-even and the share of the target', () => {
+    expect(zeroLevel(15000, 6000)).toBe(21000);
+    expect(zeroLevel(15000, null)).toBeNull();
+    expect(targetPct(75000, 150000)).toBe(50);
+    expect(targetPct(75000, null)).toBeNull();
+    expect(isIctLevel('Senior ICT')).toBe(true);
+    expect(isIctLevel('Manager')).toBe(false);
   });
 });

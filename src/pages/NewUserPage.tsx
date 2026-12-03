@@ -7,7 +7,9 @@ import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { Input } from '../components/Input';
+import { IctLevelSelect } from '../components/IctLevelSelect';
 import { ManagerSelect } from '../components/ManagerSelect';
+import { available } from '../apps';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { randomPassword } from '../lib/password';
@@ -62,6 +64,7 @@ export function NewUserPage() {
     apps: DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[],
     invite: true,
     managerId: '',
+    ictLevel: '',
   });
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
@@ -69,6 +72,8 @@ export function NewUserPage() {
   // Right after creating the account: their personal door PINs (User management → Edit → Door codes).
   const setsDoorCodes = !!me && canManageDoorCodes(me) && canEditProfiles(me);
   const [people, setPeople] = useState<UserRow[]>([]);
+  // The ICT level (Sales performance): administrators, where the module is on.
+  const setsLevel = isAdmin && available('sales');
 
   // The manager is chosen from the existing accounts (administrators only; others cannot list accounts).
   useEffect(() => {
@@ -82,9 +87,18 @@ export function NewUserPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const body = { ...form, password: form.invite ? undefined : form.password, managerId: isAdmin ? form.managerId || null : undefined };
+      const { ictLevel, ...fields } = form;
+      const body = { ...fields, password: form.invite ? undefined : form.password, managerId: isAdmin ? form.managerId || null : undefined };
       const answer = await api<{ user?: { id?: string } }>('/api/admin/users', { method: 'POST', body });
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
+      // The position lives in the sales reports (central database), saved right after the account exists.
+      if (setsLevel && ictLevel && answer?.user?.id) {
+        try {
+          await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: answer.user.id, level: ictLevel } } });
+        } catch (levelError) {
+          toast.error('The account was created, but the position was not saved', `${(levelError as Error).message} Set it under Edit.`);
+        }
+      }
       setCreated({ id: answer?.user?.id ?? null, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password });
       setForm(emptyForm());
     } catch (err) {
@@ -151,6 +165,7 @@ export function NewUserPage() {
               <Input label="E-mail" type="email" required autoComplete="off" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               <Input label="Full name" autoComplete="off" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
               {isAdmin && <ManagerSelect id="new-manager" value={form.managerId} onChange={(managerId) => setForm({ ...form, managerId })} people={people} />}
+              {setsLevel && <IctLevelSelect id="new-ict-level" value={form.ictLevel} onChange={(ictLevel) => setForm({ ...form, ictLevel })} />}
             </div>
           </Section>
 

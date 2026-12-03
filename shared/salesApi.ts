@@ -4,6 +4,10 @@
 //
 //   GET /api/admin/users?resource=sales            → SalesBoard
 //   GET /api/admin/users?resource=sales&trader=<id> → SalesTrader
+//   GET /api/admin/users?resource=sales&view=settings → SalesSettings
+//   POST /api/admin/users?resource=sales { section, data } → SalesSettings (saves one section of Settings)
+//   GET /api/admin/users?resource=sales&view=levels → { levels: TraderLevel[] } (ICT level by e-mail, User management)
+//   POST /api/admin/users?resource=sales { section: 'level', data: { email, fullName, level } } → { level }
 //
 // Field names follow the database (snake_case in the views, camelCase in what the functions build).
 
@@ -105,12 +109,14 @@ export interface SalesBoard {
   generatedAt: string;
   team: TeamKpi | null;
   teamMonthly: MonthTotal[];
-  traders: (TraderRow & { monthly: number[]; customersOwned: number })[];
+  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetMonthEur: number | null; eurMonth: number })[];
   alerts: SalesAlert[];
   concentration: ConcentrationRow[];
   apex: ApexRow[];
   ownership: { customers: number; auto: number; toReview: number };
   thresholds: Partial<Record<AlertCode, number>>;
+  /** Sales against the targets this month: only the traders who have a target; targetEur null = no targets set. */
+  targetMonth: { month: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
   ictLevels: IctLevel[];
 }
 
@@ -265,17 +271,21 @@ export type SortKey =
   | 'days_since_last_contract'
   | 'emails_sent_6w'
   | 'threads_replied_pct_6w'
-  | 'within24h_pct_6w';
+  | 'within24h_pct_6w'
+  | 'target_pct';
 
-const sortValue = (row: TraderRow, key: SortKey): number | string | null => {
+type RankedRow = TraderRow & { eurMonth?: number; targetMonthEur?: number | null };
+
+const sortValue = (row: RankedRow, key: SortKey): number | string | null => {
   if (key === 'full_name') return row.full_name;
   if (key === 'change') return change30d(row);
+  if (key === 'target_pct') return targetPct(row.eurMonth, row.targetMonthEur);
   const v = row[key];
   return v == null ? null : Number(v);
 };
 
 /** Ranking order; empty values always last. */
-export function sortTraders<T extends TraderRow>(rows: T[], key: SortKey, descending: boolean): T[] {
+export function sortTraders<T extends RankedRow>(rows: T[], key: SortKey, descending: boolean): T[] {
   return [...rows].sort((a, b) => {
     const x = sortValue(a, key);
     const y = sortValue(b, key);
@@ -291,4 +301,87 @@ export function sortTraders<T extends TraderRow>(rows: T[], key: SortKey, descen
 export function traderIdOf(value: string | null | undefined): number | null {
   if (!value || !/^\d{1,9}$/.test(value)) return null;
   return Number(value);
+}
+
+// ---- Settings (administrators) ----
+
+export const ICT_LEVELS = ['Junior ICT', 'ICT', 'Senior ICT'] as const;
+export type IctLevelName = (typeof ICT_LEVELS)[number];
+export const isIctLevel = (value: unknown): value is IctLevelName => typeof value === 'string' && (ICT_LEVELS as readonly string[]).includes(value);
+
+export interface SettingsLevel {
+  level: string;
+  calls_target: number | null;
+  meetings_target: number | null;
+  salary_cost_eur_q: number | null;
+  org_cost_eur_q: number | null;
+  zero_level_eur_q: number | null;
+  activity_bonus_eur: number | null;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface SettingsTrader {
+  employee_id: number;
+  full_name: string;
+  email: string | null;
+  active: boolean;
+  in_ranking: boolean;
+  ict_level: string | null;
+  level_since: string | null;
+  salary_cost_eur_q: number | null;
+}
+
+export interface SalesSettings {
+  levels: SettingsLevel[];
+  traders: SettingsTrader[];
+  /** The months whose targets can be set: last month and the next three. */
+  months: string[];
+  targets: { employee_id: number; month: string; target_eur: number }[];
+  alerts: { code: AlertCode | string; threshold: number; unit: string | null; is_active: boolean }[];
+  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean };
+}
+
+export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['levels', 'traders', 'targets', 'alerts', 'general'];
+
+/** An ICT level of a person, by e-mail (User management). */
+export interface TraderLevel {
+  email: string;
+  employee_id: number;
+  ict_level: string | null;
+  level_since: string | null;
+  in_ranking: boolean;
+}
+
+/**
+ * An amount typed in a settings field: '' = not set (null), otherwise a number 0–100,000,000 ("12 500,50" and
+ * "12,500.50" both work). Throws with a message for the person.
+ */
+export function parseAmount(value: string | number | null | undefined, what: string): number | null {
+  if (value == null) return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0 || value > 100_000_000) throw new Error(`${what} must be between 0 and 100,000,000.`);
+    return value;
+  }
+  let text = value.trim().replace(/[\s\u00a0]/g, '');
+  if (!text) return null;
+  // "12,500" and "12,500.50": thousands commas; "12500,50": a decimal comma.
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text)) text = text.replace(/,/g, '');
+  else text = text.replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(text)) throw new Error(`${what} must be a number.`);
+  const n = Number(text);
+  if (n > 100_000_000) throw new Error(`${what} must be between 0 and 100,000,000.`);
+  return n;
+}
+
+/** Break-even per quarter: salary + running costs; null until both are set. */
+export function zeroLevel(salary: number | null, orgCost: number | null): number | null {
+  return salary == null || orgCost == null ? null : salary + orgCost;
+}
+
+/** Sales against the target in %, or null without a target. */
+export function targetPct(eurValue: number | null | undefined, target: number | null | undefined): number | null {
+  if (target == null || !(Number(target) > 0)) return null;
+  return Math.round((Number(eurValue ?? 0) / Number(target)) * 1000) / 10;
 }

@@ -1,4 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { ModuleTabs } from '../../components/ModuleTabs';
+import { SettingsPage } from './SettingsPage';
 import { Link, Route, Routes, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
 import {
@@ -10,6 +12,7 @@ import {
   pct,
   sortAlerts,
   sortTraders,
+  targetPct,
   traderIdOf,
   type AlertCode,
   type SalesAlert,
@@ -130,6 +133,7 @@ const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[
   { key: 'eur_30d', label: 'Sales 30 d', align: 'right' },
   { key: 'change', label: 'vs prev. 30 d', title: 'Last 30 days against the 30 days before', align: 'right' },
   { key: 'median_eur_90d', label: 'Median', title: 'Median contract value, 90 days', align: 'right' },
+  { key: 'target_pct', label: 'Month vs target', title: 'Sales this month against the monthly target', align: 'right' },
   { key: 'customers_90d', label: 'Clients', title: 'Clients with a contract in 90 days', align: 'right' },
   { key: 'own_market_pct_90d', label: 'Own clients', title: '% of contracts with clients assigned to the trader', align: 'right' },
   { key: 'days_since_last_contract', label: 'Last contract', title: 'Days since the last sales contract', align: 'right' },
@@ -186,6 +190,9 @@ function Ranking({ board }: { board: SalesBoard }) {
                 <Change value={change30d(r)} />
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.median_eur_90d)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums" title={r.targetMonthEur ? `${eur(r.eurMonth)} of ${eur(r.targetMonthEur)}` : 'No target this month'}>
+                {pct(targetPct(r.eurMonth, r.targetMonthEur))}
+              </td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.customers_90d)}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pct(r.own_market_pct_90d)}</td>
               <td className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${Number(r.days_since_last_contract) >= (board.thresholds.no_contract ?? 21) ? 'font-medium text-red-700' : ''}`}>
@@ -267,6 +274,7 @@ function RankingCards({
               {fact('Sales 30 d', eur(r.eur_30d, true))}
               {fact('vs prev. 30 d', <Change value={change30d(r)} />)}
               {fact('Last contract', r.days_since_last_contract == null ? '–' : `${r.days_since_last_contract} d`, Number(r.days_since_last_contract) >= noContractDays)}
+              {fact('Month vs target', pct(targetPct(r.eurMonth, r.targetMonthEur)))}
               {fact('Clients', num(r.customers_90d))}
               {fact('Own clients', pct(r.own_market_pct_90d))}
               {fact('E-mails 6 w', num(r.emails_sent_6w))}
@@ -415,7 +423,7 @@ function IctLevels({ board }: { board: SalesBoard }) {
       </div>
       <p className="mt-3 text-xs text-gray-500">
         Calls and meetings are counted monthly, the break-even (salary + running costs, entered by hand) quarterly. Calls will come from Phone calls
-        analyser, meetings are entered by hand. The thresholds are still to be set.
+        analyser, meetings are entered by hand.
       </p>
     </>
   );
@@ -444,7 +452,23 @@ function Board() {
         <Kpi label="Median contract" value={eur(team?.median_eur_90d, true)} sub="90 days" />
         <Kpi label="Top 3 clients" value={pct(team?.top3_customers_pct_90d)} sub="of the value, 90 days" />
         <Kpi label="With own clients" value={pct(team?.own_market_pct_90d)} sub="% of contracts, 90 days" />
-        <Kpi label="Sales vs target" value={<span className="text-gray-400">–</span>} sub="targets not set yet" />
+        {data.targetMonth?.targetEur ? (
+          <Kpi
+            label={`${monthLabel(data.targetMonth.month)} vs target`}
+            value={pct(targetPct(data.targetMonth.eurWithTarget, data.targetMonth.targetEur))}
+            sub={`${eur(data.targetMonth.eurWithTarget, true)} of ${eur(data.targetMonth.targetEur, true)} · ${data.targetMonth.tradersWithTarget} traders`}
+          />
+        ) : (
+          <Kpi
+            label="Sales vs target"
+            value={<span className="text-gray-400">–</span>}
+            sub={
+              <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
+                Set targets
+              </Link>
+            }
+          />
+        )}
       </div>
 
       <SectionCard title="Alerts" icon={<AlertTriangle size={18} className="text-[#CC1F1F]" aria-hidden="true" />} note={`${data.alerts.length} now`}>
@@ -472,7 +496,14 @@ function Board() {
         <SectionCard title="Apex proposals" note="Last 90 days">
           <ApexTable board={data} />
         </SectionCard>
-        <SectionCard title="ICT levels and KPIs" note="Thresholds per level">
+        <SectionCard
+          title="ICT levels and KPIs"
+          note={
+            <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
+              Edit in Settings
+            </Link>
+          }
+        >
           <IctLevels board={data} />
         </SectionCard>
       </div>
@@ -691,18 +722,40 @@ function TraderReport() {
   );
 }
 
+const TABS = [
+  { to: '/sales', label: 'Overview' },
+  { to: '/sales/settings', label: 'Settings' },
+];
+
+function WithTabs({ children }: { children: ReactNode }) {
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Sales performance" icon={BarChart3}>
+        The sales team at a glance. Board only (pilot).
+      </PageHeader>
+      <ModuleTabs label="Sales performance" tabs={TABS} />
+      {children}
+    </div>
+  );
+}
+
 export function SalesPage() {
   return (
     <Routes>
       <Route
         index
         element={
-          <div className="space-y-6">
-            <PageHeader title="Sales performance" icon={BarChart3}>
-              The sales team at a glance. Board only (pilot).
-            </PageHeader>
+          <WithTabs>
             <Board />
-          </div>
+          </WithTabs>
+        }
+      />
+      <Route
+        path="settings"
+        element={
+          <WithTabs>
+            <SettingsPage />
+          </WithTabs>
         }
       />
       <Route path=":id" element={<TraderReport />} />

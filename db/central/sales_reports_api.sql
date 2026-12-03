@@ -4,7 +4,7 @@
 -- tylko składają je w jeden JSON dla ekranu zarządu i dla raportu jednego handlowca.
 --
 -- Baza jest wspólna dla dev i produkcji; funkcje niczego nie zmieniają, więc ich dodanie nie wpływa na produkcję.
--- Zastosowane przez MCP 3.12.2026 (migracja reports_api_board).
+-- Zastosowane przez MCP 3.12.2026 (migracje reports_api_board i reports_api_targets).
 
 create or replace function dashboard_api.sales_board()
 returns jsonb
@@ -32,7 +32,11 @@ language sql stable security definer set search_path = '' as $$
           select jsonb_agg(coalesce(tm.eur, 0) order by m.month)
           from months m left join reports.v_trader_monthly tm on tm.month = m.month and tm.employee_id = s.employee_id
         ),
-        'customersOwned', (select count(*) from reports.customer_owners co where co.employee_id = s.employee_id)
+        'customersOwned', (select count(*) from reports.customer_owners co where co.employee_id = s.employee_id),
+        'targetMonthEur', (select g.target_eur from reports.targets g
+                           where g.employee_id = s.employee_id and g.month = date_trunc('month', now() at time zone 'Europe/Warsaw')::date),
+        'eurMonth', (select coalesce(sum(tm.eur), 0) from reports.v_trader_monthly tm
+                     where tm.employee_id = s.employee_id and tm.month = date_trunc('month', now() at time zone 'Europe/Warsaw')::date)
       ) order by s.eur_90d desc), '[]')
       from reports.v_trader_summary s where s.in_ranking
     ),
@@ -62,6 +66,17 @@ language sql stable security definer set search_path = '' as $$
       'toReview', (select count(*) from reports.customer_owners where source = 'auto' and note is not null)
     ),
     'thresholds', (select coalesce(jsonb_object_agg(r.code, r.threshold), '{}') from reports.alert_rules r where r.is_active),
+    -- Sales against the targets this month (targets of the traders in the ranking; null when none is set).
+    'targetMonth', (
+      select jsonb_build_object(
+        'month', m.month,
+        'targetEur', (select sum(g.target_eur) from reports.targets g join ranked r on r.employee_id = g.employee_id where g.month = m.month),
+        'eurWithTarget', (
+          select coalesce(sum(tm.eur), 0) from reports.v_trader_monthly tm
+          where tm.month = m.month and tm.employee_id in (select g.employee_id from reports.targets g join ranked r on r.employee_id = g.employee_id where g.month = m.month)),
+        'tradersWithTarget', (select count(*) from reports.targets g join ranked r on r.employee_id = g.employee_id where g.month = m.month))
+      from months m where m.month = date_trunc('month', now() at time zone 'Europe/Warsaw')::date
+    ),
     'ictLevels', (select coalesce(jsonb_agg(to_jsonb(l) order by l.sort), '[]') from reports.ict_levels l)
   )
 $$;
@@ -87,7 +102,8 @@ language sql stable security definer set search_path = '' as $$
     'monthly', (
       select jsonb_agg(jsonb_build_object(
         'month', m.month, 'eur', coalesce(tm.eur, 0), 'contracts', coalesce(tm.contracts, 0),
-        'ownEur', coalesce(tm.eur_own_market, 0), 'targetEur', tm.target_eur,
+        'ownEur', coalesce(tm.eur_own_market, 0),
+        'targetEur', (select g.target_eur from reports.targets g where g.employee_id = p_employee_id and g.month = m.month),
         'teamAvgEur', (
           select round(avg(coalesce(x.eur, 0)), 2)
           from reports.traders t left join reports.v_trader_monthly x on x.employee_id = t.employee_id and x.month = m.month

@@ -41,7 +41,7 @@ import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
-import { isSalesRequest, salesGet } from '../_lib/sales.js';
+import { isSalesRequest, salesGet, salesPost } from '../_lib/sales.js';
 
 const MIN_PASSWORD = 10;
 
@@ -149,6 +149,7 @@ export function POST(request: Request): Promise<Response> {
   if (isCallsRequest(request)) return callsPost(request);
   if (isPurchaseRequest(request)) return purchasePost(request);
   if (isContestsRequest(request)) return contestsPost(request);
+  if (isSalesRequest(request)) return salesPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
     const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown }>(request);
