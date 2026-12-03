@@ -13,6 +13,10 @@ import {
   type ProductOption,
   transferActions,
   type ClientTransfer,
+  STATUS_LABELS,
+  searchNorm,
+  searchWords,
+  type SearchMatch,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
@@ -65,6 +69,24 @@ export const ARCHIVE: ArchiveItem[] = [
   { id: '13-S-TT-2026', type: 'S', status: 'Approved', archived: false, ownerName: TRADER.name, companyName: 'Old Client SARL', submissionDate: '2026-11-19', currency: 'EUR', amount: 4700, products: 'Xylitol' },
   { id: '40-P-AA-2025', type: 'P', status: 'Approved', archived: false, ownerName: 'Other Trader', companyName: 'Supplier Ltd', submissionDate: '2025-07-02', currency: 'USD', amount: 600, products: 'Pea protein isolate' },
 ];
+
+/** Like contracts_api.search_hit (db/central/contracts_search.sql), for the fields the tests use. */
+function searchHit(c: Contract, words: string[]): { ok: boolean; match?: SearchMatch } {
+  const visible = [c.id, c.companyName, c.ownerName, c.type === 'S' ? 'Sales' : 'Purchase', STATUS_LABELS[c.status]];
+  const fields: SearchMatch[] = [
+    { label: 'Enova order', value: c.enovaOrder ?? '' },
+    ...c.data.products.flatMap((p) => [{ label: 'Product', value: p.name }, { label: 'CN code', value: p.cnCode }, { label: 'Product notes', value: p.notes }]),
+    { label: 'VAT ID', value: c.data.party.vatId },
+    { label: 'Contact', value: `${c.data.party.contactFirstName} ${c.data.party.contactLastName}` },
+    { label: 'Delivery instructions', value: c.data.delivery.instructions },
+    { label: 'Payment notes', value: c.data.payment.notes },
+    { label: 'Return comment', value: c.returnComment ?? '' },
+  ].filter((f) => f.value.trim());
+  const has = (value: string, w: string) => searchNorm(value).includes(w);
+  if (!words.every((w) => visible.some((v) => has(v, w)) || fields.some((f) => has(f.value, w)))) return { ok: false };
+  const hidden = words.filter((w) => !visible.some((v) => has(v, w)));
+  return { ok: true, match: fields.find((f) => hidden.some((w) => has(f.value, w))) };
+}
 
 function archiveContract(c: ArchiveItem): ArchiveContract {
   return {
@@ -393,7 +415,12 @@ export async function startBackend(page: Page): Promise<Backend> {
             const items = [...contracts.values()].filter((c) => monthOf(new Date(c.createdAt)) === month && (!type || c.type === type) && c.status !== 'cancelled');
             return json(route, { items, total: items.length, intranet: 2 });
           }
-          return json(route, { items: [...contracts.values()], total: contracts.size });
+          const words = searchWords(url.searchParams.get('q') ?? '');
+          const items = [...contracts.values()].flatMap((c) => {
+            const hit = searchHit(c, words);
+            return hit.ok ? [{ ...c, ...(hit.match ? { match: hit.match } : {}) }] : [];
+          });
+          return json(route, { items, total: items.length });
         }
         case 'one': {
           const c = contracts.get(url.searchParams.get('id') ?? '');

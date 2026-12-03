@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  searchNorm,
+  searchSnippet,
+  searchWords,
   transferActions,
   monthListLink,
   otherTradersClient,
@@ -349,5 +352,39 @@ describe('transferActions', () => {
     expect(transferActions(contract(), t('pending'), jadwiga).decide).toBe(true);
     expect(transferActions(contract(), t('pending'), manager).decide).toBe(true);
     expect(transferActions(contract(), t('pending'), { ...trader, isContractAdmin: true, isAdmin: true }).decide).toBe(false);
+  });
+});
+
+describe('search (3.12.2026)', () => {
+  it('ignores case and Polish characters, like contracts_api.search_norm', () => {
+    expect(searchNorm('Marcin NIEĆKO, Łódź')).toBe('marcin niecko, lodz');
+    expect(searchNorm('Mäkinen')).toBe('makinen');
+    expect(searchNorm('Żółć').length).toBe(4);
+  });
+
+  it('splits the query into words', () => {
+    expect(searchWords('  whey   Puls ')).toEqual(['whey', 'puls']);
+    expect(searchWords('   ')).toEqual([]);
+  });
+
+  it('highlights every searched word in the matched value', () => {
+    expect(searchSnippet('Whey protein 80, instant', 'instant whey')).toEqual([
+      { text: 'Whey', hit: true },
+      { text: ' protein 80, ', hit: false },
+      { text: 'instant', hit: true },
+    ]);
+    expect(searchSnippet('Jussi Mäkinen', 'makinen')).toEqual([
+      { text: 'Jussi ', hit: false },
+      { text: 'Mäkinen', hit: true },
+    ]);
+  });
+
+  it('cuts a long value around the first word', () => {
+    const long = `${'a'.repeat(200)} drums ${'b'.repeat(200)}`;
+    const parts = searchSnippet(long, 'drums');
+    expect(parts[0]).toEqual({ text: '…', hit: false });
+    expect(parts.at(-1)).toEqual({ text: '…', hit: false });
+    expect(parts.find((p) => p.hit)?.text).toBe('drums');
+    expect(parts.map((p) => p.text).join('').length).toBeLessThan(160);
   });
 });
