@@ -25,7 +25,7 @@ export interface AccessGroup {
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
   { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
-  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events'] },
+  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'door-codes-admin'] },
 ];
 
 /** Short names for the summary of a collapsed module and the columns of the Access table. */
@@ -47,6 +47,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'create-users': 'Create accounts',
   'edit-users': 'Edit profiles',
   'calendar-events': 'Calendar events',
+  'door-codes-admin': 'Door codes',
 };
 
 /** "Contracts: Accept, Packing lists": a module with the roles the person has, for a collapsed block. */

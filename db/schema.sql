@@ -429,3 +429,58 @@ grant update (read_at) on public.notifications to authenticated;
 update public.profiles
   set apps = array_append(apps, 'calendar-events')
   where lower(trim(department)) in ('board', 'administration') and not ('calendar-events' = any (apps));
+
+-- Door codes of the offices (3.12.2026, owner's request; README "Kody do drzwi"): the PINs of the electric locks,
+-- e.g. Rzeszów "Downstairs door" and "Upstairs door", Lublin "Entrance". Every active account sees them on the home
+-- page after confirming with Face ID / fingerprint (a passkey, WebAuthn); administrators and people with "Manage door
+-- codes" change them. RLS on and no policies: only the hub's server (secret key) reads and writes these tables.
+-- Migration hub_door_codes: nutri-dev with the PR, production with the release.
+create table if not exists public.office_door_codes (
+  id uuid primary key default gen_random_uuid(),
+  office_id uuid not null references public.offices (id) on delete cascade,
+  label text not null check (char_length(btrim(label)) between 1 and 40),
+  code text not null check (code ~ '^[0-9A-D*#]{2,16}$'),
+  position smallint not null default 0,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null
+);
+create index if not exists office_door_codes_office on public.office_door_codes (office_id, position);
+alter table public.office_door_codes enable row level security;
+
+-- Passkeys (Face ID, Touch ID, fingerprint, Windows Hello) that confirm it is the person before the codes are shown.
+-- Only the public key is stored; the private key never leaves the person's device.
+create table if not exists public.passkeys (
+  id text primary key check (char_length(id) <= 1024),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  public_key text not null,
+  counter bigint not null default 0,
+  transports text[] not null default '{}',
+  device text check (char_length(device) <= 100),
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+create index if not exists passkeys_user on public.passkeys (user_id);
+alter table public.passkeys enable row level security;
+
+-- The one-time challenge of a passkey ceremony (registration or showing the codes), valid for 5 minutes.
+create table if not exists public.webauthn_challenges (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  purpose text not null check (purpose in ('register', 'reveal')),
+  challenge text not null,
+  expires_at timestamptz not null,
+  primary key (user_id, purpose)
+);
+alter table public.webauthn_challenges enable row level security;
+
+-- Who looked at the codes and who changed them (administrators read it in the widget, "Activity").
+create table if not exists public.door_code_events (
+  id bigint generated always as identity primary key,
+  user_id uuid references public.profiles (id) on delete set null,
+  action text not null check (action in ('viewed', 'changed')),
+  office_id uuid references public.offices (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists door_code_events_created on public.door_code_events (created_at desc);
+alter table public.door_code_events enable row level security;
+
+revoke all on public.office_door_codes, public.passkeys, public.webauthn_challenges, public.door_code_events from anon, authenticated;

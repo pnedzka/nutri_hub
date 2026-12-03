@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCheck, FileSignature, Inbox, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, type LucideIcon } from 'lucide-react';
+import { Bell, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCheck, DoorOpen, FileSignature, Inbox, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { timeAgo, type NotificationItem, type NotificationModule } from '../../shared/notifications.ts';
 import { startNotificationPolling, useNotifications, useOpenNotification } from '../lib/notifications';
@@ -17,6 +17,7 @@ const MODULE_ICONS: Record<NotificationModule, LucideIcon> = {
   mailbox: Inbox,
   account: UserRound,
   calendar: CalendarClock,
+  offices: DoorOpen,
 };
 
 /** One notification: icon, title, short text, time; unread ones have a red dot. */
