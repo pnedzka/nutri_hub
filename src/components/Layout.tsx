@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -28,8 +28,12 @@ export function Layout({ children }: { children: ReactNode }) {
     document.title = pageTitle(pathname);
   }, [pathname]);
   // A new page (a link, the logo, the menu) opens at the top; Back and Forward keep the browser's position.
+  // Only a change of the path counts: a replace on the same page (e.g. Save draft in a contract) keeps the position.
   const navigationType = useNavigationType();
+  const lastPath = useRef(pathname);
   useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
     if (navigationType !== 'POP') window.scrollTo(0, 0);
   }, [pathname, navigationType]);
   return (
