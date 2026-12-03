@@ -3,11 +3,15 @@
 //
 //   GET    …&resource=door-codes                     → DoorCodesState (labels only, never the codes)
 //   GET    …&resource=door-codes&action=activity     → { events: DoorCodeEvent[] }   who looked and changed (administrators)
+//   GET    …&resource=door-codes&action=holders      → { holders: DoorCodeHolder[] }  personal codes by person, labels only (Manage door codes)
 //   POST   …&resource=door-codes&action=register-options → passkey creation options (Face ID / fingerprint, once per device)
 //   POST   …&resource=door-codes&action=register     body { response } → { ok }
 //   POST   …&resource=door-codes&action=reveal-options   → passkey request options
 //   POST   …&resource=door-codes&action=reveal       body { response } → { offices: OfficeDoors[] } with the codes
-//   PUT    …&resource=door-codes                     body { officeId, codes } → DoorCodesState   (Manage door codes)
+//   PUT    …&resource=door-codes                     body { officeId, userId, codes } → DoorCodesState   (Manage door codes)
+//
+// A code is shared (user_id null, everyone active sees it) or personal (one employee's own PIN; only they see it,
+// owner's decision of 3.12.2026). Whoever manages the codes enters them but never gets anyone's personal code back.
 //
 // The codes leave the server only after a passkey assertion with user verification (Face ID, fingerprint or the
 // device's screen lock), checked here against the public key saved at registration and a one-time challenge. Every
@@ -29,6 +33,7 @@ import {
   resolveDoorCodes,
   sortOffices,
   type DoorCodeEvent,
+  type DoorCodeHolder,
   type DoorCodesState,
   type OfficeDoors,
 } from '../../shared/doorCodes.js';
@@ -87,20 +92,26 @@ async function takeChallenge(userId: string, purpose: 'register' | 'reveal'): Pr
   return String(row.challenge);
 }
 
-async function logEvent(userId: string, action: 'viewed' | 'changed', officeId: string | null): Promise<void> {
-  const { error } = await db().from('door_code_events').insert({ user_id: userId, action, office_id: officeId });
+async function logEvent(userId: string, action: 'viewed' | 'changed', officeId: string | null, holderId: string | null = null): Promise<void> {
+  const { error } = await db().from('door_code_events').insert({ user_id: userId, action, office_id: officeId, holder_id: holderId });
   if (error) throw error;
 }
 
-/** Every office with its codes (labels only, unless `withCodes`), the person's own office first. */
+/** Every office with the codes the person sees: shared ones and their own (labels only, unless `withCodes`), the
+ * person's own office first. Shared codes come before personal ones. */
 async function officeDoors(viewer: Profile, withCodes: boolean): Promise<OfficeDoors[]> {
   const [offices, codes, me] = await Promise.all([
     db().from('offices').select('id, name'),
-    db().from('office_door_codes').select(withCodes ? 'id, office_id, label, code, position, updated_at' : 'id, office_id, label, position, updated_at').order('position'),
+    db()
+      .from('office_door_codes')
+      .select(withCodes ? 'id, office_id, user_id, label, code, position, updated_at' : 'id, office_id, user_id, label, position, updated_at')
+      .or(`user_id.is.null,user_id.eq.${viewer.id}`)
+      .order('position'),
     db().from('profiles').select('office_id').eq('id', viewer.id).maybeSingle(),
   ]);
   for (const r of [offices, codes, me]) if (r.error) throw r.error;
-  const rows = (codes.data ?? []) as unknown as { id: string; office_id: string; label: string; code?: string; updated_at: string }[];
+  const rows = ((codes.data ?? []) as unknown as { id: string; office_id: string; user_id: string | null; label: string; code?: string; updated_at: string }[])
+    .sort((a, b) => Number(a.user_id !== null) - Number(b.user_id !== null));
   return sortOffices(
     (offices.data ?? []).map((o) => {
       const own = rows.filter((c) => c.office_id === o.id);
@@ -108,7 +119,7 @@ async function officeDoors(viewer: Profile, withCodes: boolean): Promise<OfficeD
         officeId: String(o.id),
         office: String(o.name),
         mine: me.data?.office_id === o.id,
-        codes: own.map((c) => ({ id: String(c.id), label: c.label, ...(withCodes ? { code: String(c.code) } : {}) })),
+        codes: own.map((c) => ({ id: String(c.id), label: c.label, personal: c.user_id !== null, ...(withCodes ? { code: String(c.code) } : {}) })),
         updatedAt: own.reduce<string | null>((max, c) => (!max || c.updated_at > max ? c.updated_at : max), null),
       };
     }),
@@ -128,7 +139,7 @@ export function doorCodesGet(request: Request): Promise<Response> {
     if (action(request) === 'activity') {
       if (viewer.role !== 'admin') throw new HttpError(403, 'This feature is available to administrators only.');
       const [events, people, offices] = await Promise.all([
-        db().from('door_code_events').select('user_id, action, office_id, created_at').order('created_at', { ascending: false }).limit(100),
+        db().from('door_code_events').select('user_id, action, office_id, holder_id, created_at').order('created_at', { ascending: false }).limit(100),
         db().from('profiles').select('id, full_name, email'),
         db().from('offices').select('id, name'),
       ]);
@@ -140,8 +151,28 @@ export function doorCodesGet(request: Request): Promise<Response> {
         person: (e.user_id && names.get(String(e.user_id))) || 'Former user',
         action: e.action === 'changed' ? 'changed' : 'viewed',
         office: e.office_id ? officeNames.get(String(e.office_id)) ?? null : null,
+        holder: e.holder_id ? names.get(String(e.holder_id)) ?? 'Former user' : null,
       }));
       return json({ events: list });
+    }
+    if (action(request) === 'holders') {
+      if (!canManageDoorCodes(viewer)) throw new HttpError(403, 'Only administrators and people allowed to manage door codes can see this.');
+      const [people, codes] = await Promise.all([
+        db().from('profiles').select('id, full_name, email, deactivated_at'),
+        db().from('office_door_codes').select('id, office_id, user_id, label').not('user_id', 'is', null).order('position'),
+      ]);
+      for (const r of [people, codes]) if (r.error) throw r.error;
+      const rows = codes.data ?? [];
+      const holders: DoorCodeHolder[] = (people.data ?? [])
+        .map((p) => ({
+          id: String(p.id),
+          name: (p.full_name as string | null)?.trim() || String(p.email ?? ''),
+          deactivated: Boolean(p.deactivated_at),
+          codes: rows.filter((c) => c.user_id === p.id).map((c) => ({ id: String(c.id), officeId: String(c.office_id), label: String(c.label) })),
+        }))
+        .filter((h) => !h.deactivated || h.codes.length)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+      return json({ holders });
     }
     return json(await state(viewer));
   });
@@ -240,12 +271,22 @@ export function doorCodesPut(request: Request): Promise<Response> {
   return handle(async () => {
     const viewer = await requireUser(request);
     if (!canManageDoorCodes(viewer)) throw new HttpError(403, 'Only administrators and people allowed to manage door codes can change them.');
-    const body = await readJson<{ officeId?: unknown; codes?: unknown }>(request);
+    const body = await readJson<{ officeId?: unknown; userId?: unknown; codes?: unknown }>(request);
     if (!isUuid(body.officeId)) throw new HttpError(400, 'Office ID is invalid.');
+    if (body.userId != null && !isUuid(body.userId)) throw new HttpError(400, 'Person ID is invalid.');
+    const holderId = (body.userId as string | null | undefined) ?? null;
     const { data: office, error: officeError } = await db().from('offices').select('id, name').eq('id', body.officeId).maybeSingle();
     if (officeError) throw officeError;
     if (!office) throw new HttpError(404, 'This office no longer exists.');
-    const { data: before, error: beforeError } = await db().from('office_door_codes').select('id, label, code').eq('office_id', office.id).order('position');
+    let holder: { id: string; email: string; name: string; active: boolean } | null = null;
+    if (holderId) {
+      const { data, error } = await db().from('profiles').select('id, email, full_name, deactivated_at').eq('id', holderId).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new HttpError(404, 'This person no longer exists.');
+      holder = { id: String(data.id), email: String(data.email ?? ''), name: (data.full_name as string | null)?.trim() || '', active: !data.deactivated_at };
+    }
+    const saved = db().from('office_door_codes').select('id, label, code').eq('office_id', office.id);
+    const { data: before, error: beforeError } = await (holderId ? saved.eq('user_id', holderId) : saved.is('user_id', null)).order('position');
     if (beforeError) throw beforeError;
     let codes: { label: string; code: string }[];
     try {
@@ -256,37 +297,58 @@ export function doorCodesPut(request: Request): Promise<Response> {
     }
     const same = JSON.stringify((before ?? []).map((c) => [c.label, c.code])) === JSON.stringify(codes.map((c) => [c.label, c.code]));
     if (!same) {
-      const { error: deleteError } = await db().from('office_door_codes').delete().eq('office_id', office.id);
+      const remove = db().from('office_door_codes').delete().eq('office_id', office.id);
+      const { error: deleteError } = await (holderId ? remove.eq('user_id', holderId) : remove.is('user_id', null));
       if (deleteError) throw deleteError;
       if (codes.length) {
         const now = new Date().toISOString();
-        const { error } = await db().from('office_door_codes').insert(codes.map((c, i) => ({ office_id: office.id, label: c.label, code: c.code, position: i, updated_at: now, updated_by: viewer.id })));
+        const { error } = await db()
+          .from('office_door_codes')
+          .insert(codes.map((c, i) => ({ office_id: office.id, user_id: holderId, label: c.label, code: c.code, position: i, updated_at: now, updated_by: viewer.id })));
         if (error) throw error;
       }
-      await logEvent(viewer.id, 'changed', String(office.id));
-      // Everyone active is told that the codes changed, without the codes (they are shown only after Face ID).
-      // Only a new code is news; renaming a door or removing a code is not.
+      await logEvent(viewer.id, 'changed', String(office.id), holderId);
+      // Whoever sees the codes is told that they changed, without the codes (they are shown only after Face ID):
+      // everyone active for a shared code, the person alone for a personal one. Only a new code is news; renaming a
+      // door or removing a code is not.
       const oldCodes = new Set((before ?? []).map((b) => String(b.code)));
       if (codes.some((c) => !oldCodes.has(c.code))) {
-        const { data: people, error } = await db().from('profiles').select('id, email, full_name').is('deactivated_at', null);
-        if (error) throw error;
-        await notify(appUrl(request), {
-          module: 'offices',
-          kind: 'door-codes.changed',
-          actorId: viewer.id,
-          to: (people ?? []).map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: (p.full_name as string | null)?.trim() || '' })),
-          title: `Door codes of ${office.name} changed`,
-          body: 'Open the Intranet home page to see the new codes.',
-          link: '/',
-          email: {
-            module: 'Biura',
-            title: `Nowe kody do drzwi: ${office.name}`,
-            lead: `Zmieniły się kody do drzwi w biurze ${office.name}.`,
-            todo: 'Nowe kody zobaczysz na stronie głównej Intranetu, w karcie „Office door codes”, po potwierdzeniu Face ID lub odciskiem palca. Ze względów bezpieczeństwa nie wysyłamy kodów e-mailem.',
-            button: 'Otwórz Intranet',
-            footer: 'Dostajesz tę wiadomość, bo masz konto w Intranecie Nutri Partners.',
-          },
-        });
+        let to: { id: string; email: string; name: string }[];
+        if (holder) {
+          to = holder.active && holder.id !== viewer.id ? [holder] : [];
+        } else {
+          const { data: people, error } = await db().from('profiles').select('id, email, full_name').is('deactivated_at', null);
+          if (error) throw error;
+          to = (people ?? []).map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: (p.full_name as string | null)?.trim() || '' }));
+        }
+        if (to.length) {
+          await notify(appUrl(request), {
+            module: 'offices',
+            kind: 'door-codes.changed',
+            actorId: viewer.id,
+            to,
+            title: holder ? `Your door code for ${office.name} is ready` : `Door codes of ${office.name} changed`,
+            body: holder ? 'Open the Intranet home page to see your code.' : 'Open the Intranet home page to see the new codes.',
+            link: '/',
+            email: holder
+              ? {
+                  module: 'Biura',
+                  title: `Twój kod do drzwi: ${office.name}`,
+                  lead: `Masz nowy osobisty kod do drzwi w biurze ${office.name}.`,
+                  todo: 'Kod zobaczysz na stronie głównej Intranetu, w karcie „Office door codes”, po potwierdzeniu Face ID lub odciskiem palca. To Twój osobisty kod: nie przekazuj go nikomu. Ze względów bezpieczeństwa nie wysyłamy kodów e-mailem.',
+                  button: 'Otwórz Intranet',
+                  footer: 'Dostajesz tę wiadomość, bo masz konto w Intranecie Nutri Partners.',
+                }
+              : {
+                  module: 'Biura',
+                  title: `Nowe kody do drzwi: ${office.name}`,
+                  lead: `Zmieniły się kody do drzwi w biurze ${office.name}.`,
+                  todo: 'Nowe kody zobaczysz na stronie głównej Intranetu, w karcie „Office door codes”, po potwierdzeniu Face ID lub odciskiem palca. Ze względów bezpieczeństwa nie wysyłamy kodów e-mailem.',
+                  button: 'Otwórz Intranet',
+                  footer: 'Dostajesz tę wiadomość, bo masz konto w Intranecie Nutri Partners.',
+                },
+          });
+        }
       }
     }
     return json(await state(viewer));

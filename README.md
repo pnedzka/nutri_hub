@@ -77,12 +77,14 @@ Zaraz pod kartą powitalną jest „Latest news” (od 26.11.2026, prośba wła�
 
 Karta **Office door codes** pod Latest news (news zostają zaraz pod powitaniem, decyzja z 26.11.2026) pokazuje PIN-y elektrozamków biur (np. Rzeszów: drzwi dolne i górne, Lublin: wejście). Decyzje właściciela z 3.12.2026: widget na stronie głównej, widzi każde aktywne konto (oba biura, własne na górze), zmieniają admini i osoby z uprawnieniem **Manage door codes** (`door-codes-admin`, np. Jadwiga Woźny), potwierdzenie biometrią.
 
+**Kody osobiste** (decyzja właściciela z 3.12.2026): każdy pracownik ma własny PIN. Kod jest albo wspólny (`user_id` null, widzi go każdy), albo osobisty (`office_door_codes.user_id`, widzi go tylko ta osoba). Wpisują je admini i Manage door codes: kod osobisty w **User management → Edit → Door codes** (pomysł właściciela; karta widoczna dla osób z Manage door codes, które mogą edytować profile; po założeniu konta przycisk „Set their door codes”; przy koncie dezaktywowanym przypomnienie o usunięciu kodu z zamka), kody wspólne w karcie na pulpicie (Edit). Edytujący nigdy nie dostaje cudzego kodu osobistego. Karta na pulpicie jest domyślnie zwinięta (prośba właściciela, `collapsed` w `Widget`).
+
 - **Face ID / odcisk palca:** kody wychodzą z serwera dopiero po potwierdzeniu passkeyem (WebAuthn, `userVerification: required`): Face ID / Touch ID na iPhonie i Macu, odcisk palca lub twarz na Androidzie, Windows Hello; bez biometrii telefon prosi o kod blokady ekranu. Raz na urządzenie „Set up Face ID / fingerprint”, potem „Show codes”. Serwer sprawdza podpis kluczem publicznym zapisanym przy rejestracji i jednorazowym wyzwaniem (5 min), biblioteka `@simplewebauthn/server`. Passkey jest przypisany do adresu (produkcja, dev i każdy podgląd osobno).
 - Kody widać 30 s (`REVEAL_SECONDS`), znikają też po przejściu do innej karty lub zablokowaniu telefonu.
-- **Edycja** (przycisk Edit w karcie): drzwi i kody biura; puste pole kodu zachowuje stary kod, więc edytujący nie musi go widzieć. Nowy kod = powiadomienie (dzwonek + e-mail) do wszystkich aktywnych kont, **bez kodu**.
-- **Activity** (admini): kto i kiedy oglądał kody, kto je zmienił (`door_code_events`).
-- Dezaktywacja konta odcina dostęp od razu; okno potwierdzenia przypomina o zmianie kodów.
-- Dane: tabele `office_door_codes`, `passkeys`, `webauthn_challenges`, `door_code_events` w bazie Intranetu (`db/schema.sql`, migracja `hub_door_codes`), RLS bez polityk: czyta tylko serwer. API: `api/_lib/doorCodes.ts` przez `api/people.ts?resource=door-codes`, reguły `shared/doorCodes.ts`, karta `src/pages/home/DoorCodesWidget.tsx`.
+- **Edycja** (Edit w karcie: kody wspólne; User management → Edit: kody osobiste, `src/components/DoorCodesForm.tsx`): biuro, drzwi i kody; puste pole kodu zachowuje stary kod, więc edytujący nie musi go widzieć. Nowy kod = powiadomienie (dzwonek + e-mail) **bez kodu**: wspólny do wszystkich aktywnych kont, osobisty tylko do tej osoby.
+- **Activity** (admini): kto i kiedy oglądał kody, kto je zmienił i czyje (`door_code_events.holder_id`).
+- Dezaktywacja konta odcina dostęp od razu; okno potwierdzenia przypomina o usunięciu kodu osoby z zamka i z Intranetu.
+- Dane: tabele `office_door_codes`, `passkeys`, `webauthn_challenges`, `door_code_events` w bazie Intranetu (`db/schema.sql`, migracje `hub_door_codes` i `hub_door_codes_personal`), RLS bez polityk: czyta tylko serwer. API: `api/_lib/doorCodes.ts` przez `api/people.ts?resource=door-codes`, reguły `shared/doorCodes.ts`, karta `src/pages/home/DoorCodesWidget.tsx`.
 - Kodów nie ma w repo, logach, Sentry ani e-mailach. Testy e2e (`e2e/doorCodes.spec.ts`) używają wirtualnego autentykatora Chromium i prawdziwej weryfikacji passkeyów.
 
 ### Konkursy sprzedażowe

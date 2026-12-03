@@ -179,7 +179,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
   const transfers: Backend['transfers'] = new Map();
-  const doorCodes = doorCodesFake();
+  const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -274,7 +274,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       return json(route, dashboard(url, me, added));
     }
     if (url.searchParams.get('resource') === 'door-codes') {
-      const answer = await doorCodesAnswer(doorCodes, request, url, me, challenges);
+      const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
