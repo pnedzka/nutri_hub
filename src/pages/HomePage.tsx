@@ -31,12 +31,11 @@ export function HomePage() {
   return (
     <div className="space-y-6 sm:space-y-8">
       <WelcomeCard name={name} email={user.email} avatarUrl={profile?.avatarUrl ?? null} />
-      {/* Latest news right under the greeting, so new posts are seen as soon as the hub opens (owner's request,
-          26.11.2026). */}
-      {news && <LatestNews />}
-      {/* Office door codes next (3.12.2026): near the top for someone standing at the door with a phone. Hidden until
-          there are codes, except for those who add them. */}
+      {/* Office door codes first, above Latest news (owner's request, 3.12.2026): collapsed to one row, for someone
+          standing at the door with a phone. Hidden until there are codes, except for those who add them. */}
       <DoorCodesWidget />
+      {/* Then Latest news, so new posts are seen as soon as the hub opens (owner's request, 26.11.2026). */}
+      {news && <LatestNews />}
       <ContestWidget />
       {/* Wide screens (xl): Contracts (two columns) beside the leaderboard; either alone takes the whole width. Every
           card keeps its own height (items-start). Narrower screens (an iPad upright, phones): one column. */}
