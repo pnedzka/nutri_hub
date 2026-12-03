@@ -75,7 +75,7 @@ Zaraz pod kartą powitalną jest „Latest news” (od 26.11.2026, prośba wła�
 
 ### Kody do drzwi biur (od 3.12.2026)
 
-Karta **Office door codes** pod Latest news (news zostają zaraz pod powitaniem, decyzja z 26.11.2026) pokazuje PIN-y elektrozamków biur (np. Rzeszów: drzwi dolne i górne, Lublin: wejście). Decyzje właściciela z 3.12.2026: widget na stronie głównej, widzi każde aktywne konto (oba biura, własne na górze), zmieniają admini i osoby z uprawnieniem **Manage door codes** (`door-codes-admin`, np. Jadwiga Woźny), potwierdzenie biometrią.
+Karta **Office door codes** zaraz pod powitaniem, nad Latest news (prośba właściciela z 3.12.2026) pokazuje PIN-y elektrozamków biur (np. Rzeszów: drzwi dolne i górne, Lublin: wejście). Decyzje właściciela z 3.12.2026: widget na stronie głównej, widzi każde aktywne konto (oba biura, własne na górze), zmieniają admini i osoby z uprawnieniem **Manage door codes** (`door-codes-admin`, np. Jadwiga Woźny), potwierdzenie biometrią.
 
 **Kody osobiste** (decyzja właściciela z 3.12.2026): każdy pracownik ma własny PIN. Kod jest albo wspólny (`user_id` null, widzi go każdy), albo osobisty (`office_door_codes.user_id`, widzi go tylko ta osoba). Wpisują je admini i Manage door codes: kod osobisty w **User management → Edit → Door codes** (pomysł właściciela; karta widoczna dla osób z Manage door codes, które mogą edytować profile; po założeniu konta przycisk „Set their door codes”; przy koncie dezaktywowanym przypomnienie o usunięciu kodu z zamka), kody wspólne w karcie na pulpicie (Edit). Edytujący nigdy nie dostaje cudzego kodu osobistego. Karta na pulpicie jest domyślnie zwinięta (prośba właściciela, `collapsed` w `Widget`).
 
