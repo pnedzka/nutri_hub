@@ -1,6 +1,7 @@
-// Door codes of the offices (3.12.2026, owner's request): the PINs of the electric locks, shown on the home page to
-// every active account after confirming with Face ID / fingerprint (a passkey). Administrators and people with
-// "Manage door codes" change them. Rules and types only; the server is api/_lib/doorCodes.ts, the widget
+// Door codes of the offices (3.12.2026, owner's request): the PINs of the electric locks, shown on the home page after
+// confirming with Face ID / fingerprint (a passkey). A code is either shared (everyone active sees it) or personal
+// (one employee's own PIN, seen only by them; owner's decision of 3.12.2026). Administrators and people with "Manage
+// door codes" enter them. Rules and types only; the server is api/_lib/doorCodes.ts, the widget
 // src/pages/home/DoorCodesWidget.tsx. README "Kody do drzwi".
 
 import { canUse, type AppId, type Role } from './access.js';
@@ -16,6 +17,8 @@ export const CODE_PATTERN = /^[0-9A-D*#]{2,16}$/;
 export interface DoorCode {
   id: string;
   label: string;
+  /** The person's own code (personal); otherwise shared by everyone. */
+  personal: boolean;
   /** Only in the answer after a confirmed passkey; never in the list. */
   code?: string;
 }
@@ -29,7 +32,8 @@ export interface OfficeDoors {
   updatedAt: string | null;
 }
 
-/** GET /api/people?resource=door-codes: the offices with the labels of their codes, without the codes. */
+/** GET /api/people?resource=door-codes: the offices with the labels of the codes the person sees (shared and their
+ * own), without the codes. */
 export interface DoorCodesState {
   offices: OfficeDoors[];
   /** Whether the person has set up Face ID / fingerprint here already. */
@@ -38,11 +42,22 @@ export interface DoorCodesState {
   isAdmin: boolean;
 }
 
+/** For "Edit door codes" (GET …&action=holders, managers): every account with the labels of its personal codes,
+ * never the codes. Deactivated accounts are listed only while they still have codes (to remove them from the lock). */
+export interface DoorCodeHolder {
+  id: string;
+  name: string;
+  deactivated: boolean;
+  codes: { id: string; officeId: string; label: string }[];
+}
+
 export interface DoorCodeEvent {
   at: string;
   person: string;
   action: 'viewed' | 'changed';
   office: string | null;
+  /** Whose personal codes were changed; null for shared codes and views. */
+  holder?: string | null;
 }
 
 export class DoorCodeError extends Error {}

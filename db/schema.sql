@@ -483,4 +483,11 @@ create table if not exists public.door_code_events (
 create index if not exists door_code_events_created on public.door_code_events (created_at desc);
 alter table public.door_code_events enable row level security;
 
+-- Personal door codes (3.12.2026, owner's decision: every employee gets their own PIN, entered by administrators or
+-- "Manage door codes"): a code with user_id belongs to that person and only they see it; user_id null = shared by
+-- everyone. door_code_events.holder_id: whose personal codes were changed. Migration hub_door_codes_personal.
+alter table public.office_door_codes add column if not exists user_id uuid references public.profiles (id) on delete cascade;
+create index if not exists office_door_codes_user on public.office_door_codes (user_id) where user_id is not null;
+alter table public.door_code_events add column if not exists holder_id uuid references public.profiles (id) on delete set null;
+
 revoke all on public.office_door_codes, public.passkeys, public.webauthn_challenges, public.door_code_events from anon, authenticated;

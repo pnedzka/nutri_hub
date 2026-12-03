@@ -1,27 +1,56 @@
-import type { ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 import { monthLabel, shiftMonth } from '../../../shared/dashboard';
 
-/** One widget of the home page: a white card with a title row; the content decides the rest. */
-export function Widget({ id, title, icon: Icon, action, className = '', children }: {
+/**
+ * One widget of the home page: a white card with a title row; the content decides the rest. A `collapsed` widget
+ * starts as its title row only (e.g. Office door codes, owner's request of 3.12.2026); the title opens it.
+ */
+export function Widget({ id, title, icon: Icon, action, className = '', collapsed = false, children }: {
   id: string;
   title: string;
   icon: LucideIcon;
-  /** Right side of the title row, e.g. the month switch. */
+  /** Right side of the title row, e.g. the month switch; shown only while the widget is open. */
   action?: ReactNode;
   className?: string;
+  /** Starts closed; the title row opens and closes it. */
+  collapsed?: boolean;
   children: ReactNode;
 }) {
+  const collapsible = collapsed;
+  const [open, setOpen] = useState(!collapsed);
+  const heading = (
+    <>
+      <Icon size={16} className="text-[#CC1F1F]" aria-hidden="true" />
+      {title}
+    </>
+  );
   return (
     <section aria-labelledby={`widget-${id}`} className={`flex flex-col rounded-xl border border-gray-100 bg-white shadow-sm ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 sm:px-5">
-        <h2 id={`widget-${id}`} className="inline-flex items-center gap-2 text-sm font-semibold text-gray-900">
-          <Icon size={16} className="text-[#CC1F1F]" aria-hidden="true" />
-          {title}
+      <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5 ${open ? 'border-b border-gray-100' : ''}`}>
+        <h2 id={`widget-${id}`} className="text-sm font-semibold text-gray-900">
+          {collapsible ? (
+            <button
+              type="button"
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+              aria-controls={`widget-body-${id}`}
+              className="-mx-1 inline-flex min-h-9 pointer-coarse:min-h-11 items-center gap-2 rounded-lg px-1 hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+            >
+              {heading}
+              <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-2">{heading}</span>
+          )}
         </h2>
-        {action}
+        {open && action}
       </div>
-      <div className="flex-1 px-4 py-4 sm:px-5">{children}</div>
+      {open && (
+        <div id={`widget-body-${id}`} className="flex-1 px-4 py-4 sm:px-5">
+          {children}
+        </div>
+      )}
     </section>
   );
 }
