@@ -133,6 +133,36 @@ test.describe('new contract', () => {
     await expect(page.getByText('Client of Mia Owner', { exact: true })).toBeVisible();
   });
 
+  test('the trader asks to take over the client and an administrator approves the move', async ({ page }) => {
+    backend.clientOwners.set('acme foods gmbh', { email: 'mia.owner@example.com', name: 'Mia Owner' });
+    await backend.as(TRADER);
+    await page.goto('/contracts/new');
+    await fillNewContract(page);
+    await section(page, 'Buyer').getByRole('alert').getByLabel('Why are you making this contract?').fill('Mia left the client to me');
+    await page.getByRole('button', { name: 'Generate and send to administration' }).click();
+    await expect(page).toHaveURL(/\/contracts\/14-S-TT-2026$/);
+
+    const box = page.locator('main');
+    await box.getByRole('button', { name: 'Ask to take over this client' }).click();
+    await expect(box.getByLabel('Client transfer')).toContainText('to move Acme Foods GmbH from Mia Owner to Tom Trader');
+    await expect(box.getByRole('button', { name: 'Ask to take over this client' })).toHaveCount(0);
+    // The trader cannot decide.
+    await expect(box.getByRole('button', { name: 'Approve the move' })).toHaveCount(0);
+
+    await backend.as(BOARD);
+    await page.goto('/contracts/14-S-TT-2026');
+    await box.getByLabel('Comment (optional)').fill('OK with Mia');
+    await box.getByRole('button', { name: 'Approve the move' }).click();
+    await expect(box.getByLabel('Client transfer')).toContainText('Bo Board approved moving Acme Foods GmbH to Tom Trader');
+    const decided = backend.posts.find((p) => p.action === 'transfer_decide');
+    expect(decided).toMatchObject({ id: '14-S-TT-2026', approve: true, comment: 'OK with Mia' });
+    // The request and the decision are separate entries in the history (Paweł, 3.12.2026), newest first.
+    const items = page.getByRole('listitem').filter({ hasText: 'Acme Foods GmbH: Mia Owner → Tom Trader' });
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText('Client move approved');
+    await expect(items.last()).toContainText('Asked to take over the client in HubSpot');
+  });
+
   test("no warning for the trader's own client", async ({ page }) => {
     backend.clientOwners.set('acme foods gmbh', { email: TRADER.email, name: TRADER.name });
     await backend.as(TRADER);

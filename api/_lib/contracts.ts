@@ -14,6 +14,8 @@
 //                    prepares and corrects their packing lists; signing stays with contracts-sign and the board.
 // A sales contract for a client of another trader (the company's owner in HubSpot, decision of 1.12.2026): a warning
 // in the form, a required reason kept in data.clientOwner, and a notice to that trader and the administrators. No block.
+// The author may then ask to take the client over (3.12.2026): an administrator approves, and n8n moves the client in
+// HubSpot (db/central/contracts_client_transfers.sql).
 // Packing lists of sales contracts (shared/packingList.ts): prepared by whoever handles the contract, signed and issued
 // by a person with contracts-sign or a board administrator (decision of 30.11.2026).
 
@@ -40,6 +42,8 @@ import {
   type ContractSetup,
   type ClientOwner,
   type ClientOwnerNote,
+  type ClientTransfer,
+  transferActions,
   type Draft,
   type ListScope,
   type OwnerOption,
@@ -286,6 +290,97 @@ async function notifyClientOwner(request: Request, contract: Contract, note: Cli
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Moving the client in HubSpot (decision of 3.12.2026: the author asks, an administrator decides, n8n moves it)
+
+const transferViewer = (me: Member) => ({ email: me.email, isAdmin: me.isAdmin, isContractAdmin: viewerOf(me).isContractAdmin });
+
+async function findTransfer(contractId: string): Promise<ClientTransfer | null> {
+  try {
+    return await call<ClientTransfer | null>('transfer_for_contract', { p_contract_id: contractId });
+  } catch {
+    return null; // logged by call(); the contract opens without it (e.g. before the SQL was run)
+  }
+}
+
+const recipient = (p: Member) => ({ id: p.id, email: p.email, name: p.name });
+
+async function transferPost(
+  request: Request,
+  body: Extract<ContractRequest, { action: 'transfer_request' | 'transfer_decide' }>,
+  contract: Contract,
+  me: Member,
+  people: Member[],
+): Promise<ClientTransfer> {
+  const current = await findTransfer(contract.id);
+  const can = transferActions(contract, current, transferViewer(me));
+  const actor = { email: me.email, name: me.name };
+  const link = `/contracts/${encodeURIComponent(contract.id)}`;
+  const byEmail = (email: string) => people.find((p) => p.email === email.toLowerCase());
+  const admins = people.filter((p) => p.isAdmin);
+
+  if (body.action === 'transfer_request') {
+    if (!can.request) throw new HttpError(403, 'You cannot ask to move this client now.');
+    const env = process.env.VERCEL_ENV === 'production' ? 'production' : 'preview';
+    const t = await call<ClientTransfer>('transfer_request', { p_contract_id: contract.id, p_actor: actor, p_env: env });
+    const from = byEmail(t.fromEmail);
+    const details: [string, string][] = [['Firma', t.companyName], ['Obecny opiekun', t.fromName], ['Nowy opiekun', t.toName], ['Kontrakt', contract.id]];
+    // Administrators decide (bell + e-mail); the current owner is told (bell + e-mail).
+    await notifyBell(appUrl(request), {
+      module: 'contracts', kind: 'contracts.transfer_requested', to: admins.map(recipient), actorId: me.id, link,
+      title: `${t.toName} asks to take over ${t.companyName} from ${t.fromName}`,
+      body: t.reason ? `Reason: ${t.reason}` : `Contract ${contract.id}`,
+      email: {
+        module: 'Kontrakty', title: `Wniosek o przepisanie klienta: ${t.companyName}`,
+        lead: `${me.name} prosi o przepisanie klienta ${t.companyName} z ${t.fromName} na ${t.toName}. Zatwierdź albo odrzuć wniosek w kontrakcie. Po zatwierdzeniu klient zmieni opiekuna w HubSpot w ciągu 15 minut w dni robocze 7–19.`,
+        comment: t.reason ? `Powód podany przez tradera: ${t.reason}` : undefined,
+        details, button: 'Otwórz kontrakt',
+        footer: 'Dostajesz tę wiadomość, bo jesteś administratorem Intranetu.',
+      },
+    });
+    if (from) {
+      await notifyBell(appUrl(request), {
+        module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, link,
+        title: `${t.toName} asks to take over your client ${t.companyName}`,
+        body: 'An administrator decides.',
+        email: {
+          module: 'Kontrakty', title: `Wniosek o przejęcie Twojego klienta: ${t.companyName}`,
+          lead: `${t.toName} prosi o przepisanie na siebie klienta ${t.companyName}, którego jesteś opiekunem w HubSpot. Decyzję podejmie administrator.`,
+          comment: t.reason ? `Powód podany przez tradera: ${t.reason}` : undefined,
+          details, button: 'Otwórz kontrakt',
+          footer: 'Jeśli się z tym nie zgadzasz, porozmawiaj z administratorem, zanim zatwierdzi wniosek.',
+        },
+      });
+    }
+    return t;
+  }
+
+  if (!can.decide || !current || current.id !== body.transferId) throw new HttpError(403, 'Only an administrator can decide on this request.');
+  const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
+  const t = await call<ClientTransfer>('transfer_decide', { p_id: current.id, p_approve: Boolean(body.approve), p_actor: actor, p_comment: comment || null });
+  const approved = t.status === 'approved';
+  const to = [byEmail(t.toEmail), ...(approved ? [byEmail(t.fromEmail)] : [])].filter((p): p is Member => Boolean(p) && p!.id !== me.id);
+  if (to.length) {
+    await notifyBell(appUrl(request), {
+      module: 'contracts', kind: approved ? 'contracts.transfer_approved' : 'contracts.transfer_rejected', to: to.map(recipient), actorId: me.id, link,
+      title: approved ? `${t.companyName} moves from ${t.fromName} to ${t.toName}` : `The request to take over ${t.companyName} was rejected`,
+      body: `${me.name}${comment ? `: ${comment}` : ''}`,
+      email: {
+        module: 'Kontrakty',
+        title: approved ? `Klient przepisany: ${t.companyName}` : `Wniosek odrzucony: ${t.companyName}`,
+        lead: approved
+          ? `${me.name} zatwierdził(a) przepisanie klienta ${t.companyName} z ${t.fromName} na ${t.toName}. W HubSpot zmieni się opiekun firmy, jej kontaktów i otwartych zadań (w ciągu 15 minut w dni robocze 7–19).`
+          : `${me.name} odrzucił(a) wniosek o przepisanie klienta ${t.companyName} na ${t.toName}. Opiekunem zostaje ${t.fromName}.`,
+        comment: comment ? `Komentarz: ${comment}` : undefined,
+        details: [['Firma', t.companyName], ['Kontrakt', contract.id]],
+        button: 'Otwórz kontrakt',
+        footer: 'Dostajesz tę wiadomość, bo dotyczy Twojego klienta albo Twojego wniosku.',
+      },
+    });
+  }
+  return t;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Handlers
 
 export function contractsGet(request: Request): Promise<Response> {
@@ -336,7 +431,11 @@ export function contractsGet(request: Request): Promise<Response> {
           signedPerson ? signedUrl(signatureFile(signedPerson)) : Promise.resolve(null),
           contract.clientScan ? signedUrl(contract.clientScan.path) : Promise.resolve(null),
         ]);
-        return json({ contract, can, files: { terms, signature, scan }, path: approvalPeople(people) });
+        const transfer = contract.data.clientOwner ? await findTransfer(contract.id) : null;
+        return json({
+          contract, can, files: { terms, signature, scan }, path: approvalPeople(people),
+          transfer, transferCan: transferActions(contract, transfer, transferViewer(me)),
+        });
       }
       case 'packingLists':
         return json(await packingListsView(params.get('id') ?? '', me));
@@ -524,6 +623,10 @@ export function contractsPost(request: Request): Promise<Response> {
     const need = (action: ContractAction) => {
       if (!can.includes(action)) throw new HttpError(403, 'You cannot take this step on this contract now.');
     };
+
+    if (body.action === 'transfer_request' || body.action === 'transfer_decide') {
+      return json({ transfer: await transferPost(request, body, current, me, people) });
+    }
 
     switch (body.action) {
       case 'update': {
