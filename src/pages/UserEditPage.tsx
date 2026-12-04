@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, KeyRound, UserRound, Users } from 'lucide-react';
+import { BadgeCheck, History, KeyRound, UserRound, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
@@ -10,7 +10,10 @@ import { Card, CardBody, CardHeader } from '../components/Card';
 import { DOOR_CODES_URL, DoorCodesForm } from '../components/DoorCodesForm';
 import { MailboxCard } from '../components/MailboxCard';
 import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
+import { IctLevelSelect } from '../components/IctLevelSelect';
 import { ManagerSelect } from '../components/ManagerSelect';
+import { available } from '../apps';
+import type { TraderLevel } from '../../shared/salesApi.ts';
 import { ProfileForm } from '../components/ProfileForm';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -34,6 +37,7 @@ function eventDetails(event: ProfileEvent): string | null {
   if (event.action === 'created') return d.role === 'admin' ? 'administrator' : `apps: ${appList(d.apps)}`;
   if (event.action === 'link') return d.kind === 'invite' ? 'invitation' : 'password reset';
   if (event.action === 'manager') return typeof d.to === 'string' ? d.to : 'none';
+  if (event.action === 'ict_level') return typeof d.to === 'string' ? d.to : 'none';
   return null;
 }
 
@@ -138,6 +142,80 @@ function ManagerCard({ user, people, onSaved }: { user: UserRow; people: UserRow
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * The person's position in the sales team (Junior ICT, ICT, Senior ICT, Business Development Manager; owner's
+ * decisions of 3.12.2026). Kept with the sales
+ * reports in the central database (by e-mail), so Sales performance → Settings shows the same value.
+ */
+function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void }) {
+  const toast = useToast();
+  const [saved, setSaved] = useState<string | null | undefined>(undefined);
+  const [level, setLevel] = useState('');
+  const [since, setSince] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void api<{ levels: TraderLevel[] }>('/api/admin/users?resource=sales&view=levels')
+      .then(({ levels }) => {
+        const found = levels.find((l) => l.email === user.email.toLowerCase());
+        setSaved(found?.ict_level ?? null);
+        setLevel(found?.ict_level ?? '');
+        setSince(found?.ict_level ? found.level_since : null);
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [user.email]);
+
+  const changed = saved !== undefined && level !== (saved ?? '');
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: user.id, level: level || null } } });
+      setSaved(level || null);
+      setSince(level ? new Date().toISOString().slice(0, 10) : null);
+      toast.success('Position changed');
+      onSaved();
+    } catch (e) {
+      toast.error('Could not save the position', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section aria-labelledby="ict-level-card">
+      <Card>
+        <CardHeader className="flex items-center gap-2">
+          <BadgeCheck size={16} className="text-[#CC1F1F]" />
+          <h2 id="ict-level-card" className="text-sm font-semibold text-gray-900">Position</h2>
+        </CardHeader>
+        <CardBody className="space-y-4">
+          {error ? (
+            <ErrorNote>{error}</ErrorNote>
+          ) : saved === undefined ? (
+            <Loading />
+          ) : (
+            <>
+              <IctLevelSelect id="ict-level" value={level} onChange={setLevel} disabled={saving} />
+              {saved && since && !changed && <p className="text-xs text-gray-500">{saved} since {since}.</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+                  Save position
+                </Button>
+                {changed && (
+                  <Button variant="ghost" onClick={() => setLevel(saved ?? '')} disabled={saving}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </CardBody>
+      </Card>
+    </section>
   );
 }
 
@@ -290,6 +368,7 @@ export function UserEditPage() {
           }}
         />
       )}
+      {user && isAdmin && available('sales') && <IctLevelCard key={`ict-${user.id}`} user={user} onSaved={() => void loadHistory()} />}
       {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
       {user && isAdmin && user.status !== 'deactivated' && <MailboxCard key={`mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && (

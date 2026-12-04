@@ -16,6 +16,9 @@ import { requestWaiting, teamAwayNext, type LeaveFacts } from './leaveNotices.js
 import { notify } from './notifications.js';
 import { appPeople } from './people.js';
 import { db } from './supabase.js';
+import { salesAvailable } from './sales.js';
+import { generateMonth, listReports } from './salesReports.js';
+import { monthNameEn, previousMonth } from '../../shared/salesReports.js';
 
 /** The working day after `day` (YYYY-MM-DD). */
 export function nextWorkingDay(day: string): string {
@@ -119,14 +122,40 @@ export async function sendDigests(baseUrl: string, today: string): Promise<numbe
   return sent;
 }
 
-export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number }> {
+/**
+ * On the 1st of the month: the monthly sales reports of the month before (api/_lib/salesReports.ts), once (a month
+ * that has reports is left alone; "Generate now" on the Reports tab writes them again), then a bell for the board.
+ * Only where Sales performance is on and the Claude key is set.
+ */
+export async function monthlySalesReports(baseUrl: string, today: string): Promise<number> {
+  if (today.slice(8) !== '01' || !salesAvailable() || !process.env.ANTHROPIC_API_KEY?.trim()) return 0;
+  const month = previousMonth(today);
+  const { reports } = await listReports(month);
+  if (reports.length) return 0;
+  const { written, failed } = await generateMonth(month, 'Monthly run');
+  const { data: admins, error } = await db().from('profiles').select('id, email, full_name').eq('role', 'admin').is('deactivated_at', null);
+  if (error) throw error;
+  await notify(baseUrl, {
+    module: 'sales',
+    kind: 'sales.reports-ready',
+    to: (admins ?? []).map((a) => ({ id: String(a.id), email: String(a.email ?? ''), name: String(a.full_name ?? a.email ?? '') })),
+    title: `Sales reports for ${monthNameEn(month)} are ready to review`,
+    body: failed ? `${written} written, ${failed} failed: generate those again on the Reports tab.` : `${written} reports written. Read, correct and approve them.`,
+    link: `/sales/reports?month=${month}`,
+  });
+  return written;
+}
+
+export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number }> {
+  // The monthly sales reports take a few minutes: they run beside the rest.
+  const salesReports = monthlySalesReports(baseUrl, todayInPoland()).catch((error) => (logError('daily.salesReports', error), 0));
   // C4 every day (a contest can end on a Friday): results of contests that ended recently, once each.
   const contestsEnded = await recentlyEnded()
     .then((ended) => finishContests(baseUrl, ended))
     .catch((error) => (logError('daily.contests', error), 0));
   const calendar = await resyncCalendar(baseUrl).catch((error) => (logError('daily.calendar', error), 0));
   const today = todayInPoland();
-  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0 };
+  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));
   const [people, settings, trips] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers()]);
   const byId = new Map(people.map((p) => [p.id, p]));
@@ -166,5 +195,5 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     const notice = teamAwayNext(byId.get(managerId)!, away, next);
     if (notice) await notify(baseUrl, notice);
   }
-  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests };
+  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports };
 }

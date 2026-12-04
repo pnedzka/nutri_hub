@@ -8,6 +8,7 @@ import { usesContracts } from '../shared/contractsApi.ts';
 import { available } from './apps';
 import { useAuth } from './lib/auth';
 import { CallsPage } from './pages/calls/CallsPage';
+import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ComplaintsPage } from './pages/complaints/ComplaintsPage';
 import { ContractsPage } from './pages/contracts/ContractsPage';
@@ -94,6 +95,7 @@ export default function App() {
           <Route path="/users/:id" element={<ProfileEditorsOnly><UserEditPage /></ProfileEditorsOnly>} />
           <Route path="/contests" element={<AdminOnly><ContestsPage /></AdminOnly>} />
           {available('calls') && <Route path="/calls" element={<AdminOnly><CallsPage /></AdminOnly>} />}
+          {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
