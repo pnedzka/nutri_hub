@@ -21,6 +21,12 @@
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 30
+    },
+    "api/admin/users.ts": {
+      "maxDuration": 300
+    },
+    "api/sso.ts": {
+      "maxDuration": 300
     }
   },
   "crons": [

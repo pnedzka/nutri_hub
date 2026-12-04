@@ -7,6 +7,11 @@
 //   GET  ?resource=sales&view=levels     → { levels: TraderLevel[] } (ICT level by e-mail, User management)
 //   POST ?resource=sales { section: SettingsSection, data } → SalesSettings (saves one section of Settings)
 //   POST ?resource=sales { section: 'level', data: { userId, level } } → { level, created } (User management)
+//   GET  ?resource=sales&view=reports[&month=YYYY-MM-01] → SalesReports   (Reports tab, shared/salesReports.ts)
+//   GET  ?resource=sales&view=report&id=<id>             → SalesReport
+//   POST ?resource=sales { section: 'report-generate', data: { month, employeeId | null } } → SalesReport
+//   POST ?resource=sales { section: 'report-edit', data: { id, report } } → SalesReport (a draft only)
+//   POST ?resource=sales { section: 'report-approve', data: { id, approved } } → SalesReport
 //
 // The numbers and settings live in the central database (schema reports) and are read and written only through the
 // dashboard_api functions of db/central/sales_reports_api.sql and db/central/sales_settings_api.sql. The central
@@ -26,6 +31,8 @@ import {
   type TraderLevel,
 } from '../../shared/salesApi.js';
 import { isUuid } from '../../shared/profile.js';
+import { REPORT_SECTIONS, reportMonth, type ReportSection } from '../../shared/salesReports.js';
+import { approveReport, editReport, generateReport, getReport, listReports } from './salesReports.js';
 import { requireAdmin } from './auth.js';
 import { centralDb } from './central.js';
 import { HttpError, handle, json, readJson } from './http.js';
@@ -78,6 +85,16 @@ export function salesGet(request: Request): Promise<Response> {
     const params = new URL(request.url).searchParams;
     const view = params.get('view');
     if (view === 'settings') return json(await call<SalesSettings>('sales_settings', {}));
+    if (view === 'reports') {
+      const month = params.get('month');
+      if (month && !reportMonth(month)) throw new HttpError(400, 'Choose a month.');
+      return json(await listReports(month || null));
+    }
+    if (view === 'report') {
+      const id = Number(params.get('id'));
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'Unknown report.');
+      return json(await getReport(id));
+    }
     if (view === 'levels') return json({ levels: (await call<TraderLevel[] | null>('trader_levels', {})) ?? [] });
     if (params.has('trader')) {
       const id = traderIdOf(params.get('trader'));
@@ -98,6 +115,7 @@ export function salesPost(request: Request): Promise<Response> {
     const admin = await requireAdmin(request);
     const body = await readJson<{ section?: unknown; data?: unknown }>(request);
     if (body.section === 'level') return json(await saveLevel(body.data, admin.id, admin.email));
+    if (REPORT_SECTIONS.includes(body.section as ReportSection)) return json(await reportAction(body.section as ReportSection, body.data, admin.email));
     if (typeof body.section !== 'string' || !SETTINGS_SECTIONS.includes(body.section as SettingsSection)) throw new HttpError(400, 'Unknown settings section.');
     if (body.data === null || typeof body.data !== 'object') throw new HttpError(400, 'Nothing to save.');
     const settings = await call<SalesSettings>('sales_settings_save', { p_section: body.section, p_data: body.data, p_actor: admin.email });
@@ -126,4 +144,21 @@ async function saveLevel(data: unknown, actorId: string, actorEmail: string) {
   forgetReports();
   await logProfileEvent(userId, actorId, 'ict_level', { to: level });
   return { level: saved.level, created: saved.created };
+}
+
+/** The Reports tab: generate (one trader or the team), correct a draft, approve or reopen. */
+async function reportAction(section: ReportSection, data: unknown, actor: string) {
+  const d = (data ?? {}) as Record<string, unknown>;
+  if (section === 'report-generate') {
+    const month = reportMonth(d.month);
+    if (!month || month > new Date().toISOString().slice(0, 10)) throw new HttpError(400, 'Choose a month.');
+    const employeeId = d.employeeId == null ? null : traderIdOf(String(d.employeeId));
+    if (d.employeeId != null && employeeId == null) throw new HttpError(400, 'Unknown trader.');
+    return generateReport(month, employeeId, actor);
+  }
+  const id = Number(d.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'Unknown report.');
+  if (section === 'report-edit') return editReport(id, d.report, actor);
+  if (typeof d.approved !== 'boolean') throw new HttpError(400, 'Approve or reopen the report.');
+  return approveReport(id, d.approved, actor);
 }

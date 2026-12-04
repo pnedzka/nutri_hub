@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { SettingsPage } from './SettingsPage';
+import { ReportView, ReportsList } from './ReportsPage';
 import { Link, Route, Routes, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
 import {
@@ -729,6 +730,7 @@ function TraderReport() {
 
 const TABS = [
   { to: '/sales', label: 'Overview' },
+  { to: '/sales/reports', label: 'Reports' },
   { to: '/sales/settings', label: 'Settings' },
 ];
 
@@ -760,6 +762,22 @@ export function SalesPage() {
         element={
           <WithTabs>
             <SettingsPage />
+          </WithTabs>
+        }
+      />
+      <Route
+        path="reports"
+        element={
+          <WithTabs>
+            <ReportsList />
+          </WithTabs>
+        }
+      />
+      <Route
+        path="reports/:reportId"
+        element={
+          <WithTabs>
+            <ReportView />
           </WithTabs>
         }
       />
