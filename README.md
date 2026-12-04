@@ -93,7 +93,7 @@ Admini ustawiają je w **Sales contests** (`/contests`, Administration): nazwa, 
 
 ## Moduły: News i Leave
 
-**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development `news,leave,calls,purchase,contracts,complaints`, w Production `calls,news,contracts,leave,complaints` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
+**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development `news,leave,calls,purchase,contracts,complaints`, w Production `calls,news,contracts,leave,complaints,sales` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Sales performance od 4.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
 
 - **Leave (urlopy):**
   - **My leave:** saldo urlopu wypoczynkowego (przeniesione z poprzednich lat, przyznane na ten rok, wykorzystane, czekające), formularz wniosku z podglądem liczby dni roboczych i lista własnych wniosków (oczekujące można anulować).
