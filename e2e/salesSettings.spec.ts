@@ -8,15 +8,21 @@ import { BOARD_DATA } from './sales.fixture';
 // every name and number here is made up. The fake API below saves what it gets, as the database functions do.
 
 let backend: Backend;
+
+const EMPTY_STANDARD = {
+  calls_per_day: null, meetings_in_person: null, meetings_video: null, active_customers_q: null, transactions_q: null,
+  base_salary_pln: null, activity_bonus_pln: null, break_even_eur_q: null, target_eur_q: null, commission_pct: null, commission_pct_reduced: null,
+};
 let saved: { section: string; data: unknown }[];
 
 const SETTINGS: SalesSettings = {
   levels: ['Junior ICT', 'ICT', 'Senior ICT', 'Business Development Manager'].map((level) => ({
-    level, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, updated_at: null, updated_by: null,
+    level, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null,
+    ...EMPTY_STANDARD, updated_at: null, updated_by: null,
   })),
   traders: [
-    { employee_id: 1, full_name: 'Alice Alpha', email: 'alice@example.com', active: true, in_ranking: true, ict_level: null, level_since: null, salary_cost_eur_q: null },
-    { employee_id: 2, full_name: 'Bob Beta', email: 'bob@example.com', active: true, in_ranking: true, ict_level: 'ICT', level_since: '2026-10-01', salary_cost_eur_q: null },
+    { employee_id: 1, full_name: 'Alice Alpha', email: 'alice@example.com', active: true, in_ranking: true, ict_level: null, level_since: null, salary_cost_eur_q: null, base_salary_pln: null },
+    { employee_id: 2, full_name: 'Bob Beta', email: 'bob@example.com', active: true, in_ranking: true, ict_level: 'ICT', level_since: '2026-10-01', salary_cost_eur_q: null, base_salary_pln: null },
   ],
   months: ['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01'],
   targets: [],
@@ -26,7 +32,7 @@ const SETTINGS: SalesSettings = {
     { code: 'drop_30d', threshold: 30, unit: '%', is_active: true },
     { code: 'no_contract', threshold: 21, unit: 'days', is_active: true },
   ],
-  general: { auto_publish_trader_comment: false, min_call_seconds: 40, meetings_individual_only: true },
+  general: { auto_publish_trader_comment: false, min_call_seconds: 40, meetings_individual_only: true, eur_pln_rate: 4.3 },
 };
 
 async function fakeSales(page: Page) {
@@ -55,7 +61,7 @@ async function fakeSales(page: Page) {
     if (body.section === 'levels') {
       for (const l of body.data as unknown as SalesSettings['levels']) {
         const level = settings.levels.find((x) => x.level === l.level)!;
-        Object.assign(level, l, { zero_level_eur_q: l.salary_cost_eur_q != null && l.org_cost_eur_q != null ? l.salary_cost_eur_q + l.org_cost_eur_q : null });
+        Object.assign(level, l);
       }
     }
     return reply(settings);
@@ -67,7 +73,7 @@ test.beforeEach(async ({ page }) => {
   await fakeSales(page);
 });
 
-test('the board sets the KPIs of a position and sees the break-even', async ({ page }) => {
+test('the board sets the standards of a position', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/sales');
   await page.getByRole('navigation', { name: 'Sales performance' }).getByRole('link', { name: 'Settings' }).click();
@@ -75,24 +81,33 @@ test('the board sets the KPIs of a position and sees the break-even', async ({ p
 
   const levels = page.getByRole('form', { name: 'Positions and KPIs' });
   await expect(levels.getByRole('button', { name: 'Save' })).toBeDisabled();
-  await levels.getByLabel('Calls / month').nth(1).fill('120');
-  await levels.getByLabel('Meetings / month').nth(1).fill('8');
-  await levels.getByLabel('Salary / quarter (EUR)').nth(1).fill('15 000');
-  await levels.getByLabel('Running costs / quarter (EUR)').nth(1).fill('6000');
-  await expect(levels.getByText('21,000 EUR')).toBeVisible();
+  const ict = levels.getByRole('group', { name: 'ICT', exact: true });
+  await ict.getByLabel('Calls / day').fill('11');
+  await ict.getByLabel('Meetings in person / month').fill('1');
+  await ict.getByLabel('Video calls / month').fill('7');
+  await ict.getByLabel('Active customers / quarter').fill('4');
+  await ict.getByLabel('Transactions / quarter').fill('9');
+  await ict.getByLabel('Base salary / month (PLN)').fill('1 000');
+  await ict.getByLabel('Activity bonus / month (PLN)').fill('100');
+  await ict.getByLabel('Break-even / quarter (EUR)').fill('20000');
+  await ict.getByLabel('Commission at or above target (%)').fill('10');
+  await ict.getByLabel('Commission below target (%)').fill('8');
+  await ict.getByLabel('Target / quarter (EUR)').fill('40,000');
+
 
   // A wrong value is not sent.
-  await levels.getByLabel('Activity bonus (EUR)').nth(1).fill('a lot');
+  await ict.getByLabel('Commission below target (%)').fill('180');
   await levels.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Activity bonus must be a number.')).toBeVisible();
+  await expect(page.getByText('Commission below target must be between 0 and 100.')).toBeVisible();
   expect(saved).toHaveLength(0);
 
-  await levels.getByLabel('Activity bonus (EUR)').nth(1).fill('500');
+  await ict.getByLabel('Commission below target (%)').fill('8');
   await levels.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].section).toBe('levels');
   expect((saved[0].data as { level: string }[]).find((l) => l.level === 'ICT')).toEqual({
-    level: 'ICT', calls_target: 120, meetings_target: 8, salary_cost_eur_q: 15000, org_cost_eur_q: 6000, activity_bonus_eur: 500,
+    level: 'ICT', calls_per_day: 11, meetings_in_person: 1, meetings_video: 7, active_customers_q: 4, transactions_q: 9,
+    base_salary_pln: 1000, activity_bonus_pln: 100, break_even_eur_q: 20000, target_eur_q: 40000, commission_pct: 10, commission_pct_reduced: 8,
   });
   await expect(levels.getByRole('button', { name: 'Save' })).toBeDisabled();
 });

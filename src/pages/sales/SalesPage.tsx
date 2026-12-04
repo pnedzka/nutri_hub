@@ -1,15 +1,18 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { SettingsPage } from './SettingsPage';
+import { ReportView, ReportsList } from './ReportsPage';
+import { PeriodPicker } from './PeriodPicker';
+import { usePeriod, withQuery } from './usePeriod';
 import { Link, Route, Routes, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
 import {
   ALERT_TITLES,
   alertLine,
-  change30d,
   eur,
   monthLabel,
   pct,
+  periodChange,
   sortAlerts,
   sortTraders,
   targetPct,
@@ -26,6 +29,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pill } from '../../components/Pill';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
+import { meetingsLabel } from '../../../shared/salesPay.ts';
 import { BarChart, Legend, PercentLines, Scatter, ShareBar, Sparkline } from './charts';
 import { REFERENCE, SERIES_1, SERIES_2 } from './chartScale';
 
@@ -128,28 +132,28 @@ function AlertList({ alerts, linkTraders = true }: { alerts: SalesAlert[]; linkT
 
 const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[] = [
   { key: 'full_name', label: 'Trader' },
-  { key: 'eur_90d', label: 'Sales 90 d', align: 'right' },
-  { key: 'contracts_90d', label: 'Contracts', title: 'Sales contracts in 90 days', align: 'right' },
-  { key: 'eur_30d', label: 'Sales 30 d', align: 'right' },
-  { key: 'change', label: 'vs prev. 30 d', title: 'Last 30 days against the 30 days before', align: 'right' },
-  { key: 'median_eur_90d', label: 'Median', title: 'Median contract value, 90 days', align: 'right' },
-  { key: 'target_pct', label: 'Month vs target', title: 'Sales this month against the monthly target', align: 'right' },
-  { key: 'customers_90d', label: 'Clients', title: 'Clients with a contract in 90 days', align: 'right' },
-  { key: 'own_market_pct_90d', label: 'Own clients', title: '% of contracts with clients assigned to the trader', align: 'right' },
+  { key: 'eur', label: 'Sales', title: 'Sales in the period', align: 'right' },
+  { key: 'contracts', label: 'Contracts', title: 'Sales contracts in the period', align: 'right' },
+  { key: 'prev_eur', label: 'Before', title: 'Sales in the period of the same length before', align: 'right' },
+  { key: 'change', label: 'Change', title: 'The period against the period before', align: 'right' },
+  { key: 'median_eur', label: 'Median', title: 'Median contract value in the period', align: 'right' },
+  { key: 'target_pct', label: 'vs target', title: "Sales in the period against the targets of the period's months", align: 'right' },
+  { key: 'customers', label: 'Clients', title: 'Clients with a contract in the period', align: 'right' },
+  { key: 'own_market_pct', label: 'Own clients', title: '% of contracts with clients assigned to the trader', align: 'right' },
   { key: 'days_since_last_contract', label: 'Last contract', title: 'Days since the last sales contract', align: 'right' },
   { key: 'emails_sent_6w', label: 'E-mails', title: 'E-mails sent in 6 weeks', align: 'right' },
   { key: 'threads_replied_pct_6w', label: 'Replied', title: "% of the trader's threads with a client's reply, 6 weeks", align: 'right' },
   { key: 'within24h_pct_6w', label: '< 24 h', title: "% of clients' e-mails answered within 24 hours, 6 weeks", align: 'right' },
 ];
 
-function Ranking({ board }: { board: SalesBoard }) {
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'eur_90d', desc: true });
+function Ranking({ board, query }: { board: SalesBoard; query: string }) {
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'eur', desc: true });
   const rows = useMemo(() => sortTraders(board.traders, sort.key, sort.desc), [board.traders, sort]);
   const months = board.teamMonthly.map((m) => monthLabel(m.month, true));
   const toggle = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== 'full_name' && key !== 'days_since_last_contract' }));
   return (
     <>
-      <RankingCards rows={rows} sort={sort} onSort={setSort} noContractDays={board.thresholds.no_contract ?? 21} months={months} />
+      <RankingCards rows={rows} sort={sort} onSort={setSort} noContractDays={board.thresholds.no_contract ?? 21} months={months} query={query} />
       <div className="-mx-6 hidden overflow-x-auto md:block">
       <table className="min-w-full text-sm">
         <thead>
@@ -163,7 +167,7 @@ function Ranking({ board }: { board: SalesBoard }) {
               </th>
             ))}
             <th scope="col" className="px-3 py-2 pr-6 text-left text-xs font-medium text-gray-500" title={`${months[0]} – ${months[months.length - 1]}`}>
-              12 months
+              Months
             </th>
           </tr>
         </thead>
@@ -171,7 +175,7 @@ function Ranking({ board }: { board: SalesBoard }) {
           {rows.map((r) => (
             <tr key={r.employee_id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50">
               <td className="whitespace-nowrap px-3 py-2 pl-6">
-                <Link to={`/sales/${r.employee_id}`} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
                   {r.full_name}
                 </Link>
                 <div className="flex gap-1 text-xs text-gray-500">
@@ -183,18 +187,18 @@ function Ranking({ board }: { board: SalesBoard }) {
                   )}
                 </div>
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.eur_90d)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.contracts_90d)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.eur_30d)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.eur)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.contracts)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-500">{eur(r.prev_eur)}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right">
-                <Change value={change30d(r)} />
+                <Change value={periodChange(r)} />
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.median_eur_90d)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums" title={r.targetMonthEur ? `${eur(r.eurMonth)} of ${eur(r.targetMonthEur)}` : 'No target this month'}>
-                {pct(targetPct(r.eurMonth, r.targetMonthEur))}
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{eur(r.median_eur)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums" title={r.targetEur ? `${eur(r.eur)} of ${eur(r.targetEur)}` : 'No target in these months'}>
+                {pct(targetPct(r.eur, r.targetEur))}
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.customers_90d)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pct(r.own_market_pct_90d)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.customers)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pct(r.own_market_pct)}</td>
               <td className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${Number(r.days_since_last_contract) >= (board.thresholds.no_contract ?? 21) ? 'font-medium text-red-700' : ''}`}>
                 {r.days_since_last_contract == null ? '–' : `${r.days_since_last_contract} d`}
               </td>
@@ -220,12 +224,14 @@ function RankingCards({
   onSort,
   noContractDays,
   months,
+  query,
 }: {
   rows: SalesBoard['traders'];
   sort: { key: SortKey; desc: boolean };
   onSort: (sort: { key: SortKey; desc: boolean }) => void;
   noContractDays: number;
   months: string[];
+  query: string;
 }) {
   const fact = (label: string, value: ReactNode, alert = false) => (
     <div className="min-w-0">
@@ -260,7 +266,7 @@ function RankingCards({
           <li key={r.employee_id} className="py-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <Link to={`/sales/${r.employee_id}`} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
                   {i + 1}. {r.full_name}
                 </Link>
                 <p className="-mt-2 text-xs text-gray-500">{r.ict_level ?? 'Position not set'}</p>
@@ -268,15 +274,15 @@ function RankingCards({
               <Sparkline values={r.monthly.map(Number)} label={`${r.full_name}: sales by month, ${months[0]} – ${months[months.length - 1]}`} />
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
-              {fact('Sales 90 d', eur(r.eur_90d, true))}
-              {fact('Contracts', num(r.contracts_90d))}
-              {fact('Median', eur(r.median_eur_90d, true))}
-              {fact('Sales 30 d', eur(r.eur_30d, true))}
-              {fact('vs prev. 30 d', <Change value={change30d(r)} />)}
+              {fact('Sales', eur(r.eur, true))}
+              {fact('Contracts', num(r.contracts))}
+              {fact('Median', eur(r.median_eur, true))}
+              {fact('Before', eur(r.prev_eur, true))}
+              {fact('Change', <Change value={periodChange(r)} />)}
               {fact('Last contract', r.days_since_last_contract == null ? '–' : `${r.days_since_last_contract} d`, Number(r.days_since_last_contract) >= noContractDays)}
-              {fact('Month vs target', pct(targetPct(r.eurMonth, r.targetMonthEur)))}
-              {fact('Clients', num(r.customers_90d))}
-              {fact('Own clients', pct(r.own_market_pct_90d))}
+              {fact('vs target', pct(targetPct(r.eur, r.targetEur)))}
+              {fact('Clients', num(r.customers))}
+              {fact('Own clients', pct(r.own_market_pct))}
               {fact('E-mails 6 w', num(r.emails_sent_6w))}
               {fact('Replied', pct(r.threads_replied_pct_6w))}
               {fact('< 24 h', pct(r.within24h_pct_6w))}
@@ -321,7 +327,7 @@ function ActivityScatter({ board }: { board: SalesBoard }) {
           <p className="font-medium">{t.full_name}</p>
           <p>{num(t.emails_sent_6w)} e-mails sent</p>
           <p>{pct(t.threads_replied_pct_6w)} of threads with a client's reply</p>
-          <p className="text-gray-500">{eur(t.eur_90d)} in 90 days</p>
+          <p className="text-gray-500">{eur(t.eur)} in the period</p>
         </>
       ),
     }));
@@ -331,7 +337,7 @@ function ActivityScatter({ board }: { board: SalesBoard }) {
 
 function Concentration({ board }: { board: SalesBoard }) {
   const rows = board.concentration.slice(0, 10);
-  if (!rows.length) return <EmptyState>No contracts in 90 days.</EmptyState>;
+  if (!rows.length) return <EmptyState>No contracts in this period.</EmptyState>;
   return (
     <ul className="space-y-2.5">
       {rows.map((c) => (
@@ -362,7 +368,7 @@ function Concentration({ board }: { board: SalesBoard }) {
 function ApexTable({ board }: { board: SalesBoard }) {
   const inRanking = new Set(board.traders.map((t) => t.employee_id));
   const rows = board.apex.filter((a) => inRanking.has(a.employeeId));
-  if (!rows.length) return <EmptyState>No Apex proposals in 90 days.</EmptyState>;
+  if (!rows.length) return <EmptyState>No Apex proposals in this period.</EmptyState>;
   return (
     <div className="-mx-6 overflow-x-auto">
       <table className="min-w-full text-sm">
@@ -394,69 +400,81 @@ function ApexTable({ board }: { board: SalesBoard }) {
 }
 
 function IctLevels({ board }: { board: SalesBoard }) {
-  const set = (v: number | null) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
+  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
   return (
     <>
       <div className="-mx-6 overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-100 text-xs text-gray-500">
-              <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Level</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Calls / month</th>
+              <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Position</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Calls / day</th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Meetings / month</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="Salary + running costs of the organisation, per quarter">Break-even / quarter</th>
-              <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Activity bonus</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Active customers / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Transactions / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium" title="The result that covers the trader's cost, per quarter">Break-even / quarter</th>
+              <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Target / quarter</th>
             </tr>
           </thead>
           <tbody>
             {board.ictLevels.map((l) => (
               <tr key={l.level} className="border-b border-gray-50 last:border-0">
                 <td className="px-3 py-2 pl-6 font-medium text-gray-900">{l.level}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.calls_target)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.meetings_target)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{l.zero_level_eur_q == null ? set(null) : eur(l.zero_level_eur_q)}</td>
-                <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{l.activity_bonus_eur == null ? set(null) : eur(l.activity_bonus_eur)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.calls_per_day)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{meetingsLabel(l.meetings_in_person ?? null, l.meetings_video ?? null) ?? set(null)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.active_customers_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{set(l.transactions_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{l.break_even_eur_q == null ? set(null) : eur(l.break_even_eur_q)}</td>
+                <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{l.target_eur_q == null ? set(null) : eur(l.target_eur_q)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="mt-3 text-xs text-gray-500">
-        Calls and meetings are counted monthly, the break-even (salary + running costs, entered by hand) quarterly. Calls will come from Phone calls
-        analyser, meetings are entered by hand.
+        Calls and meetings are counted monthly (meetings: in person or video), customers, transactions and the result quarterly. Calls will come from Phone calls
+        analyser, meetings are entered by hand. Pay and commission are set under Settings.
       </p>
     </>
   );
 }
 
+/** "Nov", "Oct – Dec" or "Dec 2025 – Feb 2026": the months whose targets count. */
+const targetMonths = (from: string, to: string) =>
+  from === to ? monthLabel(from) : `${monthLabel(from, from.slice(0, 4) !== to.slice(0, 4))} – ${monthLabel(to, from.slice(0, 4) !== to.slice(0, 4))}`;
+
 function Board() {
-  const { data, error } = useApi<SalesBoard>(SALES_API);
-  if (error) return <ErrorNote>{error}</ErrorNote>;
-  if (!data) return <Loading />;
-  const team = data.team;
-  const prev30 = data.traders.reduce((s, t) => s + Number(t.eur_prev_30d || 0), 0);
-  const teamChange = prev30 > 0 ? Math.round((Number(team?.eur_30d ?? 0) / prev30 - 1) * 1000) / 10 : null;
+  const { query, apiQuery } = usePeriod();
+  const { data, error } = useApi<SalesBoard>(`${SALES_API}${apiQuery}`);
+  const shown = data?.period ?? null;
   return (
     <div className="space-y-6">
+      <PeriodPicker shown={shown} />
+      {error ? <ErrorNote>{error}</ErrorNote> : !data ? <Loading /> : <BoardBody data={data} query={query} />}
+    </div>
+  );
+}
+
+function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
+  const team = data.team;
+  const target = data.target;
+  return (
+    <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <Kpi label="Sales, 90 days" value={eur(team?.eur_90d, true)} sub={`${num(team?.contracts_90d)} contracts`} />
+        <Kpi label="Sales" value={eur(team?.eur, true)} sub={`${num(team?.contracts)} contracts`} />
         <Kpi
-          label="Sales, 30 days"
-          value={eur(team?.eur_30d, true)}
-          sub={
-            <>
-              <Change value={teamChange} /> vs the 30 days before
-            </>
-          }
+          label="vs the period before"
+          value={<Change value={team ? periodChange(team) : null} />}
+          sub={`${eur(team?.prev_eur, true)} · ${num(team?.prev_contracts)} contracts`}
         />
-        <Kpi label="Median contract" value={eur(team?.median_eur_90d, true)} sub="90 days" />
-        <Kpi label="Top 3 clients" value={pct(team?.top3_customers_pct_90d)} sub="of the value, 90 days" />
-        <Kpi label="With own clients" value={pct(team?.own_market_pct_90d)} sub="% of contracts, 90 days" />
-        {data.targetMonth?.targetEur ? (
+        <Kpi label="Median contract" value={eur(team?.median_eur, true)} sub={`${num(team?.customers)} clients`} />
+        <Kpi label="Top 3 clients" value={pct(team?.top3_customers_pct)} sub="of the value" />
+        <Kpi label="With own clients" value={pct(team?.own_market_pct)} sub="% of contracts" />
+        {target?.targetEur ? (
           <Kpi
-            label={`${monthLabel(data.targetMonth.month)} vs target`}
-            value={pct(targetPct(data.targetMonth.eurWithTarget, data.targetMonth.targetEur))}
-            sub={`${eur(data.targetMonth.eurWithTarget, true)} of ${eur(data.targetMonth.targetEur, true)} · ${data.targetMonth.tradersWithTarget} traders`}
+            label={`Sales vs target (${targetMonths(target.fromMonth, target.toMonth)})`}
+            value={pct(targetPct(target.eurWithTarget, target.targetEur))}
+            sub={`${eur(target.eurWithTarget, true)} of ${eur(target.targetEur, true)} · ${target.tradersWithTarget} traders`}
           />
         ) : (
           <Kpi
@@ -480,20 +498,20 @@ function Board() {
       </SectionCard>
 
       <SectionCard title="Ranking" note={`${data.traders.length} traders · sort by any column · click a name for the report`}>
-        <Ranking board={data} />
+        <Ranking board={data} query={query} />
       </SectionCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Activity and effectiveness" icon={<Mail size={18} className="text-gray-400" aria-hidden="true" />} note="E-mails, last 6 weeks">
           <ActivityScatter board={data} />
         </SectionCard>
-        <SectionCard title="Biggest clients" note="Share of the team's sales, 90 days">
+        <SectionCard title="Biggest clients" note="Share of all sales in the period">
           <Concentration board={data} />
         </SectionCard>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard title="Apex proposals" note="Last 90 days">
+        <SectionCard title="Apex proposals" note="Sent in the period">
           <ApexTable board={data} />
         </SectionCard>
         <SectionCard
@@ -514,10 +532,10 @@ function Board() {
           Sales contracts (S) only, by the date they were created; values in EUR. Clients are assigned to traders ({data.ownership.customers} clients,{' '}
           {data.ownership.auto} set automatically from the last 12 months' contracts, {data.ownership.toReview} bought from several traders and need a
           check); countries are for information only. Until 1 January 2027 the numbers include the old intranet's contracts. Data as of{' '}
-          {new Date(data.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.
+          {new Date(data.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Alerts and e-mails do not depend on the period.
         </span>
       </p>
-    </div>
+    </>
   );
 }
 
@@ -525,11 +543,15 @@ function Board() {
 
 function TraderReport() {
   const id = traderIdOf(useParams().id);
-  const { data, error } = useApi<SalesTrader>(id == null ? `${SALES_API}&trader=x` : `${SALES_API}&trader=${id}`);
+  const { query, apiQuery } = usePeriod();
+  const { data, error } = useApi<SalesTrader>(`${SALES_API}&trader=${id ?? 'x'}${apiQuery}`);
   const header = (name?: string, sub?: ReactNode) => (
-    <PageHeader title={name ?? 'Trader report'} icon={BarChart3} back={{ to: '/sales', label: 'Sales performance' }}>
-      {sub}
-    </PageHeader>
+    <>
+      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} back={{ to: withQuery('/sales', query), label: 'Sales performance' }}>
+        {sub}
+      </PageHeader>
+      <PeriodPicker shown={data?.period ?? null} />
+    </>
   );
   if (error) return <div className="space-y-6">{header()}<ErrorNote>{error}</ErrorNote></div>;
   if (!data) return <div className="space-y-6">{header()}<Loading /></div>;
@@ -563,18 +585,10 @@ function TraderReport() {
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <Kpi label="Sales, 90 days" value={eur(s.eur_90d, true)} sub={`team median ${eur(data.teamMedianEur90d, true)}`} />
-        <Kpi label="Contracts, 90 days" value={num(s.contracts_90d)} sub={`median ${eur(s.median_eur_90d, true)}`} />
-        <Kpi
-          label="Sales, 30 days"
-          value={eur(s.eur_30d, true)}
-          sub={
-            <>
-              <Change value={change30d(s)} /> vs the 30 days before
-            </>
-          }
-        />
-        <Kpi label="Clients, 90 days" value={num(s.customers_90d)} sub={`${pct(s.own_market_pct_90d)} of contracts with own clients`} />
+        <Kpi label="Sales" value={eur(s.eur, true)} sub={`team median ${eur(data.teamMedianEur, true)}`} />
+        <Kpi label="Contracts" value={num(s.contracts)} sub={`median ${eur(s.median_eur, true)}`} />
+        <Kpi label="vs the period before" value={<Change value={periodChange(s)} />} sub={`${eur(s.prev_eur, true)} · ${num(s.prev_contracts)} contracts`} />
+        <Kpi label="Clients" value={num(s.customers)} sub={`${pct(s.own_market_pct)} of contracts with own clients`} />
         <Kpi label="Last contract" value={s.days_since_last_contract == null ? '–' : `${s.days_since_last_contract} days ago`} sub={shortDate(s.last_contract_at)} />
         <Kpi label="Answered within 24 h" value={pct(s.within24h_pct_6w)} sub={`median ${s.median_reply_h_6w == null ? '–' : `${s.median_reply_h_6w} h`}, 6 weeks`} />
       </div>
@@ -628,7 +642,7 @@ function TraderReport() {
       </SectionCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard title="Clients" note="Last 90 days">
+        <SectionCard title="Clients" note="In the period">
           {data.customers.length ? (
             <ul className="space-y-2.5">
               {data.customers.slice(0, 12).map((c) => (
@@ -652,10 +666,10 @@ function TraderReport() {
               ))}
             </ul>
           ) : (
-            <EmptyState>No sales contracts in 90 days.</EmptyState>
+            <EmptyState>No sales contracts in this period.</EmptyState>
           )}
         </SectionCard>
-        <SectionCard title="Apex proposals" note="Last 90 days">
+        <SectionCard title="Apex proposals" note="Sent in the period">
           {data.apex.length ? (
             <ul className="divide-y divide-gray-100 text-sm">
               {data.apex.slice(0, 12).map((a, i) => (
@@ -674,12 +688,15 @@ function TraderReport() {
               ))}
             </ul>
           ) : (
-            <EmptyState>No Apex proposals in 90 days.</EmptyState>
+            <EmptyState>No Apex proposals in this period.</EmptyState>
           )}
         </SectionCard>
       </div>
 
-      <SectionCard title="Contracts" note="Last 90 days, newest first">
+      <SectionCard
+        title="Contracts"
+        note={data.contractsTotal > data.contracts.length ? `The newest ${data.contracts.length} of ${data.contractsTotal}` : 'Newest first'}
+      >
         {data.contracts.length ? (
           <div className="-mx-6 overflow-x-auto">
             <table className="min-w-full text-sm">
@@ -715,7 +732,7 @@ function TraderReport() {
             </table>
           </div>
         ) : (
-          <EmptyState>No sales contracts in 90 days.</EmptyState>
+          <EmptyState>No sales contracts in this period.</EmptyState>
         )}
       </SectionCard>
     </div>
@@ -724,6 +741,7 @@ function TraderReport() {
 
 const TABS = [
   { to: '/sales', label: 'Overview' },
+  { to: '/sales/reports', label: 'Reports' },
   { to: '/sales/settings', label: 'Settings' },
 ];
 
@@ -755,6 +773,22 @@ export function SalesPage() {
         element={
           <WithTabs>
             <SettingsPage />
+          </WithTabs>
+        }
+      />
+      <Route
+        path="reports"
+        element={
+          <WithTabs>
+            <ReportsList />
+          </WithTabs>
+        }
+      />
+      <Route
+        path="reports/:reportId"
+        element={
+          <WithTabs>
+            <ReportView />
           </WithTabs>
         }
       />

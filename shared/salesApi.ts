@@ -1,9 +1,11 @@
 // Sales performance (/sales): the board's view of the sales team, phase 1 of the plan "Moduł „Wyniki handlowców”"
 // (administrators only, i.e. the board). The numbers come from the central database (schema reports, functions
-// dashboard_api.sales_board and dashboard_api.sales_trader, db/central/sales_reports_api.sql); the hub only shows them.
+// dashboard_api.sales_board_period and sales_trader_period, db/central/sales_board_period.sql); the hub only shows them.
+// Every number of a period is compared with the period of the same length right before it (owner's decision of
+// 4.12.2026: shortcuts and a custom range).
 //
-//   GET /api/admin/users?resource=sales            → SalesBoard
-//   GET /api/admin/users?resource=sales&trader=<id> → SalesTrader
+//   GET /api/admin/users?resource=sales[&from=YYYY-MM-DD&to=YYYY-MM-DD]             → SalesBoard (default: 90 days)
+//   GET /api/admin/users?resource=sales&trader=<id>[&from=…&to=…]                   → SalesTrader
 //   GET /api/admin/users?resource=sales&view=settings → SalesSettings
 //   POST /api/admin/users?resource=sales { section, data } → SalesSettings (saves one section of Settings)
 //   GET /api/admin/users?resource=sales&view=levels → { levels: TraderLevel[] } (position by e-mail, User management)
@@ -11,15 +13,26 @@
 //
 // Field names follow the database (snake_case in the views, camelCase in what the functions build).
 
+/** The chosen period (both ends included) and the period of the same length before it. */
+export interface SalesPeriod {
+  from: string;
+  to: string;
+  days: number;
+  prevFrom: string;
+  prevTo: string;
+}
+
+/** The team's numbers in the period (traders in the ranking). */
 export interface TeamKpi {
-  contracts_90d: number;
-  eur_90d: number | null;
-  contracts_30d: number;
-  eur_30d: number | null;
-  median_eur_90d: number | null;
+  contracts: number;
+  eur: number | null;
+  prev_contracts: number;
+  prev_eur: number | null;
+  median_eur: number | null;
+  customers: number;
   /** % of contracts with the trader's own (assigned) customers. */
-  own_market_pct_90d: number | null;
-  top3_customers_pct_90d: number | null;
+  own_market_pct: number | null;
+  top3_customers_pct: number | null;
   traders_in_ranking: number;
 }
 
@@ -36,15 +49,16 @@ export interface TraderRow {
   in_ranking: boolean;
   /** Countries assigned to the trader (information only since 3.12.2026). */
   territory: string | null;
-  contracts_90d: number;
-  eur_90d: number;
-  contracts_30d: number;
-  eur_30d: number;
-  eur_prev_30d: number;
-  median_eur_90d: number | null;
-  customers_90d: number;
-  contracts_own_market_90d: number;
-  own_market_pct_90d: number | null;
+  /** In the period. */
+  contracts: number;
+  eur: number;
+  /** In the period of the same length before. */
+  prev_contracts: number;
+  prev_eur: number;
+  median_eur: number | null;
+  customers: number;
+  contracts_own_market: number;
+  own_market_pct: number | null;
   last_contract_at: string | null;
   days_since_last_contract: number | null;
   emails_sent_6w: number | null;
@@ -101,22 +115,39 @@ export interface IctLevel {
   org_cost_eur_q: number | null;
   zero_level_eur_q: number | null;
   activity_bonus_eur: number | null;
+  calls_per_day: number | null;
+  meetings_in_person: number | null;
+  meetings_video: number | null;
+  active_customers_q: number | null;
+  transactions_q: number | null;
+  /** Pay is in PLN per month (owner's decision of 3.12.2026). */
+  base_salary_pln: number | null;
+  activity_bonus_pln: number | null;
+  /** Result, target and break-even are in EUR per quarter. */
+  break_even_eur_q: number | null;
+  target_eur_q: number | null;
+  /** Commission % at or above the target, and below it. */
+  commission_pct: number | null;
+  commission_pct_reduced: number | null;
   activity_period: string;
   result_period: string;
 }
 
 export interface SalesBoard {
   generatedAt: string;
+  period: SalesPeriod;
   team: TeamKpi | null;
+  /** At least 12 months, ending with the month of the period's end. */
   teamMonthly: MonthTotal[];
-  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetMonthEur: number | null; eurMonth: number })[];
+  /** targetEur: the trader's targets of the months the period touches. */
+  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetEur: number | null })[];
   alerts: SalesAlert[];
   concentration: ConcentrationRow[];
   apex: ApexRow[];
   ownership: { customers: number; auto: number; toReview: number };
   thresholds: Partial<Record<AlertCode, number>>;
-  /** Sales against the targets this month: only the traders who have a target; targetEur null = no targets set. */
-  targetMonth: { month: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
+  /** Sales of the period against the targets of its months: only traders with a target; targetEur null = none set. */
+  target: { fromMonth: string; toMonth: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
   ictLevels: IctLevel[];
 }
 
@@ -177,12 +208,16 @@ export interface TraderApex {
 
 export interface SalesTrader {
   generatedAt: string;
+  period: SalesPeriod;
   summary: TraderRow | null;
-  teamMedianEur90d: number | null;
+  /** Median sales of the traders in the ranking, in the period. */
+  teamMedianEur: number | null;
   monthly: TraderMonth[];
   emailWeekly: EmailWeek[];
   customers: TraderCustomer[];
+  /** The newest 50 contracts of the period; contractsTotal = all of them. */
   contracts: TraderContract[];
+  contractsTotal: number;
   alerts: SalesAlert[];
   apex: TraderApex[];
   ownedCustomers: number;
@@ -209,11 +244,11 @@ export function pct(value: number | null | undefined, digits = 0): string {
   return `${Number(value).toFixed(digits)}%`;
 }
 
-/** Change of the last 30 days against the 30 days before, in %; null when there was nothing before. */
-export function change30d(row: Pick<TraderRow, 'eur_30d' | 'eur_prev_30d'>): number | null {
-  const before = Number(row.eur_prev_30d) || 0;
+/** Change of the period against the period before, in %; null when there was nothing before. */
+export function periodChange(row: { eur: number | null; prev_eur: number | null }): number | null {
+  const before = Number(row.prev_eur) || 0;
   if (before <= 0) return null;
-  return Math.round(((Number(row.eur_30d) || 0) / before - 1) * 1000) / 10;
+  return Math.round(((Number(row.eur) || 0) / before - 1) * 1000) / 10;
 }
 
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
@@ -261,25 +296,25 @@ export function sortAlerts(alerts: SalesAlert[]): SalesAlert[] {
 
 export type SortKey =
   | 'full_name'
-  | 'eur_90d'
-  | 'contracts_90d'
-  | 'eur_30d'
+  | 'eur'
+  | 'contracts'
+  | 'prev_eur'
   | 'change'
-  | 'median_eur_90d'
-  | 'customers_90d'
-  | 'own_market_pct_90d'
+  | 'median_eur'
+  | 'customers'
+  | 'own_market_pct'
   | 'days_since_last_contract'
   | 'emails_sent_6w'
   | 'threads_replied_pct_6w'
   | 'within24h_pct_6w'
   | 'target_pct';
 
-type RankedRow = TraderRow & { eurMonth?: number; targetMonthEur?: number | null };
+type RankedRow = TraderRow & { targetEur?: number | null };
 
 const sortValue = (row: RankedRow, key: SortKey): number | string | null => {
   if (key === 'full_name') return row.full_name;
-  if (key === 'change') return change30d(row);
-  if (key === 'target_pct') return targetPct(row.eurMonth, row.targetMonthEur);
+  if (key === 'change') return periodChange(row);
+  if (key === 'target_pct') return targetPct(row.eur, row.targetEur);
   const v = row[key];
   return v == null ? null : Number(v);
 };
@@ -303,6 +338,123 @@ export function traderIdOf(value: string | null | undefined): number | null {
   return Number(value);
 }
 
+// ---- Periods (owner's decision of 4.12.2026: shortcuts and a custom range, kept in the address) ----
+
+export const PERIOD_PRESETS = [
+  { id: '30d', label: '30 days' },
+  { id: '90d', label: '90 days' },
+  { id: 'month', label: 'This month' },
+  { id: 'last-month', label: 'Last month' },
+  { id: 'quarter', label: 'This quarter' },
+  { id: 'last-quarter', label: 'Last quarter' },
+  { id: 'ytd', label: 'Year to date' },
+  { id: '12m', label: '12 months' },
+] as const;
+export type PeriodPreset = (typeof PERIOD_PRESETS)[number]['id'];
+export const DEFAULT_PRESET: PeriodPreset = '90d';
+const PRESET_IDS = new Set<string>(PERIOD_PRESETS.map((p) => p.id));
+export const isPeriodPreset = (value: unknown): value is PeriodPreset => typeof value === 'string' && PRESET_IDS.has(value);
+
+/** The earliest day a period may start (the database refuses earlier) and the longest period. */
+export const PERIOD_MIN_DATE = '2020-01-01';
+const MAX_PERIOD_DAYS = 366 * 5;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
+const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
+const toIso = (date: Date) => date.toISOString().slice(0, 10);
+const addDays = (iso: string, days: number) => toIso(new Date(toDate(iso).getTime() + days * DAY_MS));
+const monthStart = (y: number, m: number) => toIso(new Date(Date.UTC(y, m, 1)));
+const monthEnd = (y: number, m: number) => toIso(new Date(Date.UTC(y, m + 1, 0)));
+
+/** A real calendar day "YYYY-MM-DD", or null. */
+export function isoDate(value: unknown): string | null {
+  if (typeof value !== 'string' || !ISO_DATE.test(value)) return null;
+  const date = toDate(value);
+  return Number.isNaN(date.getTime()) || toIso(date) !== value ? null : value;
+}
+
+/** Today in Poland, "YYYY-MM-DD" (the numbers are counted by Polish days). */
+export function todayInPoland(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/** The days of a shortcut, both ends included, for today (YYYY-MM-DD). */
+export function presetRange(preset: PeriodPreset, today: string): { from: string; to: string } {
+  const d = toDate(today);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const q = Math.floor(m / 3) * 3;
+  switch (preset) {
+    case '30d':
+      return { from: addDays(today, -29), to: today };
+    case '90d':
+      return { from: addDays(today, -89), to: today };
+    case 'month':
+      return { from: monthStart(y, m), to: today };
+    case 'last-month':
+      return { from: monthStart(y, m - 1), to: monthEnd(y, m - 1) };
+    case 'quarter':
+      return { from: monthStart(y, q), to: today };
+    case 'last-quarter':
+      return { from: monthStart(y, q - 3), to: monthEnd(y, q - 1) };
+    case 'ytd':
+      return { from: monthStart(y, 0), to: today };
+    case '12m':
+      return { from: addDays(toIso(new Date(Date.UTC(y - 1, m, d.getUTCDate()))), 1), to: today };
+  }
+}
+
+/** Why a range cannot be shown (a message for the person), or null when it can. */
+export function periodProblem(from: string | null, to: string | null): string | null {
+  if (!from || !to) return 'Choose the start and the end of the period.';
+  if (from > to) return 'The period must start before it ends.';
+  if (from < PERIOD_MIN_DATE) return 'The period cannot start before 2020.';
+  if ((toDate(to).getTime() - toDate(from).getTime()) / DAY_MS > MAX_PERIOD_DAYS) return 'The period can be at most 5 years.';
+  return null;
+}
+
+export interface ChosenPeriod {
+  /** The shortcut, or 'custom' for own dates. */
+  preset: PeriodPreset | 'custom';
+  from: string;
+  to: string;
+}
+
+/**
+ * The period from the address: ?period=<shortcut>, or ?from=YYYY-MM-DD&to=YYYY-MM-DD; anything else (or a wrong
+ * range) is the default of 90 days.
+ */
+export function periodFromSearch(params: URLSearchParams, today: string): ChosenPeriod {
+  const from = isoDate(params.get('from'));
+  const to = isoDate(params.get('to'));
+  if (from && to && !periodProblem(from, to)) return { preset: 'custom', from, to };
+  const preset = params.get('period');
+  const id = isPeriodPreset(preset) ? preset : DEFAULT_PRESET;
+  return { preset: id, ...presetRange(id, today) };
+}
+
+/** The address part of a period (empty for the default, so plain /sales stays plain). */
+export function periodSearch(period: ChosenPeriod): string {
+  if (period.preset === 'custom') return `from=${period.from}&to=${period.to}`;
+  return period.preset === DEFAULT_PRESET ? '' : `period=${period.preset}`;
+}
+
+const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** "1 Oct – 4 Dec 2026", "1 Dec 2025 – 4 Dec 2026", "4 Dec 2026". */
+export function rangeLabel(from: string, to: string): string {
+  if (from === to) return DAY_MONTH_YEAR.format(toDate(to));
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  return `${(sameYear ? DAY_MONTH : DAY_MONTH_YEAR).format(toDate(from))} – ${DAY_MONTH_YEAR.format(toDate(to))}`;
+}
+
+/** The short name of a period in labels: the shortcut's name, or the dates. */
+export function periodName(period: ChosenPeriod): string {
+  return period.preset === 'custom' ? rangeLabel(period.from, period.to) : PERIOD_PRESETS.find((p) => p.id === period.preset)!.label;
+}
+
 // ---- Settings (administrators) ----
 
 /** The positions of the sales team (owner's decisions of 3.12.2026: three ICT levels, then Business Development Manager). */
@@ -318,6 +470,20 @@ export interface SettingsLevel {
   org_cost_eur_q: number | null;
   zero_level_eur_q: number | null;
   activity_bonus_eur: number | null;
+  calls_per_day: number | null;
+  meetings_in_person: number | null;
+  meetings_video: number | null;
+  active_customers_q: number | null;
+  transactions_q: number | null;
+  /** Pay is in PLN per month (owner's decision of 3.12.2026). */
+  base_salary_pln: number | null;
+  activity_bonus_pln: number | null;
+  /** Result, target and break-even are in EUR per quarter. */
+  break_even_eur_q: number | null;
+  target_eur_q: number | null;
+  /** Commission % at or above the target, and below it. */
+  commission_pct: number | null;
+  commission_pct_reduced: number | null;
   updated_at: string | null;
   updated_by: string | null;
 }
@@ -331,6 +497,8 @@ export interface SettingsTrader {
   ict_level: string | null;
   level_since: string | null;
   salary_cost_eur_q: number | null;
+  /** Own base salary in PLN per month, when it differs from the position's. */
+  base_salary_pln: number | null;
 }
 
 export interface SalesSettings {
@@ -340,7 +508,7 @@ export interface SalesSettings {
   months: string[];
   targets: { employee_id: number; month: string; target_eur: number }[];
   alerts: { code: AlertCode | string; threshold: number; unit: string | null; is_active: boolean }[];
-  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean };
+  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number };
 }
 
 export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';

@@ -7,11 +7,14 @@ import { BOARD_DATA, TRADER_DATA } from './sales.fixture';
 // is made up. The API answers are fixed in e2e/sales.fixture.ts (the numbers come from the central database in reality).
 
 let backend: Backend;
+let requests: URL[];
 
 test.beforeEach(async ({ page }) => {
   backend = await startBackend(page);
+  requests = [];
   await page.route(/\/api\/admin\/users\?resource=sales/, (route) => {
     const url = new URL(route.request().url());
+    requests.push(url);
     const body = url.searchParams.has('trader') ? TRADER_DATA : BOARD_DATA;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -27,7 +30,7 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   const ranking = page.getByRole('table').first();
   await expect(ranking.getByRole('row').nth(1)).toContainText('Alice Alpha');
   // Clicking the sorted column again turns the order round: Bob first.
-  await ranking.getByRole('button', { name: 'Sales 90 d' }).click();
+  await ranking.getByRole('button', { name: 'Sales', exact: true }).click();
   await expect(ranking.getByRole('row').nth(1)).toContainText('Bob Beta');
 
   await expect(page.getByText('Example Foods Ltd')).toBeVisible();
@@ -38,6 +41,38 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   await expect(page.getByText('Sample Nutrition').first()).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Sales performance' }).click();
   await expect(page).toHaveURL(/\/sales$/);
+});
+
+test('the board chooses the period: a shortcut or own dates, kept in the address and in the trader report', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/sales');
+  const period = page.getByRole('region', { name: 'Period' });
+  // 90 days by default, compared with the 90 days before (the dates come from the answer).
+  await expect(period.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(period.getByText(/^5 Sept? – 3 Dec 2026 · compared with 7 Jun – 4 Sept? 2026$/)).toBeVisible();
+  expect(requests.at(-1)!.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  await period.getByRole('button', { name: 'Last month' }).click();
+  await expect(page).toHaveURL(/\/sales\?period=last-month$/);
+  await expect.poll(() => requests.at(-1)!.searchParams.get('to')?.slice(8)).toMatch(/^(28|29|30|31)$/);
+  expect(requests.at(-1)!.searchParams.get('from')!.slice(8)).toBe('01');
+
+  await period.getByRole('button', { name: 'Custom' }).click();
+  await period.getByLabel('From').fill('2026-03-01');
+  await period.getByLabel('To').fill('2026-02-01');
+  await period.getByRole('button', { name: 'Show' }).click();
+  await expect(period.getByRole('alert')).toHaveText('The period must start before it ends.');
+  await period.getByLabel('To').fill('2026-05-31');
+  await period.getByRole('button', { name: 'Show' }).click();
+  await expect(page).toHaveURL(/\/sales\?from=2026-03-01&to=2026-05-31$/);
+  await expect.poll(() => requests.at(-1)!.search).toContain('from=2026-03-01&to=2026-05-31');
+
+  // The trader's report opens for the same period, and the way back keeps it.
+  await page.getByRole('table').first().getByRole('link', { name: 'Bob Beta' }).click();
+  await expect(page).toHaveURL(/\/sales\/2\?from=2026-03-01&to=2026-05-31$/);
+  await expect.poll(() => requests.at(-1)!.search).toContain('trader=2&from=2026-03-01&to=2026-05-31');
+  await page.getByRole('main').getByRole('link', { name: 'Sales performance' }).click();
+  await expect(page).toHaveURL(/\/sales\?from=2026-03-01&to=2026-05-31$/);
 });
 
 test('a trader cannot open Sales performance', async ({ page }) => {
@@ -55,13 +90,13 @@ test('@phone the board fits a phone: the ranking is a list of cards and nothing 
   const screen = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screen);
   // The ranking table is hidden; each trader is a card with the numbers under labels.
-  await expect(page.getByRole('button', { name: 'Sales 90 d' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sales', exact: true })).toHaveCount(0);
   const first = page.getByRole('listitem').filter({ hasText: '1. Alice Alpha' });
-  await expect(first.getByText('Sales 90 d')).toBeVisible();
+  await expect(first.getByText('Sales', { exact: true })).toBeVisible();
   await expect(first.getByText('300k EUR')).toBeVisible();
   await page.getByLabel('Sort by').selectOption('days_since_last_contract:asc');
   await expect(page.getByRole('link', { name: '1. Alice Alpha' })).toBeVisible();
-  await page.getByLabel('Sort by').selectOption('eur_30d:desc');
+  await page.getByLabel('Sort by').selectOption('change:desc');
   await page.getByRole('link', { name: '2. Bob Beta' }).click();
   await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screen);
