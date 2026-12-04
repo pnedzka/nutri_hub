@@ -37,6 +37,11 @@ describe('sectionsFor', () => {
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
   });
 
+  it('shows Sales performance to admins only where VITE_HUB_MODULES lists it', () => {
+    expect(ids({ role: 'admin', apps: [] }, 'calls,sales').at(-1)).toEqual(['Administration', ['users', 'calls', 'sales', 'contests']]);
+    expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team']]]);
+  });
+
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
       ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'purchase', 'team']],

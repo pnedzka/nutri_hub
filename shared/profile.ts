@@ -132,6 +132,7 @@ export const EVENT_LABELS: Record<string, string> = {
   deactivated: 'Account deactivated',
   reactivated: 'Account reactivated',
   manager: 'Manager changed',
+  ict_level: 'Position changed',
 };
 
 export interface ProfileEvent {

@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { alertLine, eur, isIctLevel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+
+const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
+  employee_id: 1,
+  full_name: name,
+  ict_level: null,
+  in_ranking: true,
+  territory: null,
+  contracts: 0,
+  eur: 0,
+  prev_contracts: 0,
+  prev_eur: 0,
+  median_eur: null,
+  customers: 0,
+  contracts_own_market: 0,
+  own_market_pct: null,
+  last_contract_at: null,
+  days_since_last_contract: null,
+  emails_sent_6w: null,
+  ext_addresses_6w: null,
+  threads_replied_pct_6w: null,
+  customer_answered_pct_6w: null,
+  median_reply_h_6w: null,
+  within24h_pct_6w: null,
+  email_history_gap: null,
+  email_data_since: null,
+  ...extra,
+});
+
+const alert = (code: string, value: number, extra: Partial<SalesAlert> = {}): SalesAlert => ({
+  code,
+  label: 'x',
+  employee_id: 1,
+  full_name: 'A',
+  subject: null,
+  value,
+  threshold: null,
+  detail: null,
+  ...extra,
+});
+
+describe('sales formatting', () => {
+  it('formats euros, compact for big sums', () => {
+    expect(eur(1234.4)).toBe('1,234 EUR');
+    expect(eur(2_374_066, true)).toBe('2.4M EUR');
+    expect(eur(345_600, true)).toBe('346k EUR');
+    expect(eur(null)).toBe('–');
+  });
+
+  it('formats percentages and months', () => {
+    expect(pct(48.25, 1)).toBe('48.3%');
+    expect(pct(null)).toBe('–');
+    expect(monthLabel('2026-11-01')).toBe('Nov');
+    expect(monthLabel('2026-11-01', true)).toBe('Nov 2026');
+  });
+});
+
+describe('periodChange', () => {
+  it('is the change against the period before, or null without it', () => {
+    expect(periodChange({ eur: 17_575, prev_eur: 96_673 })).toBe(-81.8);
+    expect(periodChange({ eur: 100, prev_eur: 0 })).toBeNull();
+  });
+});
+
+describe('periods', () => {
+  const today = '2026-12-04';
+  it('turns the shortcuts into days, both ends included', () => {
+    expect(presetRange('30d', today)).toEqual({ from: '2026-11-05', to: today });
+    expect(presetRange('90d', today)).toEqual({ from: '2026-09-06', to: today });
+    expect(presetRange('month', today)).toEqual({ from: '2026-12-01', to: today });
+    expect(presetRange('last-month', today)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(presetRange('quarter', today)).toEqual({ from: '2026-10-01', to: today });
+    expect(presetRange('last-quarter', today)).toEqual({ from: '2026-07-01', to: '2026-09-30' });
+    expect(presetRange('ytd', today)).toEqual({ from: '2026-01-01', to: today });
+    expect(presetRange('12m', today)).toEqual({ from: '2025-12-05', to: today });
+  });
+  it('crosses the year for last month and last quarter in January', () => {
+    expect(presetRange('last-month', '2027-01-15')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(presetRange('last-quarter', '2027-01-15')).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+  });
+  it('reads the period from the address, with 90 days as the default', () => {
+    expect(periodFromSearch(new URLSearchParams(''), today)).toEqual({ preset: '90d', from: '2026-09-06', to: today });
+    expect(periodFromSearch(new URLSearchParams('period=last-month'), today)).toEqual({ preset: 'last-month', from: '2026-11-01', to: '2026-11-30' });
+    expect(periodFromSearch(new URLSearchParams('from=2026-01-10&to=2026-02-20'), today)).toEqual({ preset: 'custom', from: '2026-01-10', to: '2026-02-20' });
+    // A wrong range or shortcut falls back to the default.
+    expect(periodFromSearch(new URLSearchParams('from=2026-03-01&to=2026-02-01'), today).preset).toBe('90d');
+    expect(periodFromSearch(new URLSearchParams('from=2026-02-30&to=2026-03-01'), today).preset).toBe('90d');
+    expect(periodFromSearch(new URLSearchParams('period=forever'), today).preset).toBe('90d');
+  });
+  it('writes the period to the address, leaving the default out', () => {
+    expect(periodSearch({ preset: '90d', from: '', to: '' })).toBe('');
+    expect(periodSearch({ preset: 'ytd', from: '', to: '' })).toBe('period=ytd');
+    expect(periodSearch({ preset: 'custom', from: '2026-01-10', to: '2026-02-20' })).toBe('from=2026-01-10&to=2026-02-20');
+  });
+  it('checks a custom range', () => {
+    expect(periodProblem('2026-01-01', '2026-01-01')).toBeNull();
+    expect(periodProblem(null, '2026-01-01')).toMatch(/Choose/);
+    expect(periodProblem('2026-02-01', '2026-01-01')).toMatch(/start before it ends/);
+    expect(periodProblem('2019-12-31', '2020-02-01')).toMatch(/2020/);
+    expect(periodProblem('2020-01-01', '2026-01-01')).toMatch(/5 years/);
+  });
+  it('names a range', () => {
+    expect(rangeLabel('2026-10-01', '2026-12-04')).toBe('1 Oct – 4 Dec 2026');
+    expect(rangeLabel('2025-12-05', '2026-12-04')).toBe('5 Dec 2025 – 4 Dec 2026');
+    expect(rangeLabel('2026-12-04', '2026-12-04')).toBe('4 Dec 2026');
+  });
+});
+
+describe('sortTraders', () => {
+  it('sorts by a column with empty values last', () => {
+    const rows = [row('B', { eur: 10, within24h_pct_6w: null }), row('A', { eur: 30, within24h_pct_6w: 50 }), row('C', { eur: 20, within24h_pct_6w: 70 })];
+    expect(sortTraders(rows, 'eur', true).map((r) => r.full_name)).toEqual(['A', 'C', 'B']);
+    expect(sortTraders(rows, 'within24h_pct_6w', false).map((r) => r.full_name)).toEqual(['A', 'C', 'B']);
+    expect(sortTraders(rows, 'full_name', false).map((r) => r.full_name)).toEqual(['A', 'B', 'C']);
+  });
+});
+
+describe('alerts', () => {
+  it('puts complaints and missing contracts first, bigger drops before smaller', () => {
+    const sorted = sortAlerts([alert('client_share', 35), alert('drop_30d', -64.8), alert('drop_30d', -100), alert('complaints', 2), alert('no_contract', 35)]);
+    expect(sorted.map((a) => `${a.code}:${a.value}`)).toEqual(['complaints:2', 'no_contract:35', 'drop_30d:-100', 'drop_30d:-64.8', 'client_share:35']);
+  });
+
+  it('describes each alert in English', () => {
+    expect(alertLine(alert('no_contract', 35, { threshold: 21 }))).toBe('No sales contract for 35 days (alert after 21).');
+    expect(alertLine(alert('client_share', 35.3, { subject: 'Acme', threshold: 25 }))).toBe("Acme is 35.3% of the team's value in 90 days (alert from 25%).");
+  });
+});
+
+describe('traderIdOf', () => {
+  it('accepts only a number', () => {
+    expect(traderIdOf('15')).toBe(15);
+    expect(traderIdOf('15; drop')).toBeNull();
+    expect(traderIdOf(undefined)).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  it('reads amounts typed in different ways', () => {
+    expect(parseAmount('12 500', 'X')).toBe(12500);
+    expect(parseAmount('12,500', 'X')).toBe(12500);
+    expect(parseAmount('12,500.50', 'X')).toBe(12500.5);
+    expect(parseAmount('12500,5', 'X')).toBe(12500.5);
+    expect(parseAmount('', 'X')).toBeNull();
+    expect(() => parseAmount('-5', 'Calls')).toThrow('Calls must be a number.');
+    expect(() => parseAmount('abc', 'Calls')).toThrow('Calls must be a number.');
+    expect(() => parseAmount('200000000', 'Target')).toThrow('Target must be between 0 and 100,000,000.');
+  });
+
+  it('works out the break-even and the share of the target', () => {
+    expect(zeroLevel(15000, 6000)).toBe(21000);
+    expect(zeroLevel(15000, null)).toBeNull();
+    expect(targetPct(75000, 150000)).toBe(50);
+    expect(targetPct(75000, null)).toBeNull();
+    expect(isIctLevel('Senior ICT')).toBe(true);
+    expect(isIctLevel('Business Development Manager')).toBe(true);
+    expect(isIctLevel('Manager')).toBe(false);
+  });
+});
