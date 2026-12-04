@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, change30d, eur, isIctLevel, monthLabel, parseAmount, pct, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, isIctLevel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -7,15 +7,14 @@ const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   ict_level: null,
   in_ranking: true,
   territory: null,
-  contracts_90d: 0,
-  eur_90d: 0,
-  contracts_30d: 0,
-  eur_30d: 0,
-  eur_prev_30d: 0,
-  median_eur_90d: null,
-  customers_90d: 0,
-  contracts_own_market_90d: 0,
-  own_market_pct_90d: null,
+  contracts: 0,
+  eur: 0,
+  prev_contracts: 0,
+  prev_eur: 0,
+  median_eur: null,
+  customers: 0,
+  contracts_own_market: 0,
+  own_market_pct: null,
   last_contract_at: null,
   days_since_last_contract: null,
   emails_sent_6w: null,
@@ -57,17 +56,61 @@ describe('sales formatting', () => {
   });
 });
 
-describe('change30d', () => {
-  it('is the change against the 30 days before, or null without them', () => {
-    expect(change30d({ eur_30d: 17_575, eur_prev_30d: 96_673 })).toBe(-81.8);
-    expect(change30d({ eur_30d: 100, eur_prev_30d: 0 })).toBeNull();
+describe('periodChange', () => {
+  it('is the change against the period before, or null without it', () => {
+    expect(periodChange({ eur: 17_575, prev_eur: 96_673 })).toBe(-81.8);
+    expect(periodChange({ eur: 100, prev_eur: 0 })).toBeNull();
+  });
+});
+
+describe('periods', () => {
+  const today = '2026-12-04';
+  it('turns the shortcuts into days, both ends included', () => {
+    expect(presetRange('30d', today)).toEqual({ from: '2026-11-05', to: today });
+    expect(presetRange('90d', today)).toEqual({ from: '2026-09-06', to: today });
+    expect(presetRange('month', today)).toEqual({ from: '2026-12-01', to: today });
+    expect(presetRange('last-month', today)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(presetRange('quarter', today)).toEqual({ from: '2026-10-01', to: today });
+    expect(presetRange('last-quarter', today)).toEqual({ from: '2026-07-01', to: '2026-09-30' });
+    expect(presetRange('ytd', today)).toEqual({ from: '2026-01-01', to: today });
+    expect(presetRange('12m', today)).toEqual({ from: '2025-12-05', to: today });
+  });
+  it('crosses the year for last month and last quarter in January', () => {
+    expect(presetRange('last-month', '2027-01-15')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(presetRange('last-quarter', '2027-01-15')).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+  });
+  it('reads the period from the address, with 90 days as the default', () => {
+    expect(periodFromSearch(new URLSearchParams(''), today)).toEqual({ preset: '90d', from: '2026-09-06', to: today });
+    expect(periodFromSearch(new URLSearchParams('period=last-month'), today)).toEqual({ preset: 'last-month', from: '2026-11-01', to: '2026-11-30' });
+    expect(periodFromSearch(new URLSearchParams('from=2026-01-10&to=2026-02-20'), today)).toEqual({ preset: 'custom', from: '2026-01-10', to: '2026-02-20' });
+    // A wrong range or shortcut falls back to the default.
+    expect(periodFromSearch(new URLSearchParams('from=2026-03-01&to=2026-02-01'), today).preset).toBe('90d');
+    expect(periodFromSearch(new URLSearchParams('from=2026-02-30&to=2026-03-01'), today).preset).toBe('90d');
+    expect(periodFromSearch(new URLSearchParams('period=forever'), today).preset).toBe('90d');
+  });
+  it('writes the period to the address, leaving the default out', () => {
+    expect(periodSearch({ preset: '90d', from: '', to: '' })).toBe('');
+    expect(periodSearch({ preset: 'ytd', from: '', to: '' })).toBe('period=ytd');
+    expect(periodSearch({ preset: 'custom', from: '2026-01-10', to: '2026-02-20' })).toBe('from=2026-01-10&to=2026-02-20');
+  });
+  it('checks a custom range', () => {
+    expect(periodProblem('2026-01-01', '2026-01-01')).toBeNull();
+    expect(periodProblem(null, '2026-01-01')).toMatch(/Choose/);
+    expect(periodProblem('2026-02-01', '2026-01-01')).toMatch(/start before it ends/);
+    expect(periodProblem('2019-12-31', '2020-02-01')).toMatch(/2020/);
+    expect(periodProblem('2020-01-01', '2026-01-01')).toMatch(/5 years/);
+  });
+  it('names a range', () => {
+    expect(rangeLabel('2026-10-01', '2026-12-04')).toBe('1 Oct – 4 Dec 2026');
+    expect(rangeLabel('2025-12-05', '2026-12-04')).toBe('5 Dec 2025 – 4 Dec 2026');
+    expect(rangeLabel('2026-12-04', '2026-12-04')).toBe('4 Dec 2026');
   });
 });
 
 describe('sortTraders', () => {
   it('sorts by a column with empty values last', () => {
-    const rows = [row('B', { eur_90d: 10, within24h_pct_6w: null }), row('A', { eur_90d: 30, within24h_pct_6w: 50 }), row('C', { eur_90d: 20, within24h_pct_6w: 70 })];
-    expect(sortTraders(rows, 'eur_90d', true).map((r) => r.full_name)).toEqual(['A', 'C', 'B']);
+    const rows = [row('B', { eur: 10, within24h_pct_6w: null }), row('A', { eur: 30, within24h_pct_6w: 50 }), row('C', { eur: 20, within24h_pct_6w: 70 })];
+    expect(sortTraders(rows, 'eur', true).map((r) => r.full_name)).toEqual(['A', 'C', 'B']);
     expect(sortTraders(rows, 'within24h_pct_6w', false).map((r) => r.full_name)).toEqual(['A', 'C', 'B']);
     expect(sortTraders(rows, 'full_name', false).map((r) => r.full_name)).toEqual(['A', 'B', 'C']);
   });

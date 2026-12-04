@@ -8,15 +8,14 @@ const trader = (id: number, name: string, extra: Partial<TraderRow> = {}): Sales
   ict_level: null,
   in_ranking: true,
   territory: 'XX',
-  contracts_90d: 10,
-  eur_90d: 100_000,
-  contracts_30d: 3,
-  eur_30d: 30_000,
-  eur_prev_30d: 40_000,
-  median_eur_90d: 9_000,
-  customers_90d: 5,
-  contracts_own_market_90d: 9,
-  own_market_pct_90d: 90,
+  contracts: 10,
+  eur: 100_000,
+  prev_contracts: 12,
+  prev_eur: 125_000,
+  median_eur: 9_000,
+  customers: 5,
+  contracts_own_market: 9,
+  own_market_pct: 90,
   last_contract_at: '2026-11-20T10:00:00Z',
   days_since_last_contract: 5,
   emails_sent_6w: 120,
@@ -29,18 +28,20 @@ const trader = (id: number, name: string, extra: Partial<TraderRow> = {}): Sales
   email_data_since: '2026-09-01T00:00:00Z',
   monthly: Array.from({ length: 12 }, (_, i) => i * 1000),
   customersOwned: 4,
-  targetMonthEur: null,
-  eurMonth: 0,
+  targetEur: null,
   ...extra,
 });
 
 const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}-01`);
 
+export const PERIOD = { from: '2026-09-05', to: '2026-12-03', days: 90, prevFrom: '2026-06-07', prevTo: '2026-09-04' };
+
 export const BOARD_DATA: SalesBoard = {
   generatedAt: '2026-12-03T12:00:00Z',
-  team: { contracts_90d: 30, eur_90d: 400_000, contracts_30d: 9, eur_30d: 120_000, median_eur_90d: 9_000, own_market_pct_90d: 95, top3_customers_pct_90d: 50, traders_in_ranking: 2 },
+  period: PERIOD,
+  team: { contracts: 30, eur: 400_000, prev_contracts: 25, prev_eur: 320_000, median_eur: 9_000, customers: 12, own_market_pct: 95, top3_customers_pct: 50, traders_in_ranking: 2 },
   teamMonthly: months.map((month, i) => ({ month, eur: 10_000 * (i + 1), contracts: i + 1 })),
-  traders: [trader(1, 'Alice Alpha', { eur_90d: 300_000 }), trader(2, 'Bob Beta', { eur_90d: 100_000, eur_30d: 0, eur_prev_30d: 5_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25 })],
+  traders: [trader(1, 'Alice Alpha', { eur: 300_000 }), trader(2, 'Bob Beta', { eur: 100_000, prev_eur: 200_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25 })],
   alerts: [
     { code: 'drop_30d', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: -100, threshold: 30, detail: null },
     { code: 'no_contract', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: 35, threshold: 21, detail: null },
@@ -51,7 +52,7 @@ export const BOARD_DATA: SalesBoard = {
   apex: [{ employeeId: 1, fullName: 'Alice Alpha', proposals: 10, withReaction: 4, boughtAny: 2, boughtSameProduct: 1 }],
   ownership: { customers: 20, auto: 20, toReview: 2 },
   thresholds: { drop_30d: 30, client_share: 25, no_contract: 21, complaints: 1 },
-  targetMonth: { month: '2026-12-01', targetEur: null, eurWithTarget: 0, tradersWithTarget: 0 },
+  target: { fromMonth: '2026-09-01', toMonth: '2026-12-01', targetEur: null, eurWithTarget: 0, tradersWithTarget: 0 },
   ictLevels: [
     { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, calls_per_day: 11, meetings_in_person: 1, meetings_video: 7, active_customers_q: 4, transactions_q: 9, base_salary_pln: null, activity_bonus_pln: null, break_even_eur_q: 20000, target_eur_q: null, commission_pct: null, commission_pct_reduced: null, activity_period: 'month', result_period: 'quarter' },
   ],
@@ -59,8 +60,9 @@ export const BOARD_DATA: SalesBoard = {
 
 export const TRADER_DATA: SalesTrader = {
   generatedAt: '2026-12-03T12:00:00Z',
+  period: PERIOD,
   summary: BOARD_DATA.traders[1],
-  teamMedianEur90d: 200_000,
+  teamMedianEur: 200_000,
   monthly: months.map((month, i) => ({ month, eur: 1000 * i, contracts: i, ownEur: 1000 * i, targetEur: null, teamAvgEur: 5000 })),
   emailWeekly: [
     { week_start: '2026-11-16', sent: 20, ext_addresses: 5, threads_out: 10, threads_replied: 4, replied_pct: 40, customer_msgs: 5, answered: 4, answered_pct: 80, median_reply_h: 2, within24h_pct: 60 },
@@ -68,6 +70,7 @@ export const TRADER_DATA: SalesTrader = {
   ],
   customers: [{ customerId: 21, name: 'Sample Nutrition', country: 'XX', contracts: 2, eur: 60_000, sharePct: 60, lastAt: '2026-10-29T10:00:00Z', owned: true }],
   contracts: [{ contractId: '1-S-BB-2026', closedOn: '2026-10-29', customer: 'Sample Nutrition', country: 'XX', kg: 1000, eur: 30_000, products: 'Whey 80', newIntranet: true }],
+  contractsTotal: 1,
   alerts: BOARD_DATA.alerts,
   apex: [],
   ownedCustomers: 6,

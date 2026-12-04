@@ -1,8 +1,8 @@
 // Sales performance (/sales): the board's view of the sales team (phase 1: administrators only, i.e. the board).
 // Served by api/admin/users.ts with ?resource=sales, because the Hobby plan allows 12 functions and all are used.
 //
-//   GET  ?resource=sales                 → SalesBoard     (shared/salesApi.ts)
-//   GET  ?resource=sales&trader=<id>     → SalesTrader    (id = core.employees.id of the central database)
+//   GET  ?resource=sales[&from=YYYY-MM-DD&to=YYYY-MM-DD]              → SalesBoard  (shared/salesApi.ts; default 90 days)
+//   GET  ?resource=sales&trader=<id>[&from=…&to=…]                    → SalesTrader (id = core.employees.id of the central database)
 //   GET  ?resource=sales&view=settings   → SalesSettings  (Settings tab)
 //   GET  ?resource=sales&view=levels     → { levels: TraderLevel[] } (ICT level by e-mail, User management)
 //   POST ?resource=sales { section: SettingsSection, data } → SalesSettings (saves one section of Settings)
@@ -14,15 +14,20 @@
 //   POST ?resource=sales { section: 'report-approve', data: { id, approved } } → SalesReport
 //
 // The numbers and settings live in the central database (schema reports) and are read and written only through the
-// dashboard_api functions of db/central/sales_reports_api.sql and db/central/sales_settings_api.sql. The central
+// dashboard_api functions of db/central/sales_board_period.sql and db/central/sales_settings_api.sql. The central
 // database is shared by dev and production, so a setting saved in dev is the production setting too. The answers name
 // clients, contracts and salaries: they never leave the server for anyone but an administrator, and nothing of them
 // goes to the logs or Sentry.
 
 import { isAvailable } from '../../shared/access.js';
 import {
+  DEFAULT_PRESET,
   SETTINGS_SECTIONS,
   isIctLevel,
+  isoDate,
+  periodProblem,
+  presetRange,
+  todayInPoland,
   traderIdOf,
   type SalesBoard,
   type SalesSettings,
@@ -49,7 +54,7 @@ export const salesAvailable = () => isAvailable('sales', process.env.VITE_HUB_MO
 const CACHE_MS = 60 * 1000;
 const cache = new Map<string, { at: number; value: unknown }>();
 
-type Fn = 'sales_board' | 'sales_trader' | 'sales_settings' | 'sales_settings_save' | 'trader_levels' | 'set_trader_level';
+type Fn = 'sales_board_period' | 'sales_trader_period' | 'sales_settings' | 'sales_settings_save' | 'trader_levels' | 'set_trader_level';
 
 async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
   const key = `${fn}:${JSON.stringify(args)}`;
@@ -99,14 +104,27 @@ export function salesGet(request: Request): Promise<Response> {
     if (params.has('trader')) {
       const id = traderIdOf(params.get('trader'));
       if (id == null) throw new HttpError(400, 'Unknown trader.');
-      const trader = await call<SalesTrader | null>('sales_trader', { p_employee_id: id }, true);
+      const trader = await call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...periodArgs(params) }, true);
       if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
       return json(trader);
     }
-    const board = await call<SalesBoard | null>('sales_board', {}, true);
+    const board = await call<SalesBoard | null>('sales_board_period', periodArgs(params), true);
     if (!board) throw new HttpError(500, 'The central database returned no report.');
     return json(board);
   });
+}
+
+/** The period of the request (both days included); without one, the default shortcut (90 days). */
+function periodArgs(params: URLSearchParams): { p_from: string; p_to: string } {
+  if (!params.has('from') && !params.has('to')) {
+    const { from, to } = presetRange(DEFAULT_PRESET, todayInPoland());
+    return { p_from: from, p_to: to };
+  }
+  const from = isoDate(params.get('from'));
+  const to = isoDate(params.get('to'));
+  const problem = periodProblem(from, to);
+  if (problem) throw new HttpError(400, problem);
+  return { p_from: from!, p_to: to! };
 }
 
 export function salesPost(request: Request): Promise<Response> {
