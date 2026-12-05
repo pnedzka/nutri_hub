@@ -296,3 +296,46 @@ export function ShareBar({ value, label }: { value: number; label: string }) {
     </div>
   );
 }
+
+/**
+ * A result against two goals (break-even: solid mark, target: dashed mark). The bar runs to the largest of the result
+ * and the goals, so a result above the target fills it and both marks stay visible.
+ */
+export function GoalBar({ value, breakEven, target, label }: { value: number; breakEven: number | null; target: number | null; label: string }) {
+  const max = Math.max(value, breakEven ?? 0, target ?? 0) || 1;
+  const at = (v: number) => `${Math.min(Math.max((v / max) * 100, 0), 100)}%`;
+  return (
+    <div className="relative h-3 w-full" role="img" aria-label={label}>
+      <div className="absolute inset-x-0 inset-y-0.5 rounded-full bg-gray-100" />
+      <div className="absolute inset-y-0.5 left-0 rounded-full" style={{ width: at(value), background: SERIES_1 }} />
+      {target != null && <div className="absolute inset-y-0 -ml-px border-l-2 border-dashed" style={{ left: at(target), borderColor: REFERENCE }} />}
+      {breakEven != null && <div className="absolute inset-y-0 -ml-px w-0.5 rounded bg-gray-900" style={{ left: at(breakEven) }} />}
+    </div>
+  );
+}
+
+/** The legend of GoalBar. */
+export function GoalLegend() {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
+      <li className="inline-flex items-center gap-1.5">
+        <svg width="16" height="8" aria-hidden="true">
+          <rect x="0" y="0" width="16" height="8" rx="2" fill={SERIES_1} />
+        </svg>
+        Margin
+      </li>
+      <li className="inline-flex items-center gap-1.5">
+        <svg width="6" height="12" aria-hidden="true">
+          <rect x="2" y="0" width="2" height="12" rx="1" fill="#111827" />
+        </svg>
+        Break-even
+      </li>
+      <li className="inline-flex items-center gap-1.5">
+        <svg width="6" height="12" aria-hidden="true">
+          <line x1="3" y1="0" x2="3" y2="12" stroke={REFERENCE} strokeWidth="2" strokeDasharray="3 2" />
+        </svg>
+        Target
+      </li>
+    </ul>
+  );
+}

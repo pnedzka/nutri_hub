@@ -1,8 +1,31 @@
 // Made-up answers of the Sales performance API for the functional tests (e2e/sales.spec.ts). The repo is public:
 // no real names or numbers here.
 
-import type { SalesBoard, SalesTrader, TraderRow } from '../shared/salesApi';
-const trader = (id: number, name: string, extra: Partial<TraderRow> = {}): SalesBoard['traders'][number] => ({
+import type { QuarterPace, SalesBoard, SalesTrader, TraderMargin } from '../shared/salesApi';
+
+const margin = (eur: number, extra: Partial<TraderMargin> = {}): TraderMargin => ({
+  eur,
+  prevEur: eur / 2,
+  purchaseEur: 2_000,
+  transactions: 4,
+  breakEvenEur: 20_000,
+  targetEur: 36_000,
+  ...extra,
+});
+
+// Q4 2026, day 66 of 92: Alice is ahead of her break-even, Bob far behind (alert break_even_pace).
+const PACE: QuarterPace = {
+  day: '2026-12-05',
+  quarterFrom: '2026-10-01',
+  quarterTo: '2026-12-31',
+  dayOfQuarter: 66,
+  daysInQuarter: 92,
+  traders: [
+    { employeeId: 1, fullName: 'Alice Alpha', eur: 25_000, breakEvenEur: 20_000, targetEur: 36_000 },
+    { employeeId: 2, fullName: 'Bob Beta', eur: 4_000, breakEvenEur: 20_000, targetEur: 36_000 },
+  ],
+};
+const trader = (id: number, name: string, extra: Partial<SalesBoard['traders'][number]> = {}): SalesBoard['traders'][number] => ({
   employee_id: id,
   full_name: name,
   ict_level: null,
@@ -40,11 +63,15 @@ export const BOARD_DATA: SalesBoard = {
   generatedAt: '2026-12-03T12:00:00Z',
   period: PERIOD,
   team: { contracts: 30, eur: 400_000, prev_contracts: 25, prev_eur: 320_000, median_eur: 9_000, customers: 12, own_market_pct: 95, top3_customers_pct: 50, traders_in_ranking: 2 },
-  teamMonthly: months.map((month, i) => ({ month, eur: 10_000 * (i + 1), contracts: i + 1 })),
-  traders: [trader(1, 'Alice Alpha', { eur: 300_000 }), trader(2, 'Bob Beta', { eur: 100_000, prev_eur: 200_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25 })],
+  teamMonthly: months.map((month, i) => ({ month, eur: 10_000 * (i + 1), contracts: i + 1, marginEur: 1_000 * (i + 1) })),
+  traders: [
+    trader(1, 'Alice Alpha', { eur: 300_000, ict_level: 'ICT', margin: margin(30_000) }),
+    trader(2, 'Bob Beta', { eur: 100_000, prev_eur: 200_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25, ict_level: 'Junior ICT', margin: margin(5_000) }),
+  ],
   alerts: [
     { code: 'drop_30d', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: -100, threshold: 30, detail: null },
     { code: 'no_contract', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: 35, threshold: 21, detail: null },
+    { code: 'break_even_pace', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: 27.9, threshold: 100, detail: null },
   ],
   concentration: [
     { customer_id: 11, customer_name: 'Example Foods Ltd', buyer_country: 'XX', contracts: 3, eur: 150_000, traders: 1, trader_names: 'Alice Alpha', rank: 1, share_pct: 37.5, cumulative_pct: 37.5 },
@@ -56,6 +83,9 @@ export const BOARD_DATA: SalesBoard = {
   ictLevels: [
     { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, calls_per_day: 11, meetings_in_person: 1, meetings_video: 7, active_customers_q: 4, transactions_q: 9, base_salary_pln: null, activity_bonus_pln: null, break_even_eur_q: 20000, target_eur_q: null, commission_pct: null, commission_pct_reduced: null, activity_period: 'month', result_period: 'quarter' },
   ],
+  margin: { eur: 35_000, prevEur: 17_500, purchaseEur: 4_000, eurWithPosition: 35_000, breakEvenEur: 40_000, targetEur: 72_000, tradersWithPosition: 2, syncedAt: '2026-12-05T18:17:00Z' },
+  pace: PACE,
+  purchaseCommissionPct: 5,
 };
 
 export const TRADER_DATA: SalesTrader = {
@@ -63,7 +93,7 @@ export const TRADER_DATA: SalesTrader = {
   period: PERIOD,
   summary: BOARD_DATA.traders[1],
   teamMedianEur: 200_000,
-  monthly: months.map((month, i) => ({ month, eur: 1000 * i, contracts: i, ownEur: 1000 * i, targetEur: null, teamAvgEur: 5000 })),
+  monthly: months.map((month, i) => ({ month, eur: 1000 * i, contracts: i, ownEur: 1000 * i, marginEur: 500 * i, breakEvenEur: 6666.67, targetEur: null, teamAvgEur: 5000 })),
   emailWeekly: [
     { week_start: '2026-11-16', sent: 20, ext_addresses: 5, threads_out: 10, threads_replied: 4, replied_pct: 40, customer_msgs: 5, answered: 4, answered_pct: 80, median_reply_h: 2, within24h_pct: 60 },
     { week_start: '2026-11-23', sent: 25, ext_addresses: 6, threads_out: 12, threads_replied: 6, replied_pct: 50, customer_msgs: 6, answered: 6, answered_pct: 100, median_reply_h: 1, within24h_pct: 80 },
@@ -74,5 +104,8 @@ export const TRADER_DATA: SalesTrader = {
   alerts: BOARD_DATA.alerts,
   apex: [],
   ownedCustomers: 6,
+  margin: { ...margin(5_000), syncedAt: '2026-12-05T18:17:00Z' },
+  pace: { ...PACE, traders: [PACE.traders[1]] },
+  purchaseCommissionPct: 5,
 };
 
