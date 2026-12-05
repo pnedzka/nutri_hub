@@ -1,0 +1,145 @@
+-- Sales performance: break-even and the target from the margin (owner's decisions of 4–5.12.2026).
+--
+-- From 1.01.2027 a trader's result is the margin of their sales transactions (NutriFlow, db/central/nutriflow_margins.sql):
+-- roles sales and linked; purchase does not count towards the target or the break-even and is paid 5% of its margin
+-- (reports.settings purchase_commission_pct). The break-even (the trader's cost: salary + the cost of the organisation)
+-- and the target are fixed per position and quarter (reports.ict_levels break_even_eur_q, target_eur_q, Settings →
+-- Positions). For a period other than a quarter both are prorated by days of each month (a month = a third of the
+-- quarter). 100% break-even = the trader earns their own cost.
+--
+-- The board's and the trader's answers get these keys from dashboard_api.sales_board_period / sales_trader_period
+-- (db/central/sales_board_period.sql). Read only, apart from the setting and the alert rule below. The database is
+-- shared by dev and production. Applied through MCP on 5.12.2026 (migration reports_break_even).
+
+insert into reports.settings (key, value, note, updated_at, updated_by)
+values ('purchase_commission_pct', to_jsonb(5), 'Prowizja od marży transakcji po stronie zakupu (nie liczy się do targetu), decyzja z 5.12.2026', now(), 'decyzja właściciela 5.12.2026')
+on conflict (key) do nothing;
+
+insert into reports.alert_rules (code, label, unit, threshold, is_active, note, updated_at)
+values ('break_even_pace', 'Tempo marży w kwartale poniżej break even (prognoza na koniec kwartału, od 14. dnia)', 'procent', 100, true,
+        'Decyzja z 5.12.2026: break even 100% to cel', now())
+on conflict (code) do nothing;
+
+-- A quarterly amount for a period: a third of it per month, prorated by the days of each month in the period.
+create or replace function reports.f_prorate_q(p_q numeric, p_from date, p_to date)
+returns numeric
+language sql immutable set search_path = '' as $$
+  select case when p_q is null or p_from is null or p_to is null or p_from > p_to then null else round(sum(
+    p_q / 3.0
+    * ((least(p_to, (m + interval '1 month - 1 day')::date) - greatest(p_from, m::date) + 1)::numeric
+       / extract(day from (m + interval '1 month - 1 day')))
+  ), 2) end
+  from generate_series(date_trunc('month', p_from), date_trunc('month', p_to), interval '1 month') m
+$$;
+
+-- Margin of every employee in a period (issue date of the sales invoice, both ends included).
+create or replace function reports.f_trader_margin(p_from date, p_to date)
+returns table (employee_id bigint, margin_eur numeric, purchase_margin_eur numeric, transactions bigint)
+language sql stable set search_path = '' as $$
+  select n.employee_id,
+         coalesce(sum(s.margin_eur_cents) filter (where s.role in ('sales', 'linked')), 0) / 100.0,
+         coalesce(sum(s.margin_eur_cents) filter (where s.role = 'purchase'), 0) / 100.0,
+         count(distinct s.transaction_key) filter (where s.role in ('sales', 'linked'))
+  from reports.margin_trader_shares s
+  join reports.margin_transactions t on t.key = s.transaction_key
+  join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
+  where t.issue_date between p_from and p_to and n.employee_id is not null
+  group by n.employee_id
+$$;
+
+-- One trader's margin in a period, the period before and the prorated break-even and target of their position.
+create or replace function reports.f_trader_margin_json(p_employee_id bigint, p_from date, p_to date)
+returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'eur', coalesce(m.margin_eur, 0),
+    'prevEur', coalesce(pm.margin_eur, 0),
+    'purchaseEur', coalesce(m.purchase_margin_eur, 0),
+    'transactions', coalesce(m.transactions, 0),
+    'breakEvenEur', reports.f_prorate_q(l.break_even_eur_q, p_from, p_to),
+    'targetEur', reports.f_prorate_q(l.target_eur_q, p_from, p_to))
+  from reports.traders t
+  left join reports.ict_levels l on l.level = t.ict_level
+  left join reports.f_trader_margin(p_from, p_to) m on m.employee_id = t.employee_id
+  left join reports.f_trader_margin(p_from - (p_to - p_from + 1), p_from - 1) pm on pm.employee_id = t.employee_id
+  where t.employee_id = p_employee_id
+$$;
+
+-- The quarter of a day so far: every trader's margin from the quarter's first day to that day and the full quarter's
+-- break-even and target of their position. The pace (the margin at this rate on the quarter's last day) is computed by
+-- the reader: eur / day * days.
+create or replace function reports.f_break_even_pace(p_day date)
+returns table (employee_id bigint, full_name text, in_ranking boolean, quarter_from date, quarter_to date, day int, days int,
+               eur numeric, break_even_eur numeric, target_eur numeric)
+language sql stable set search_path = '' as $$
+  with q as (
+    select date_trunc('quarter', p_day)::date qf, (date_trunc('quarter', p_day) + interval '3 months - 1 day')::date qt
+  )
+  select t.employee_id, e.full_name::text, t.in_ranking, q.qf, q.qt, (p_day - q.qf + 1)::int, (q.qt - q.qf + 1)::int,
+         coalesce(m.margin_eur, 0), l.break_even_eur_q, l.target_eur_q
+  from reports.traders t
+  join core.employees e on e.id = t.employee_id
+  cross join q
+  left join reports.ict_levels l on l.level = t.ict_level
+  left join reports.f_trader_margin((select qf from q), p_day) m on m.employee_id = t.employee_id
+$$;
+
+create or replace function reports.f_pace_json(p_day date, p_employee_id bigint default null)
+returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'day', p_day,
+    'quarterFrom', min(p.quarter_from), 'quarterTo', min(p.quarter_to),
+    'dayOfQuarter', min(p.day), 'daysInQuarter', min(p.days),
+    'traders', coalesce(jsonb_agg(jsonb_build_object(
+      'employeeId', p.employee_id, 'fullName', p.full_name, 'eur', p.eur,
+      'breakEvenEur', p.break_even_eur, 'targetEur', p.target_eur) order by p.eur desc), '[]'))
+  from reports.f_break_even_pace(p_day) p
+  where (p_employee_id is null and p.in_ranking) or p.employee_id = p_employee_id
+$$;
+
+-- Alert: at the pace of the quarter so far the trader will not reach the break-even (threshold = % of the break-even
+-- the forecast must reach; from the 14th day of the quarter, traders in the ranking with a position).
+create or replace function reports.f_break_even_alerts(p_employee_id bigint default null)
+returns setof jsonb
+language sql stable set search_path = '' as $$
+  with r as (select * from reports.alert_rules where code = 'break_even_pace' and is_active),
+  p as (select * from reports.f_break_even_pace((now() at time zone 'Europe/Warsaw')::date))
+  select jsonb_build_object(
+    'code', 'break_even_pace', 'label', r.label, 'employee_id', p.employee_id, 'full_name', p.full_name, 'subject', null,
+    'value', round(100.0 * p.eur / p.day * p.days / p.break_even_eur, 1),
+    'threshold', r.threshold,
+    'detail', format('%s EUR margin in %s of %s days; break-even %s EUR', round(p.eur), p.day, p.days, round(p.break_even_eur)))
+  from p cross join r
+  where p.in_ranking and p.break_even_eur > 0 and p.day >= 14
+    and (p_employee_id is null or p.employee_id = p_employee_id)
+    and 100.0 * p.eur / p.day * p.days / p.break_even_eur < r.threshold
+$$;
+
+-- Monthly margin of a trader (sales + linked) for the months of the charts.
+create or replace function reports.f_trader_margin_months(p_employee_id bigint, p_from date, p_to date)
+returns table (month date, eur numeric)
+language sql stable set search_path = '' as $$
+  select date_trunc('month', t.issue_date)::date, sum(s.margin_eur_cents) / 100.0
+  from reports.margin_trader_shares s
+  join reports.margin_transactions t on t.key = s.transaction_key
+  join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
+  where s.role in ('sales', 'linked') and t.issue_date between p_from and p_to
+    and (p_employee_id is null and n.employee_id in (select x.employee_id from reports.traders x where x.in_ranking)
+         or n.employee_id = p_employee_id)
+  group by 1
+$$;
+
+-- When the margins were last copied from NutriFlow.
+create or replace function reports.f_margin_synced_at()
+returns timestamptz
+language sql stable set search_path = '' as $$ select max(ran_at) from reports.margin_sync_runs $$;
+
+revoke all on function reports.f_prorate_q(numeric, date, date) from public, anon, authenticated;
+revoke all on function reports.f_trader_margin(date, date) from public, anon, authenticated;
+revoke all on function reports.f_trader_margin_json(bigint, date, date) from public, anon, authenticated;
+revoke all on function reports.f_break_even_pace(date) from public, anon, authenticated;
+revoke all on function reports.f_pace_json(date, bigint) from public, anon, authenticated;
+revoke all on function reports.f_break_even_alerts(bigint) from public, anon, authenticated;
+revoke all on function reports.f_trader_margin_months(bigint, date, date) from public, anon, authenticated;
+revoke all on function reports.f_margin_synced_at() from public, anon, authenticated;
