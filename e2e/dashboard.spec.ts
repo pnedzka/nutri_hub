@@ -222,3 +222,28 @@ test.describe('on a tablet (6.12.2026)', () => {
     expect(edit.height).toBeGreaterThanOrEqual(44);
   });
 });
+
+test('@phone a long place of an event does not push the page sideways on a phone (6.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await dialog.getByLabel('Title').fill('Team training');
+  await dialog.getByLabel('From').fill('08:30');
+  await dialog.getByLabel('To').fill('10:00');
+  const place = 'Shopping Centre New World, Long Street 20, 00-001 Sample Town, Poland';
+  await page.route('https://photon.komoot.io/api/**', (route) =>
+    route.fulfill({ json: { features: [{ properties: { name: 'Shopping Centre New World', street: 'Long Street', housenumber: '20', postcode: '00-001', city: 'Sample Town', country: 'Poland' } }] } }));
+  await dialog.getByLabel('Place (optional)').fill('Shopping');
+  await dialog.getByRole('option', { name: place }).click();
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(widget.getByRole('link', { name: /Shopping Centre/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // The buttons stay inside the card.
+  const card = await widget.getByText('Team training').locator('xpath=ancestor::li[1]').boundingBox();
+  const del = await widget.getByRole('button', { name: 'Delete Team training' }).boundingBox();
+  if (!card || !del) throw new Error('The event is not on the screen.');
+  expect(del.x + del.width).toBeLessThanOrEqual(card.x + card.width + 1);
+});

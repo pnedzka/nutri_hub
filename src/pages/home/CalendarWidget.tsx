@@ -98,21 +98,23 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
       {/* Place and the author's buttons share a row under the title (6.12.2026): on a tablet the buttons
           used to sit over the time and squeeze the title in narrow day columns. */}
       {(item.location || item.canDelete) && (
-        <div className="flex items-center gap-1">
+        // A grid, not flex: Safari on the iPhone did not shrink the place in a flex row, so the buttons
+        // stuck out of the card and pushed the page sideways (6.12.2026).
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
           {item.location && (
             <a
               href={mapsLink(item.location)}
               target="_blank"
               rel="noreferrer"
               title={`${item.location} (open in Google Maps)`}
-              className="flex min-w-0 flex-1 items-center gap-1 text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
+              className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
             >
               <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{item.location}</span>
+              <span className="min-w-0 truncate">{item.location}</span>
             </a>
           )}
           {item.canDelete && (
-            <div className="-mb-1 -mr-1.5 ml-auto flex shrink-0" data-testid="event-actions">
+            <div className="col-start-2 -mb-1 -mr-1.5 flex" data-testid="event-actions">
               <button type="button" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`} className={ACTION}>
                 <Pencil size={14} />
               </button>
@@ -191,9 +193,9 @@ export function CalendarWidget({ className }: { className?: string }) {
           {empty ? (
             <WidgetState kind="empty">Nothing in the calendar these days.</WidgetState>
           ) : (
-            <ol className="grid gap-3 lg:grid-cols-7">
+            <ol className="grid grid-cols-1 gap-3 lg:grid-cols-7">
               {days.map(({ day, items }) => (
-                <li key={day} className={items.length ? '' : 'hidden lg:block'} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
+                <li key={day} className={`min-w-0 ${items.length ? '' : 'hidden lg:block'}`} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
                   <p className={`mb-1.5 text-xs font-semibold uppercase tracking-wider ${day === today ? 'text-[#CC1F1F]' : 'text-gray-500'}`}>
                     {day === today ? 'Today' : WEEKDAY.format(utc(day))} · {DAY.format(utc(day))}
                   </p>
