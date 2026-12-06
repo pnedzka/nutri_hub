@@ -501,30 +501,29 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
         <Ranking board={data} query={query} />
       </SectionCard>
 
+      <SectionCard title="Activity and effectiveness" icon={<Mail size={18} className="text-gray-400" aria-hidden="true" />} note="E-mails, last 6 weeks">
+        <ActivityScatter board={data} />
+      </SectionCard>
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard title="Activity and effectiveness" icon={<Mail size={18} className="text-gray-400" aria-hidden="true" />} note="E-mails, last 6 weeks">
-          <ActivityScatter board={data} />
-        </SectionCard>
         <SectionCard title="Biggest clients" note="Share of all sales in the period">
           <Concentration board={data} />
         </SectionCard>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Apex proposals" note="Sent in the period">
           <ApexTable board={data} />
         </SectionCard>
-        <SectionCard
-          title="Positions and KPIs"
-          note={
-            <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
-              Edit in Settings
-            </Link>
-          }
-        >
-          <IctLevels board={data} />
-        </SectionCard>
       </div>
+
+      <SectionCard
+        title="Positions and KPIs"
+        note={
+          <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
+            Edit in Settings
+          </Link>
+        }
+      >
+        <IctLevels board={data} />
+      </SectionCard>
 
       <p className="flex items-start gap-2 text-xs text-gray-500">
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
