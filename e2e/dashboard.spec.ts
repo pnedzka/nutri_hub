@@ -187,3 +187,63 @@ test('the contracts widget opens the month\'s contracts of that type', async ({ 
   await expect(page).toHaveURL(/\/contracts\/all$/);
   await expect(page.getByText('Last Month Client')).toBeVisible();
 });
+
+test.describe('on a tablet (6.12.2026)', () => {
+  // iPad in landscape: seven narrow day columns and touch-sized buttons (44 px).
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test('the Edit and Delete buttons of an event do not cover its time or squeeze its title', async ({ page }) => {
+    await backend.as(BOARD);
+    await page.goto('/');
+    const widget = calendar(page);
+    await widget.getByRole('button', { name: 'Add event' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+    await dialog.getByLabel('Title').fill('PN KR Training');
+    await dialog.getByLabel('From').fill('09:30');
+    await dialog.getByLabel('To').fill('11:00');
+    await dialog.getByRole('button', { name: 'Add event' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const time = await widget.getByText('09:30–11:00').boundingBox();
+    const title = await widget.getByText('PN KR Training').boundingBox();
+    const edit = await widget.getByRole('button', { name: 'Edit PN KR Training' }).boundingBox();
+    const del = await widget.getByRole('button', { name: 'Delete PN KR Training' }).boundingBox();
+    if (!time || !title || !edit || !del) throw new Error('The event is not on the screen.');
+    // The buttons sit under the title, not over the time.
+    expect(edit.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(del.y).toBeGreaterThanOrEqual(time.y + time.height);
+    // The title keeps the card's width: "Training" is not broken in the middle of the word.
+    const lines = await widget.getByText('PN KR Training').evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+    expect(lines).toBeLessThanOrEqual(2);
+    expect(edit.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test('@phone a long place of an event does not push the page sideways on a phone (6.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await dialog.getByLabel('Title').fill('Team training');
+  await dialog.getByLabel('From').fill('08:30');
+  await dialog.getByLabel('To').fill('10:00');
+  const place = 'Shopping Centre New World, Long Street 20, 00-001 Sample Town, Poland';
+  await page.route('https://photon.komoot.io/api/**', (route) =>
+    route.fulfill({ json: { features: [{ properties: { name: 'Shopping Centre New World', street: 'Long Street', housenumber: '20', postcode: '00-001', city: 'Sample Town', country: 'Poland' } }] } }));
+  await dialog.getByLabel('Place (optional)').fill('Shopping');
+  await dialog.getByRole('option', { name: place }).click();
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(widget.getByRole('link', { name: /Shopping Centre/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // The buttons stay inside the card.
+  const card = await widget.getByText('Team training').locator('xpath=ancestor::li[1]').boundingBox();
+  const del = await widget.getByRole('button', { name: 'Delete Team training' }).boundingBox();
+  if (!card || !del) throw new Error('The event is not on the screen.');
+  expect(del.x + del.width).toBeLessThanOrEqual(card.x + card.width + 1);
+});

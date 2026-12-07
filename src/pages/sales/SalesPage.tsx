@@ -11,6 +11,8 @@ import {
   FORECAST_FROM_DAY,
   alertLine,
   eur,
+  linkedinCount,
+  linkedinLabel,
   monthLabel,
   pct,
   periodChange,
@@ -23,6 +25,7 @@ import {
   traderIdOf,
   type AlertCode,
   type QuarterPace,
+  type LinkedinLatest,
   type SalesAlert,
   type SalesBoard,
   type SalesTrader,
@@ -154,7 +157,25 @@ const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[
   { key: 'emails_sent_6w', label: 'E-mails', title: 'E-mails sent in 6 weeks', align: 'right' },
   { key: 'threads_replied_pct_6w', label: 'Replied', title: "% of the trader's threads with a client's reply, 6 weeks", align: 'right' },
   { key: 'within24h_pct_6w', label: '< 24 h', title: "% of clients' e-mails answered within 24 hours, 6 weeks", align: 'right' },
+  { key: 'linkedin', label: 'LinkedIn', title: 'LinkedIn connections, measured every Monday (above 500 an estimate, about ±10); below: change in 30 days', align: 'right' },
 ];
+
+/** LinkedIn connections in the ranking: the count (≈ above 500), the change in 30 days, or "hidden". */
+function LinkedinCell({ l }: { l: LinkedinLatest | null | undefined }) {
+  if (!l) return <span className="text-gray-400">–</span>;
+  const change = l.connections30d == null ? null : Number(l.connections30d);
+  return (
+    <span title={`Measured ${shortDate(l.checkedOn)}${l.reached500On ? ` · 500+ since ${shortDate(l.reached500On)}` : ''}`}>
+      <span className={l.connections == null && !l.connections500 ? 'text-gray-400' : ''}>{linkedinLabel(l)}</span>
+      {change != null && change !== 0 && (
+        <span className={`block text-xs ${change > 0 ? 'text-green-700' : 'text-red-700'}`}>
+          {change > 0 ? '+' : '−'}
+          {Math.abs(change)} in 30 d
+        </span>
+      )}
+    </span>
+  );
+}
 
 function Ranking({ board, query }: { board: SalesBoard; query: string }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'break_even_pct', desc: true });
@@ -219,6 +240,9 @@ function Ranking({ board, query }: { board: SalesBoard; query: string }) {
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{num(r.emails_sent_6w)}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pct(r.threads_replied_pct_6w)}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{pct(r.within24h_pct_6w)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                <LinkedinCell l={r.linkedin} />
+              </td>
               <td className="px-3 py-2 pr-6">
                 <Sparkline values={r.monthly.map(Number)} label={`${r.full_name}: sales by month, ${months[0]} – ${months[months.length - 1]}`} />
               </td>
@@ -302,6 +326,7 @@ function RankingCards({
               {fact('E-mails 6 w', num(r.emails_sent_6w))}
               {fact('Replied', pct(r.threads_replied_pct_6w))}
               {fact('< 24 h', pct(r.within24h_pct_6w))}
+              {fact('LinkedIn', <LinkedinCell l={r.linkedin} />)}
             </dl>
             {r.email_history_gap && (
               <p className="mt-1">
@@ -599,53 +624,51 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
         <AlertList alerts={data.alerts} />
       </SectionCard>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard
-          title="Team margin by month"
-          note={
-            <Legend
-              items={[
-                { label: 'Margin', color: SERIES_1 },
-                { label: 'Break-even', color: REFERENCE, dashed: true },
-              ]}
-            />
-          }
-        >
-          <TeamMargin board={data} />
-        </SectionCard>
-        <SectionCard title="Team sales by month" note="Sales contracts of the traders in the ranking, EUR">
-          <TeamTrend board={data} />
-        </SectionCard>
-      </div>
+      <SectionCard
+        title="Team margin by month"
+        note={
+          <Legend
+            items={[
+              { label: 'Margin', color: SERIES_1 },
+              { label: 'Break-even', color: REFERENCE, dashed: true },
+            ]}
+          />
+        }
+      >
+        <TeamMargin board={data} />
+      </SectionCard>
+
+      <SectionCard title="Team sales by month" note="Sales contracts of the traders in the ranking, EUR">
+        <TeamTrend board={data} />
+      </SectionCard>
 
       <SectionCard title="Ranking" note={`${data.traders.length} traders · sort by any column · click a name for the report`}>
         <Ranking board={data} query={query} />
       </SectionCard>
 
+      <SectionCard title="Activity and effectiveness" icon={<Mail size={18} className="text-gray-400" aria-hidden="true" />} note="E-mails, last 6 weeks">
+        <ActivityScatter board={data} />
+      </SectionCard>
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard title="Activity and effectiveness" icon={<Mail size={18} className="text-gray-400" aria-hidden="true" />} note="E-mails, last 6 weeks">
-          <ActivityScatter board={data} />
-        </SectionCard>
         <SectionCard title="Biggest clients" note="Share of all sales in the period">
           <Concentration board={data} />
         </SectionCard>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Apex proposals" note="Sent in the period">
           <ApexTable board={data} />
         </SectionCard>
-        <SectionCard
-          title="Positions and KPIs"
-          note={
-            <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
-              Edit in Settings
-            </Link>
-          }
-        >
-          <IctLevels board={data} />
-        </SectionCard>
       </div>
+
+      <SectionCard
+        title="Positions and KPIs"
+        note={
+          <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
+            Edit in Settings
+          </Link>
+        }
+      >
+        <IctLevels board={data} />
+      </SectionCard>
 
       <p className="flex items-start gap-2 text-xs text-gray-500">
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -790,6 +813,8 @@ function TraderReport() {
           <EmptyState>No e-mails in the last 12 weeks.</EmptyState>
         )}
       </SectionCard>
+
+      {data.linkedin && <LinkedinCard data={data.linkedin} name={s.full_name} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Clients" note="In the period">
@@ -950,6 +975,64 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
       <p className="mt-3 text-xs text-gray-500">
         Margin of the sales transactions (NutriFlow) by the date of the sales invoice; purchases do not count towards the target. {syncedNote(m.syncedAt)}.
       </p>
+    </SectionCard>
+  );
+}
+
+/** LinkedIn connections of the trader: the latest measurement and the weekly history (newest first). */
+function LinkedinCard({ data, name }: { data: NonNullable<SalesTrader['linkedin']>; name: string }) {
+  const l = data.latest;
+  const history = [...data.history].reverse().slice(0, 12);
+  const counts = data.history.map((p) => linkedinCount(p)).filter((v): v is number => v != null);
+  return (
+    <SectionCard
+      title="LinkedIn"
+      icon={<Users size={18} className="text-gray-400" aria-hidden="true" />}
+      note="Measured every Monday · above 500 an estimate (about ±10)"
+    >
+      {!l ? (
+        <EmptyState>Not measured yet.</EmptyState>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi
+              label="Connections"
+              value={linkedinLabel(l)}
+              sub={l.connections == null && !l.connections500 ? 'the list of connections is hidden' : l.reached500On ? `500+ since ${shortDate(l.reached500On)}` : `measured ${shortDate(l.checkedOn)}`}
+            />
+            <Kpi label="In 30 days" value={l.connections30d == null ? '–' : `${l.connections30d > 0 ? '+' : l.connections30d < 0 ? '−' : ''}${Math.abs(l.connections30d)}`} sub={l.connections30d == null ? 'after a month of measurements' : 'connections'} />
+            <Kpi label="Followers" value={num(l.followers)} sub={l.followers30d == null ? undefined : `${l.followers30d >= 0 ? '+' : '−'}${Math.abs(l.followers30d)} in 30 days`} />
+            <div className="flex flex-col justify-center gap-1">
+              {counts.length > 1 && <Sparkline values={counts} label={`${name}: LinkedIn connections by week`} />}
+              {l.profileUrl && /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(l.profileUrl) && (
+              <a href={l.profileUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-gray-600 hover:text-[#CC1F1F] hover:underline">
+                  Profile on LinkedIn
+                </a>
+              )}
+            </div>
+          </div>
+          <div className="-mx-6 overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-100 text-xs text-gray-500">
+                  <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Measured</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Connections</th>
+                  <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Followers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((p) => (
+                  <tr key={p.checkedOn} className="border-b border-gray-50 last:border-0">
+                    <td className="whitespace-nowrap px-3 py-2 pl-6">{shortDate(p.checkedOn)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{linkedinLabel(p)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{num(p.followers)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </SectionCard>
   );
 }

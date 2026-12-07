@@ -59,6 +59,9 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
+const ACTION =
+  'inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
+
 function Entry({ item, day, onOpen, onDelete, onEdit }: {
   item: CalendarItem;
   day: string;
@@ -69,7 +72,7 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
   const body = (
     <>
       {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
-      <p className={`font-medium break-words ${item.canDelete ? 'pr-16 sm:pr-14' : ''}`}>
+      <p className="font-medium break-words">
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
       </p>
@@ -77,7 +80,7 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
     </>
   );
   return (
-    <li className={`relative rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''}`} data-kind={item.kind}>
+    <li className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''}`} data-kind={item.kind}>
       {item.kind === 'event' ? (
         // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
         <button
@@ -92,26 +95,34 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
       ) : (
         body
       )}
-      {item.location && (
-        <a
-          href={mapsLink(item.location)}
-          target="_blank"
-          rel="noreferrer"
-          title={`${item.location} (open in Google Maps)`}
-          className="flex min-w-0 items-center gap-1 text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
-        >
-          <MapPin size={12} className="shrink-0" />
-          <span className="truncate">{item.location}</span>
-        </a>
-      )}
-      {item.canDelete && (
-        <div className="absolute right-0.5 top-0.5 flex">
-          <button type="button" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`} className="inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]">
-            <Pencil size={14} />
-          </button>
-          <button type="button" onClick={() => onDelete(item)} aria-label={`Delete ${item.title}`} className="inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]">
-            <Trash2 size={14} />
-          </button>
+      {/* Place and the author's buttons share a row under the title (6.12.2026): on a tablet the buttons
+          used to sit over the time and squeeze the title in narrow day columns. */}
+      {(item.location || item.canDelete) && (
+        // A grid, not flex: Safari on the iPhone did not shrink the place in a flex row, so the buttons
+        // stuck out of the card and pushed the page sideways (6.12.2026).
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+          {item.location && (
+            <a
+              href={mapsLink(item.location)}
+              target="_blank"
+              rel="noreferrer"
+              title={`${item.location} (open in Google Maps)`}
+              className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
+            >
+              <MapPin size={12} className="shrink-0" />
+              <span className="min-w-0 truncate">{item.location}</span>
+            </a>
+          )}
+          {item.canDelete && (
+            <div className="col-start-2 -mb-1 -mr-1.5 flex" data-testid="event-actions">
+              <button type="button" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`} className={ACTION}>
+                <Pencil size={14} />
+              </button>
+              <button type="button" onClick={() => onDelete(item)} aria-label={`Delete ${item.title}`} className={ACTION}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </li>
@@ -182,9 +193,9 @@ export function CalendarWidget({ className }: { className?: string }) {
           {empty ? (
             <WidgetState kind="empty">Nothing in the calendar these days.</WidgetState>
           ) : (
-            <ol className="grid gap-3 lg:grid-cols-7">
+            <ol className="grid grid-cols-1 gap-3 lg:grid-cols-7">
               {days.map(({ day, items }) => (
-                <li key={day} className={items.length ? '' : 'hidden lg:block'} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
+                <li key={day} className={`min-w-0 ${items.length ? '' : 'hidden lg:block'}`} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
                   <p className={`mb-1.5 text-xs font-semibold uppercase tracking-wider ${day === today ? 'text-[#CC1F1F]' : 'text-gray-500'}`}>
                     {day === today ? 'Today' : WEEKDAY.format(utc(day))} · {DAY.format(utc(day))}
                   </p>

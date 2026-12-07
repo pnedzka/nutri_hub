@@ -23,6 +23,7 @@ import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, sh
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import type { AppId } from '../shared/access.ts';
+import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -145,6 +146,12 @@ export interface Backend {
   clientOwners: Map<string, { email: string; name: string }>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
+  /** Companies of HubSpot owner lookup by HubSpot id (contracts_api.transfer_company), for /client-transfers. */
+  hubspotCompanies: Map<number, TransferCompany>;
+  /** Requests from HubSpot owner lookup and contracts on /client-transfers (contracts_api.transfer_list). */
+  clientTransfers: ClientTransfer[];
+  /** Every POST body sent to /client-transfers, in order. */
+  clientTransferPosts: Record<string, unknown>[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
   /** Signs in as this person (call before page.goto). */
@@ -201,6 +208,14 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
   const transfers: Backend['transfers'] = new Map();
+  const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
+  const clientTransfers: Backend['clientTransfers'] = [];
+  const clientTransferPosts: Backend['clientTransferPosts'] = [];
+  // As the server (api/_lib/clientTransfers.ts): who decides and who sees a request.
+  const lookupViewer = (): TransferViewer => {
+    const myId = backend.people.find((x) => x.email === me.email)?.id;
+    return { email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin), manages: backend.people.filter((p) => myId && p.managerId === myId).map((p) => p.email) };
+  };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
@@ -352,6 +367,40 @@ export async function startBackend(page: Page): Promise<Backend> {
       const person = backend.people.find((p) => p.id === body.id);
       if (person) Object.assign(person, { jobTitle: body.jobTitle ?? person.jobTitle, mobile: body.mobile ?? person.mobile });
       return json(route, { person });
+    }
+    if (url.searchParams.get('resource') === 'client-transfers') {
+      const v = lookupViewer();
+      if (request.method() === 'GET') {
+        const id = url.searchParams.get('company');
+        if (id !== null) {
+          const company = hubspotCompanies.get(Number(id)) ?? null;
+          if (company) company.open = clientTransfers.find((t) => t.companyId === company.companyId && ['pending', 'approved'].includes(t.status)) ?? null;
+          return json(route, { company, problem: requestProblem(company, me) });
+        }
+        return json(route, {
+          transfers: clientTransfers.filter((t) => seesTransfer(t, v)).map((t) => ({ ...t, canDecide: canDecideTransfer(t, v) })),
+          decider: v.isAdmin || v.isContractAdmin || v.manages.length > 0,
+        });
+      }
+      const body = request.postDataJSON() as Record<string, unknown>;
+      clientTransferPosts.push(body);
+      if (body.action === 'request') {
+        const company = hubspotCompanies.get(Number(body.hubspotCompanyId));
+        const reason = cleanReason(body.reason);
+        if (!company || 'error' in reason) return json(route, { error: 'error' in reason ? reason.error : 'Unknown company.' }, 400);
+        const t: ClientTransfer = {
+          id: `00000000-0000-4000-8000-${String(clientTransfers.length + 1).padStart(12, '0')}`, contractId: null, source: 'owner-lookup',
+          companyId: company.companyId, companyName: company.companyName, fromEmail: company.ownerEmail ?? '', fromName: company.ownerName ?? 'No owner',
+          toEmail: me.email, toName: me.name, reason: reason.reason, status: 'pending', requestedByName: me.name, requestedAt: now(),
+          decidedByName: null, decidedAt: null, decisionComment: null, processedAt: null, error: null,
+        };
+        clientTransfers.unshift(t);
+        return json(route, { transfer: t });
+      }
+      const t = clientTransfers.find((x) => x.id === body.id);
+      if (!t || !canDecideTransfer(t, v)) return json(route, { error: 'Only administration or the trader\'s manager can decide on this request.' }, 403);
+      Object.assign(t, { status: body.approve ? 'approved' : 'rejected', decidedByName: me.name, decidedAt: now(), decisionComment: (body.comment as string) || null });
+      return json(route, { transfer: t });
     }
     if (url.searchParams.get('resource') !== 'contracts') return json(route, request.method() === 'GET' ? {} : { ok: true });
 
@@ -583,6 +632,9 @@ export async function startBackend(page: Page): Promise<Backend> {
     doorCodes,
     clientOwners,
     transfers,
+    hubspotCompanies,
+    clientTransfers,
+    clientTransferPosts,
     packingLists,
     drafts,
     posts,

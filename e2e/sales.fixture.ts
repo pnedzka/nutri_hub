@@ -1,7 +1,7 @@
 // Made-up answers of the Sales performance API for the functional tests (e2e/sales.spec.ts). The repo is public:
 // no real names or numbers here.
 
-import type { QuarterPace, SalesBoard, SalesTrader, TraderMargin } from '../shared/salesApi';
+import type { LinkedinLatest, QuarterPace, SalesBoard, SalesTrader, TraderMargin } from '../shared/salesApi';
 
 const margin = (eur: number, extra: Partial<TraderMargin> = {}): TraderMargin => ({
   eur,
@@ -59,14 +59,32 @@ const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padSta
 
 export const PERIOD = { from: '2026-09-05', to: '2026-12-03', days: 90, prevFrom: '2026-06-07', prevTo: '2026-09-04' };
 
+const LINKEDIN_2: LinkedinLatest = {
+  employeeId: 2,
+  checkedOn: '2026-12-07',
+  connections: 640,
+  connections500: true,
+  followers: 210,
+  reached500On: '2026-11-02',
+  connections30d: 12,
+  followers30d: 3,
+  profileUrl: 'https://www.linkedin.com/in/example',
+};
+
 export const BOARD_DATA: SalesBoard = {
   generatedAt: '2026-12-03T12:00:00Z',
   period: PERIOD,
   team: { contracts: 30, eur: 400_000, prev_contracts: 25, prev_eur: 320_000, median_eur: 9_000, customers: 12, own_market_pct: 95, top3_customers_pct: 50, traders_in_ranking: 2 },
   teamMonthly: months.map((month, i) => ({ month, eur: 10_000 * (i + 1), contracts: i + 1, marginEur: 1_000 * (i + 1) })),
   traders: [
-    trader(1, 'Alice Alpha', { eur: 300_000, ict_level: 'ICT', margin: margin(30_000) }),
-    trader(2, 'Bob Beta', { eur: 100_000, prev_eur: 200_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25, ict_level: 'Junior ICT', margin: margin(5_000) }),
+    {
+      ...trader(1, 'Alice Alpha', { eur: 300_000, ict_level: 'ICT', margin: margin(30_000) }),
+      linkedin: { ...LINKEDIN_2, employeeId: 1, connections: 312, connections500: false, reached500On: null, connections30d: null },
+    },
+    {
+      ...trader(2, 'Bob Beta', { eur: 100_000, prev_eur: 200_000, days_since_last_contract: 35, emails_sent_6w: 60, threads_replied_pct_6w: 25, ict_level: 'Junior ICT', margin: margin(5_000) }),
+      linkedin: LINKEDIN_2,
+    },
   ],
   alerts: [
     { code: 'drop_30d', label: 'x', employee_id: 2, full_name: 'Bob Beta', subject: null, value: -100, threshold: 30, detail: null },
@@ -107,5 +125,12 @@ export const TRADER_DATA: SalesTrader = {
   margin: { ...margin(5_000), syncedAt: '2026-12-05T18:17:00Z' },
   pace: { ...PACE, traders: [PACE.traders[1]] },
   purchaseCommissionPct: 5,
+  linkedin: {
+    latest: LINKEDIN_2,
+    history: [
+      { checkedOn: '2026-11-30', connections: 636, connections500: true, followers: 209 },
+      { checkedOn: '2026-12-07', connections: 640, connections500: true, followers: 210 },
+    ],
+  },
 };
 
