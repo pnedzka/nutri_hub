@@ -11,6 +11,7 @@
 // `?resource=mailbox` is "Mailbox in the knowledge base" on My profile (api/_lib/mailbox.ts, shared/mailboxApi.ts).
 // `?resource=dashboard` is the data of the home page's sales widgets (api/_lib/dashboard.ts, shared/dashboard.ts).
 // `?resource=door-codes` is Office door codes on the home page (api/_lib/doorCodes.ts, shared/doorCodes.ts).
+// `?resource=client-transfers` is Client transfers: asking to take over a client from HubSpot owner lookup (api/_lib/clientTransfers.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -20,6 +21,7 @@ import { avatarPath, cleanOffice, isUuid, ProfileError, type Office, type Profil
 import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
 import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
+import { clientTransfersGet, clientTransfersPost, isClientTransfersRequest } from './_lib/clientTransfers.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from './_lib/doorCodes.js';
@@ -45,6 +47,7 @@ function target(viewer: Profile, id: unknown): string {
 
 export function GET(request: Request): Promise<Response> {
   if (isContractsRequest(request)) return contractsGet(request);
+  if (isClientTransfersRequest(request)) return clientTransfersGet(request);
   if (isComplaintsRequest(request)) return complaintsGet(request);
   if (isMailboxRequest(request)) return mailboxGet(request);
   if (isDashboardRequest(request)) return dashboardGet(request);
@@ -78,6 +81,7 @@ export function PATCH(request: Request): Promise<Response> {
 
 export function POST(request: Request): Promise<Response> {
   if (isContractsRequest(request)) return contractsPost(request);
+  if (isClientTransfersRequest(request)) return clientTransfersPost(request);
   if (isComplaintsRequest(request)) return complaintsPost(request);
   if (isMailboxRequest(request)) return mailboxPost(request);
   if (isDashboardRequest(request)) return dashboardPost(request);
