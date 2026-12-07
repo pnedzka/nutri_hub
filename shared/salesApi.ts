@@ -71,6 +71,43 @@ export interface TraderRow {
   email_data_since: string | null;
 }
 
+/** LinkedIn measurement of a trader (weekly, reports.linkedin_snapshots). Above 500 the count is an estimate (about ±10). */
+export interface LinkedinLatest {
+  employeeId: number;
+  checkedOn: string;
+  /** null = the trader hides the list of connections. */
+  connections: number | null;
+  /** The profile shows "500+". */
+  connections500: boolean | null;
+  followers: number | null;
+  reached500On: string | null;
+  /** Change against the measurement about 30 days before; null = no measurement that old yet. */
+  connections30d: number | null;
+  followers30d: number | null;
+  profileUrl: string | null;
+}
+
+export interface LinkedinPoint {
+  checkedOn: string;
+  connections: number | null;
+  connections500: boolean | null;
+  followers: number | null;
+}
+
+/** The number shown in the ranking: the count, or 500 when only "500+" is known. */
+export function linkedinCount(l: Pick<LinkedinLatest, 'connections' | 'connections500'> | null | undefined): number | null {
+  if (!l) return null;
+  if (l.connections != null) return Number(l.connections);
+  return l.connections500 ? 500 : null;
+}
+
+/** "312", "≈ 640", "500+" or "hidden". */
+export function linkedinLabel(l: Pick<LinkedinLatest, 'connections' | 'connections500'> | null | undefined): string {
+  if (!l) return '–';
+  if (l.connections != null) return `${l.connections > 500 ? '≈ ' : ''}${Number(l.connections).toLocaleString('en-GB')}`;
+  return l.connections500 ? '500+' : 'hidden';
+}
+
 export type AlertCode = 'drop_30d' | 'client_share' | 'no_contract' | 'complaints';
 
 export interface SalesAlert {
@@ -140,7 +177,7 @@ export interface SalesBoard {
   /** At least 12 months, ending with the month of the period's end. */
   teamMonthly: MonthTotal[];
   /** targetEur: the trader's targets of the months the period touches. */
-  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetEur: number | null })[];
+  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetEur: number | null; linkedin?: LinkedinLatest | null })[];
   alerts: SalesAlert[];
   concentration: ConcentrationRow[];
   apex: ApexRow[];
@@ -221,6 +258,8 @@ export interface SalesTrader {
   alerts: SalesAlert[];
   apex: TraderApex[];
   ownedCustomers: number;
+  /** Missing when the LinkedIn data could not be read. */
+  linkedin?: { latest: LinkedinLatest | null; history: LinkedinPoint[] };
 }
 
 // ---- Formatting and small rules, shared by the page and the tests ----
@@ -307,14 +346,16 @@ export type SortKey =
   | 'emails_sent_6w'
   | 'threads_replied_pct_6w'
   | 'within24h_pct_6w'
-  | 'target_pct';
+  | 'target_pct'
+  | 'linkedin';
 
-type RankedRow = TraderRow & { targetEur?: number | null };
+type RankedRow = TraderRow & { targetEur?: number | null; linkedin?: LinkedinLatest | null };
 
 const sortValue = (row: RankedRow, key: SortKey): number | string | null => {
   if (key === 'full_name') return row.full_name;
   if (key === 'change') return periodChange(row);
   if (key === 'target_pct') return targetPct(row.eur, row.targetEur);
+  if (key === 'linkedin') return linkedinCount(row.linkedin);
   const v = row[key];
   return v == null ? null : Number(v);
 };

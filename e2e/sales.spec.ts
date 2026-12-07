@@ -33,12 +33,22 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   await ranking.getByRole('button', { name: 'Sales', exact: true }).click();
   await expect(ranking.getByRole('row').nth(1)).toContainText('Bob Beta');
 
+  // LinkedIn connections: above 500 an estimate, with the change in 30 days; sorting puts the most connected first.
+  await ranking.getByRole('button', { name: 'LinkedIn', exact: true }).click();
+  await expect(ranking.getByRole('row').nth(1)).toContainText('Bob Beta');
+  await expect(ranking.getByRole('row').nth(1)).toContainText('≈ 640');
+  await expect(ranking.getByRole('row').nth(1)).toContainText('+12 in 30 d');
+  await expect(ranking.getByRole('row').nth(2)).toContainText('312');
+
   await expect(page.getByText('Example Foods Ltd')).toBeVisible();
   await ranking.getByRole('link', { name: 'Bob Beta' }).click();
   await expect(page).toHaveURL(/\/sales\/2$/);
   await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
   await expect(page.getByText('1-S-BB-2026')).toBeVisible();
   await expect(page.getByText('Sample Nutrition').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'LinkedIn' })).toBeVisible();
+  await expect(page.getByText('500+ since 2 Nov 2026')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '≈ 636' })).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Sales performance' }).click();
   await expect(page).toHaveURL(/\/sales$/);
 });
