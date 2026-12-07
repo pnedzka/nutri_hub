@@ -68,7 +68,7 @@ function ClientTransferBox({ detail, onDone }: { detail: Detail; onDone: () => v
     }
   };
 
-  const other = t && t.contractId !== detail.contract.id ? ` (from contract ${t.contractId})` : '';
+  const other = !t || t.contractId === detail.contract.id ? '' : t.contractId ? ` (from contract ${t.contractId})` : ' (asked in HubSpot owner lookup)';
   const state = !t
     ? null
     : t.status === 'pending'
