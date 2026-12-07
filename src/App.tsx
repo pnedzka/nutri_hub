@@ -18,6 +18,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewUserPage } from './pages/NewUserPage';
 import { NewsPage } from './pages/news/NewsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { ClientTransfersPage } from './pages/ClientTransfersPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PurchasePage } from './pages/purchase/PurchasePage';
 import { SetPasswordPage } from './pages/SetPasswordPage';
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/team" element={<TeamPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/client-transfers" element={<ClientTransfersPage />} />
           <Route path="/users" element={<AccountCreatorsOnly><UsersPage /></AccountCreatorsOnly>} />
           <Route path="/users/new" element={<CreatorsOnly><NewUserPage /></CreatorsOnly>} />
           <Route path="/users/:id" element={<ProfileEditorsOnly><UserEditPage /></ProfileEditorsOnly>} />

@@ -78,7 +78,7 @@ export const isContractsRequest = (request: Request) => new URL(request.url).sea
 
 const BUCKET = 'contracts';
 
-interface Member {
+export interface Member {
   id: string;
   email: string;
   name: string;
@@ -91,7 +91,7 @@ interface Member {
 }
 
 /** Everyone with an active account, with what the Contract generator needs to know about them. */
-async function members(): Promise<Member[]> {
+export async function members(): Promise<Member[]> {
   const { data, error } = await db().from('profiles').select('id, email, full_name, role, apps, job_title, department, manager_id').is('deactivated_at', null);
   if (error) throw error;
   return (data ?? []).map((row) => ({
@@ -106,7 +106,7 @@ async function members(): Promise<Member[]> {
   }));
 }
 
-const uses = (m: Member, app: AppId) => canUse({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps }, app);
+export const uses = (m: Member, app: AppId) => canUse({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps }, app);
 /** People who hold the permission themselves (not only as administrators): they get the e-mails. */
 const holds = (m: Member, app: AppId) => m.apps.includes(app);
 /** The board signs above the threshold: administrators of the Board department (Paweł, Kacper), not Marcin. */
