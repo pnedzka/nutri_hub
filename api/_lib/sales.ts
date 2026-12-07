@@ -29,6 +29,8 @@ import {
   presetRange,
   todayInPoland,
   traderIdOf,
+  type LinkedinLatest,
+  type LinkedinPoint,
   type SalesBoard,
   type SalesSettings,
   type SalesTrader,
@@ -54,7 +56,25 @@ export const salesAvailable = () => isAvailable('sales', process.env.VITE_HUB_MO
 const CACHE_MS = 60 * 1000;
 const cache = new Map<string, { at: number; value: unknown }>();
 
-type Fn = 'sales_board_period' | 'sales_trader_period' | 'sales_settings' | 'sales_settings_save' | 'trader_levels' | 'set_trader_level';
+type Fn =
+  | 'sales_board_period'
+  | 'sales_trader_period'
+  | 'sales_settings'
+  | 'sales_settings_save'
+  | 'trader_levels'
+  | 'set_trader_level'
+  | 'sales_linkedin';
+
+type LinkedinData = { latest: LinkedinLatest[]; history: LinkedinPoint[] };
+
+/** LinkedIn connections (db/central/sales_linkedin.sql). Extra information: without it the report still opens. */
+async function linkedin(employeeId: number | null): Promise<LinkedinData | null> {
+  try {
+    return await call<LinkedinData>('sales_linkedin', { p_employee_id: employeeId }, true);
+  } catch {
+    return null;
+  }
+}
 
 async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
   const key = `${fn}:${JSON.stringify(args)}`;
@@ -104,13 +124,18 @@ export function salesGet(request: Request): Promise<Response> {
     if (params.has('trader')) {
       const id = traderIdOf(params.get('trader'));
       if (id == null) throw new HttpError(400, 'Unknown trader.');
-      const trader = await call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...periodArgs(params) }, true);
+      const [trader, li] = await Promise.all([
+        call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...periodArgs(params) }, true),
+        linkedin(id),
+      ]);
       if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
-      return json(trader);
+      return json(li ? { ...trader, linkedin: { latest: li.latest[0] ?? null, history: li.history } } : trader);
     }
-    const board = await call<SalesBoard | null>('sales_board_period', periodArgs(params), true);
+    const [board, li] = await Promise.all([call<SalesBoard | null>('sales_board_period', periodArgs(params), true), linkedin(null)]);
     if (!board) throw new HttpError(500, 'The central database returned no report.');
-    return json(board);
+    if (!li) return json(board);
+    const byId = new Map(li.latest.map((l) => [Number(l.employeeId), l]));
+    return json({ ...board, traders: board.traders.map((t) => ({ ...t, linkedin: byId.get(Number(t.employee_id)) ?? null })) });
   });
 }
 
