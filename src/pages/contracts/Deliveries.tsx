@@ -72,6 +72,9 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
             {item.enovaOrder
               ? <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-800 tabular-nums">Enova {item.enovaOrder}</span>
               : <span className="text-xs text-gray-500">Enova number not entered yet</span>}
+            {item.shipping?.trackingNumber && (
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-800 tabular-nums">Tracking {item.shipping.trackingNumber}</span>
+            )}
           </p>
           <PlaceLine label="From" place={from} />
           <PlaceLine label="To" place={to} />

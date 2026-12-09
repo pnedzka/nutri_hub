@@ -34,6 +34,10 @@ import {
   otherTradersClient,
   contractTotal,
   viewsAllContracts,
+  cleanShipping,
+  editsShipping,
+  trackingChanged,
+  type ShippingInfo,
   editStarts,
   initialsOf,
   signatureFile,
@@ -167,6 +171,7 @@ const viewsAll = (m: Member) => viewsAllContracts({ role: m.isAdmin ? 'admin' : 
 const readOnly = (m: Member) => contractsReadOnly({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
 
 /** Sees the contract only to look at it: no files and no steps (View contracts). */
+const accessOf = (m: Member) => ({ role: m.isAdmin ? ('admin' as const) : ('user' as const), apps: m.apps, email: m.email });
 const onlyViews = (contract: Parameters<typeof maySee>[0], me: Member) => !maySee(contract, me) && viewsAll(me);
 
 async function getContract(id: string): Promise<Contract> {
@@ -451,12 +456,14 @@ export function contractsGet(request: Request): Promise<Response> {
       }
       case 'one': {
         const contract = await getContract(params.get('id') ?? '');
+        // Tracking and notes about the shipment (9.12.2026): everyone who sees the contract sees them.
+        const shipping = { shipping: await shippingOf(contract.id), canEditShipping: editsShipping(accessOf(me), contract) };
         if (onlyViews(contract, me)) {
           // View contracts: the contract and its history, without files or steps (9.12.2026).
           return json({
             contract: { ...contract, clientScan: contract.clientScan ? { ...contract.clientScan, path: '' } : null },
             can: [], files: { terms: null, signature: null, scan: null }, path: approvalPeople(people),
-            transfer: null, transferCan: { request: false, decide: false }, viewOnly: true,
+            transfer: null, transferCan: { request: false, decide: false }, viewOnly: true, ...shipping,
           });
         }
         if (!maySee(contract, me) && !decidesTransferOf(contract, me, people)) throw new HttpError(403, 'This contract belongs to another trader.');
@@ -471,6 +478,7 @@ export function contractsGet(request: Request): Promise<Response> {
         return json({
           contract, can, files: { terms, signature, scan }, path: approvalPeople(people),
           transfer, transferCan: transferActions(contract, transfer, transferViewer(me, people, transfer?.toEmail ?? contract.ownerEmail)),
+          ...shipping,
         });
       }
       case 'packingLists':
@@ -612,7 +620,9 @@ export function contractsPost(request: Request): Promise<Response> {
     const viewer = viewerOf(me);
     const body = await readJson<ContractRequest | PackingListRequest>(request);
     const actor = { email: me.email, name: me.name };
-    // View contracts (read only) changes nothing and uploads nothing.
+    // Shipping details: logistics with View contracts fills them in too (9.12.2026).
+    if (body.action === 'shipping') return json(await shippingPost(request, body, me, people));
+    // View contracts (read only) changes nothing else and uploads nothing.
     if (readOnly(me)) throw new HttpError(403, 'You can only view contracts.');
 
     if (body.action === 'create') {
@@ -749,6 +759,66 @@ export function contractsPost(request: Request): Promise<Response> {
   });
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shipping details (9.12.2026): tracking number, tracking link, notes (db/central/contracts_shipping.sql)
+
+/** The shipping details of a contract; a failure (e.g. the SQL not run yet) never blocks the contract. */
+async function shippingOf(id: string): Promise<ShippingInfo | null> {
+  try {
+    return await call<ShippingInfo | null>('shipping_get', { p_id: id });
+  } catch (error) {
+    logError('contracts.shipping', error);
+    return null;
+  }
+}
+
+/**
+ * Saves the shipping details. K10: the trader of the contract gets the bell, and an e-mail when the tracking number
+ * or link is new or changed (notes alone only ring).
+ */
+async function shippingPost(request: Request, body: { id?: unknown; shipping?: unknown }, me: Member, people: Member[]) {
+  const contract = await getContract(String(body.id ?? ''));
+  if (!editsShipping(accessOf(me), contract) || !(maySee(contract, me) || viewsAll(me))) {
+    throw new HttpError(403, 'You cannot change the shipping details of this contract.');
+  }
+  const { shipping, problem } = cleanShipping(body.shipping);
+  if (problem) throw new HttpError(400, problem);
+  const { before, after } = await call<{ before: ShippingInfo | null; after: ShippingInfo | null }>('shipping_set', {
+    p_id: contract.id, p_info: shipping, p_actor: { email: me.email, name: me.name },
+  });
+  const changed = !before || before.trackingNumber !== shipping.trackingNumber || before.trackingLink !== shipping.trackingLink || before.notes !== shipping.notes;
+  const owner = people.find((p) => p.email.toLowerCase() === contract.ownerEmail.toLowerCase());
+  if (changed && owner) {
+    const tracking = trackingChanged(before, shipping) && Boolean(shipping.trackingNumber || shipping.trackingLink);
+    const details: [string, string][] = [
+      ['Kontrakt', contract.id],
+      ['Klient', contract.companyName],
+      ...(shipping.trackingNumber ? [['Numer śledzenia', shipping.trackingNumber] as [string, string]] : []),
+      ...(shipping.trackingLink ? [['Link do śledzenia', shipping.trackingLink] as [string, string]] : []),
+    ];
+    await notifyBell(appUrl(request), {
+      module: 'contracts',
+      kind: tracking ? 'contracts.shipping.tracking' : 'contracts.shipping.notes',
+      to: [{ id: owner.id, email: owner.email, name: owner.name }],
+      actorId: me.id,
+      title: tracking ? `Tracking added: ${contract.id}` : `Shipping details changed: ${contract.id}`,
+      body: [contract.companyName, shipping.trackingNumber].filter(Boolean).join(' · '),
+      link: `/contracts/${encodeURIComponent(contract.id)}`,
+      email: tracking
+        ? {
+            module: 'Kontrakty',
+            title: 'Wysyłka ma numer śledzenia',
+            lead: `${me.name} wpisał(a) dane śledzenia wysyłki do kontraktu ${contract.id} (${contract.companyName}).`,
+            comment: shipping.notes || null,
+            details,
+            button: 'Otwórz kontrakt',
+          }
+        : null,
+    });
+  }
+  return { shipping: after };
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Packing lists (Contracts → a sales contract → Shipments)

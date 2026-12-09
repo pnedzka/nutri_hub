@@ -463,7 +463,8 @@ export type ContractRequest =
   | { action: 'client_scan'; id: string; path: string; fileName: string }
   | { action: 'settingsUploadUrl'; key: string }
   | { action: 'transfer_request'; id: string }
-  | { action: 'transfer_decide'; id: string; transferId: string; approve: boolean; comment?: string };
+  | { action: 'transfer_decide'; id: string; transferId: string; approve: boolean; comment?: string }
+  | { action: 'shipping'; id: string; shipping: ShippingInput };
 
 export class ContractInputError extends Error {}
 
@@ -955,3 +956,49 @@ export function contractChanges(before: Partial<Contract['data']> | null | undef
   add('Reason (client of another trader)', before.clientOwner?.reason, after.clientOwner?.reason);
   return changes;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shipping details (Paweł 9.12.2026): tracking number, tracking link and notes about the shipment and delivery.
+// Optional, kept apart from the contract's content, so changing them never restarts the approval
+// (db/central/contracts_shipping.sql). Everyone who sees the contract sees them.
+
+export interface ShippingInput {
+  trackingNumber: string;
+  trackingLink: string;
+  notes: string;
+}
+
+export interface ShippingInfo extends ShippingInput {
+  updatedBy: { email: string; name: string } | null;
+  updatedAt: string | null;
+}
+
+export const SHIPPING_LIMITS = { trackingNumber: 120, trackingLink: 500, notes: 2000 } as const;
+
+/** The fields trimmed; a problem when the link is not an http(s) address. */
+export function cleanShipping(input: unknown): { shipping: ShippingInput; problem: string | null } {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const text = (key: keyof ShippingInput) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, SHIPPING_LIMITS[key]) : '');
+  const link = text('trackingLink');
+  const shipping = { trackingNumber: text('trackingNumber'), trackingLink: /^www\./i.test(link) ? `https://${link}` : link, notes: text('notes') };
+  const problem = shipping.trackingLink && !/^https?:\/\/\S+$/i.test(shipping.trackingLink) ? 'Enter the tracking link as a web address (https://…).' : null;
+  return { shipping, problem };
+}
+
+/**
+ * Who fills in the shipping details (Paweł 9.12.2026): logistics (View contracts), contract administration, people who
+ * prepare packing lists, admins and the author of the contract (its trader or who made it); not on a cancelled contract.
+ */
+export function editsShipping(
+  person: { role: 'admin' | 'user'; apps: readonly string[]; email?: string },
+  contract: Pick<Contract, 'status' | 'ownerEmail'> & { createdByEmail?: string | null },
+): boolean {
+  if (contract.status === 'cancelled') return false;
+  if (person.role === 'admin' || ['contracts-view', 'contracts-admin', 'contracts-packing'].some((app) => person.apps.includes(app))) return true;
+  const email = (person.email ?? '').toLowerCase();
+  return email !== '' && [contract.ownerEmail, contract.createdByEmail ?? ''].some((e) => e.toLowerCase() === email);
+}
+
+/** Whether the tracking (number or link) changed, which the trader is told about by e-mail; notes alone only ring. */
+export const trackingChanged = (before: ShippingInput | null, after: ShippingInput) =>
+  (before?.trackingNumber ?? '') !== after.trackingNumber || (before?.trackingLink ?? '') !== after.trackingLink;

@@ -20,6 +20,8 @@ import {
   type ClientTransfer,
   type Contract,
   type ContractAction,
+  type ShippingInfo,
+  type ShippingInput,
 } from '../../../shared/contractsApi.ts';
 import { Button } from '../../components/Button';
 import { Textarea } from '../../components/Field';
@@ -44,6 +46,9 @@ interface Detail {
   transferCan?: { request: boolean; decide: boolean };
   /** View contracts (read only, 9.12.2026): no files and no steps. */
   viewOnly?: boolean;
+  /** Tracking and notes about the shipment (9.12.2026). */
+  shipping?: ShippingInfo | null;
+  canEditShipping?: boolean;
 }
 
 /** Asking to take over the client of another trader, and the administrator's decision (3.12.2026). */
@@ -165,6 +170,7 @@ const ACTION_TEXT: Record<string, string> = {
   cancel: 'Cancelled',
   client_scan: 'Scan signed by the client uploaded',
   order_number: 'Internal order number set',
+  shipping: 'Shipping details updated',
   pl_created: 'Packing list prepared',
   pl_updated: 'Packing list corrected',
   pl_submit: 'Packing list sent for signature',
@@ -336,6 +342,85 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
           </div>
         )}
       </div>
+    </Section>
+  );
+}
+
+const EMPTY_SHIPPING: ShippingInput = { trackingNumber: '', trackingLink: '', notes: '' };
+
+/**
+ * Tracking number, tracking link and notes about the shipment (Paweł 9.12.2026): optional, filled in by logistics,
+ * contract administration and admins, seen by everyone who sees the contract. Changing them keeps the approval.
+ */
+function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => void }) {
+  const toast = useToast();
+  const saved = detail.shipping ?? null;
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ShippingInput>(saved ?? EMPTY_SHIPPING);
+  const [busy, setBusy] = useState(false);
+  const has = Boolean(saved && (saved.trackingNumber || saved.trackingLink || saved.notes));
+  if (!has && !detail.canEditShipping) return null;
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(CONTRACTS_API, { method: 'POST', body: { action: 'shipping', id: detail.contract.id, shipping: form } });
+      toast.success('Shipping details saved');
+      setEditing(false);
+      onDone();
+    } catch (error) {
+      toast.error('The shipping details were not saved', (error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (key: keyof ShippingInput) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+
+  if (editing) {
+    return (
+      <Section title="Shipping details">
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Tracking number" maxLength={120} value={form.trackingNumber} onChange={set('trackingNumber')} className="text-base sm:text-sm" />
+            <Input label="Tracking link" type="url" inputMode="url" maxLength={500} placeholder="https://…" value={form.trackingLink} onChange={set('trackingLink')} className="text-base sm:text-sm" />
+          </div>
+          <Textarea id="shipping-notes" label="Notes" hint="Shipment details, delivery notes and the like." rows={3} maxLength={2000} value={form.notes} onChange={set('notes')} className="text-base sm:text-sm" />
+          <div className="flex gap-2">
+            <Button className="min-h-11" isLoading={busy} onClick={save}>Save</Button>
+            <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => { setForm(saved ?? EMPTY_SHIPPING); setEditing(false); }}>Cancel</Button>
+          </div>
+        </div>
+      </Section>
+    );
+  }
+
+  return (
+    <Section title="Shipping details">
+      {has && saved ? (
+        <div className="space-y-2 text-sm">
+          <Rows rows={[
+            ['Tracking number', saved.trackingNumber],
+            ['Tracking link', saved.trackingLink && (
+              <a href={saved.trackingLink} target="_blank" rel="noreferrer noopener" className="font-medium text-[#CC1F1F] hover:underline break-all">
+                {saved.trackingLink}
+              </a>
+            )],
+            ['Notes', saved.notes && <span className="whitespace-pre-line">{saved.notes}</span>],
+          ]} />
+          {saved.updatedBy && saved.updatedAt && (
+            <p className="text-xs text-gray-500">Updated by {saved.updatedBy.name} on {dateTime(saved.updatedAt)}</p>
+          )}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-500">No tracking or notes yet.</p>
+      )}
+      {detail.canEditShipping && (
+        <div className="mt-3">
+          <Button variant="secondary" className="min-h-11" onClick={() => { setForm(saved ?? EMPTY_SHIPPING); setEditing(true); }}>
+            {has ? 'Edit shipping details' : 'Add tracking or notes'}
+          </Button>
+        </div>
+      )}
     </Section>
   );
 }
@@ -576,6 +661,7 @@ export function ContractDetail() {
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
       {c.status !== 'cancelled' && !detail.viewOnly && <Documents detail={detail} onDone={load} />}
+      <ShippingDetails key={detail.shipping?.updatedAt ?? ''} detail={detail} onDone={load} />
       <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>

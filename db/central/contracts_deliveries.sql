@@ -1,7 +1,7 @@
 -- Contracts → zakładka Deliveries (9.12.2026, decyzja Pawła: logistyka, Marek Wilk): plan dostaw z kontraktów według
 -- terminu dostawy, wychodzące (S) i przychodzące (P), z packing listami do postępu wysyłek.
 -- Uruchamia właściciel w SQL Editorze projektu nutri-central-db (blbcudymvackpudywdyy), po contracts_packing_lists.sql
--- i contracts_search.sql.
+-- i contracts_search.sql oraz contracts_shipping.sql.
 -- Niczego nie zmienia w danych; można uruchomić ponownie.
 --
 -- Kto widzi zakładkę, sprawdza serwer Intranetu (api/_lib/contracts.ts): administracja, podpisujący, admini i osoby z
@@ -22,6 +22,8 @@ returns jsonb language sql stable security definer set search_path = contracts, 
         from jsonb_array_elements(c.data -> 'products') with ordinality as x(p, o)), '[]'::jsonb),
       'packingLists', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'status', l.status, 'data', l.data) order by l.seq)
         from contracts.packing_lists l where l.contract_id = c.id and l.status <> 'cancelled'), '[]'::jsonb),
+      -- Tracking i notatki wysyłki (contracts_shipping.sql).
+      'shipping', (select contracts_api.shipping_json(s) from contracts.shipping_info s where s.contract_id = c.id),
       -- Wyszukiwarka po wszystkich danych kontraktu (9.12.2026): te same pola co wyszukiwarka listy (contracts_search.sql).
       'searchFields', coalesce((select jsonb_agg(jsonb_build_object('label', f.label, 'value', f.value) order by f.ord)
         from contracts_api.search_fields(c) f where f.ord > 7), '[]'::jsonb)

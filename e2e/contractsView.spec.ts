@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
-import { VIEWER, sampleContract, startBackend, type Backend } from './backend';
+import { TRADER, VIEWER, sampleContract, startBackend, type Backend } from './backend';
 
 // View contracts (read only, Paweł 9.12.2026): logistics sees every contract and its shipments, without files or steps.
 
@@ -91,4 +91,38 @@ test('logistics starts on the delivery plan: overdue, this week and later, outgo
 
   await page.getByText('Today Foods').click();
   await expect(page).toHaveURL(/\/contracts\/21-S-TT-2026$/);
+});
+
+test('logistics adds tracking and notes; the trader sees them in the contract and may change them', async ({ page }) => {
+  backend.seed({ id: '30-S-TT-2026', status: 'signed', companyName: 'Track Foods', data: withDelivery(dayFromToday(2), dayFromToday(3)) });
+  await backend.as(VIEWER);
+  await page.goto('/contracts/30-S-TT-2026');
+
+  const shipping = section(page, 'Shipping details');
+  await expect(shipping.getByText('No tracking or notes yet.')).toBeVisible();
+  await shipping.getByRole('button', { name: 'Add tracking or notes' }).click();
+  await shipping.getByLabel('Tracking link').fill('example.com/track');
+  await shipping.getByLabel('Tracking number').fill('1Z999AA10123456784');
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Enter the tracking link as a web address (https://…).')).toBeVisible();
+  await shipping.getByLabel('Tracking link').fill('https://track.example.com/1Z999AA10123456784');
+  await shipping.getByLabel('Notes').fill('Ramp 3, call the driver an hour before.');
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(shipping.getByText('1Z999AA10123456784', { exact: true })).toBeVisible();
+  await expect(shipping.getByRole('link', { name: 'https://track.example.com/1Z999AA10123456784' })).toHaveAttribute('href', 'https://track.example.com/1Z999AA10123456784');
+  await expect(shipping.getByText('Updated by Vic Viewer')).toBeVisible();
+  // Saved apart from the contract: the approval stays.
+  await expect(page.getByText('Signed by Nutri Partners').first()).toBeVisible();
+
+  // In the delivery plan, and found by the notes.
+  await page.goto('/contracts');
+  await expect(page.getByText('Tracking 1Z999AA10123456784')).toBeVisible();
+  await page.getByLabel('Search deliveries').fill('ramp');
+  await expect(page.getByTestId('search-match')).toContainText('Shipping notes');
+
+  // The trader, author of the contract, sees them and may change them too (Paweł 9.12.2026).
+  await backend.as(TRADER);
+  await page.goto('/contracts/30-S-TT-2026');
+  await expect(section(page, 'Shipping details').getByText('Ramp 3, call the driver an hour before.')).toBeVisible();
+  await expect(section(page, 'Shipping details').getByRole('button', { name: 'Edit shipping details' })).toBeVisible();
 });

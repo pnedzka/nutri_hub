@@ -3,7 +3,7 @@
 // comes from its packing lists (shared/packingList.ts). The data is contracts_api.deliveries
 // (db/central/contracts_deliveries.sql).
 
-import { STATUS_LABELS, countryName, searchNorm, searchWords, type Contract, type ContractStatus, type Delivery, type ProductLine, type SearchMatch } from './contractsApi.js';
+import { STATUS_LABELS, countryName, searchNorm, searchWords, type Contract, type ContractStatus, type Delivery, type ProductLine, type SearchMatch, type ShippingInfo } from './contractsApi.js';
 import { shipmentProgress, type PackingList } from './packingList.js';
 
 export interface DeliveryItem {
@@ -22,6 +22,8 @@ export interface DeliveryItem {
   packingLists: Pick<PackingList, 'id' | 'status' | 'data'>[];
   /** Every other searchable field of the contract (contracts_api.search_fields), for the search box. */
   searchFields?: SearchMatch[];
+  /** Tracking and notes about the shipment (db/central/contracts_shipping.sql). */
+  shipping?: ShippingInfo | null;
 }
 
 export const DELIVERY_GROUPS = ['overdue', 'week', 'next', 'later', 'undated', 'done'] as const;
@@ -170,6 +172,7 @@ function rowText(item: DeliveryItem): string {
     item.delivery.incoterm, item.delivery.city, deliveryWindow(item.delivery), item.delivery.dateFrom, item.delivery.dateTo,
     ...shipments(item).map((s) => dayLabel(s.date)),
     ...item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
+    item.shipping?.trackingNumber ?? '',
   ].join(' ');
 }
 
@@ -185,6 +188,8 @@ export function deliverySearch(item: DeliveryItem, q: string): { hit: boolean; m
   const fields: SearchMatch[] = [
     ...(item.searchFields ?? []),
     ...item.packingLists.map((l) => ({ label: `Packing list ${l.id}`, value: texts(l.data).join(' · ') })),
+    ...(item.shipping?.notes ? [{ label: 'Shipping notes', value: item.shipping.notes }] : []),
+    ...(item.shipping?.trackingLink ? [{ label: 'Tracking link', value: item.shipping.trackingLink }] : []),
   ];
   const normFields = fields.map((f) => searchNorm(f.value));
   const all = [shown, ...normFields].join(' ');
