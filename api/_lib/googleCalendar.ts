@@ -5,7 +5,8 @@
 // calendar is only read, for the dashboard's calendar widget.
 //
 // Also "Add event" in the calendar widget (30.11.2026): createEvent writes an event made by a person in the hub
-// (source nutri-hub-event, with its author), also from dev; only such events can be deleted from the hub.
+// (source nutri-hub-event, with its author), also from dev. Its author and administrators change and delete it; events
+// made in Google only administrators (9.12.2026, owner's request), and only the fields they changed (googleEventPatch).
 //
 // Each request has its own event id (lv + the request's uuid without dashes; Google allows a–v and 0–9), so writing
 // again only updates it and cancelling deletes it. The daily run (api/_lib/daily.ts) repeats the recent changes, so a
@@ -186,7 +187,8 @@ const toRow = (e: GoogleEvent): CalendarEventRow => {
     ...(own?.source === HUB_EVENT && own.createdBy ? { createdBy: own.createdBy } : {}),
     ...(e.recurringEventId || e.recurrence?.length ? { recurring: true } : {}),
     ...(own?.everyone === '1' || e.visibility === 'public' ? { everyone: true } : {}),
-    ...(own?.source === HUB_EVENT && own.label ? { label: own.label } : {}),
+    // A label: on events added here, and on events made in Google that an administrator labelled here (9.12.2026).
+    ...(own?.label ? { label: own.label } : {}),
   };
 };
 
@@ -247,9 +249,10 @@ export async function createEvent(event: CleanCalendarEvent, author: { id: strin
   return toRow((await response.json()) as GoogleEvent);
 }
 
-/** An event added in the hub, as "Edit event" needs it (the whole series for a repeating one). */
-export interface HubEvent {
-  author: string;
+/** An event of the company calendar, as "Edit event" needs it (the whole series for a repeating one). */
+export interface CalendarEvent {
+  /** Who added it in the hub; null for an event made in Google Calendar (administrators may change those, 9.12.2026). */
+  author: string | null;
   /** The event to change or delete: for an occurrence of a repeating event, its series. */
   target: string;
   title: string;
@@ -261,7 +264,12 @@ export interface HubEvent {
   recurrence?: string[];
   everyone: boolean;
   label: string | null;
+  /** Its visibility in Google ('default', 'public', 'private', 'confidential'). */
+  visibility: string | null;
 }
+
+/** An event added in the hub. */
+export type HubEvent = CalendarEvent & { author: string };
 
 async function getEvent(config: Config, id: string): Promise<GoogleEvent | null> {
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(id)}`, {
@@ -272,19 +280,23 @@ async function getEvent(config: Config, id: string): Promise<GoogleEvent | null>
   return (await response.json()) as GoogleEvent;
 }
 
-/** An event added in the hub, or null (made in Google, cancelled or not found). */
-export async function hubEvent(id: string): Promise<HubEvent | null> {
+/**
+ * An event of the company calendar, added in the hub or made in Google, or null (cancelled, not found, or a copy of
+ * Leave: those follow the leave request).
+ */
+export async function calendarEvent(id: string): Promise<CalendarEvent | null> {
   const config = calendarConfig();
   if (!config) return null;
   const found = await getEvent(config, id);
   const own = found?.extendedProperties?.private;
-  if (!found || found.status === 'cancelled' || own?.source !== HUB_EVENT || !own.createdBy) return null;
+  if (!found || found.status === 'cancelled' || own?.source === 'nutri-hub-leave') return null;
   const target = found.recurringEventId || id;
   const series = target === id ? found : await getEvent(config, target);
-  if (!series?.start || !series.end) return null;
+  if (!series?.start || !series.end || series.status === 'cancelled') return null;
   const allDay = Boolean(series.start.date);
+  const props = series.extendedProperties?.private;
   return {
-    author: own.createdBy,
+    author: own?.source === HUB_EVENT && own.createdBy ? own.createdBy : null,
     target,
     title: series.summary?.trim() ?? '',
     allDay,
@@ -293,15 +305,79 @@ export async function hubEvent(id: string): Promise<HubEvent | null> {
     location: series.location?.trim() || null,
     description: series.description ?? null,
     ...(series.recurrence?.length ? { recurrence: series.recurrence } : {}),
-    everyone: series.extendedProperties?.private?.everyone === '1' || series.visibility === 'public',
-    label: series.extendedProperties?.private?.label || null,
+    everyone: props?.everyone === '1' || series.visibility === 'public',
+    label: props?.label || null,
+    visibility: series.visibility ?? null,
   };
+}
+
+/** An event added in the hub, or null (made in Google, cancelled or not found). */
+export async function hubEvent(id: string): Promise<HubEvent | null> {
+  const event = await calendarEvent(id);
+  return event?.author ? (event as HubEvent) : null;
 }
 
 /** Who added an event in the hub and the event to delete (its series), or null. */
 export async function hubEventAuthor(id: string): Promise<{ author: string; target: string } | null> {
   const event = await hubEvent(id);
   return event && { author: event.author, target: event.target };
+}
+
+/** Google refused a change (e.g. 403: the event belongs to another organiser's calendar). */
+export class GoogleRefused extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`Google Calendar refused the change: HTTP ${status}`);
+    this.status = status;
+  }
+}
+
+/**
+ * The fields of an event made in Google that "Edit event" changed (9.12.2026, administrators): only those go to
+ * Google, so what the form does not show (guests, reminders, video call, attachments, a repeat set there) stays.
+ * `before` is the form as it opened (eventForm), `after` what was sent, `event` the same checked (cleanEvent).
+ */
+export function googleEventPatch(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  event: CleanCalendarEvent,
+  color: string | null,
+  visibility: string | null,
+): Record<string, unknown> {
+  const sent = (key: string) => (after[key] === undefined || after[key] === null ? '' : after[key]);
+  const changed = (...keys: string[]) => keys.some((k) => String(sent(k)) !== String(before[k] ?? ''));
+  const allDayChanged = (after.allDay === true) !== (before.allDay === true);
+  const patch: Record<string, unknown> = {};
+  if (changed('title')) patch.summary = event.title;
+  if (allDayChanged || changed('date', 'endDate') || (!event.allDay && changed('startTime', 'endTime'))) {
+    patch.start = event.allDay ? { date: event.start, dateTime: null } : { dateTime: event.start, timeZone: 'Europe/Warsaw', date: null };
+    patch.end = event.allDay ? { date: event.end, dateTime: null } : { dateTime: event.end, timeZone: 'Europe/Warsaw', date: null };
+  }
+  if (changed('location')) patch.location = event.location ?? '';
+  if (changed('description')) patch.description = event.description ?? '';
+  if (changed('repeat', 'repeatUntil')) patch.recurrence = event.recurrence ?? [];
+  const everyoneChanged = (after.everyone === true) !== (before.everyone === true);
+  if (everyoneChanged || changed('label')) {
+    patch.extendedProperties = { private: { everyone: event.everyone ? '1' : '0', label: event.label ?? '' } };
+    // Public in Google also means "Visible to everyone": unticking it makes the event the calendar's default again.
+    if (everyoneChanged && !event.everyone && visibility === 'public') patch.visibility = 'default';
+  }
+  if (changed('label')) patch.colorId = event.label && color ? color : null;
+  return patch;
+}
+
+/** Changes some fields of an event made in Google (the caller checked calendarEvent and the person's rights). */
+export async function patchEvent(target: string, patch: Record<string, unknown>): Promise<CalendarEventRow | null> {
+  const config = calendarConfig();
+  if (!config) return null;
+  const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(target)}`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (response.status === 403 || response.status === 404) throw new GoogleRefused(response.status);
+  if (!response.ok) throw new Error(`Google Calendar patch: HTTP ${response.status}`);
+  return toRow((await response.json()) as GoogleEvent);
 }
 
 /** Replaces an event added in the hub (the caller checked hubEvent); the author stays the one who added it. */
@@ -317,11 +393,12 @@ export async function updateEvent(target: string, event: CleanCalendarEvent, aut
   return toRow((await response.json()) as GoogleEvent);
 }
 
-/** Deletes an event (the caller checked hubEventAuthor). */
+/** Deletes an event (the caller checked calendarEvent and the person's rights). */
 export async function deleteEvent(id: string): Promise<void> {
   const config = calendarConfig();
   if (!config) return;
   const status = await call(config, 'DELETE', `/${encodeURIComponent(id)}`);
+  if (status === 403) throw new GoogleRefused(status);
   if (status >= 300 && status !== 404 && status !== 410) throw new Error(`Google Calendar delete: HTTP ${status}`);
 }
 

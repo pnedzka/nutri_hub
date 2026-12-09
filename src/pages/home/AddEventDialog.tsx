@@ -120,8 +120,15 @@ export function AddEventDialog({ day, edit, labels = [], onClose, onAdded }: { d
           </span>
         </div>
         {edit && form.repeat !== 'none' && <p className="text-xs text-gray-500">The changes apply to every repeat of this event.</p>}
+        {edit?.fromGoogle && (
+          <p className="text-xs text-gray-500">Made in Google Calendar. Only what you change here is saved; guests, reminders and the rest stay as they are.</p>
+        )}
         {edit?.form.repeatsOther && (
-          <p className="text-xs text-amber-700">This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.</p>
+          <p className="text-xs text-amber-700">
+            {edit.fromGoogle
+              ? 'This event repeats in a way set in Google Calendar. It keeps that repeat unless you choose another one above.'
+              : 'This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.'}
+          </p>
         )}
         <p className="text-xs text-gray-500">Everyone who has the company Google Calendar also sees it there.</p>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

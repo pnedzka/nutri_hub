@@ -46,7 +46,7 @@ import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType 
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
-import { calendarConfig, createEvent, deleteEvent, hubEvent, hubEventAuthor, listEvents, updateEvent, type CalendarEventRow } from './googleCalendar.js';
+import { GoogleRefused, calendarConfig, calendarEvent, createEvent, deleteEvent, googleEventPatch, listEvents, patchEvent, updateEvent, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
 import { logError } from './monitoring.js';
@@ -121,10 +121,11 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; a
 
 /**
  * An event of the company calendar as the widget shows it; one added in the hub may be changed and deleted by its
- * author or an administrator (decision of 30.11.2026), as long as they keep "Add calendar events".
+ * author or an administrator (decision of 30.11.2026), as long as they keep "Add calendar events"; one made in Google
+ * by administrators (9.12.2026, owner's request).
  */
 function eventItem({ createdBy, description, ...e }: CalendarEventRow, viewer: Viewer & { id: string }): CalendarItem {
-  const canDelete = !!createdBy && addsCalendarEvents(viewer) && (createdBy === viewer.id || viewer.role === 'admin');
+  const canDelete = addsCalendarEvents(viewer) && (viewer.role === 'admin' || (!!createdBy && createdBy === viewer.id));
   const about = eventDescription(description);
   return {
     ...e, id: `event-${e.id}`, kind: 'event', detail: null, description: about.text,
@@ -168,12 +169,23 @@ const eventIdOf = (value: unknown) => {
   return id;
 };
 
-/** The event added in the hub that this person may change: its author or an administrator. */
-async function ownHubEvent(id: string, viewer: { id: string; role: string }) {
-  const found = await hubEvent(id);
-  if (!found) throw new HttpError(404, 'Only events added here can be changed here. Change the others in Google Calendar.');
-  if (found.author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can change it.');
+/**
+ * The event this person may change or delete: one added in the hub by its author or an administrator, one made in
+ * Google only by an administrator (9.12.2026).
+ */
+async function editableEvent(id: string, viewer: { id: string; role: string }) {
+  const found = await calendarEvent(id);
+  if (!found) throw new HttpError(404, 'This event is no longer in the company calendar.');
+  if (viewer.role === 'admin') return found;
+  if (!found.author) throw new HttpError(403, 'Only administrators can change events made in Google Calendar here. Change it in Google Calendar.');
+  if (found.author !== viewer.id) throw new HttpError(403, 'Only the person who added the event or an administrator can change it.');
   return found;
+}
+
+/** Google did not let the service account change the event (another organiser's invitation, say). */
+function refused(error: unknown): never {
+  if (error instanceof GoogleRefused) throw new HttpError(409, 'Google Calendar did not allow this change. The event probably belongs to someone else: change it in Google Calendar.');
+  throw error;
 }
 
 async function authorName(id: string, fallback: string): Promise<string> {
@@ -181,20 +193,23 @@ async function authorName(id: string, fallback: string): Promise<string> {
   return (data?.full_name as string | null)?.trim() || fallback;
 }
 
-/** "Edit event": the form of an event added in the hub (GET …&widget=calendar&event=<id>). */
+/** "Edit event": the form of an event (GET …&widget=calendar&event=<id>); `fromGoogle` for one made in Google. */
 async function eventToEdit(request: Request, id: string): Promise<Response> {
   const viewer = await calendarEditor(request);
-  const found = await ownHubEvent(eventIdOf(id), viewer);
-  return json({ id: `event-${found.target}`, form: eventForm(found) });
+  const found = await editableEvent(eventIdOf(id), viewer);
+  return json({ id: `event-${found.target}`, form: eventForm(found), ...(found.author ? {} : { fromGoogle: true }) });
 }
 
-/** Saves "Edit event" (decision of 30.11.2026): the whole series of a repeating event; the author stays who added it. */
+/**
+ * Saves "Edit event" (decision of 30.11.2026): the whole series of a repeating event; the author stays who added it.
+ * An event made in Google (administrators, 9.12.2026) gets only the fields that changed, the rest stays as in Google.
+ */
 export function dashboardPatch(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<Record<string, unknown>>(request);
-    const found = await ownHubEvent(eventIdOf(body.id), viewer);
+    const found = await editableEvent(eventIdOf(body.id), viewer);
     let event;
     try {
       event = cleanEvent(body);
@@ -202,24 +217,27 @@ export function dashboardPatch(request: Request): Promise<Response> {
       if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
       throw error;
     }
-    const name = await authorName(found.author, found.author === viewer.id ? viewer.email : 'Nutri Partners');
     const color = event.label && event.label === found.label ? await labelColor(event.label).catch(() => null) : await labelColor(event.label);
-    const row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request), color);
+    let row;
+    if (found.author) {
+      const name = await authorName(found.author, found.author === viewer.id ? viewer.email : 'Nutri Partners');
+      row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request), color);
+    } else {
+      row = await patchEvent(found.target, googleEventPatch(eventForm(found), body, event, color, found.visibility)).catch(refused);
+    }
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
     return json({ event: eventItem(row, viewer) });
   });
 }
 
-/** Deletes an event added in the hub: its author or an administrator. Events made in Google stay as they are. */
+/** Deletes an event (the whole series): one added in the hub by its author or an administrator, one made in Google by an administrator. */
 export function dashboardDelete(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<{ id?: unknown }>(request);
-    const found = await hubEventAuthor(eventIdOf(body.id));
-    if (!found) throw new HttpError(404, 'Only events added here can be deleted here. Change the others in Google Calendar.');
-    if (found.author !== viewer.id && viewer.role !== 'admin') throw new HttpError(403, 'Only the person who added the event or an administrator can delete it.');
-    await deleteEvent(found.target);
+    const found = await editableEvent(eventIdOf(body.id), viewer);
+    await deleteEvent(found.target).catch(refused);
     return json({ ok: true });
   });
 }
