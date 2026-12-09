@@ -41,7 +41,7 @@ function PlaceLine({ label, place }: { label: string; place: Place }) {
       <span className="w-10 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-500">{label}</span>
       {place.country && <span aria-hidden="true">{flagOf(place.country)}</span>}
       <span className="font-medium text-gray-900">{place.name}</span>
-      <span className="text-gray-600">{where ? `· ${where}` : '· place of loading not set yet'}</span>
+      <span className="text-gray-600">{where ? `· ${where}` : place.note ? `· ${place.note}` : ''}</span>
     </p>
   );
 }
