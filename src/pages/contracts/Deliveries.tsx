@@ -4,11 +4,16 @@ import { Link } from 'react-router-dom';
 import { countryName, searchNorm } from '../../../shared/contractsApi.ts';
 import {
   DELIVERY_GROUP_LABELS,
+  dayLabel,
   deliveryPlan,
+  deliveryRoute,
   deliveryWindow,
+  flagOf,
   issuedLists,
+  shipments,
   shippedShare,
   type DeliveryItem,
+  type Place,
 } from '../../../shared/deliveries.ts';
 import { Input } from '../../components/Input';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
@@ -27,35 +32,53 @@ const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+function PlaceLine({ label, place }: { label: string; place: Place }) {
+  const where = [place.city, place.country ? countryName(place.country) : ''].filter(Boolean).join(', ');
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm">
+      <span className="w-10 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-500">{label}</span>
+      {place.country && <span aria-hidden="true">{flagOf(place.country)}</span>}
+      <span className="font-medium text-gray-900">{place.name}</span>
+      <span className="text-gray-600">{where ? `· ${where}` : '· place of loading not set yet'}</span>
+    </p>
+  );
+}
+
 function Row({ item }: { item: DeliveryItem }) {
   const share = shippedShare(item);
   const issued = issuedLists(item);
   const sale = item.type === 'S';
-  const place = [item.delivery.incoterm, item.delivery.city, item.delivery.country ? countryName(item.delivery.country) : ''].filter(Boolean).join(' ');
+  const { from, to } = deliveryRoute(item);
+  const sent = shipments(item);
   return (
     <li>
-      <Link to={`/contracts/${encodeURIComponent(item.id)}`} className="flex flex-col sm:flex-row sm:items-start gap-x-4 gap-y-1.5 px-4 sm:px-6 py-3 hover:bg-gray-50">
-        <div className="sm:w-36 shrink-0">
-          <p className="text-sm font-semibold text-gray-900 tabular-nums">{deliveryWindow(item.delivery)}</p>
-          <p className={`inline-flex items-center gap-1 text-xs ${sale ? 'text-[#CC1F1F]' : 'text-blue-700'}`}>
+      <Link to={`/contracts/${encodeURIComponent(item.id)}`} className="flex flex-col sm:flex-row sm:items-start gap-x-4 gap-y-2 px-4 sm:px-6 py-3 hover:bg-gray-50">
+        <div className="sm:w-44 shrink-0 space-y-0.5">
+          <p className={`inline-flex items-center gap-1 text-xs font-medium ${sale ? 'text-[#CC1F1F]' : 'text-blue-700'}`}>
             {sale ? <ArrowUpFromLine size={12} aria-hidden /> : <ArrowDownToLine size={12} aria-hidden />}
             {sale ? 'Outgoing' : 'Incoming'}
           </p>
+          <p className="text-xs text-gray-500">Delivery</p>
+          <p className="text-sm font-semibold text-gray-900 tabular-nums">{deliveryWindow(item.delivery)}</p>
+          {sent.map((s) => (
+            <p key={s.id} className="text-xs text-gray-600 tabular-nums">{s.issued ? 'Shipped' : 'Planned shipment'} {dayLabel(s.date)}</p>
+          ))}
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-gray-900 truncate">{item.companyName}</p>
-          <p className="text-xs text-gray-500">
-            {item.id} · {item.ownerName}
-            {item.enovaOrder ? ` · enova ${item.enovaOrder}` : ''}
-          </p>
-          <p className="mt-1 text-sm text-gray-700">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <PlaceLine label="From" place={from} />
+          <PlaceLine label="To" place={to} />
+          <p className="pt-1 text-sm text-gray-700">
             {item.products.map((p, i) => (
               <span key={i} className="mr-3 inline-block">
                 {p.name} <span className="whitespace-nowrap tabular-nums text-gray-500">{fmtQty(p.quantity)} {p.unit}</span>
               </span>
             ))}
           </p>
-          {place && <p className="text-xs text-gray-500">{place}</p>}
+          <p className="text-xs text-gray-500">
+            {item.id} · {item.ownerName}
+            {item.delivery.incoterm ? ` · ${item.delivery.incoterm}${item.delivery.city ? ` ${item.delivery.city}` : ''}` : ''}
+            {item.enovaOrder ? ` · enova ${item.enovaOrder}` : ''}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
           <StatusPill status={item.status} />
@@ -92,7 +115,7 @@ export function Deliveries() {
     const found = items.filter((i) => {
       if (direction !== 'all' && i.type !== direction) return false;
       if (!words.length) return true;
-      const text = searchNorm([i.id, i.companyName, i.ownerName, i.enovaOrder ?? '', i.delivery.city, countryName(i.delivery.country), ...i.products.map((p) => p.name)].join(' '));
+      const text = searchNorm([i.id, i.companyName, i.ownerName, i.enovaOrder ?? '', i.delivery.city, countryName(i.delivery.country), i.party.city, countryName(i.party.country), ...i.products.map((p) => p.name)].join(' '));
       return words.every((w) => text.includes(w));
     });
     return deliveryPlan(found, todayIso());

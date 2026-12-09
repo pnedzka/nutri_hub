@@ -15,6 +15,8 @@ export interface DeliveryItem {
   submissionDate: string;
   enovaOrder: string | null;
   delivery: Pick<Delivery, 'incoterm' | 'city' | 'country' | 'dateFrom' | 'dateTo'>;
+  /** The other party's address: the buyer of a sales contract, the supplier of a purchase contract. */
+  party: { city: string; country: string };
   products: Pick<ProductLine, 'name' | 'quantity' | 'unit'>[];
   /** Packing lists of a sales contract (without cancelled ones), for the progress. */
   packingLists: Pick<PackingList, 'id' | 'status' | 'data'>[];
@@ -99,3 +101,51 @@ export function deliveryWindow(d: Pick<Delivery, 'dateFrom' | 'dateTo'>): string
   if (from === to) return fmt(from, true);
   return `${fmt(from, from.slice(0, 4) !== to.slice(0, 4))}–${fmt(to, true)}`;
 }
+
+/** One end of a delivery: who, in which city and country (ISO code). */
+export interface Place {
+  name: string;
+  city: string;
+  country: string;
+}
+
+export const OUR_NAME = 'Nutri Partners';
+
+/**
+ * Where the goods go from and to (Paweł, 9.12.2026: "skąd, dokąd" clear in the list). Outgoing: from the place of
+ * loading of the latest packing list (Nutri Partners until there is one) to the buyer at the delivery address.
+ * Incoming: from the supplier at its address to Nutri Partners at the delivery address.
+ */
+export function deliveryRoute(item: Pick<DeliveryItem, 'type' | 'companyName' | 'delivery' | 'party' | 'packingLists'>): { from: Place; to: Place } {
+  if (item.type === 'P') {
+    return {
+      from: { name: item.companyName, city: item.party.city, country: item.party.country },
+      to: { name: OUR_NAME, city: item.delivery.city, country: item.delivery.country },
+    };
+  }
+  const loading = [...item.packingLists].reverse().find((l) => l.status !== 'cancelled' && l.data?.loading?.city)?.data.loading;
+  return {
+    from: loading ? { name: loading.name || OUR_NAME, city: loading.city, country: loading.country } : { name: OUR_NAME, city: '', country: '' },
+    to: { name: item.companyName, city: item.delivery.city, country: item.delivery.country },
+  };
+}
+
+/** 🇩🇪 for "DE" (regional indicator letters); empty for anything that is not a two-letter code. */
+export function flagOf(country: string): string {
+  if (!/^[A-Za-z]{2}$/.test(country)) return '';
+  return String.fromCodePoint(...country.toUpperCase().split('').map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+/** Shipment dates of the packing lists that are not cancelled, oldest first: when goods left or are to leave. */
+export function shipments(item: Pick<DeliveryItem, 'packingLists'>): { id: string; date: string; issued: boolean }[] {
+  return item.packingLists
+    .filter((l) => l.status !== 'cancelled' && l.data?.shipmentDate)
+    .map((l) => ({ id: l.id, date: l.data.shipmentDate, issued: l.status === 'issued' }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** "05.12.2026". */
+export const dayLabel = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}.${m}.${y}`;
+};

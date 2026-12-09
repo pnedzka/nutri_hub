@@ -61,6 +61,9 @@ test('logistics starts on the delivery plan: overdue, this week and later, outgo
   const overdue = page.getByRole('region', { name: 'Overdue' });
   await expect(overdue.getByText('Late Foods')).toBeVisible();
   await expect(overdue.getByText('No packing list yet')).toBeVisible();
+  // Where from and where to, with the country (Paweł, 9.12.2026).
+  await expect(overdue.getByText('Nutri Partners', { exact: true })).toBeVisible();
+  await expect(overdue.getByText('· Berlin, Germany')).toBeVisible();
   await expect(page.getByRole('region', { name: 'This week' }).getByText('Today Foods')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Later' }).getByText('Supplier Ltd')).toBeVisible();
   await expect(page.getByText('Incoming').first()).toBeVisible();

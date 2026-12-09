@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryGroup, deliveryPlan, deliveryWindow, shippedShare, weekStart, type DeliveryItem } from './deliveries';
+import { deliveryRoute, flagOf, shipments, deliveryGroup, deliveryPlan, deliveryWindow, shippedShare, weekStart, type DeliveryItem } from './deliveries';
 import { contractsReadOnly, viewsAllContracts } from './contractsApi';
 
 const list = (status: 'draft' | 'issued' | 'cancelled', kg: number) =>
@@ -8,6 +8,7 @@ const list = (status: 'draft' | 'issued' | 'cancelled', kg: number) =>
 const item = (patch: Partial<DeliveryItem> = {}): DeliveryItem => ({
   id: '1-S-TT-2026', type: 'S', status: 'signed', ownerName: 'Tom Trader', companyName: 'Acme', submissionDate: '2026-12-01', enovaOrder: null,
   delivery: { incoterm: 'DAP', city: 'Berlin', country: 'DE', dateFrom: '2026-12-10', dateTo: '2026-12-12' },
+  party: { city: 'Hamburg', country: 'DE' },
   products: [{ name: 'Whey', quantity: 2, unit: 'MT' }],
   packingLists: [],
   ...patch,
@@ -50,6 +51,26 @@ describe('deliveries (Contracts → Deliveries)', () => {
     expect(deliveryWindow({ dateFrom: '2026-12-30', dateTo: '2027-01-02' })).toBe('30.12.2026–02.01.2027');
     expect(deliveryWindow({ dateFrom: '2026-12-10', dateTo: '' })).toBe('10.12.2026');
     expect(deliveryWindow({ dateFrom: '', dateTo: '' })).toBe('–');
+  });
+});
+
+describe('where from and where to', () => {
+  it('sends a sale from the place of loading (or Nutri Partners) to the buyer at the delivery address', () => {
+    expect(deliveryRoute(item())).toEqual({ from: { name: 'Nutri Partners', city: '', country: '' }, to: { name: 'Acme', city: 'Berlin', country: 'DE' } });
+    const pl = { id: 'PL-1', status: 'draft', data: { shipmentDate: '2026-12-08', loading: { name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' }, lines: [] } } as unknown as DeliveryItem['packingLists'][number];
+    expect(deliveryRoute(item({ packingLists: [pl] })).from).toEqual({ name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' });
+    expect(shipments(item({ packingLists: [pl] }))).toEqual([{ id: 'PL-1', date: '2026-12-08', issued: false }]);
+  });
+
+  it('brings a purchase from the supplier to Nutri Partners', () => {
+    const p = item({ type: 'P', companyName: 'Supplier', delivery: { ...item().delivery, city: 'Rzeszów', country: 'PL' } });
+    expect(deliveryRoute(p)).toEqual({ from: { name: 'Supplier', city: 'Hamburg', country: 'DE' }, to: { name: 'Nutri Partners', city: 'Rzeszów', country: 'PL' } });
+  });
+
+  it('draws flags from country codes', () => {
+    expect(flagOf('DE')).toBe('🇩🇪');
+    expect(flagOf('pl')).toBe('🇵🇱');
+    expect(flagOf('')).toBe('');
   });
 });
 

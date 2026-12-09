@@ -510,6 +510,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           const items = [...contracts.values()].filter((c) => c.status !== 'cancelled').map((c) => ({
             id: c.id, type: c.type, status: c.status, ownerName: c.ownerName, companyName: c.companyName, submissionDate: c.submissionDate, enovaOrder: c.enovaOrder,
             delivery: { incoterm: c.data.delivery.incoterm, city: c.data.delivery.city, country: c.data.delivery.country, dateFrom: c.data.delivery.dateFrom, dateTo: c.data.delivery.dateTo },
+            party: { city: c.data.party.city, country: c.data.party.country },
             products: c.data.products.map((p) => ({ name: p.name, quantity: p.quantity, unit: p.unit })),
             packingLists: packingLists.filter((l) => l.contractId === c.id && l.status !== 'cancelled').map((l) => ({ id: l.id, status: l.status, data: l.data })),
           }));

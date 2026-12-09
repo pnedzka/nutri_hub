@@ -15,6 +15,8 @@ returns jsonb language sql stable security definer set search_path = contracts, 
         'incoterm', coalesce(c.data #>> '{delivery,incoterm}', ''), 'city', coalesce(c.data #>> '{delivery,city}', ''),
         'country', coalesce(c.data #>> '{delivery,country}', ''), 'dateFrom', coalesce(c.data #>> '{delivery,dateFrom}', ''),
         'dateTo', coalesce(c.data #>> '{delivery,dateTo}', '')),
+      -- Adres drugiej strony: kupującego (S) albo dostawcy (P), do kolumny „skąd / dokąd”.
+      'party', jsonb_build_object('city', coalesce(c.data #>> '{party,city}', ''), 'country', coalesce(c.data #>> '{party,country}', '')),
       'products', coalesce((select jsonb_agg(jsonb_build_object('name', p ->> 'name', 'quantity', (p ->> 'quantity')::numeric, 'unit', p ->> 'unit') order by o)
         from jsonb_array_elements(c.data -> 'products') with ordinality as x(p, o)), '[]'::jsonb),
       'packingLists', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'status', l.status, 'data', l.data) order by l.seq)
