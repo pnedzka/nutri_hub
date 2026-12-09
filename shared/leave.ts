@@ -1,7 +1,7 @@
 // Leave rules shared by the server (which decides) and the browser (which previews): leave types, working days
 // without Polish public holidays, balances and the checks on a request.
 
-export const LEAVE_TYPES = ['vacation', 'on_demand', 'occasional', 'childcare', 'unpaid', 'sick', 'business_trip'] as const;
+export const LEAVE_TYPES = ['vacation', 'on_demand', 'occasional', 'childcare', 'unpaid', 'sick', 'business_trip', 'remote_work'] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 
 export const LEAVE_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
@@ -16,6 +16,9 @@ export const LEAVE_TYPE_NAMES: Record<LeaveType, string> = {
   sick: 'Sick leave',
   // Not leave, but an absence the team should see (decision of 24.11.2026): approved like leave, no balance used.
   business_trip: 'Business trip',
+  // Work from home (owner's request of 9.12.2026): approved like leave, no balance used, and not an absence: the
+  // person works, so everyone sees "Remote work" instead of "Absent" (WORKING_TYPES).
+  remote_work: 'Remote work',
 };
 
 export const LEAVE_STATUS_NAMES: Record<LeaveStatus, string> = {
@@ -31,6 +34,12 @@ export const DEDUCTED: readonly LeaveType[] = ['vacation', 'on_demand'];
 export const YEARLY_LIMITS: Partial<Record<LeaveType, number>> = { on_demand: 4, childcare: 2 };
 /** Entered by administrators only (sick leave comes from a doctor's certificate). */
 export const ADMIN_ONLY: readonly LeaveType[] = ['sick'];
+/**
+ * Not an absence: the person works (remote work, 9.12.2026). Everyone with Leave sees the type (nothing private in
+ * it), the calendars show it apart from who is away, and the "away" notices leave it out.
+ */
+export const WORKING_TYPES: readonly LeaveType[] = ['remote_work'];
+export const isWorkingType = (type: unknown): boolean => (WORKING_TYPES as readonly unknown[]).includes(type);
 
 export const isLeaveType = (value: unknown): value is LeaveType => typeof value === 'string' && (LEAVE_TYPES as readonly string[]).includes(value);
 

@@ -105,3 +105,37 @@ test('Leave administration sees leave without approval but cannot change it', as
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).not.toHaveProperty('noApproval');
 });
+
+// Remote work (9.12.2026, owner's request): asked for like leave, from the same form, and shown as remote work (not
+// "Absent") in the Leave calendar, also to people who do not see the type of others' leave.
+test('@phone an employee asks for remote work, and the calendar shows it as remote work, not as an absence', async ({ page }) => {
+  const backend = await startBackend(page);
+  const sent: Record<string, unknown>[] = [];
+  await leaveApi(page, { noApproval: false, sent: sent as unknown[] });
+  await page.route('**/api/leave/calendar**', (route) =>
+    json(route, {
+      month: '2026-12',
+      today: '2026-12-09',
+      people: [ceo, hr],
+      entries: [
+        { personId: 'hr', start: '2026-12-14', end: '2026-12-15', halfDay: false, status: 'approved', type: 'remote_work' },
+        { personId: 'ceo', start: '2026-12-21', end: '2026-12-23', halfDay: false, status: 'approved', type: null },
+      ],
+      holidays: ['2026-12-24', '2026-12-25', '2026-12-26'],
+    }),
+  );
+  await backend.as(CEO);
+  await page.goto('/leave');
+  await page.locator('#leave-type').selectOption('remote_work');
+  await page.locator('#leave-start').fill('2026-12-14');
+  await page.locator('#leave-end').fill('2026-12-15');
+  await expect(page.getByText('2 days of remote work')).toBeVisible();
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Request sent')).toBeVisible();
+  expect(sent[0]).toMatchObject({ type: 'remote_work', start: '2026-12-14', end: '2026-12-15' });
+
+  await page.goto('/leave/calendar');
+  await expect(page.getByText('Remote work', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/14 Dec 2026 – 15 Dec 2026 · Remote work/)).toBeVisible();
+  await expect(page.getByText(/21 Dec 2026 – 23 Dec 2026 · Absent/)).toBeVisible();
+});

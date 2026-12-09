@@ -42,7 +42,7 @@ import {
   type LeaderboardPerson,
   type WidgetId,
 } from '../../shared/dashboard.js';
-import { eachDate, holidayName, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
+import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
@@ -103,10 +103,12 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; a
   return rows.map((r) => {
     const owner = String(r.user_id);
     const detailed = viewer.allTypes || seesType({ id: viewer.id, email: '', name: null, isAdmin: viewer.isAdmin, apps: viewer.apps }, owner, settings.get(owner), { type: String(r.type), tripApprovers: trips });
-    const what = detailed ? LEAVE_TYPE_NAMES[r.type as LeaveType] ?? 'Absent' : 'Absent';
+    // Remote work is not an absence (9.12.2026): everyone sees it, as its own kind.
+    const remote = isWorkingType(r.type);
+    const what = detailed || remote ? LEAVE_TYPE_NAMES[r.type as LeaveType] ?? 'Absent' : 'Absent';
     return {
       id: `leave-${r.id}`,
-      kind: 'absence' as const,
+      kind: remote ? ('remote' as const) : ('absence' as const),
       title: names.get(owner) ?? 'Former user',
       detail: r.half_day ? `${what} (half day)` : what,
       start: String(r.start_date),

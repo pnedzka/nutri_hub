@@ -15,6 +15,7 @@ describe('Google Calendar copy of leave', () => {
     expect(eventTitle(leave)).toBe('Anna Kowalska: urlop');
     expect(eventTitle({ ...leave, type: 'business_trip' })).toBe('Anna Kowalska: delegacja');
     expect(eventTitle({ ...leave, type: 'sick' })).toBe('Anna Kowalska: nieobecność');
+    expect(eventTitle({ ...leave, type: 'remote_work', halfDay: true })).toBe('Anna Kowalska: praca zdalna (pół dnia)');
     expect(eventTitle({ ...leave, type: 'on_demand', halfDay: true })).toBe('Anna Kowalska: urlop (pół dnia)');
   });
 

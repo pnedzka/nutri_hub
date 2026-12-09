@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card, CardBody } from '../../components/Card';
-import { eachDate, formatRange, LEAVE_TYPE_NAMES, parseDate } from '../../../shared/leave';
+import { eachDate, formatRange, isWorkingType, LEAVE_TYPE_NAMES, parseDate } from '../../../shared/leave';
 import type { CalendarEntry, CalendarResponse } from '../../../shared/leaveApi';
 import { Empty, ErrorNote, Loading } from './ui';
 import { useApi } from './useApi';
@@ -23,10 +23,13 @@ function currentMonth(): string {
 const describe = (entry: CalendarEntry) =>
   `${entry.type ? LEAVE_TYPE_NAMES[entry.type] : 'Absent'}${entry.status === 'pending' ? ' (waiting for approval)' : ''}`;
 
+const REMOTE = '#0284C7';
+
 function Cell({ entry, off, today }: { entry?: CalendarEntry; off: boolean; today: boolean }) {
   let fill = '';
   if (entry && !off) {
-    const color = entry.status === 'approved' ? '#CC1F1F' : '#F59E0B';
+    // Remote work is not an absence (9.12.2026): blue, not the red of "Away".
+    const color = entry.status !== 'approved' ? '#F59E0B' : isWorkingType(entry.type) ? REMOTE : '#CC1F1F';
     fill = entry.halfDay ? `linear-gradient(135deg, ${color} 50%, transparent 50%)` : color;
   }
   return (
@@ -111,6 +114,9 @@ export function CalendarView() {
               <span className="h-3 w-3 rounded-sm bg-[#CC1F1F]" /> Away
             </span>
             <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-sm" style={{ background: REMOTE }} /> Remote work
+            </span>
+            <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-sm bg-amber-500" /> Waiting for approval
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -134,7 +140,7 @@ export function CalendarView() {
                   ))}
                 </ul>
               ) : (
-                <Empty>Nobody is away this month.</Empty>
+                <Empty>Nobody is away or working remotely this month.</Empty>
               )}
             </CardBody>
           </Card>
