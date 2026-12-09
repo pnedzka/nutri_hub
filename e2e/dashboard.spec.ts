@@ -153,13 +153,12 @@ test('a click on an event opens its details; its author also gets Edit and Delet
   await backend.as(BOARD);
   await page.goto('/');
   const widget = calendar(page);
-  // An event from Google: when, place, description; nothing to change.
+  // An event from Google: when, place, description.
   await widget.getByRole('button', { name: 'Details of Meeting Board' }).click();
   const details = page.getByRole('dialog', { name: 'Meeting Board' });
   await expect(details.getByText(/09:00–10:00/)).toBeVisible();
   await expect(details.getByRole('link', { name: 'Rzeszów' })).toHaveAttribute('href', /google\.com\/maps\/search/);
   await expect(details.getByText(/Agenda:\s+1\. Budget\s+2\. Hiring/)).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
   // An event added here: who added it, and Edit opens the form.
@@ -175,6 +174,33 @@ test('a click on an event opens its details; its author also gets Edit and Delet
   await expect(mine.getByText('Added by Bo Board')).toBeVisible();
   await mine.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Title')).toHaveValue('Team lunch');
+});
+
+test('an administrator changes and deletes events made in Google Calendar too (9.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await eventAction(page, 'Meeting Board', 'Edit');
+  const edit = page.getByRole('dialog', { name: 'Edit the event' });
+  await expect(edit.getByText(/Made in Google Calendar\. Only what you change here is saved/)).toBeVisible();
+  await expect(edit.getByLabel('Title')).toHaveValue('Meeting Board');
+  await edit.getByLabel('Title').fill('Board meeting');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(widget.getByText('Board meeting')).toBeVisible();
+  await eventAction(page, 'Christmas party', 'Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(widget.getByText('Christmas party')).toHaveCount(0);
+});
+
+test('a person who is not an administrator cannot change events made in Google Calendar', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-all', 'calendar-events'] });
+  await page.goto('/');
+  await calendar(page).getByRole('button', { name: 'Details of Meeting Board' }).click();
+  const details = page.getByRole('dialog', { name: 'Meeting Board' });
+  await expect(details.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 });
 
 test('labels of events: managed in the Calendar module, chosen when adding an event, shown with their colour (9.12.2026)', async ({ page }) => {
