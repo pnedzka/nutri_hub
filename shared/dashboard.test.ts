@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesAllLeaveTypes, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
@@ -39,6 +39,13 @@ describe('canSeeWidget', () => {
     expect(seesCompanyCalendar(viewer('user', 'Board'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'administration'))).toBe(true);
     expect(seesCompanyCalendar(viewer('user', 'Trade', ['leave']))).toBe(false);
+  });
+
+  it('shows the type of everyone\'s leave to administrators and the Board only', () => {
+    expect(seesAllLeaveTypes(viewer('admin', null))).toBe(true);
+    expect(seesAllLeaveTypes(viewer('user', 'Board'))).toBe(true);
+    expect(seesAllLeaveTypes(viewer('user', 'Administration', ['leave']))).toBe(false);
+    expect(seesAllLeaveTypes(viewer('user', 'Trade', ['leave']))).toBe(false);
   });
 
   it('lets people with "Add calendar events" add events, without showing them the company calendar', () => {

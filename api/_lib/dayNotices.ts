@@ -1,7 +1,7 @@
 // The morning look at the day (decision of 25.11.2026): on working days at 7:00 the bell tells each person who is
 // away today and, to those who see the company's Google Calendar, today's events. Only the bell, no e-mail (Google
 // reminds the invited people itself). Who sees what is the same as in the dashboard's calendar widget
-// (shared/dashboard.ts): absences to people with Leave (only as "away", without the type), events to
+// (shared/dashboard.ts): absences to people with Leave (in the bell only as "away", without the type), events to
 // administrators, Board and Administration. Pure, tested in dayNotices.test.ts; runDaily (daily.ts) sends it.
 
 import { canUse } from '../../shared/access.js';
