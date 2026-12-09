@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Building2, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Building2, Copy, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   COMMON_INCOTERMS,
@@ -22,6 +22,7 @@ import {
   money,
   paymentText,
   prefillFromCompany,
+  similarContract,
   type CnHit,
   type CompanyHit,
   type Contract,
@@ -316,7 +317,9 @@ export function ContractForm() {
   const defaultOwner = setup.owners.some((o) => o.email === setup.me.email) ? setup.me.email : (setup.owners[0]?.email ?? setup.me.email);
   const [form, setForm] = useState<ContractInput>(() => blank(defaultOwner));
   const [draftId, setDraftId] = useState<string | null>(id ? null : searchParams.get('draft'));
-  const [loaded, setLoaded] = useState(!id && !draftId);
+  // "Create similar" (9.12.2026): a new contract filled in from an existing one, saved under a new number.
+  const similarTo = id || draftId ? null : searchParams.get('similar');
+  const [loaded, setLoaded] = useState(!id && !draftId && !similarTo);
   const [savingDraft, setSavingDraft] = useState(false);
   const [returnComment, setReturnComment] = useState<string | null>(null);
   // The contract being edited: its stage and whose it is (an edit by anyone else goes back to its author, 2.12.2026).
@@ -358,6 +361,22 @@ export function ContractForm() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, draftId]);
+
+  useEffect(() => {
+    if (!similarTo || loaded) return;
+    api<{ contract: Contract }>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(similarTo)}`)
+      .then(({ contract }) => {
+        const copy = similarContract(contract, setup.owners, defaultOwner, today());
+        setForm(copy);
+        setMoreIncoterms(!COMMON_INCOTERMS.includes(copy.delivery.incoterm));
+        setLoaded(true);
+      })
+      .catch((e: Error) => {
+        toast.error('The contract could not be copied', e.message);
+        setLoaded(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [similarTo]);
 
   // The number the contract would get now (type, owner's initials, year of the contract date).
   const year = form.submissionDate.slice(0, 4);
@@ -480,6 +499,16 @@ export function ContractForm() {
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <span className="font-semibold">Returned for corrections:</span> {returnComment}
         </p>
+      )}
+
+      {similarTo && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          <Copy size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-semibold">Copied from {similarTo}.</span> Check the quantities, prices and delivery dates
+            before you send it. The contract gets a new number and goes through the approval from the start.
+          </span>
+        </div>
       )}
 
       {editing && (toAuthor || afterAcceptance) && (
