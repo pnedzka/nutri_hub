@@ -360,6 +360,41 @@ test.describe('approval flow', () => {
     await expect(page.getByRole('note').filter({ hasText: `Edited after acceptance by ${TRADER.name}` })).toBeVisible();
   });
 
+  test('"Create similar" starts a new contract from a signed one: same client and goods, new number, no approvals', async ({ page }) => {
+    backend.seed({
+      id: '13-S-TT-2026', status: 'client_signed', enovaOrder: 'ZO/7',
+      acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-11-24T10:00:00Z' },
+      signedBy: { email: SIGNER.email, name: SIGNER.name, title: 'Sales Director', at: '2026-11-24T11:00:00Z' },
+    });
+    const source = backend.contracts.get('13-S-TT-2026')!;
+    await backend.as(TRADER);
+    await page.goto('/contracts/13-S-TT-2026');
+    await page.getByRole('button', { name: 'Create similar' }).click();
+
+    await expect(page).toHaveURL(/\/contracts\/new\?similar=13-S-TT-2026$/);
+    await expect(page.getByRole('note').filter({ hasText: 'Copied from 13-S-TT-2026.' })).toBeVisible();
+    await expect(page.getByText('Number: 14-S-TT-2026')).toBeVisible();
+    await expect(section(page, 'Buyer').getByLabel('Company name')).toHaveValue(source.data.party.companyName);
+    await expect(page.getByRole('combobox', { name: 'Product', exact: true })).toHaveValue(source.data.products[0].name);
+    // The dates are new: today as the contract date, the delivery dates to fill in.
+    await expect(section(page, 'Delivery').getByLabel('Delivery from')).toHaveValue('');
+    await section(page, 'Delivery').getByLabel('Delivery from').fill('2027-01-10');
+    await page.getByRole('button', { name: 'Generate and send to administration' }).click();
+
+    await expect(page).toHaveURL(/\/contracts\/14-S-TT-2026$/);
+    const copy = backend.contracts.get('14-S-TT-2026')!;
+    expect(copy.status).toBe('admin_review');
+    expect(copy.enovaOrder).toBeNull();
+    expect(copy.acceptedBy).toBeNull();
+    expect(copy.signedBy).toBeNull();
+    expect(copy.submissionDate).toBe(new Date().toISOString().slice(0, 10));
+    expect(copy.data.products).toEqual(source.data.products);
+    expect(copy.data.payment).toEqual(source.data.payment);
+    expect(copy.data.delivery).toMatchObject({ ...source.data.delivery, dateFrom: '2027-01-10', dateTo: '2027-01-10' });
+    // The source contract stays as it was.
+    expect(backend.contracts.get('13-S-TT-2026')!.status).toBe('client_signed');
+  });
+
   test('administration edits an accepted contract: it goes back to the trader with a note', async ({ page }) => {
     backend.seed({ id: '15-S-TT-2026', status: 'signature', enovaOrder: 'ZO/8', acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-11-24T10:00:00Z' } });
     await backend.as(ADMINISTRATION);
