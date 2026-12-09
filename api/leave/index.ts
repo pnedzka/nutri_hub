@@ -2,7 +2,8 @@
 //   POST  /api/leave           body NewLeaveRequest → { request }
 //   PATCH /api/leave           body LeaveDecision → { request }
 //
-// A request of one's own waits for the manager or an administrator (pending); an administrator entering leave for
+// A request of one's own waits for the manager or an administrator (pending), unless the person has "Leave without
+// approval" (Leave → Employees, e.g. the CEO, 9.12.2026): then it is saved approved at once. An administrator entering leave for
 // someone else saves it approved. Leave administration (leave-admin) entering leave for someone else makes a request
 // that waits for the person's manager like their own (decision of 25.11.2026); only sick leave, a fact, is saved
 // approved. The days are counted here, never taken from the browser.
@@ -16,9 +17,9 @@ import type { LeaveDecision, LeaveOverview, NewLeaveRequest } from '../../shared
 import { requireApp } from '../_lib/auth.js';
 import { appUrl, handle, HttpError, json, readJson } from '../_lib/http.js';
 import { calendarLeave, syncToCalendar } from '../_lib/googleCalendar.js';
-import { allSettings, approversOf, balances, canDecide, mailedApprovers, managesLeave, REQUEST_COLUMNS, todayInPoland, toRequestView, tripApprovers } from '../_lib/leave.js';
+import { allSettings, approvedOnEntry, approversOf, balances, canDecide, mailedApprovers, managesLeave, noApprovalPeople, REQUEST_COLUMNS, todayInPoland, toRequestView, tripApprovers } from '../_lib/leave.js';
 import { appPeople, toPerson, type PersonRow } from '../_lib/people.js';
-import { leaveCancelled, leaveEntered, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
+import { leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
 import { notify } from '../_lib/notifications.js';
 import { db } from '../_lib/supabase.js';
 
@@ -29,7 +30,7 @@ export function GET(request: Request): Promise<Response> {
     const asked = Number(new URL(request.url).searchParams.get('year'));
     const year = Number.isInteger(asked) && asked >= 2020 && asked <= 2100 ? asked : Number(today.slice(0, 4));
 
-    const [people, settings, trips] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers()]);
+    const [people, settings, trips, noApproval] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers(), noApprovalPeople()]);
     const byId = new Map(people.map((p) => [p.id, p]));
 
     const [{ data: mine, error: mineError }, { data: pending, error: pendingError }] = await Promise.all([
@@ -66,6 +67,7 @@ export function GET(request: Request): Promise<Response> {
       })),
       isApprover: viewer.isAdmin || trips.has(viewer.id) || [...settings.values()].some((s) => s.managerId === viewer.id),
       managesLeave: managesLeave(viewer),
+      noApproval: noApproval.has(viewer.id),
       people: managesLeave(viewer) ? people.map(toPerson) : [],
     };
     return json(overview);
@@ -93,7 +95,7 @@ export function POST(request: Request): Promise<Response> {
     if (problem) throw new HttpError(400, problem);
     const days = workingDays(start, end, halfDay);
 
-    const [people, settings] = await Promise.all([appPeople('leave'), allSettings()]);
+    const [people, settings, noApproval] = await Promise.all([appPeople('leave'), allSettings(), noApprovalPeople()]);
     const owner = people.find((p) => p.id === userId);
     if (!owner) throw new HttpError(404, 'This person has no access to Leave.');
 
@@ -114,8 +116,9 @@ export function POST(request: Request): Promise<Response> {
     const limit = limitProblem(type, days, balance);
     if (limit) throw new HttpError(400, limit);
 
-    // Saved approved: entered for someone else by an administrator, or sick leave entered by Leave administration.
-    const approvedNow = forSomeoneElse && (viewer.isAdmin || ADMIN_ONLY.includes(type));
+    // Saved approved: entered for someone else by an administrator, sick leave entered by Leave administration, or the
+    // own request of someone with "Leave without approval" (approvedOnEntry).
+    const approvedNow = approvedOnEntry({ forSomeoneElse, viewerIsAdmin: viewer.isAdmin, type, ownerNeedsNoApproval: noApproval.has(userId) });
     const now = new Date().toISOString();
     const { data: row, error } = await db()
       .from('leave_requests')
@@ -138,7 +141,9 @@ export function POST(request: Request): Promise<Response> {
     // Notifications: README "Powiadomienia" (L1, L2, L8).
     const facts: LeaveFacts = { type, start, end, halfDay, days, note };
     const byId = new Map(people.map((p) => [p.id, p]));
-    const notices = approvedNow
+    const notices = approvedNow && !forSomeoneElse
+      ? leaveSelfApproved(facts, owner, managerOf(userId, settings, byId))
+      : approvedNow
       ? leaveEntered(facts, owner, byId.get(viewer.id) ?? { id: viewer.id, email: viewer.email, name: viewer.email }, managerOf(userId, settings, byId))
       : await (async () => {
           const deciders = { type, tripApprovers: await tripApprovers() };

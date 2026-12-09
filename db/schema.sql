@@ -77,6 +77,15 @@ create table if not exists public.leave_trip_approvers (
 );
 alter table public.leave_trip_approvers enable row level security;
 
+-- Leave: people whose own requests need no approval (9.12.2026, owner's request: the CEO has nobody above him), set
+-- by administrators in Leave → Employees ("Leave without approval"). Migration hub_leave_no_approval.
+create table if not exists public.leave_no_approval (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  added_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table public.leave_no_approval enable row level security;
+
 -- News: editors chosen by administrators in News → Editors (administrators always publish).
 create table if not exists public.news_editors (
   user_id uuid primary key references public.profiles (id) on delete cascade,

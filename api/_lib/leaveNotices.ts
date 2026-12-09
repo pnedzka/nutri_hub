@@ -248,6 +248,25 @@ export function leaveEntered(r: LeaveFacts, owner: Recipient, admin: Recipient, 
   ];
 }
 
+/**
+ * L12: someone with "Leave without approval" (e.g. the CEO, 9.12.2026) saved their own leave, approved at once. Nobody
+ * has to decide, so no e-mail: only the manager, if the person has one, gets the bell.
+ */
+export function leaveSelfApproved(r: LeaveFacts, owner: Recipient, manager: Recipient | null): Notice[] {
+  if (!manager || manager.id === owner.id) return [];
+  return [
+    {
+      module: 'leave',
+      kind: 'leave.self_approved',
+      to: [manager],
+      actorId: owner.id,
+      title: `${owner.name} is away: ${range(r)}`,
+      body: `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. Approved without a request (leave without approval).`,
+      link: '/leave/calendar',
+    },
+  ];
+}
+
 /** L11: an administrator changed the person's manager, yearly days or balance. */
 export function settingsChanged(owner: Recipient, admin: Recipient, changes: string[]): Notice[] {
   if (!changes.length) return [];
