@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryRoute, flagOf, shipments, deliveryGroup, deliveryPlan, deliveryWindow, shippedShare, weekStart, type DeliveryItem } from './deliveries';
+import { deliveryRoute, deliverySearch, flagOf, shipments, deliveryGroup, deliveryPlan, deliveryWindow, shippedShare, weekStart, type DeliveryItem } from './deliveries';
 import { contractsReadOnly, viewsAllContracts } from './contractsApi';
 
 const list = (status: 'draft' | 'issued' | 'cancelled', kg: number) =>
@@ -83,5 +83,27 @@ describe('View contracts (read only)', () => {
     expect(contractsReadOnly({ role: 'user', apps: ['contracts-view', 'contracts'] })).toBe(false);
     expect(contractsReadOnly({ role: 'user', apps: ['contracts-view', 'contracts-packing'] })).toBe(false);
     expect(contractsReadOnly({ role: 'admin', apps: ['contracts-view'] })).toBe(false);
+  });
+});
+
+describe('deliverySearch', () => {
+  const base: DeliveryItem = {
+    id: '5-S-AB-2026', type: 'S', status: 'signed', ownerName: 'Anna Nowak', companyName: 'Müller Foods', submissionDate: '2026-12-01',
+    enovaOrder: 'ZO/0016/12/2026', delivery: { incoterm: 'DAP', city: 'Berlin', country: 'DE', dateFrom: '2026-12-10', dateTo: '2026-12-12' },
+    party: { city: 'Hamburg', country: 'DE' }, products: [{ name: 'Whey 80', quantity: 1000, unit: 'KG' }],
+    packingLists: [{ id: 'PL-1', status: 'issued', data: { shipmentDate: '2026-12-08', loading: { name: 'Warehouse', street: '', postalCode: '', city: 'Rzeszów', country: 'PL' }, transport: { carrier: 'Raben' } } as never }],
+    searchFields: [{ label: 'Delivery instructions', value: 'Call before unloading' }],
+  };
+  it('finds words the row shows without a match line, also without Polish letters and by country name', () => {
+    expect(deliverySearch(base, 'muller germany rzeszow')).toEqual({ hit: true, match: null });
+    expect(deliverySearch(base, 'zo/0016 10.12')).toEqual({ hit: true, match: null });
+    expect(deliverySearch(base, '')).toEqual({ hit: true, match: null });
+  });
+  it('finds hidden fields and the packing lists and says where', () => {
+    expect(deliverySearch(base, 'unloading')).toEqual({ hit: true, match: { label: 'Delivery instructions', value: 'Call before unloading' } });
+    expect(deliverySearch(base, 'raben').match?.label).toBe('Packing list PL-1');
+  });
+  it('needs every word', () => {
+    expect(deliverySearch(base, 'muller lublin').hit).toBe(false);
   });
 });

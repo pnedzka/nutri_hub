@@ -513,6 +513,12 @@ export async function startBackend(page: Page): Promise<Backend> {
             party: { city: c.data.party.city, country: c.data.party.country },
             products: c.data.products.map((p) => ({ name: p.name, quantity: p.quantity, unit: p.unit })),
             packingLists: packingLists.filter((l) => l.contractId === c.id && l.status !== 'cancelled').map((l) => ({ id: l.id, status: l.status, data: l.data })),
+            // A few of contracts_api.search_fields.
+            searchFields: [
+              ...c.data.products.flatMap((p) => (p.notes ? [{ label: 'Product notes', value: p.notes }] : [])),
+              { label: 'VAT ID', value: c.data.party.vatId },
+              { label: 'Delivery instructions', value: c.data.delivery.instructions },
+            ].filter((f) => f.value),
           }));
           return json(route, { items });
         }

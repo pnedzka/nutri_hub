@@ -77,6 +77,14 @@ test('logistics starts on the delivery plan: overdue, this week and later, outgo
   await expect(page.getByText('Late Foods')).toHaveCount(0);
   await expect(page.getByText('Supplier Ltd')).toBeVisible();
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  // The search looks in every field as you type (Paweł, 9.12.2026), and says where a hidden word was found.
+  await page.getByLabel('Search deliveries').fill('zo/0001');
+  await expect(page.getByText('Late Foods')).toBeVisible();
+  await expect(page.getByText('Today Foods')).toHaveCount(0);
+  await page.getByLabel('Search deliveries').fill('late big bags');
+  await expect(page.getByText('Late Foods')).toBeVisible();
+  await expect(page.getByTestId('search-match')).toHaveText('Product notes: Big bags');
+  await expect(page.getByText('Today Foods')).toHaveCount(0);
   await page.getByLabel('Search deliveries').fill('today');
   await expect(page.getByText('Today Foods')).toBeVisible();
   await expect(page.getByText('Late Foods')).toHaveCount(0);

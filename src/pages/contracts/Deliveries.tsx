@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { countryName, searchNorm } from '../../../shared/contractsApi.ts';
+import { Match } from './ContractList';
+import { countryName, type SearchMatch } from '../../../shared/contractsApi.ts';
 import {
   DELIVERY_GROUP_LABELS,
   dayLabel,
   deliveryPlan,
   deliveryRoute,
+  deliverySearch,
   deliveryWindow,
   flagOf,
   issuedLists,
@@ -44,7 +46,7 @@ function PlaceLine({ label, place }: { label: string; place: Place }) {
   );
 }
 
-function Row({ item }: { item: DeliveryItem }) {
+function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null; q: string }) {
   const share = shippedShare(item);
   const issued = issuedLists(item);
   const sale = item.type === 'S';
@@ -84,6 +86,7 @@ function Row({ item }: { item: DeliveryItem }) {
             {item.ownerName}
             {item.delivery.incoterm ? ` · ${item.delivery.incoterm}${item.delivery.city ? ` ${item.delivery.city}` : ''}` : ''}
           </p>
+          {match && <Match match={match} q={q} />}
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
           <StatusPill status={item.status} />
@@ -114,22 +117,24 @@ export function Deliveries() {
     return () => controller.abort();
   }, []);
 
-  const plan = useMemo(() => {
-    if (!items) return [];
-    const words = searchNorm(q).split(/\s+/).filter(Boolean);
+  const { plan, matches } = useMemo(() => {
+    const matches = new Map<string, SearchMatch | null>();
+    if (!items) return { plan: [], matches };
     const found = items.filter((i) => {
       if (direction !== 'all' && i.type !== direction) return false;
-      if (!words.length) return true;
-      const text = searchNorm([i.id, i.companyName, i.ownerName, i.enovaOrder ?? '', i.delivery.city, countryName(i.delivery.country), i.party.city, countryName(i.party.country), ...i.products.map((p) => p.name)].join(' '));
-      return words.every((w) => text.includes(w));
+      const { hit, match } = deliverySearch(i, q);
+      if (hit) matches.set(i.id, match);
+      return hit;
     });
-    return deliveryPlan(found, todayIso());
+    return { plan: deliveryPlan(found, todayIso()), matches };
   }, [items, direction, q]);
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!items) return <Loading />;
-  const shown = plan.filter((g) => showDone || g.group !== 'done');
-  const hiddenDone = plan.find((g) => g.group === 'done')?.items.length ?? 0;
+  // A search looks in shipped and past deliveries too.
+  const searching = q.trim() !== '';
+  const shown = plan.filter((g) => showDone || searching || g.group !== 'done');
+  const hiddenDone = searching ? 0 : plan.find((g) => g.group === 'done')?.items.length ?? 0;
 
   return (
     <div className="space-y-4">
@@ -143,7 +148,7 @@ export function Deliveries() {
           ))}
         </div>
         <div className="flex-1">
-          <Input aria-label="Search deliveries" placeholder="Company, product, number, city…" leftIcon={<Search size={16} />}
+          <Input aria-label="Search deliveries" placeholder="Search everything: company, product, enova, city, carrier…" leftIcon={<Search size={16} />}
             value={q} onChange={(e) => setQ(e.target.value)} className="text-base sm:text-sm" />
         </div>
       </div>
@@ -157,7 +162,7 @@ export function Deliveries() {
             {DELIVERY_GROUP_LABELS[g.group]} <span className="font-normal">({g.items.length})</span>
           </h2>
           <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
-            {g.items.map((i) => <Row key={i.id} item={i} />)}
+            {g.items.map((i) => <Row key={i.id} item={i} match={matches.get(i.id) ?? null} q={q} />)}
           </ul>
         </section>
       ))}

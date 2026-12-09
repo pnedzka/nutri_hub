@@ -3,7 +3,7 @@
 // comes from its packing lists (shared/packingList.ts). The data is contracts_api.deliveries
 // (db/central/contracts_deliveries.sql).
 
-import type { Contract, ContractStatus, Delivery, ProductLine } from './contractsApi.js';
+import { STATUS_LABELS, countryName, searchNorm, searchWords, type Contract, type ContractStatus, type Delivery, type ProductLine, type SearchMatch } from './contractsApi.js';
 import { shipmentProgress, type PackingList } from './packingList.js';
 
 export interface DeliveryItem {
@@ -20,6 +20,8 @@ export interface DeliveryItem {
   products: Pick<ProductLine, 'name' | 'quantity' | 'unit'>[];
   /** Packing lists of a sales contract (without cancelled ones), for the progress. */
   packingLists: Pick<PackingList, 'id' | 'status' | 'data'>[];
+  /** Every other searchable field of the contract (contracts_api.search_fields), for the search box. */
+  searchFields?: SearchMatch[];
 }
 
 export const DELIVERY_GROUPS = ['overdue', 'week', 'next', 'later', 'undated', 'done'] as const;
@@ -149,3 +151,46 @@ export const dayLabel = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split('-');
   return `${d}.${m}.${y}`;
 };
+
+/** Every text value inside a packing list (place of loading, carrier, plates, batches…), for the search. */
+function texts(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string' || typeof value === 'number') out.push(String(value));
+  else if (Array.isArray(value)) value.forEach((v) => texts(v, out));
+  else if (value && typeof value === 'object') Object.values(value).forEach((v) => texts(v, out));
+  return out;
+}
+
+/** What the row shows, as text: number, enova, both places with countries, dates, goods, trader, status. */
+function rowText(item: DeliveryItem): string {
+  const { from, to } = deliveryRoute(item);
+  return [
+    item.id, item.enovaOrder ?? '', item.companyName, item.ownerName, STATUS_LABELS[item.status] ?? item.status,
+    item.type === 'S' ? 'Outgoing sales' : 'Incoming purchase',
+    ...[from, to].flatMap((p) => [p.name, p.city, p.country, p.country ? countryName(p.country) : '']),
+    item.delivery.incoterm, item.delivery.city, deliveryWindow(item.delivery), item.delivery.dateFrom, item.delivery.dateTo,
+    ...shipments(item).map((s) => dayLabel(s.date)),
+    ...item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
+  ].join(' ');
+}
+
+/**
+ * Search of the delivery plan (Paweł, 9.12.2026: "po wszystkich danych, dynamicznie"): every word has to appear
+ * somewhere in the contract, its packing lists or the row. When a word is only in a field the row does not show,
+ * `match` says which one, as in the contract list.
+ */
+export function deliverySearch(item: DeliveryItem, q: string): { hit: boolean; match: SearchMatch | null } {
+  const words = searchWords(q);
+  if (!words.length) return { hit: true, match: null };
+  const shown = searchNorm(rowText(item));
+  const fields: SearchMatch[] = [
+    ...(item.searchFields ?? []),
+    ...item.packingLists.map((l) => ({ label: `Packing list ${l.id}`, value: texts(l.data).join(' · ') })),
+  ];
+  const normFields = fields.map((f) => searchNorm(f.value));
+  const all = [shown, ...normFields].join(' ');
+  if (!words.every((w) => all.includes(w))) return { hit: false, match: null };
+  const hidden = words.filter((w) => !shown.includes(w));
+  if (!hidden.length) return { hit: true, match: null };
+  const i = normFields.findIndex((f) => hidden.some((w) => f.includes(w)));
+  return { hit: true, match: i >= 0 ? fields[i] : null };
+}
