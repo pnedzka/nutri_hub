@@ -17,6 +17,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-sign': 'Signs contracts; board members sign those above 100 000 EUR.',
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Contract signing.',
+  'contracts-view': 'Sees every contract, its stage and shipments, read only and without files (PDFs, scans). For logistics.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
   'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",

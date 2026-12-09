@@ -24,7 +24,7 @@ export interface AccessGroup {
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
-  { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
+  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase'] },
   { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'] },
 ];
 
@@ -38,6 +38,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'contracts-sign': 'Sign',
   'contracts-for-others': 'For others',
   'contracts-packing': 'Packing lists',
+  'contracts-view': 'View contracts',
   complaints: 'Complaints',
   'complaints-admin': 'Administration',
   leave: 'Leave',
@@ -82,7 +83,8 @@ export const TEMPLATES: AccessTemplate[] = [
     description: 'As Trade, plus e-mail signatures, accepting contracts, contracts for others, packing lists, leave administration, calendar events and user accounts.',
     apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
-  { id: 'logistics', label: 'Logistics', description: 'Packing lists of every accepted sales contract, leave and news.', apps: ['contracts', 'contracts-packing', 'leave', 'news'] },
+  // Logistics looks at every contract without files (Paweł, 9.12.2026); packing lists are ticked by hand.
+  { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave and news.', apps: ['contracts-view', 'leave', 'news'] },
   { id: 'basic', label: 'Basic', description: 'Leave and news only (e.g. Finances).', apps: ['leave', 'news'] },
 ];
 

@@ -98,7 +98,7 @@ function MonthFilter({ month, type, intranet }: { month: string; type: 'S' | 'P'
 }
 
 /** Where a searched word was found when the row does not show it, e.g. "Product: Whey protein 80" with the word marked. */
-function Match({ match, q }: { match: SearchMatch; q: string }) {
+export function Match({ match, q }: { match: SearchMatch; q: string }) {
   return (
     <p className="mt-0.5 text-xs text-gray-600 break-words" data-testid="search-match">
       <span className="font-medium text-gray-700">{match.label}:</span>{' '}

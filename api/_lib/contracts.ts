@@ -12,6 +12,9 @@
 //                    them like the trader (edit when returned, cancel, client scan); the approval flow stays the same.
 //   contracts-packing  Prepare packing lists (Paweł, 1.12.2026): sees accepted sales contracts (tab "To ship") and
 //                    prepares and corrects their packing lists; signing stays with contracts-sign and the board.
+//   contracts-view   View contracts (read only, Paweł 9.12.2026: logistics, Marek Wilk): sees every contract, its stage
+//                    and shipments; no files (contract PDFs, terms, the client's scan, packing list signatures) and no
+//                    steps on contracts it sees only through this permission.
 // A sales contract for a client of another trader (the company's owner in HubSpot, decision of 1.12.2026): a warning
 // in the form, a required reason kept in data.clientOwner, and a notice to that trader and the administrators. No block.
 // The author may then ask to take the client over (3.12.2026): an administrator approves, and n8n moves the client in
@@ -26,9 +29,15 @@ import {
   TERMS_FILE,
   TERMS_TITLE,
   allowedActions,
+  contractsReadOnly,
   cleanContract,
   otherTradersClient,
   contractTotal,
+  viewsAllContracts,
+  cleanShipping,
+  editsShipping,
+  trackingChanged,
+  type ShippingInfo,
   editStarts,
   initialsOf,
   signatureFile,
@@ -73,6 +82,7 @@ import { sendPrepared } from './notify.js';
 import { contractsBetween } from './intranetContracts.js';
 import { isMonth, monthStart, shiftMonth } from '../../shared/dashboard.js';
 import { db } from './supabase.js';
+import type { DeliveryItem } from '../../shared/deliveries.js';
 
 export const isContractsRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'contracts';
 
@@ -122,7 +132,7 @@ async function requireContracts(request: Request): Promise<{ me: Member; people:
   const profile = await requireUser(request);
   const people = await members();
   const me = people.find((p) => p.id === profile.id);
-  if (!me || !(uses(me, 'contracts') || uses(me, 'contracts-admin') || uses(me, 'contracts-sign'))) {
+  if (!me || !(uses(me, 'contracts') || uses(me, 'contracts-admin') || uses(me, 'contracts-sign') || uses(me, 'contracts-view'))) {
     throw new HttpError(403, "You don't have access to Contracts. Ask your administrator.");
   }
   return { me, people };
@@ -156,6 +166,14 @@ function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { c
     || (preparesPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
 }
 
+/** View contracts (read only, 9.12.2026). */
+const viewsAll = (m: Member) => viewsAllContracts({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
+const readOnly = (m: Member) => contractsReadOnly({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
+
+/** Sees the contract only to look at it: no files and no steps (View contracts). */
+const accessOf = (m: Member) => ({ role: m.isAdmin ? ('admin' as const) : ('user' as const), apps: m.apps, email: m.email });
+const onlyViews = (contract: Parameters<typeof maySee>[0], me: Member) => !maySee(contract, me) && viewsAll(me);
+
 async function getContract(id: string): Promise<Contract> {
   const contract = await call<Contract | null>('get', { p_id: id });
   if (!contract) throw new HttpError(404, `Contract ${id} does not exist.`);
@@ -183,6 +201,7 @@ const forOthers = (m: Member) => viewerOf(m).isContractAdmin || uses(m, 'contrac
 
 /** The owners a contract may get: the person themselves, or (forOthers) anyone with the app. */
 function owners(me: Member, people: Member[]): OwnerOption[] {
+  if (readOnly(me)) return [];
   const list = forOthers(me) ? people.filter((p) => uses(p, 'contracts')) : [me];
   return list
     .map((p) => ({ email: p.email, name: p.name, initials: initialsOf(p.name) }))
@@ -405,7 +424,7 @@ export function contractsGet(request: Request): Promise<Response> {
     switch (params.get('view')) {
       case 'list': {
         const scope = (LIST_SCOPES as readonly string[]).includes(params.get('scope') ?? '') ? (params.get('scope') as ListScope) : 'mine';
-        const all = viewer.isContractAdmin || viewer.canSign;
+        const all = viewer.isContractAdmin || viewer.canSign || viewsAll(me);
         if (scope === 'shipping') {
           if (!preparesPacking(me)) return json({ total: 0, items: [] });
           const found = await call<{ total: number; items: { type: string }[] }>('list', {
@@ -437,6 +456,16 @@ export function contractsGet(request: Request): Promise<Response> {
       }
       case 'one': {
         const contract = await getContract(params.get('id') ?? '');
+        // Tracking and notes about the shipment (9.12.2026): everyone who sees the contract sees them.
+        const shipping = { shipping: await shippingOf(contract.id), canEditShipping: editsShipping(accessOf(me), contract) };
+        if (onlyViews(contract, me)) {
+          // View contracts: the contract and its history, without files or steps (9.12.2026).
+          return json({
+            contract: { ...contract, clientScan: contract.clientScan ? { ...contract.clientScan, path: '' } : null },
+            can: [], files: { terms: null, signature: null, scan: null }, path: approvalPeople(people),
+            transfer: null, transferCan: { request: false, decide: false }, viewOnly: true, ...shipping,
+          });
+        }
         if (!maySee(contract, me) && !decidesTransferOf(contract, me, people)) throw new HttpError(403, 'This contract belongs to another trader.');
         const can = allowedActions(contract, viewer);
         const signedPerson = contract.signedBy ? contract.signedBy.email : null;
@@ -449,10 +478,16 @@ export function contractsGet(request: Request): Promise<Response> {
         return json({
           contract, can, files: { terms, signature, scan }, path: approvalPeople(people),
           transfer, transferCan: transferActions(contract, transfer, transferViewer(me, people, transfer?.toEmail ?? contract.ownerEmail)),
+          ...shipping,
         });
       }
       case 'packingLists':
         return json(await packingListsView(params.get('id') ?? '', me));
+      case 'deliveries': {
+        // The logistics plan (9.12.2026): people who see every contract (db/central/contracts_deliveries.sql).
+        if (!(viewer.isContractAdmin || viewer.canSign || viewsAll(me))) throw new HttpError(403, 'Deliveries are for people who see every contract.');
+        return json({ items: await call<DeliveryItem[]>('deliveries', {}) });
+      }
       case 'archive': {
         // Old contracts from the intranet, read only (db/central/contracts_archive.sql).
         const year = Number(params.get('year'));
@@ -506,7 +541,10 @@ export function contractsGet(request: Request): Promise<Response> {
         const owner = list.find((o) => o.email === (params.get('owner') ?? me.email)) ?? list[0];
         const year = Number(params.get('year')) || new Date().getFullYear();
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
-        const setup: ContractSetup = { numberPreview, owners: list, me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me) } };
+        const setup: ContractSetup = {
+          numberPreview, owners: list,
+          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me) },
+        };
         return json(setup);
       }
       case 'files': {
@@ -582,6 +620,10 @@ export function contractsPost(request: Request): Promise<Response> {
     const viewer = viewerOf(me);
     const body = await readJson<ContractRequest | PackingListRequest>(request);
     const actor = { email: me.email, name: me.name };
+    // Shipping details: logistics with View contracts fills them in too (9.12.2026).
+    if (body.action === 'shipping') return json(await shippingPost(request, body, me, people));
+    // View contracts (read only) changes nothing else and uploads nothing.
+    if (readOnly(me)) throw new HttpError(403, 'You can only view contracts.');
 
     if (body.action === 'create') {
       if (!uses(me, 'contracts')) throw new HttpError(403, 'Only traders with access to Contracts can create contracts.');
@@ -719,6 +761,66 @@ export function contractsPost(request: Request): Promise<Response> {
 
 
 // ---------------------------------------------------------------------------------------------------------------
+// Shipping details (9.12.2026): tracking number, tracking link, notes (db/central/contracts_shipping.sql)
+
+/** The shipping details of a contract; a failure (e.g. the SQL not run yet) never blocks the contract. */
+async function shippingOf(id: string): Promise<ShippingInfo | null> {
+  try {
+    return await call<ShippingInfo | null>('shipping_get', { p_id: id });
+  } catch (error) {
+    logError('contracts.shipping', error);
+    return null;
+  }
+}
+
+/**
+ * Saves the shipping details. K10: the trader of the contract gets the bell, and an e-mail when the tracking number
+ * or link is new or changed (notes alone only ring).
+ */
+async function shippingPost(request: Request, body: { id?: unknown; shipping?: unknown }, me: Member, people: Member[]) {
+  const contract = await getContract(String(body.id ?? ''));
+  if (!editsShipping(accessOf(me), contract) || !(maySee(contract, me) || viewsAll(me))) {
+    throw new HttpError(403, 'You cannot change the shipping details of this contract.');
+  }
+  const { shipping, problem } = cleanShipping(body.shipping);
+  if (problem) throw new HttpError(400, problem);
+  const { before, after } = await call<{ before: ShippingInfo | null; after: ShippingInfo | null }>('shipping_set', {
+    p_id: contract.id, p_info: shipping, p_actor: { email: me.email, name: me.name },
+  });
+  const changed = !before || before.trackingNumber !== shipping.trackingNumber || before.trackingLink !== shipping.trackingLink || before.notes !== shipping.notes;
+  const owner = people.find((p) => p.email.toLowerCase() === contract.ownerEmail.toLowerCase());
+  if (changed && owner) {
+    const tracking = trackingChanged(before, shipping) && Boolean(shipping.trackingNumber || shipping.trackingLink);
+    const details: [string, string][] = [
+      ['Kontrakt', contract.id],
+      ['Klient', contract.companyName],
+      ...(shipping.trackingNumber ? [['Numer śledzenia', shipping.trackingNumber] as [string, string]] : []),
+      ...(shipping.trackingLink ? [['Link do śledzenia', shipping.trackingLink] as [string, string]] : []),
+    ];
+    await notifyBell(appUrl(request), {
+      module: 'contracts',
+      kind: tracking ? 'contracts.shipping.tracking' : 'contracts.shipping.notes',
+      to: [{ id: owner.id, email: owner.email, name: owner.name }],
+      actorId: me.id,
+      title: tracking ? `Tracking added: ${contract.id}` : `Shipping details changed: ${contract.id}`,
+      body: [contract.companyName, shipping.trackingNumber].filter(Boolean).join(' · '),
+      link: `/contracts/${encodeURIComponent(contract.id)}`,
+      email: tracking
+        ? {
+            module: 'Kontrakty',
+            title: 'Wysyłka ma numer śledzenia',
+            lead: `${me.name} wpisał(a) dane śledzenia wysyłki do kontraktu ${contract.id} (${contract.companyName}).`,
+            comment: shipping.notes || null,
+            details,
+            button: 'Otwórz kontrakt',
+          }
+        : null,
+    });
+  }
+  return { shipping: after };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Packing lists (Contracts → a sales contract → Shipments)
 
 /** Sign and issue packing lists: people who hold contracts-sign and the board (not every administrator). */
@@ -733,6 +835,11 @@ const isPackingRequest = (body: ContractRequest | PackingListRequest): body is P
 
 async function packingListsView(contractId: string, me: Member): Promise<PackingListsView> {
   const contract = await getContract(contractId);
+  if (onlyViews(contract, me)) {
+    // View contracts: the packing lists without steps and signature images (9.12.2026).
+    const lists = contract.type === 'S' ? await call<PackingList[]>('pl_list', { p_contract_id: contract.id }) : [];
+    return { lists, canCreate: false, can: {}, defaults: {}, signatures: {}, viewOnly: true };
+  }
   if (!maySee(contract, me)) throw new HttpError(403, 'This contract belongs to another trader.');
   const viewer = packingViewer(me);
   const lists = contract.type === 'S' ? await call<PackingList[]>('pl_list', { p_contract_id: contract.id }) : [];

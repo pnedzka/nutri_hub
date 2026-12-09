@@ -135,8 +135,10 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await page.getByRole('button', { name: 'Logistics' }).click();
   await expect(page.getByRole('button', { name: 'Logistics' })).toHaveAttribute('aria-pressed', 'true');
   const changes = page.getByRole('list', { name: 'Changes to save' });
-  await expect(changes).toContainText('+ Prepare packing lists');
+  // Logistics looks at contracts read only (9.12.2026) instead of creating them.
+  await expect(changes).toContainText('+ View contracts (read only)');
   await expect(changes).toContainText('+ Leave');
+  await expect(changes).toContainText('− Contracts');
 
   // The search finds a role of a folded module.
   await page.getByLabel('Search apps and permissions').fill('sign');
@@ -146,5 +148,5 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await page.getByRole('button', { name: 'Save apps' }).click();
   await expect
     .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
-    .toEqual(['news', 'leave', 'contracts', 'contracts-packing']);
+    .toEqual(['news', 'leave', 'contracts-view']);
 });
