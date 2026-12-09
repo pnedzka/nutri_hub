@@ -1,11 +1,12 @@
 // The daily run (Vercel Cron, vercel.json → GET /api/daily, rewritten to api/sso.ts because of the 12-function limit).
 // Reminders that depend on the date (README "Powiadomienia"): L9 a request waiting 2 working days, L10 people starting
-// leave on the next working day; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
+// leave on the next working day; K8/K9 contracts that wait at a step; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { finishContests } from './contestNotices.js';
+import { remindContracts } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
 import { guestsOf } from './calendarInvites.js';
 import { calendarLeave, calendarConfig, listEvents, syncToCalendar } from './googleCalendar.js';
@@ -172,7 +173,7 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
 
   // L9: sent exactly 2 working days ago (so each request is reminded once).
   const sentOn = workingDaysBefore(today, 2);
-  const { data: pending, error } = await db().from('leave_requests').select('user_id, type, start_date, end_date, half_day, days, note, created_at').eq('status', 'pending');
+  const { data: pending, error } = await db().from('leave_requests').select('id, user_id, type, start_date, end_date, half_day, days, note, created_at').eq('status', 'pending');
   if (error) throw error;
   const waiting = (pending ?? []).filter((row) => dayInPoland(String(row.created_at)) === sentOn);
   let reminders = 0;
@@ -181,9 +182,12 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     if (!owner) continue;
     const deciders = { type: String(row.type), tripApprovers: trips };
     const approvers = approversOf(owner.id, settings.get(owner.id), people, deciders);
-    await notify(baseUrl, requestWaiting(facts(row), owner, approvers, mailedApprovers(approvers, settings.get(owner.id), deciders)));
+    await notify(baseUrl, { ...requestWaiting(facts(row), owner, approvers, mailedApprovers(approvers, settings.get(owner.id), deciders)), subject: `leave:${String(row.id)}` });
     reminders++;
   }
+
+  // K8/K9: contracts that wait at a step (9.12.2026); only where Contracts is switched on.
+  if (isAvailable('contracts', process.env.VITE_HUB_MODULES)) reminders += await remindContracts(baseUrl, today).catch((error) => (logError('daily.contracts', error), 0));
 
   // L10: approved leave starting on the next working day, one notification per manager.
   const next = nextWorkingDay(today);

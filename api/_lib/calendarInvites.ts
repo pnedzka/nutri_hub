@@ -11,7 +11,7 @@
 import { canSeeWidget, googleCalendarLink, type CalendarGuest, type CalendarPerson, type CleanCalendarEvent, type GuestResponse } from '../../shared/dashboard.js';
 import { isAvailable } from '../../shared/access.js';
 import { logError } from './monitoring.js';
-import { notify, type Recipient } from './notifications.js';
+import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { db } from './supabase.js';
 
 const TABLE = 'calendar_invites';
@@ -76,6 +76,11 @@ export async function checkGuests(ids: string[]): Promise<string[]> {
 
 /** Sets who is invited to an event; returns the people invited now for the first time. Answers of the others stay. */
 export async function setGuests(eventId: string, ids: string[], invitedBy: string): Promise<string[]> {
+  return (await changeGuests(eventId, ids, invitedBy)).added;
+}
+
+/** Sets who is invited; returns who was added and who was taken off the list (9.12.2026: they are told). */
+export async function changeGuests(eventId: string, ids: string[], invitedBy: string): Promise<{ added: string[]; gone: string[] }> {
   const { data, error } = await db().from(TABLE).select('user_id').eq('event_id', eventId);
   if (error) throw error;
   const before = new Set((data ?? []).map((r) => String(r.user_id)));
@@ -89,7 +94,7 @@ export async function setGuests(eventId: string, ids: string[], invitedBy: strin
     const { error: insertError } = await db().from(TABLE).insert(added.map((user_id) => ({ event_id: eventId, user_id, invited_by: invitedBy })));
     if (insertError) throw insertError;
   }
-  return added;
+  return { added, gone };
 }
 
 /** The ids of the people invited to an event. */
@@ -158,6 +163,7 @@ export async function notifyInvited(baseUrl: string, eventId: string, event: Cle
       kind: 'calendar.invited',
       to,
       actorId: inviter.id,
+      subject: eventSubject(eventId),
       title: `${inviter.name} invited you: ${event.title}`,
       body: event.location ? `${event.title} · ${event.location}` : event.title,
       link: eventLink(eventId, event),
@@ -195,11 +201,93 @@ export async function notifyDeclined(baseUrl: string, eventId: string, event: { 
   }
 }
 
-/** A deleted event: the bell to those who were invited. */
-export async function notifyCancelled(baseUrl: string, event: { title: string }, ids: string[], actorId: string): Promise<void> {
+/** The subject of an event's notifications (the series id, with or without the `event-` prefix). */
+export const eventSubject = (eventId: string) => `event:${eventId.replace(/^event-/, '')}`;
+
+/** A guest answered: their own invitation is no longer a to-do (9.12.2026). */
+export async function answered(eventId: string, guest: { id: string; name: string }): Promise<void> {
+  await resolveTodos(eventSubject(eventId), { name: guest.name }, [guest.id]);
+}
+
+/** What changed for the guests: the time (also the repeating) and the place. Pure, tested in calendarInvites.test.ts. */
+export function eventChanges(
+  before: Pick<CleanCalendarEvent, 'allDay' | 'start' | 'end' | 'location' | 'recurrence'>,
+  after: Pick<CleanCalendarEvent, 'allDay' | 'start' | 'end' | 'location' | 'recurrence'>,
+): ('when' | 'where')[] {
+  const at = (allDay: boolean, value: string) => (allDay ? value.slice(0, 10) : String(new Date(value).getTime()));
+  const when = before.allDay !== after.allDay
+    || at(before.allDay, before.start) !== at(after.allDay, after.start)
+    || at(before.allDay, before.end) !== at(after.allDay, after.end)
+    || (before.recurrence ?? []).join('|') !== (after.recurrence ?? []).join('|');
+  const where = (before.location ?? '').trim() !== (after.location ?? '').trim();
+  return [...(when ? (['when'] as const) : []), ...(where ? (['where'] as const) : [])];
+}
+
+/** C1 (9.12.2026): the time or place of an event changed: the guests who were already invited get the bell and an e-mail. */
+export async function notifyChanged(baseUrl: string, eventId: string, event: CleanCalendarEvent, ids: string[], actor: { id: string; name: string }, changes: ('when' | 'where')[]): Promise<void> {
+  if (!ids.length || !changes.length) return;
+  try {
+    const what = changes.length === 2 ? 'time and place' : changes[0] === 'when' ? 'time' : 'place';
+    const when = whenInPolish(event);
+    await notify(baseUrl, {
+      module: 'calendar',
+      kind: 'calendar.changed',
+      to: await recipients(ids),
+      actorId: actor.id,
+      title: `New ${what}: ${event.title}`,
+      body: [changes.includes('when') ? when : null, event.location].filter(Boolean).join(' · ') || null,
+      link: eventLink(eventId, event),
+      subject: eventSubject(eventId),
+      email: {
+        module: 'Kalendarz',
+        title: `Zmiana ${changes.length === 2 ? 'terminu i miejsca' : changes[0] === 'when' ? 'terminu' : 'miejsca'}: ${event.title}`,
+        lead: `${actor.name} zmienił(a) wydarzenie „${event.title}”, na które jesteś zaproszony(-a).`,
+        details: [['Kiedy', when], ...(event.location ? [['Gdzie', event.location] as [string, string]] : [])],
+        button: 'Otwórz w Intranecie',
+        links: [{ label: 'Dodaj nowy termin do mojego kalendarza Google', url: googleCalendarLink(event) }],
+        footer: 'Dostajesz tę wiadomość, bo jesteś zaproszony(-a) na to wydarzenie w kalendarzu firmy w Intranecie Nutri Partners.',
+      },
+    });
+  } catch (error) {
+    logError('calendar.changed', error);
+  }
+}
+
+/** C2 (9.12.2026): people taken off the guest list: the bell, and their invitation is no longer a to-do. */
+export async function notifyUninvited(baseUrl: string, eventId: string, event: { title: string }, ids: string[], actor: { id: string; name: string }): Promise<void> {
   if (!ids.length) return;
   try {
-    await notify(baseUrl, { module: 'calendar', kind: 'calendar.cancelled', to: await recipients(ids), actorId, title: `Cancelled: ${event.title}`, link: '/calendar' });
+    await resolveTodos(eventSubject(eventId), { name: actor.name }, ids);
+    await notify(baseUrl, { module: 'calendar', kind: 'calendar.uninvited', to: await recipients(ids), actorId: actor.id, title: `You are no longer invited: ${event.title}`, body: `By ${actor.name}.`, link: '/calendar', subject: eventSubject(eventId) });
+  } catch (error) {
+    logError('calendar.uninvited', error);
+  }
+}
+
+/** C3 (9.12.2026): an administrator changed or deleted an event someone else added: its author gets the bell. */
+export async function notifyAuthor(baseUrl: string, eventId: string, event: Pick<CleanCalendarEvent, 'title' | 'allDay' | 'start'>, authorId: string | null, actor: { id: string; name: string }, deleted: boolean): Promise<void> {
+  if (!authorId || authorId === actor.id) return;
+  try {
+    await notify(baseUrl, {
+      module: 'calendar',
+      kind: deleted ? 'calendar.deleted_by_other' : 'calendar.edited_by_other',
+      to: await recipients([authorId]),
+      actorId: actor.id,
+      title: `${actor.name} ${deleted ? 'deleted' : 'changed'} your event: ${event.title}`,
+      link: deleted ? '/calendar' : eventLink(eventId, event),
+      subject: eventSubject(eventId),
+    });
+  } catch (error) {
+    logError('calendar.author', error);
+  }
+}
+
+/** A deleted event: the bell to those who were invited. */
+export async function notifyCancelled(baseUrl: string, event: { title: string }, ids: string[], actorId: string, eventId?: string, actorName?: string): Promise<void> {
+  if (eventId) await resolveTodos(eventSubject(eventId), actorName ? { name: actorName } : null);
+  if (!ids.length) return;
+  try {
+    await notify(baseUrl, { module: 'calendar', kind: 'calendar.cancelled', to: await recipients(ids), actorId, title: `Cancelled: ${event.title}`, link: '/calendar', ...(eventId ? { subject: eventSubject(eventId) } : {}) });
   } catch (error) {
     logError('calendar.cancelled', error);
   }

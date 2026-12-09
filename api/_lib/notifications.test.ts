@@ -221,3 +221,24 @@ describe('remote work (9.12.2026)', () => {
     expect(leaveCancelled(remote, true, anna, admin, null, null)[0].email?.lead).not.toContain('salda');
   });
 });
+
+describe('Leave administration (U1, U2)', () => {
+  it('U1: whoever entered the request hears the decision', async () => {
+    const { enteredRequestDecided } = await import('./leaveNotices');
+    const hr = { id: 'h', email: 'hr@np.co', name: 'Klaudia' };
+    const [n] = enteredRequestDecided(leave, 'approved', anna, boss, hr);
+    expect(n.to).toEqual([hr]);
+    expect(n.title).toMatch(/approved Anna Kowalska/);
+    expect(enteredRequestDecided(leave, 'approved', anna, boss, null)).toEqual([]);
+    expect(enteredRequestDecided(leave, 'approved', anna, hr, hr)).toEqual([]);
+  });
+
+  it('U2: sick leave, cancelled leave and leave without approval reach Leave administration', async () => {
+    const { forLeaveAdministration } = await import('./leaveNotices');
+    const hr = { id: 'h', email: 'hr@np.co', name: 'Klaudia' };
+    expect(forLeaveAdministration({ ...leave, type: 'sick' }, 'sick', anna, admin, [hr])[0].title).toMatch(/^Sick leave entered for Anna/);
+    expect(forLeaveAdministration(leave, 'cancelled', anna, admin, [hr])[0].kind).toBe('leave.hr_cancelled');
+    expect(forLeaveAdministration(leave, 'self_approved', anna, anna, [hr])[0].body).toMatch(/without approval/);
+    expect(forLeaveAdministration(leave, 'self_approved', hr, hr, [hr])).toEqual([]);
+  });
+});

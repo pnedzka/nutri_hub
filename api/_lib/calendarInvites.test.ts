@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CalendarEventError, GUESTS_MAX, cleanGuests, eventDescription, eventForm, googleCalendarLink, HUB_FOOTER } from '../../shared/dashboard';
 import { newEventBody } from './googleCalendar';
-import { eventLink, whenInPolish } from './calendarInvites';
+import { eventChanges, eventLink, eventSubject, whenInPolish } from './calendarInvites';
 
 // Invitations to events of the company calendar (9.12.2026).
 
@@ -58,5 +58,25 @@ describe('the invitation e-mail', () => {
   it('links to the event in the Calendar module, on its day in Poland', () => {
     expect(eventLink('event-abc', { allDay: false, start: '2026-12-10T23:30:00.000Z' })).toBe('/calendar?event=event-abc&day=2026-12-11');
     expect(eventLink('event-abc', { allDay: true, start: '2026-12-10' })).toBe('/calendar?event=event-abc&day=2026-12-10');
+  });
+});
+
+const timed = { allDay: false, start: '2026-12-11T09:00:00.000Z', end: '2026-12-11T10:00:00.000Z', location: 'Rzeszów office', recurrence: undefined };
+
+describe('eventChanges', () => {
+  it('sees the same time written by Google differently as no change', () => {
+    expect(eventChanges({ ...timed, start: '2026-12-11T10:00:00+01:00', end: '2026-12-11T11:00:00+01:00' }, timed)).toEqual([]);
+  });
+
+  it('finds a new time, a new place or both', () => {
+    expect(eventChanges(timed, { ...timed, start: '2026-12-11T10:00:00.000Z', end: '2026-12-11T11:00:00.000Z' })).toEqual(['when']);
+    expect(eventChanges(timed, { ...timed, location: 'Lublin office' })).toEqual(['where']);
+    expect(eventChanges(timed, { ...timed, allDay: true, start: '2026-12-11', end: '2026-12-12', location: null })).toEqual(['when', 'where']);
+    expect(eventChanges(timed, { ...timed, recurrence: ['RRULE:FREQ=WEEKLY'] })).toEqual(['when']);
+  });
+
+  it('names the subject by the series id', () => {
+    expect(eventSubject('event-abc123')).toBe('event:abc123');
+    expect(eventSubject('abc123')).toBe('event:abc123');
   });
 });

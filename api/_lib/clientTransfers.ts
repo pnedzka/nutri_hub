@@ -23,7 +23,7 @@ import { centralDb } from './central.js';
 import { members, uses, type Member } from './contracts.js';
 import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { notify } from './notifications.js';
+import { notify, resolveTodos } from './notifications.js';
 
 export const isClientTransfersRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'client-transfers';
 
@@ -106,7 +106,7 @@ export function clientTransfersPost(request: Request): Promise<Response> {
       const from = t.fromEmail ? byEmail(t.fromEmail) : undefined;
       const details: [string, string][] = [['Firma', t.companyName], ['Obecny opiekun', t.fromName], ['Nowy opiekun', t.toName], ['Skąd', 'HubSpot owner lookup']];
       await notify(base, {
-        module: 'contracts', kind: 'contracts.transfer_requested', to: deciders(t.toEmail).map(recipient), actorId: me.id, link: LINK,
+        module: 'contracts', kind: 'contracts.transfer_requested', to: deciders(t.toEmail).map(recipient), actorId: me.id, subject: `transfer:${t.id}`, link: LINK,
         title: `${t.toName} asks to take over ${t.companyName} from ${t.fromName}`,
         body: `Reason: ${t.reason}`,
         email: {
@@ -119,7 +119,7 @@ export function clientTransfersPost(request: Request): Promise<Response> {
       });
       if (from) {
         await notify(base, {
-          module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, link: LINK,
+          module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, subject: `transfer:${t.id}`, link: LINK,
           title: `${t.toName} asks to take over your client ${t.companyName}`,
           body: 'Administration or the trader\'s manager decides.',
           email: {
@@ -140,12 +140,14 @@ export function clientTransfersPost(request: Request): Promise<Response> {
       if (!canDecideTransfer(current, viewer)) throw new HttpError(403, 'Only administration or the trader\'s manager can decide on this request.');
       const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
       const t = await call<ClientTransfer>('transfer_decide', { p_id: current.id, p_approve: Boolean(body.approve), p_actor: actor, p_comment: comment || null });
+      // The other deciders' to-do is done: "Done by …" (9.12.2026).
+      await resolveTodos(`transfer:${t.id}`, { name: me.name });
       const approved = t.status === 'approved';
       const to = [byEmail(t.toEmail), ...(approved && t.fromEmail ? [byEmail(t.fromEmail)] : [])].filter((p): p is Member => Boolean(p) && p!.id !== me.id);
       const link = t.contractId ? `/contracts/${encodeURIComponent(t.contractId)}` : LINK;
       if (to.length) {
         await notify(base, {
-          module: 'contracts', kind: approved ? 'contracts.transfer_approved' : 'contracts.transfer_rejected', to: to.map(recipient), actorId: me.id, link,
+          module: 'contracts', kind: approved ? 'contracts.transfer_approved' : 'contracts.transfer_rejected', to: to.map(recipient), actorId: me.id, subject: `transfer:${t.id}`, link,
           title: approved ? `${t.companyName} moves from ${t.fromName} to ${t.toName}` : `The request to take over ${t.companyName} was rejected`,
           body: `${me.name}${comment ? `: ${comment}` : ''}`,
           email: {

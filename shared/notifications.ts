@@ -32,9 +32,71 @@ export interface NotificationItem {
   link: string | null;
   created_at: string;
   read_at: string | null;
+  /** "To do": the person has to act (sign, accept, decide, answer); the bell counts only these (9.12.2026). */
+  action: boolean;
+  /** What it is about, e.g. 'contract:S/2026/112' (groups updates, closes to-dos); null for one-offs. */
+  subject: string | null;
+  /** A to-do that is done: by this person or someone else (resolved_by), or ticked off. */
+  resolved_at: string | null;
+  resolved_by: string | null;
 }
 
-export const NOTIFICATION_COLUMNS = 'id, module, kind, title, body, link, created_at, read_at';
+export const NOTIFICATION_COLUMNS = 'id, module, kind, title, body, link, created_at, read_at, action, subject, resolved_at, resolved_by';
+
+/**
+ * The kinds that ask the person to act ("To do"); everything else is an update. One list for the server (notify())
+ * and the migration that sorted the old rows (db/schema.sql, 9.12.2026).
+ */
+export const ACTION_KINDS: readonly string[] = [
+  'leave.submitted',
+  'leave.reminder',
+  'calendar.invited',
+  'contracts.transfer_requested',
+  'contracts.packing.submit',
+  'contracts.packing.return',
+];
+
+/** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */
+export const isActionKind = (kind: string): boolean => kind.endsWith('.turn') || ACTION_KINDS.includes(kind);
+
+/** An open to-do: asks to act and nobody has done it yet. */
+export const isOpenTodo = (n: Pick<NotificationItem, 'action' | 'resolved_at'>): boolean => n.action && !n.resolved_at;
+
+/** Updates of the same subject in a row form one group (newest first); the first item is shown, the rest folds. */
+export interface UpdateGroup {
+  key: string;
+  items: NotificationItem[];
+}
+
+/**
+ * Groups a list of updates (newest first): the items of one subject on the same day go into the group of the first
+ * of them, so "signed, scan uploaded, tracking added" of one contract is one row. Items without a subject stay alone.
+ */
+export function groupUpdates(items: NotificationItem[]): UpdateGroup[] {
+  const groups: UpdateGroup[] = [];
+  const open = new Map<string, UpdateGroup>();
+  for (const item of items) {
+    const key = item.subject ? `${item.subject}|${item.created_at.slice(0, 10)}` : null;
+    const found = key ? open.get(key) : undefined;
+    if (found) {
+      found.items.push(item);
+      continue;
+    }
+    const group = { key: key ?? item.id, items: [item] };
+    groups.push(group);
+    if (key) open.set(key, group);
+  }
+  return groups;
+}
+
+/** "Today", "Yesterday" or the date, for the day headings of the updates. */
+export function dayLabel(iso: string, now = new Date()): string {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((day(now) - day(new Date(iso))) / 86_400_000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+}
 
 /** How long notifications are kept. */
 export const KEEP_DAYS = 180;
@@ -57,4 +119,10 @@ export function timeAgo(iso: string, now = new Date()): string {
   if (hours < 24) return `${hours} h ago`;
   if (hours < 48) return 'yesterday';
   return then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(then.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}
+
+/** How long a to-do has waited, from the second day on: "2 days". */
+export function waiting(iso: string, now = new Date()): string | null {
+  const days = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
+  return days >= 1 ? `${days} day${days === 1 ? '' : 's'}` : null;
 }
