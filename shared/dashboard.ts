@@ -269,11 +269,12 @@ export const CALENDAR_MAX_DAYS = 42;
  * One entry of the calendar widget:
  * - event: from the company's Google Calendar (title, time, place, the description as text; no attendees);
  * - absence: approved leave from Leave (title = the person; detail = the type for those who may see it, else "Absent");
+ * - remote: approved remote work from Leave (not an absence, 9.12.2026; detail "Remote work" for everyone);
  * - holiday: a Polish public holiday.
  */
 export interface CalendarItem {
   id: string;
-  kind: 'event' | 'absence' | 'holiday';
+  kind: 'event' | 'absence' | 'remote' | 'holiday';
   title: string;
   detail: string | null;
   /** All-day entries: YYYY-MM-DD and the day after the last day (as Google keeps them); others: ISO times. */
@@ -325,7 +326,7 @@ export function monthGrid(month: string): { from: string; days: number } {
   return { from, days: Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1 };
 }
 
-const KIND_ORDER: Record<CalendarItem['kind'], number> = { holiday: 0, absence: 1, event: 2 };
+const KIND_ORDER: Record<CalendarItem['kind'], number> = { holiday: 0, absence: 1, remote: 2, event: 3 };
 const startTime = (item: CalendarItem) => new Date(item.allDay ? `${item.start}T00:00:00Z` : item.start).getTime();
 
 /** The days from `from` with their entries (one lasting several days is on each of them): holidays, all-day, by time. */

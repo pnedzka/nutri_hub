@@ -42,6 +42,14 @@ describe('morningDigest (25.11.2026)', () => {
     expect(morningDigest(person('jan'), away, null, day, false)).toBeNull();
   });
 
+  it('lists remote work apart from who is away, and still tells the person working remotely (9.12.2026)', () => {
+    const withRemote = [...away, { userId: 'olek', name: 'Olek', halfDay: false, remote: true }];
+    const notice = morningDigest(person('jan'), withRemote, null, day, true)!;
+    expect(notice.title).toBe('Today: 2 people away, 1 person remote');
+    expect(notice.body).toBe('Away: Anna, Ewa (half day). Remote: Olek.');
+    expect(morningDigest(person('olek'), withRemote, null, day, true)!.body).toBe('Away: Anna, Ewa (half day).');
+  });
+
   it('writes an event that started earlier with its end', () => {
     expect(eventLine({ id: '3', title: 'Trip', start: '2026-11-24T08:00:00+01:00', end: '2026-11-25T11:00:00+01:00', allDay: false, location: null }, day)).toBe('Until 11:00: Trip');
   });

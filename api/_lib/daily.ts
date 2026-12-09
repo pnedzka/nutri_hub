@@ -4,7 +4,7 @@
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
-import { formatRange, isWorkingDay, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
+import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { finishContests } from './contestNotices.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
 import { calendarLeave, calendarConfig, listEvents, syncToCalendar } from './googleCalendar.js';
@@ -96,15 +96,18 @@ export async function sendDigests(baseUrl: string, today: string): Promise<numbe
   const names = new Map(people.map((p) => [p.id, p.name]));
   let away: AwayToday[] = [];
   if (leaveOn) {
-    const { data, error: leaveError } = await db().from('leave_requests').select('user_id, half_day').eq('status', 'approved').lte('start_date', today).gte('end_date', today);
+    const { data, error: leaveError } = await db().from('leave_requests').select('user_id, type, half_day').eq('status', 'approved').lte('start_date', today).gte('end_date', today);
     if (leaveError) throw leaveError;
     // One line per person (two half days on one day = one absence); only people who still have an account.
     const byPerson = new Map<string, AwayToday>();
     for (const row of data ?? []) {
       const id = String(row.user_id);
       if (!names.has(id)) continue;
-      const halfDay = Boolean(row.half_day) && (byPerson.get(id)?.halfDay ?? true);
-      byPerson.set(id, { userId: id, name: names.get(id)!, halfDay });
+      const before = byPerson.get(id);
+      const halfDay = Boolean(row.half_day) && (before?.halfDay ?? true);
+      // Away if any entry of the day is an absence; remote only when all of them are remote work.
+      const remote = isWorkingType(row.type) && (before?.remote ?? true);
+      byPerson.set(id, { userId: id, name: names.get(id)!, halfDay, ...(remote ? { remote } : {}) });
     }
     away = [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   }
@@ -179,13 +182,14 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
   const next = nextWorkingDay(today);
   const { data: starting, error: startError } = await db()
     .from('leave_requests')
-    .select('user_id, start_date, end_date, half_day')
+    .select('user_id, type, start_date, end_date, half_day')
     .eq('status', 'approved')
     .gt('start_date', today)
     .lte('start_date', next);
   if (startError) throw startError;
   const byManager = new Map<string, { name: string; range: string }[]>();
   for (const row of starting ?? []) {
+    if (isWorkingType(row.type)) continue; // remote work: the person is not away (9.12.2026)
     const managerId = settings.get(String(row.user_id))?.managerId;
     const person = byId.get(String(row.user_id));
     if (!managerId || !person || !byId.has(managerId)) continue;

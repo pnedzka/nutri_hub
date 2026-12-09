@@ -43,6 +43,7 @@ function useMonth(month: string) {
 const STYLE: Record<CalendarItem['kind'], string> = {
   holiday: 'bg-[#CC1F1F]/10 text-[#CC1F1F]',
   absence: 'bg-amber-50 text-amber-900',
+  remote: 'bg-sky-50 text-sky-900',
   event: 'bg-[#F5F5F5] text-gray-800 hover:bg-gray-200/60',
 };
 
