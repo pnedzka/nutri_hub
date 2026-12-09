@@ -4,7 +4,7 @@
 //   GET /api/people?resource=dashboard&widget=contracts&month=YYYY-MM   → ContractsSummary   (shared/dashboard.ts)
 //   GET /api/people?resource=dashboard&widget=leaderboard&month=YYYY-MM → Leaderboard
 //   GET /api/people?resource=dashboard&widget=contest                   → { result: ContestResult | null } (shared/contest.ts)
-//   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD  → CalendarWeek (7 days from `from`, default today)
+//   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD[&days=N]  → CalendarWeek (7 days, or N ≤ 42 for the Calendar module, from `from`, default today)
 //   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
 //   POST/PATCH/DELETE …&widget=labels  → labels of events (api/_lib/calendarLabels.ts)
@@ -17,6 +17,7 @@
 import { canUse, isAvailable, toApps, type AppId } from '../../shared/access.js';
 import {
   CALENDAR_DAYS,
+  CALENDAR_MAX_DAYS,
   CalendarEventError,
   canSeeWidget,
   cleanEvent,
@@ -225,8 +226,8 @@ export function dashboardDelete(request: Request): Promise<Response> {
  * The calendar widget: holidays, who is away (people with Leave) and the company calendar: every event for
  * administrators and "Full calendar" (seesFullCalendar), else only those marked "Visible to everyone".
  */
-async function calendarWeek(viewer: Viewer & { id: string }, from: string): Promise<CalendarWeek> {
-  const to = shiftDay(from, CALENDAR_DAYS - 1);
+async function calendarWeek(viewer: Viewer & { id: string }, from: string, days = CALENDAR_DAYS): Promise<CalendarWeek> {
+  const to = shiftDay(from, days - 1);
   const holidays: CalendarItem[] = eachDate(from, to).flatMap((day) => {
     const name = holidayName(day);
     return name ? [{ id: `holiday-${day}`, kind: 'holiday' as const, title: name, detail: null, start: day, end: shiftDay(day, 1), allDay: true, location: null }] : [];
@@ -246,7 +247,7 @@ async function calendarWeek(viewer: Viewer & { id: string }, from: string): Prom
   const full = seesFullCalendar(viewer);
   const events = google.rows.filter((e) => full || e.everyone).map((e) => eventItem(e, viewer));
   const canAdd = addsCalendarEvents(viewer) && google.state === 'on';
-  return { from, google: google.state, canAdd, labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
+  return { from, days, google: google.state, canAdd, labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {
@@ -260,10 +261,13 @@ export function dashboardGet(request: Request): Promise<Response> {
     if (widget === 'calendar') {
       const from = params.get('from') || dayOf(new Date());
       if (!isDay(from)) throw new HttpError(400, 'The day is invalid (expected YYYY-MM-DD).');
+      // The Calendar module asks for a whole month (up to six weeks); the widget for a week.
+      const days = Number(params.get('days') || CALENDAR_DAYS);
+      if (!Number.isInteger(days) || days < 1 || days > CALENDAR_MAX_DAYS) throw new HttpError(400, `The number of days is invalid (1–${CALENDAR_MAX_DAYS}).`);
       const department = await departmentOf(viewer.id);
       const who = { id: viewer.id, role: viewer.role, apps: viewer.apps, department };
       if (!canSeeWidget(who, 'calendar', leaveOn())) throw new HttpError(403, 'This widget is not available to you.');
-      return json(await calendarWeek(who, from));
+      return json(await calendarWeek(who, from, days));
     }
     if (widget !== 'contracts' && widget !== 'leaderboard') throw new HttpError(400, 'Unknown widget.');
     const month = params.get('month') || monthOf(new Date());

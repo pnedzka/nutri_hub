@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import { LABEL_COLORS, LABEL_NAME_MAX, type CalendarLabel, type LabelColor } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
-import { Dialog } from '../../components/Dialog';
+import { Card, CardBody } from '../../components/Card';
 import { Input } from '../../components/Input';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
-import { addLabel, deleteLabel, updateLabel } from './calendarApi';
+import { addLabel, deleteLabel, updateLabel } from '../home/calendarApi';
 
-// "Labels" in the calendar widget (decision of 9.12.2026): administrators and "Manage calendar labels" keep the list
+// Calendar → Labels (decision of 9.12.2026; moved from the home page widget to the Calendar module the same day): administrators and "Manage calendar labels" keep the list
 // of labels people choose for events. Each has a name and one of Google Calendar's colours, so the event has the
 // same colour there.
 
@@ -91,7 +91,7 @@ function LabelRow({ label, onSaved, onDeleted }: { label: CalendarLabel; onSaved
   );
 }
 
-export function LabelsDialog({ labels, onClose, onChanged }: { labels: CalendarLabel[]; onClose: () => void; onChanged: () => void }) {
+export function Labels({ labels, onChanged }: { labels: CalendarLabel[]; onChanged: () => void }) {
   const toast = useToast();
   const [name, setName] = useState('');
   const [color, setColor] = useState<LabelColor>('7');
@@ -111,28 +111,30 @@ export function LabelsDialog({ labels, onClose, onChanged }: { labels: CalendarL
     }
   };
   return (
-    <Dialog title="Labels of events" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
-      <p className="text-xs text-gray-500">People choose a label when they add an event. Its colour is also the event's colour in Google Calendar.</p>
-      {labels.length > 0 ? (
-        <ul className="divide-y divide-gray-100">
-          {labels.map((l) => (
-            <LabelRow key={`${l.id}-${l.name}-${l.color}`} label={l} onSaved={onChanged} onDeleted={onChanged} />
-          ))}
-        </ul>
-      ) : (
-        <p className="py-3 text-gray-500">No labels yet.</p>
-      )}
-      <form onSubmit={(e) => void add(e)} className="space-y-2 border-t border-gray-100 pt-3">
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <Input id="new-label" label="New label" placeholder="e.g. Trade fair" maxLength={LABEL_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+    <Card className="max-w-2xl">
+      <CardBody className="space-y-3 text-sm">
+        <p className="text-xs text-gray-500">People choose a label when they add an event. Its colour is also the event's colour in Google Calendar.</p>
+        {labels.length > 0 ? (
+          <ul className="divide-y divide-gray-100">
+            {labels.map((l) => (
+              <LabelRow key={`${l.id}-${l.name}-${l.color}`} label={l} onSaved={onChanged} onDeleted={onChanged} />
+            ))}
+          </ul>
+        ) : (
+          <p className="py-3 text-gray-500">No labels yet.</p>
+        )}
+        <form onSubmit={(e) => void add(e)} className="space-y-2 border-t border-gray-100 pt-3">
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Input id="new-label" label="New label" placeholder="e.g. Trade fair" maxLength={LABEL_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <Button type="submit" disabled={adding || !name.trim()}>
+              <Plus size={16} /> Add
+            </Button>
           </div>
-          <Button type="submit" disabled={adding || !name.trim()}>
-            <Plus size={16} /> Add
-          </Button>
-        </div>
-        <ColorPicker name="the new label" value={color} onChange={setColor} />
-      </form>
-    </Dialog>
+          <ColorPicker name="the new label" value={color} onChange={setColor} />
+        </form>
+      </CardBody>
+    </Card>
   );
 }
