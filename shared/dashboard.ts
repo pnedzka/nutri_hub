@@ -262,6 +262,8 @@ export function rank(people: LeaderboardPerson[], rows: ContractRow[], viewerIsA
 
 /** How many days the calendar widget shows at a time. */
 export const CALENDAR_DAYS = 7;
+/** The most days one request may ask for: six weeks, the month view of the Calendar module (9.12.2026). */
+export const CALENDAR_MAX_DAYS = 42;
 
 /**
  * One entry of the calendar widget:
@@ -295,6 +297,8 @@ export interface CalendarItem {
 
 export interface CalendarWeek {
   from: string;
+  /** How many days from `from` (7 in the widget, up to CALENDAR_MAX_DAYS in the Calendar module). */
+  days?: number;
   /**
    * The company's Google Calendar: 'on', 'off' (not set up, e.g. in Preview: GOOGLE_CALENDAR_ID,
    * GOOGLE_SERVICE_ACCOUNT), 'error' (Google did not answer) or null (this person does not see it).
@@ -306,6 +310,19 @@ export interface CalendarWeek {
   labels?: CalendarLabel[];
   canManageLabels?: boolean;
   items: CalendarItem[];
+}
+
+/**
+ * The days the month view of the Calendar module shows: whole weeks from the Monday on or before the 1st to the Sunday
+ * on or after the last day (35 or 42 days, 28 for a February that starts on a Monday).
+ */
+export function monthGrid(month: string): { from: string; days: number } {
+  const first = `${month}-01`;
+  const weekday = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday 0 … Sunday 6
+  const from = shiftDay(first, -weekday(first));
+  const last = shiftDay(`${shiftMonth(month, 1)}-01`, -1);
+  const to = shiftDay(last, 6 - weekday(last));
+  return { from, days: Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1 };
 }
 
 const KIND_ORDER: Record<CalendarItem['kind'], number> = { holiday: 0, absence: 1, event: 2 };
