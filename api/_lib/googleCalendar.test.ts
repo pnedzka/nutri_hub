@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { cleanEvent, eventForm } from '../../shared/dashboard';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { calendarConfig, eventId, eventTitle, listEvents, newEventBody, syncToCalendar, toEvent, writesCalendar } from './googleCalendar';
+import { calendarConfig, eventId, eventTitle, googleEventPatch, listEvents, newEventBody, syncToCalendar, toEvent, writesCalendar } from './googleCalendar';
 
 const leave = { id: '3F2A1C9E-0B1D-4E5F-8A9B-112233445566', type: 'vacation' as const, start: '2026-12-28', end: '2026-12-31', halfDay: false, status: 'approved', personName: 'Anna Kowalska' };
 
@@ -112,5 +113,43 @@ describe('Add event (30.11.2026)', () => {
     expect([allDay.colorId, allDay.extendedProperties.private.label]).toEqual(['11', 'a1b2c3d4-0000-4000-8000-000000000001']);
     const weekly = newEventBody({ title: 'Stand-up', allDay: true, start: '2026-12-01', end: '2026-12-02', location: null, description: null, recurrence: ['RRULE:FREQ=WEEKLY'], everyone: false, label: null }, { id: 'u1', name: 'A' }, 'https://hub.example');
     expect(weekly.recurrence).toEqual(['RRULE:FREQ=WEEKLY']);
+  });
+});
+
+describe('editing an event made in Google (administrators, 9.12.2026)', () => {
+  const google = { title: 'PN training', allDay: false, start: '2026-12-10T09:00:00+01:00', end: '2026-12-10T10:00:00+01:00', location: 'Gym', description: '<b>Bring shoes</b>', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO,TH'], everyone: true, label: null };
+  const before = eventForm(google);
+  const patch = (changes: Record<string, unknown>, color: string | null = null, visibility: string | null = 'public') => {
+    const after = { ...before, ...changes };
+    return googleEventPatch(before, after, cleanEvent(after), color, visibility);
+  };
+
+  it('sends nothing when nothing changed, so the repeat, guests and HTML description set in Google stay', () => {
+    expect(before.repeatsOther).toBe(true);
+    expect(patch({})).toEqual({});
+  });
+
+  it('sends only the title when only the title changed', () => {
+    expect(patch({ title: 'PN KR training' })).toEqual({ summary: 'PN KR training' });
+  });
+
+  it('sends the start and end when the time changed', () => {
+    expect(patch({ startTime: '08:30' })).toEqual({
+      start: { dateTime: '2026-12-10T07:30:00.000Z', timeZone: 'Europe/Warsaw', date: null },
+      end: { dateTime: '2026-12-10T09:00:00.000Z', timeZone: 'Europe/Warsaw', date: null },
+    });
+  });
+
+  it('a label sets its colour; unticking "Visible to everyone" makes a public event default again', () => {
+    expect(patch({ label: '11111111-2222-4333-8444-555555555555' }, '3')).toEqual({
+      extendedProperties: { private: { everyone: '1', label: '11111111-2222-4333-8444-555555555555' } },
+      colorId: '3',
+    });
+    expect(patch({ everyone: false })).toEqual({ extendedProperties: { private: { everyone: '0', label: '' } }, visibility: 'default' });
+  });
+
+  it('a repeat chosen in the form replaces the one from Google', () => {
+    expect(patch({ repeat: 'none' })).toEqual({});
+    expect(patch({ repeat: 'daily' })).toEqual({ recurrence: ['RRULE:FREQ=DAILY'] });
   });
 });

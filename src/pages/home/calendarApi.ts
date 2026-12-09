@@ -13,6 +13,8 @@ export interface EventToEdit {
   /** The event to change: the series of a repeating event. */
   id: string;
   form: Required<NewCalendarEvent> & { repeatsOther: boolean };
+  /** Made in Google Calendar (administrators may change it, 9.12.2026): only the changed fields are saved. */
+  fromGoogle?: boolean;
 }
 
 /** The form of an event added in the hub, to change it (its author or an administrator). */

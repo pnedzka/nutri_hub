@@ -232,6 +232,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const added: CalendarItem[] = [];
   const labels: CalendarLabel[] = [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', name: 'Trade fair', color: '7' }];
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
+  // Events made in Google (the fixed ones in dashboard()): administrators change and delete them (9.12.2026).
+  const google: GoogleEdits = { edits: new Map(), deleted: new Set() };
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
   const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
@@ -297,10 +299,26 @@ export async function startBackend(page: Page): Promise<Backend> {
       const editor = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
       // Edit event: the form of an event added here, and saving it (the server replaces the event in Google).
       const wanted = url.searchParams.get('event');
+      if (request.method() === 'GET' && wanted && isGoogleEvent(wanted)) {
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+        const e = { ...googleEvent(wanted, dayOf(new Date())), ...google.edits.get(wanted) };
+        return json(route, { id: wanted, form: eventForm({ ...e, description: e.description ?? null }), fromGoogle: true });
+      }
       if (request.method() === 'GET' && wanted) {
         const form = saved.get(wanted);
         if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
         return json(route, { id: wanted, form: eventForm(form) });
+      }
+      if (request.method() === 'PATCH' && isGoogleEvent((request.postDataJSON() as { id: string }).id)) {
+        const body = request.postDataJSON() as { id: string };
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+        try {
+          const e = cleanEvent(body);
+          google.edits.set(body.id, { title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label });
+          return json(route, { event: { ...googleEvent(body.id, dayOf(new Date())), ...google.edits.get(body.id) } });
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
       }
       if (request.method() === 'PATCH') {
         const body = request.postDataJSON() as { id: string };
@@ -319,6 +337,11 @@ export async function startBackend(page: Page): Promise<Backend> {
         if (!addsCalendarEvents({ role: me.role, apps: me.apps, department: null })) return json(route, { error: 'You are not allowed to add events to the company calendar.' }, 403);
         if (request.method() === 'DELETE') {
           const { id } = request.postDataJSON() as { id: string };
+          if (isGoogleEvent(id)) {
+            if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+            google.deleted.add(id);
+            return json(route, { ok: true });
+          }
           added.splice(added.findIndex((e) => e.id === id), 1);
           return json(route, { ok: true });
         }
@@ -332,7 +355,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
-      return json(route, dashboard(url, me, added, labels));
+      return json(route, dashboard(url, me, added, labels, google));
     }
     if (url.searchParams.get('resource') === 'door-codes') {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
@@ -686,7 +709,20 @@ export async function startBackend(page: Page): Promise<Backend> {
  */
 const atHour = (day: string, hour: number) => new Date(new Date(dayStart(day)).getTime() + hour * 3_600_000).toISOString();
 
-function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels: CalendarLabel[] = []): unknown {
+interface GoogleEdits {
+  edits: Map<string, Partial<CalendarItem>>;
+  deleted: Set<string>;
+}
+
+/** The fixed events "made in Google" of the calendar widget, on a day. */
+function googleEvent(id: string, today: string): CalendarItem {
+  return id === 'event-1'
+    ? { id: 'event-1', kind: 'event', title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }
+    : { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, description: null, everyone: true };
+}
+const isGoogleEvent = (id: unknown) => id === 'event-1' || id === 'event-2';
+
+function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels: CalendarLabel[] = [], google: GoogleEdits = { edits: new Map(), deleted: new Set() }): unknown {
   const month = url.searchParams.get('month') ?? monthOf(new Date());
   const none = { count: 0, eur: 0 };
   switch (url.searchParams.get('widget')) {
@@ -699,11 +735,12 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels:
       const days = Number(url.searchParams.get('days') ?? 7);
       const full = seesFullCalendar({ role: me.role, apps: me.apps });
       // The fixed entries are today: shown when today is among the days asked for (the widget's week, the module's month).
-      const items: CalendarItem[] = today < from || today >= shiftDay(from, days) ? [] : [
+      const fixed: CalendarItem[] = today < from || today >= shiftDay(from, days) ? [] : [
         { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: full ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
-        ...(full ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
-        { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, everyone: true },
+        ...(full ? [googleEvent('event-1', today)] : []),
+        googleEvent('event-2', today),
       ];
+      const items = fixed.filter((e) => !google.deleted.has(e.id)).map((e): CalendarItem => ({ ...e, ...google.edits.get(e.id), ...(e.kind === 'event' && me.role === 'admin' ? { canDelete: true } : {}) }));
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
       const week: CalendarWeek = { from, days, google: 'on', canAdd, labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...added.filter((e) => full || e.everyone)] };
       return week;
