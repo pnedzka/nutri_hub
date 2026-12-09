@@ -50,7 +50,7 @@ import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType 
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
-import { checkGuests, dropGuests, guestIds, guestNames, guestsOf, invitablePeople, notifyCancelled, notifyDeclined, notifyInvited, respond, setGuests } from './calendarInvites.js';
+import { answered, changeGuests, checkGuests, dropGuests, eventChanges, guestIds, guestNames, guestsOf, invitablePeople, notifyAuthor, notifyCancelled, notifyChanged, notifyDeclined, notifyInvited, notifyUninvited, respond, setGuests } from './calendarInvites.js';
 import { GoogleRefused, calendarConfig, calendarEvent, createEvent, deleteEvent, googleEventPatch, listEvents, patchEvent, updateEvent, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
@@ -233,8 +233,9 @@ async function answer(request: Request, body: Record<string, unknown>): Promise<
   if (!found) throw new HttpError(404, 'This event is no longer in the company calendar.');
   const saved = await respond(found.target, viewer.id, body.response);
   if (!saved) throw new HttpError(403, 'You are not invited to this event.');
+  const name = await authorName(viewer.id, viewer.email);
+  await answered(found.target, { id: viewer.id, name });
   if (body.response === 'not_going') {
-    const name = await authorName(viewer.id, viewer.email);
     await notifyDeclined(appUrl(request), `event-${found.target}`, found, saved.invitedBy, { id: viewer.id, name });
   }
   return json({ ok: true, response: body.response, guests: (await guestsOf([found.target])).get(found.target) ?? [] });
@@ -276,11 +277,16 @@ export function dashboardPatch(request: Request): Promise<Response> {
       row = await patchEvent(found.target, googleEventPatch(eventForm(found), body, event, color, found.visibility)).catch(refused);
     }
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
-    if (guests) {
-      const invited = await setGuests(found.target, guests, viewer.id);
-      const inviter = { id: viewer.id, name: await authorName(viewer.id, viewer.email) };
-      await notifyInvited(appUrl(request), `event-${found.target}`, event, invited, inviter);
-    }
+    const me = { id: viewer.id, name: await authorName(viewer.id, viewer.email) };
+    const eventId = `event-${found.target}`;
+    const before = await guestIds(found.target);
+    const { added, gone } = guests ? await changeGuests(found.target, guests, viewer.id) : { added: [], gone: [] };
+    await notifyInvited(appUrl(request), eventId, event, added, me);
+    // 9.12.2026: the guests who stay hear about a new time or place (C1), the ones taken off the list are told (C2),
+    // and the author of an event an administrator changed hears about it (C3).
+    await notifyChanged(appUrl(request), eventId, event, before.filter((id) => !gone.includes(id)), me, eventChanges(found, event));
+    await notifyUninvited(appUrl(request), eventId, found, gone, me);
+    await notifyAuthor(appUrl(request), eventId, event, found.author, me, false);
     return json({ event: eventItem(row, viewer, (await guestsOf([found.target])).get(found.target)) });
   });
 }
@@ -294,7 +300,9 @@ export function dashboardDelete(request: Request): Promise<Response> {
     const found = await editableEvent(eventIdOf(body.id), viewer);
     await deleteEvent(found.target).catch(refused);
     const invited = await dropGuests(found.target);
-    await notifyCancelled(appUrl(request), found, invited, viewer.id);
+    const me = { id: viewer.id, name: await authorName(viewer.id, viewer.email) };
+    await notifyCancelled(appUrl(request), found, invited, viewer.id, found.target, me.name);
+    await notifyAuthor(appUrl(request), `event-${found.target}`, found, found.author, me, true);
     return json({ ok: true });
   });
 }
