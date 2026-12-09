@@ -126,3 +126,34 @@ test('logistics adds tracking and notes; the trader sees them in the contract an
   await expect(section(page, 'Shipping details').getByText('Ramp 3, call the driver an hour before.')).toBeVisible();
   await expect(section(page, 'Shipping details').getByRole('button', { name: 'Edit shipping details' })).toBeVisible();
 });
+
+// Deliveries widget on the home page (Paweł 9.12.2026, "widget dla logistyki").
+test('logistics sees the overdue and this week\'s deliveries on the home page; traders do not', async ({ page }) => {
+  backend.seed({ id: '30-S-TT-2026', status: 'signed', companyName: 'Late Foods', enovaOrder: 'ZO/0030/12/2026', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
+  backend.seed({ id: '31-S-TT-2026', status: 'signed', companyName: 'Today Foods', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
+  backend.seed({ id: '32-P-TT-2026', type: 'P', status: 'signed', companyName: 'Far Supplier', data: withDelivery(dayFromToday(90), dayFromToday(95)) });
+  await backend.as(VIEWER);
+  await page.goto('/');
+
+  const widget = page.getByRole('region', { name: 'Deliveries' });
+  await expect(widget.getByRole('link', { name: /Overdue\s*1\s*delivery/ })).toBeVisible();
+  await expect(widget.getByRole('link', { name: /This week\s*1\s*delivery/ })).toBeVisible();
+  const list = widget.getByRole('list', { name: 'Overdue and this week' });
+  await expect(list.getByText(/Late Foods/)).toBeVisible();
+  await expect(list.getByText(/Enova ZO\/0030\/12\/2026/)).toBeVisible();
+  await expect(list.getByText(/Today Foods/)).toBeVisible();
+  await expect(widget.getByText('Far Supplier')).toHaveCount(0);
+
+  // A row opens the contract; a counter opens Deliveries (for View contracts only: the start of Contracts).
+  await list.getByRole('link', { name: /Late Foods/ }).click();
+  await expect(page).toHaveURL(/\/contracts\/30-S-TT-2026$/);
+  await page.goto('/');
+  await widget.getByRole('link', { name: /Overdue/ }).click();
+  await expect(page).toHaveURL(/\/contracts$/);
+  await expect(page.getByRole('region', { name: 'Overdue' }).getByText('Late Foods')).toBeVisible();
+
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'news'] });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Latest news' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Deliveries' })).toHaveCount(0);
+});
