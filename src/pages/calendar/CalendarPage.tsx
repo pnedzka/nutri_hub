@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useSearchParams } from 'react-router-dom';
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
-import { LABEL_COLORS, calendarDays, dayOf, monthGrid, monthLabel, monthOf, shiftMonth, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
+import { LABEL_COLORS, calendarDays, dayOf, isDay, monthGrid, monthLabel, monthOf, shiftMonth, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
@@ -135,11 +135,23 @@ const NOTE: Record<'off' | 'error', string> = {
 export function CalendarPage() {
   const today = dayOf(new Date());
   const current = monthOf(new Date());
-  const [month, setMonth] = useState(current);
+  // A link from an invitation (bell, e-mail): /calendar?event=event-<id>&day=YYYY-MM-DD opens its month and details.
+  const [params, setParams] = useSearchParams();
+  const linkedDay = params.get('day');
+  const linked = params.get('event');
+  const [month, setMonth] = useState(linkedDay && isDay(linkedDay) ? linkedDay.slice(0, 7) : current);
   const { data, error, reload } = useMonth(month);
   const labels = data?.labels ?? [];
   // A new event starts on today's date in this month, else on the 1st of the month shown.
-  const { add, open, labelOf, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, reload });
+  const { add, open, labelOf, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, people: data?.people, reload });
+  useEffect(() => {
+    if (!linked || !data) return;
+    // A repeating event: its occurrence on that day (Google's ids: <series>_<time>).
+    const found = data.items.find((i) => i.id === linked || (i.id.startsWith(`${linked}_`) && (!linkedDay || i.start.startsWith(linkedDay) || dayOf(new Date(i.start)) === linkedDay)))
+      ?? data.items.find((i) => i.id.startsWith(`${linked}_`));
+    if (found) open(found);
+    setParams({}, { replace: true });
+  }, [linked, linkedDay, data, open, setParams]);
   const tabs = [
     { to: '/calendar', label: 'Month', show: true },
     { to: '/calendar/labels', label: 'Labels', show: Boolean(data?.canManageLabels) },

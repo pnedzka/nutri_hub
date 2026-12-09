@@ -515,3 +515,21 @@ create table if not exists public.calendar_labels (
 create unique index if not exists calendar_labels_name on public.calendar_labels (lower(btrim(name)));
 alter table public.calendar_labels enable row level security;
 revoke all on public.calendar_labels from anon, authenticated;
+
+-- Invitations to events of the company calendar (owner's request of 9.12.2026). Google guests are not possible (the
+-- calendar's service account may not invite without Google Workspace), so the hub keeps who is invited: event_id = the
+-- Google event (the series of a repeating one), response = their answer (Going / Not going). Invited people see the
+-- event in the hub's calendar even when it is not "Visible to everyone". Only the hub's server reads and writes it.
+-- Migration hub_calendar_invites.
+create table if not exists public.calendar_invites (
+  event_id text not null check (char_length(event_id) between 1 and 1024),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  response text not null default 'pending' check (response in ('pending', 'going', 'not_going')),
+  invited_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  responded_at timestamptz,
+  primary key (event_id, user_id)
+);
+create index if not exists calendar_invites_user on public.calendar_invites (user_id);
+alter table public.calendar_invites enable row level security;
+revoke all on public.calendar_invites from anon, authenticated;

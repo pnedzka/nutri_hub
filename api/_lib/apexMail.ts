@@ -21,6 +21,8 @@ export interface ApexMail {
   /** The stages of a flow, for the "Etapy" card. */
   steps?: { label: string; state: 'done' | 'now' | 'next' }[] | null;
   button: { label: string; url: string };
+  /** Smaller links under the button (e.g. "Dodaj do mojego kalendarza Google"). */
+  links?: { label: string; url: string }[];
   /** Why the person gets it, in the footer. */
   footer?: string;
 }
@@ -65,6 +67,11 @@ export function renderApexMail(m: ApexMail): { subject: string; html: string; te
     `<tr><td style="padding:4px 20px 18px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr>` +
     `<td style="background:${C.navy};border-radius:8px;padding:11px 20px;"><a href="${esc(m.button.url)}" style="font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;${FONT}">${esc(m.button.label)}</a></td>` +
     `</tr></table></td></tr>`;
+  if (m.links?.length) {
+    body += `<tr><td style="padding:0 20px 18px;">${m.links
+      .map((l) => `<a href="${esc(l.url)}" style="font-size:13px;color:${C.navy};text-decoration:underline;${FONT}">${esc(l.label)}</a>`)
+      .join(' &nbsp;·&nbsp; ')}</td></tr>`;
+  }
 
   const css =
     `body{margin:0;padding:0;background:${C.bg};-webkit-text-size-adjust:100%;} table{border-collapse:collapse;} ` +
@@ -92,6 +99,7 @@ export function renderApexMail(m: ApexMail): { subject: string; html: string; te
     ...(m.steps?.length ? ['', `Etapy: ${m.steps.map((s) => (s.state === 'done' ? '✓ ' : s.state === 'now' ? '● ' : '○ ') + s.label).join(' → ')}`] : []),
     '',
     `${m.button.label}: ${m.button.url}`,
+    ...(m.links ?? []).map((l) => `${l.label}: ${l.url}`),
     '',
     '—',
     'Nutri APEX · Twój asystent AI',

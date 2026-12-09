@@ -7,6 +7,7 @@
 //   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD[&days=N]  → CalendarWeek (7 days, or N ≤ 42 for the Calendar module, from `from`, default today)
 //   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
+//   POST   /api/people?resource=dashboard&widget=calendar  { action: 'respond', id, response } → { ok, response, guests }  (an invited person's answer)
 //   POST/PATCH/DELETE …&widget=labels  → labels of events (api/_lib/calendarLabels.ts)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
@@ -21,6 +22,9 @@ import {
   CalendarEventError,
   canSeeWidget,
   cleanEvent,
+  cleanGuests,
+  isGuestResponse,
+  type CalendarGuest,
   dayOf,
   dayStart,
   eventForm,
@@ -46,6 +50,7 @@ import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType 
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
+import { checkGuests, dropGuests, guestIds, guestNames, guestsOf, invitablePeople, notifyCancelled, notifyDeclined, notifyInvited, respond, setGuests } from './calendarInvites.js';
 import { GoogleRefused, calendarConfig, calendarEvent, createEvent, deleteEvent, googleEventPatch, listEvents, patchEvent, updateEvent, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
@@ -124,14 +129,32 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; a
  * author or an administrator (decision of 30.11.2026), as long as they keep "Add calendar events"; one made in Google
  * by administrators (9.12.2026, owner's request).
  */
-function eventItem({ createdBy, description, ...e }: CalendarEventRow, viewer: Viewer & { id: string }): CalendarItem {
+function eventItem({ createdBy, description, ...row }: CalendarEventRow, viewer: Viewer & { id: string }, guests: CalendarGuest[] = []): CalendarItem {
   const canDelete = addsCalendarEvents(viewer) && (viewer.role === 'admin' || (!!createdBy && createdBy === viewer.id));
   const about = eventDescription(description);
+  const mine = guests.find((g) => g.id === viewer.id);
+  const e = { ...row };
+  delete e.series;
   return {
     ...e, id: `event-${e.id}`, kind: 'event', detail: null, description: about.text,
     ...(createdBy && about.addedBy ? { addedBy: about.addedBy } : {}),
     ...(canDelete ? { canDelete } : {}),
+    ...(guests.length ? { guests } : {}),
+    ...(mine ? { myResponse: mine.response } : {}),
   };
+}
+
+/** Invitations belong to the series of a repeating event. */
+const seriesOf = (row: CalendarEventRow) => row.series ?? row.id;
+
+/** The invited people of the form, checked (active, see the calendar); undefined = not sent (keep them). */
+async function guestsFrom(body: Record<string, unknown>): Promise<string[] | undefined> {
+  try {
+    const ids = cleanGuests(body.guests);
+    return ids === undefined ? undefined : await checkGuests(ids);
+  } catch (error) {
+    throw new HttpError(400, (error as Error).message);
+  }
 }
 
 /** Who may add and delete events: people with "Add calendar events" (addsCalendarEvents; administrators too). */
@@ -148,18 +171,23 @@ async function calendarEditor(request: Request) {
 export function dashboardPost(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
+    const body = await readJson<Record<string, unknown>>(request);
+    if (body?.action === 'respond') return answer(request, body);
     const viewer = await calendarEditor(request);
     let event;
     try {
-      event = cleanEvent(await readJson(request));
+      event = cleanEvent(body);
     } catch (error) {
       if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
       throw error;
     }
+    const guests = (await guestsFrom(body)) ?? [];
     const name = await authorName(viewer.id, viewer.email);
-    const row = await createEvent(event, { id: viewer.id, name }, appUrl(request), await labelColor(event.label));
+    const row = await createEvent(event, { id: viewer.id, name }, appUrl(request), await labelColor(event.label), await guestNames(guests));
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
-    return json({ event: eventItem(row, viewer) }, 201);
+    const invited = await setGuests(row.id, guests, viewer.id);
+    await notifyInvited(appUrl(request), `event-${row.id}`, event, invited, { id: viewer.id, name });
+    return json({ event: eventItem(row, viewer, (await guestsOf([row.id])).get(row.id)) }, 201);
   });
 }
 
@@ -193,11 +221,31 @@ async function authorName(id: string, fallback: string): Promise<string> {
   return (data?.full_name as string | null)?.trim() || fallback;
 }
 
+/**
+ * An invited person's answer (9.12.2026): Going or Not going; "Not going" tells who invited them. Anyone invited may
+ * answer, also without "Add calendar events".
+ */
+async function answer(request: Request, body: Record<string, unknown>): Promise<Response> {
+  const viewer = await requireUser(request);
+  if (new URL(request.url).searchParams.get('widget') !== 'calendar') throw new HttpError(400, 'Unknown widget.');
+  if (!isGuestResponse(body.response) || body.response === 'pending') throw new HttpError(400, 'Answer Going or Not going.');
+  const found = await calendarEvent(eventIdOf(body.id));
+  if (!found) throw new HttpError(404, 'This event is no longer in the company calendar.');
+  const saved = await respond(found.target, viewer.id, body.response);
+  if (!saved) throw new HttpError(403, 'You are not invited to this event.');
+  if (body.response === 'not_going') {
+    const name = await authorName(viewer.id, viewer.email);
+    await notifyDeclined(appUrl(request), `event-${found.target}`, found, saved.invitedBy, { id: viewer.id, name });
+  }
+  return json({ ok: true, response: body.response, guests: (await guestsOf([found.target])).get(found.target) ?? [] });
+}
+
 /** "Edit event": the form of an event (GET …&widget=calendar&event=<id>); `fromGoogle` for one made in Google. */
 async function eventToEdit(request: Request, id: string): Promise<Response> {
   const viewer = await calendarEditor(request);
   const found = await editableEvent(eventIdOf(id), viewer);
-  return json({ id: `event-${found.target}`, form: eventForm(found), ...(found.author ? {} : { fromGoogle: true }) });
+  const guests = await guestIds(found.target);
+  return json({ id: `event-${found.target}`, form: eventForm({ ...found, guests }), ...(found.author ? {} : { fromGoogle: true }) });
 }
 
 /**
@@ -218,15 +266,22 @@ export function dashboardPatch(request: Request): Promise<Response> {
       throw error;
     }
     const color = event.label && event.label === found.label ? await labelColor(event.label).catch(() => null) : await labelColor(event.label);
+    const guests = await guestsFrom(body);
     let row;
     if (found.author) {
       const name = await authorName(found.author, found.author === viewer.id ? viewer.email : 'Nutri Partners');
-      row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request), color);
+      const names = await guestNames(guests ?? (await guestIds(found.target)));
+      row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request), color, names);
     } else {
       row = await patchEvent(found.target, googleEventPatch(eventForm(found), body, event, color, found.visibility)).catch(refused);
     }
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
-    return json({ event: eventItem(row, viewer) });
+    if (guests) {
+      const invited = await setGuests(found.target, guests, viewer.id);
+      const inviter = { id: viewer.id, name: await authorName(viewer.id, viewer.email) };
+      await notifyInvited(appUrl(request), `event-${found.target}`, event, invited, inviter);
+    }
+    return json({ event: eventItem(row, viewer, (await guestsOf([found.target])).get(found.target)) });
   });
 }
 
@@ -238,6 +293,8 @@ export function dashboardDelete(request: Request): Promise<Response> {
     const body = await readJson<{ id?: unknown }>(request);
     const found = await editableEvent(eventIdOf(body.id), viewer);
     await deleteEvent(found.target).catch(refused);
+    const invited = await dropGuests(found.target);
+    await notifyCancelled(appUrl(request), found, invited, viewer.id);
     return json({ ok: true });
   });
 }
@@ -265,9 +322,15 @@ async function calendarWeek(viewer: Viewer & { id: string }, from: string, days 
     listLabels().catch((error) => (logError('dashboard.labels', error), [])),
   ]);
   const full = seesFullCalendar(viewer);
-  const events = google.rows.filter((e) => full || e.everyone).map((e) => eventItem(e, viewer));
   const canAdd = addsCalendarEvents(viewer) && google.state === 'on';
-  return { from, days, google: google.state, canAdd, labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
+  const [guests, people] = await Promise.all([
+    guestsOf(google.rows.map(seriesOf)).catch((error) => (logError('dashboard.invites', error), new Map<string, CalendarGuest[]>())),
+    canAdd ? invitablePeople().catch((error) => (logError('dashboard.people', error), [])) : Promise.resolve(undefined),
+  ]);
+  // Invited people see the event even when it is not "Visible to everyone" (9.12.2026).
+  const invited = (e: CalendarEventRow) => guests.get(seriesOf(e))?.some((g) => g.id === viewer.id) ?? false;
+  const events = google.rows.filter((e) => full || e.everyone || invited(e)).map((e) => eventItem(e, viewer, guests.get(seriesOf(e))));
+  return { from, days, google: google.state, canAdd, ...(people ? { people } : {}), labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {

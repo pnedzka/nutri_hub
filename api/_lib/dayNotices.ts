@@ -2,7 +2,7 @@
 // away today and, to those who see the company's Google Calendar, today's events. Only the bell, no e-mail (Google
 // reminds the invited people itself). Who sees what is the same as in the dashboard's calendar widget
 // (shared/dashboard.ts): absences to people with Leave (in the bell only as "away", without the type), every event to
-// administrators and "Full calendar", the events marked "Visible to everyone" to the others who see the widget. Pure, tested in dayNotices.test.ts; runDaily (daily.ts) sends it.
+// administrators and "Full calendar", the events marked "Visible to everyone" (and those they are invited to, 9.12.2026) to the others who see the widget. Pure, tested in dayNotices.test.ts; runDaily (daily.ts) sends it.
 
 import { canUse } from '../../shared/access.js';
 import { canSeeWidget, seesFullCalendar, type Viewer } from '../../shared/dashboard.js';
@@ -35,16 +35,17 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /**
  * The notification for one person, or null when there is nothing to tell. `leaveOn`: the Leave module is on;
  * `events`: today's events of the company calendar (null when it could not be read). The person's own absence is
- * left out, and a person who is away all day gets nothing (working remotely is not away).
+ * left out, and a person who is away all day gets nothing (working remotely is not away). `invited`: the events
+ * (series ids) this person is invited to in the Intranet.
  */
-export function morningDigest(person: DigestPerson, away: AwayToday[], events: CalendarEventRow[] | null, day: string, leaveOn: boolean): Notice | null {
+export function morningDigest(person: DigestPerson, away: AwayToday[], events: CalendarEventRow[] | null, day: string, leaveOn: boolean, invited: ReadonlySet<string> = new Set()): Notice | null {
   if (away.some((a) => a.userId === person.id && !a.halfDay && !a.remote)) return null;
   const seen = leaveOn && canUse(person, 'leave') ? away.filter((a) => a.userId !== person.id) : [];
   const others = seen.filter((a) => !a.remote);
   const remote = seen.filter((a) => a.remote);
   const today = seesFullCalendar(person)
     ? events ?? []
-    : canSeeWidget(person, 'calendar', leaveOn) ? (events ?? []).filter((e) => e.everyone) : [];
+    : canSeeWidget(person, 'calendar', leaveOn) ? (events ?? []).filter((e) => e.everyone || invited.has(e.series ?? e.id)) : [];
   if (!others.length && !remote.length && !today.length) return null;
   const head = [
     others.length ? `${plural(others.length, 'person', 'people')} away` : '',
