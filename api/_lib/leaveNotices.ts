@@ -324,3 +324,42 @@ export function teamAwayNext(manager: Recipient, away: { name: string; range: st
     link: '/leave/calendar',
   };
 }
+
+/**
+ * U1 (9.12.2026): Leave administration entered a request for someone and the manager decided: the person who entered
+ * it hears the decision (bell only). Nothing when they decided it themselves or entered their own request.
+ */
+export function enteredRequestDecided(r: LeaveFacts, decision: 'approved' | 'rejected', owner: Recipient, decider: Recipient, enteredBy: Recipient | null): Notice[] {
+  if (!enteredBy || enteredBy.id === owner.id || enteredBy.id === decider.id) return [];
+  return [
+    {
+      module: 'leave',
+      kind: `leave.entered_${decision}`,
+      to: [enteredBy],
+      actorId: decider.id,
+      title: `${decider.name} ${decision} ${owner.name}'s ${thing(r.type)}: ${range(r)}`,
+      body: 'You entered this request.',
+      link: '/leave/approvals',
+    },
+  ];
+}
+
+/** What Leave administration (the HR side, leave-admin) is told about: U2, 9.12.2026. */
+export type HrEvent = 'sick' | 'cancelled' | 'self_approved';
+
+/**
+ * U2 (9.12.2026): Leave administration hears, as a bell, about sick leave entered by an administrator, cancelled
+ * approved leave and leave saved without approval: things that change the records but never reached them.
+ */
+export function forLeaveAdministration(r: LeaveFacts, event: HrEvent, owner: Recipient, actor: Recipient, hr: Recipient[]): Notice[] {
+  const to = hr.filter((p) => p.id !== owner.id);
+  if (!to.length) return [];
+  const title =
+    event === 'sick' ? `Sick leave entered for ${owner.name}: ${range(r)}`
+    : event === 'cancelled' ? `${owner.name}'s approved ${thing(r.type)} was cancelled: ${range(r)}`
+    : `${owner.name} ${awayWords(r.type)}: ${range(r)}`;
+  const body =
+    event === 'self_approved' ? `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. Approved without a request (leave without approval).`
+    : `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. By ${actor.name}.`;
+  return [{ module: 'leave', kind: `leave.hr_${event}`, to, actorId: actor.id, title, body, link: '/leave/calendar' }];
+}

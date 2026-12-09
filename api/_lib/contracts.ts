@@ -44,6 +44,7 @@ import {
   todoStatuses,
   type ApprovalPeople,
   type Contract,
+  type ContractSummary,
   type ContractAction,
   type ContractInput,
   type ContractList,
@@ -65,7 +66,9 @@ import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { contractMails, planContractMails, type ContractStep, type FlowPeople } from './contractMails.js';
 import { archiveViewerName, type ArchiveContract } from '../../shared/contractsArchive.js';
-import { notify as notifyBell } from './notifications.js';
+import { notify as notifyBell, resolveTodos } from './notifications.js';
+import { logisticsNotice } from './logisticsNotices.js';
+import { contractReminder, FIRST_AFTER, workingDaysSince } from './contractReminders.js';
 import {
   blocksSaving,
   SHIPPING_STATUSES,
@@ -232,12 +235,34 @@ function approvalPeople(people: Member[]): ApprovalPeople {
   return { administration: names(flow.administration), signers: names(flow.firstSigners), board: names(flow.board) };
 }
 
-async function notify(request: Request, contract: Contract, step: ContractStep, actor: Member, people: Member[], comment?: string | null) {
+/** The subject of a contract's notifications: groups its updates and closes its to-dos (9.12.2026). */
+const contractSubject = (id: string) => `contract:${id}`;
+const packingSubject = (id: string) => `packing:${id}`;
+
+/** Logistics: View contracts (all contracts) and Prepare packing lists (sales contracts), explicitly given. */
+/** The trader of a contract first, then whoever created it for them (contracts-for-others), as members. */
+const tradersOf = (contract: Pick<Contract, 'ownerEmail' | 'createdByEmail'>, people: Member[]) =>
+  [contract.ownerEmail, contract.createdByEmail ?? '']
+    .map((e) => people.find((p) => p.email.toLowerCase() === e.toLowerCase()))
+    .filter((p, i, all): p is Member => Boolean(p) && all.findIndex((q) => q?.id === p!.id) === i);
+
+const logisticsPeople = (contract: Pick<Contract, 'type'>, people: Member[]) =>
+  people.filter((p) => holds(p, 'contracts-view') || (contract.type === 'S' && holds(p, 'contracts-packing')));
+
+/**
+ * After a step: the earlier to-dos of the contract are done ("Done by …"), then everyone in the plan gets the bell
+ * (and the e-mails of contractMails.ts); logistics hears about new, changed and cancelled signed contracts.
+ * `before` = the status before the step (null for a new contract).
+ */
+async function notify(request: Request, contract: Contract, step: ContractStep, actor: Member, people: Member[], comment?: string | null, before: Contract['status'] | null = null) {
   const flow = flowOf(people);
   const url = `${appUrl(request)}/contracts/${encodeURIComponent(contract.id)}`;
   const byEmail = new Map(people.map((p) => [p.email.toLowerCase(), p]));
   const link = `/contracts/${encodeURIComponent(contract.id)}`;
-  for (const [email, m] of planContractMails(contract, step, { email: actor.email, name: actor.name }, flow)) {
+  const subject = contractSubject(contract.id);
+  await resolveTodos(subject, { name: actor.name });
+  const plan = planContractMails(contract, step, { email: actor.email, name: actor.name }, flow);
+  for (const [email, m] of plan) {
     const person = byEmail.get(email);
     if (!person) continue;
     await notifyBell(appUrl(request), {
@@ -248,6 +273,18 @@ async function notify(request: Request, contract: Contract, step: ContractStep, 
       title: m.title,
       body: m.todo ?? m.lead,
       link,
+      subject,
+    });
+  }
+  const forLogistics = logisticsNotice(contract, step, before);
+  if (forLogistics) {
+    await notifyBell(appUrl(request), {
+      module: 'contracts',
+      ...forLogistics,
+      to: logisticsPeople(contract, people).filter((p) => !plan.has(p.email.toLowerCase())).map((p) => ({ id: p.id, email: p.email, name: p.name })),
+      actorId: actor.id,
+      link,
+      subject,
     });
   }
   return sendPrepared(contractMails(contract, step, { email: actor.email, name: actor.name }, flow, url, comment), 'contracts');
@@ -359,7 +396,7 @@ async function transferPost(
     const details: [string, string][] = [['Firma', t.companyName], ['Obecny opiekun', t.fromName], ['Nowy opiekun', t.toName], ['Kontrakt', contract.id]];
     // Administrators decide (bell + e-mail); the current owner is told (bell + e-mail).
     await notifyBell(appUrl(request), {
-      module: 'contracts', kind: 'contracts.transfer_requested', to: deciders(t.toEmail).map(recipient), actorId: me.id, link,
+      module: 'contracts', kind: 'contracts.transfer_requested', to: deciders(t.toEmail).map(recipient), actorId: me.id, subject: `transfer:${t.id}`, link,
       title: `${t.toName} asks to take over ${t.companyName} from ${t.fromName}`,
       body: t.reason ? `Reason: ${t.reason}` : `Contract ${contract.id}`,
       email: {
@@ -372,7 +409,7 @@ async function transferPost(
     });
     if (from) {
       await notifyBell(appUrl(request), {
-        module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, link,
+        module: 'contracts', kind: 'contracts.transfer_requested_owner', to: [recipient(from)], actorId: me.id, subject: `transfer:${t.id}`, link,
         title: `${t.toName} asks to take over your client ${t.companyName}`,
         body: 'Administration or the trader\'s manager decides.',
         email: {
@@ -390,11 +427,13 @@ async function transferPost(
   if (!can.decide || !current || current.id !== body.transferId) throw new HttpError(403, 'Only administration or the trader\'s manager can decide on this request.');
   const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
   const t = await call<ClientTransfer>('transfer_decide', { p_id: current.id, p_approve: Boolean(body.approve), p_actor: actor, p_comment: comment || null });
+  // The other deciders' to-do is done: "Done by …" (9.12.2026).
+  await resolveTodos(`transfer:${t.id}`, { name: me.name });
   const approved = t.status === 'approved';
   const to = [byEmail(t.toEmail), ...(approved ? [byEmail(t.fromEmail)] : [])].filter((p): p is Member => Boolean(p) && p!.id !== me.id);
   if (to.length) {
     await notifyBell(appUrl(request), {
-      module: 'contracts', kind: approved ? 'contracts.transfer_approved' : 'contracts.transfer_rejected', to: to.map(recipient), actorId: me.id, link,
+      module: 'contracts', kind: approved ? 'contracts.transfer_approved' : 'contracts.transfer_rejected', to: to.map(recipient), actorId: me.id, subject: `transfer:${t.id}`, link,
       title: approved ? `${t.companyName} moves from ${t.fromName} to ${t.toName}` : `The request to take over ${t.companyName} was rejected`,
       body: `${me.name}${comment ? `: ${comment}` : ''}`,
       email: {
@@ -701,7 +740,7 @@ export function contractsPost(request: Request): Promise<Response> {
         });
         await learnCn(contract.data);
         const step: ContractStep = !byAuthor ? 'edit_other' : ['returned', 'admin_review'].includes(current.status) ? 'update' : 'reopen';
-        await notify(request, contract, step, me, people, comment || null);
+        await notify(request, contract, step, me, people, comment || null, current.status);
         // Told again only when the client was not someone else's before, or is now another trader's.
         if (note && current.data.clientOwner?.email !== note.email) await notifyClientOwner(request, contract, note, me, people);
         return json({ contract });
@@ -720,7 +759,7 @@ export function contractsPost(request: Request): Promise<Response> {
         }
         if (body.action === 'sign') extra.title = me.title || (isBoard(me) ? 'Board Member' : '');
         const contract = await call<Contract>('act', { p_id: id, p_action: body.action, p_actor: actor, p_comment: comment, p_extra: extra });
-        await notify(request, contract, body.action, me, people, comment);
+        await notify(request, contract, body.action, me, people, comment, current.status);
         return json({ contract });
       }
       case 'order_number': {
@@ -728,6 +767,19 @@ export function contractsPost(request: Request): Promise<Response> {
         const enovaOrder = String(body.enovaOrder ?? '').trim().slice(0, 60);
         if (!enovaOrder) throw new HttpError(400, 'Enter the internal order number from enova.');
         const contract = await call<Contract>('set_enova_order', { p_id: id, p_order: enovaOrder, p_actor: actor });
+        // The trader hears about a changed order number (9.12.2026), only the bell.
+        if (current.enovaOrder !== contract.enovaOrder) {
+          await notifyBell(appUrl(request), {
+            module: 'contracts',
+            kind: 'contracts.order_number',
+            to: tradersOf(contract, people).map((p) => ({ id: p.id, email: p.email, name: p.name })),
+            actorId: me.id,
+            title: `Order number changed: ${contract.id}`,
+            body: `enova: ${current.enovaOrder ?? '–'} → ${contract.enovaOrder ?? '–'}`,
+            link: `/contracts/${encodeURIComponent(contract.id)}`,
+            subject: contractSubject(contract.id),
+          });
+        }
         return json({ contract });
       }
       case 'scanUploadUrl': {
@@ -788,8 +840,9 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
     p_id: contract.id, p_info: shipping, p_actor: { email: me.email, name: me.name },
   });
   const changed = !before || before.trackingNumber !== shipping.trackingNumber || before.trackingLink !== shipping.trackingLink || before.notes !== shipping.notes;
-  const owner = people.find((p) => p.email.toLowerCase() === contract.ownerEmail.toLowerCase());
-  if (changed && owner) {
+  // The trader and whoever created the contract for them (contracts-for-others); logistics too when someone else wrote it (9.12.2026).
+  const traders = tradersOf(contract, people);
+  if (changed && traders.length) {
     const tracking = trackingChanged(before, shipping) && Boolean(shipping.trackingNumber || shipping.trackingLink);
     const details: [string, string][] = [
       ['Kontrakt', contract.id],
@@ -800,11 +853,12 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
     await notifyBell(appUrl(request), {
       module: 'contracts',
       kind: tracking ? 'contracts.shipping.tracking' : 'contracts.shipping.notes',
-      to: [{ id: owner.id, email: owner.email, name: owner.name }],
+      to: traders.map((p) => ({ id: p.id, email: p.email, name: p.name })),
       actorId: me.id,
       title: tracking ? `Tracking added: ${contract.id}` : `Shipping details changed: ${contract.id}`,
       body: [contract.companyName, shipping.trackingNumber].filter(Boolean).join(' · '),
       link: `/contracts/${encodeURIComponent(contract.id)}`,
+      subject: contractSubject(contract.id),
       email: tracking
         ? {
             module: 'Kontrakty',
@@ -816,6 +870,18 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
           }
         : null,
     });
+    if (!logisticsPeople(contract, people).some((p) => p.id === me.id)) {
+      await notifyBell(appUrl(request), {
+        module: 'contracts',
+        kind: 'contracts.logistics.shipping',
+        to: logisticsPeople(contract, people).map((p) => ({ id: p.id, email: p.email, name: p.name })),
+        actorId: me.id,
+        title: `${me.name} changed the shipping details: ${contract.id}`,
+        body: [contract.companyName, shipping.trackingNumber].filter(Boolean).join(' · '),
+        link: `/contracts/${encodeURIComponent(contract.id)}`,
+        subject: contractSubject(contract.id),
+      });
+    }
   }
   return { shipping: after };
 }
@@ -876,6 +942,27 @@ async function packingPost(request: Request, body: PackingListRequest, me: Membe
     const blocking = blocksSaving(problems);
     if (blocking.length) throw new HttpError(400, blocking[0].message);
     const saved = await call<PackingList>('pl_save', { p_contract_id: contract.id, p_id: current?.id ?? null, p_data: packingList, p_actor: actor });
+    // A packing list waiting for a signature or already issued goes back to a draft (9.12.2026): its to-dos close,
+    // and whoever signed it, the trader and logistics hear about it (bell only).
+    if (current && (current.status === 'signature' || current.status === 'issued')) {
+      const subject = packingSubject(current.id);
+      await resolveTodos(subject, { name: me.name });
+      const signed = current.status === 'issued';
+      const to = [
+        ...people.filter((p) => [current.signedBy?.email, contract.ownerEmail, current.preparedBy.email].includes(p.email)),
+        ...(signed ? logisticsPeople(contract, people) : []),
+      ];
+      await notifyBell(appUrl(request), {
+        module: 'contracts',
+        kind: 'contracts.packing.reopened',
+        to: to.map((p) => ({ id: p.id, email: p.email, name: p.name })),
+        actorId: me.id,
+        title: signed ? `Packing list ${current.id} was changed after signing` : `Packing list ${current.id} is being corrected`,
+        body: `${current.id} · ${contract.companyName} · back to draft${signed ? ', it needs a new signature' : ''}`,
+        link: `/contracts/${encodeURIComponent(contract.id)}/packing-lists/${encodeURIComponent(current.id)}`,
+        subject,
+      });
+    }
     return { packingList: saved };
   }
 
@@ -900,8 +987,11 @@ async function packingPost(request: Request, body: PackingListRequest, me: Membe
     ['Klient', contract.companyName],
     ['Data wysyłki', fmtDay(list.data.shipmentDate)],
   ];
-  const tell = (to: Member[], kind: string, title: string, mail: { title: string; lead: string; todo?: string; comment?: string | null }) =>
-    notifyBell(appUrl(request), {
+  const subject = packingSubject(list.id);
+  // Every step closes the packing list's open to-dos (to sign, to correct) for everyone (9.12.2026).
+  const tell = async (to: Member[], kind: string, title: string, mail: { title: string; lead: string; todo?: string; comment?: string | null } | null) => {
+    await resolveTodos(subject, { name: me.name });
+    await notifyBell(appUrl(request), {
       module: 'contracts',
       kind: `contracts.packing.${kind}`,
       to: to.map((p) => ({ id: p.id, email: p.email, name: p.name })),
@@ -909,7 +999,23 @@ async function packingPost(request: Request, body: PackingListRequest, me: Membe
       title,
       body: `${list.id} · ${contract.companyName}`,
       link,
-      email: { module: 'Kontrakty', ...mail, details, button: 'Otwórz packing list' },
+      subject,
+      email: mail ? { module: 'Kontrakty', ...mail, details, button: 'Otwórz packing list' } : null,
+    });
+  };
+  // Logistics and whoever created the contract for the trader hear about issued and cancelled packing lists (bell only).
+  const informed = (exclude: Member[]) =>
+    [...logisticsPeople(contract, people), ...tradersOf(contract, people).slice(1)].filter((p) => !exclude.some((x) => x.id === p.id));
+  const tellInformed = (exclude: Member[], kind: string, title: string) =>
+    notifyBell(appUrl(request), {
+      module: 'contracts',
+      kind: `contracts.packing.${kind}`,
+      to: informed(exclude).map((p) => ({ id: p.id, email: p.email, name: p.name })),
+      actorId: me.id,
+      title,
+      body: `${list.id} · ${contract.companyName}`,
+      link,
+      subject,
     });
 
   switch (body.action) {
@@ -932,11 +1038,13 @@ async function packingPost(request: Request, body: PackingListRequest, me: Membe
       });
       const lines = list.data.lines.map((l) => ({ ...l, productId: contract.data.products[l.contractLine]?.productId ?? null })).filter((l) => l.productId);
       if (lines.length) await call('pl_learn', { p_lines: lines }).catch(() => undefined);
-      await tell(byEmail([list.preparedBy.email, contract.ownerEmail]), 'sign', `Packing list ${list.id} is signed`, {
+      const prepared = byEmail([list.preparedBy.email, contract.ownerEmail]);
+      await tell(prepared, 'sign', `Packing list ${list.id} is signed`, {
         title: `Packing list podpisana: ${list.id}`,
         lead: `${me.name} podpisał(a) packing list ${list.id} do kontraktu ${contract.id} (${contract.companyName}).`,
         todo: 'Pobierz PDF i dołącz go do wysyłki (kierowca, przewoźnik, klient).',
       });
+      await tellInformed(prepared, 'signed_info', `Ready to ship: ${list.id}`);
       return { packingList: next };
     }
     case 'plReturn': {
@@ -955,8 +1063,50 @@ async function packingPost(request: Request, body: PackingListRequest, me: Membe
     case 'plCancel': {
       need('cancel');
       const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : null;
-      return { packingList: await call<PackingList>('pl_act', { p_id: list.id, p_action: 'cancel', p_actor: actor, p_comment: comment }) };
+      const next = await call<PackingList>('pl_act', { p_id: list.id, p_action: 'cancel', p_actor: actor, p_comment: comment });
+      // Cancelled (9.12.2026): whoever signed or prepared it, the trader and logistics (bell only).
+      const told = byEmail([list.preparedBy.email, contract.ownerEmail, list.signedBy?.email ?? '']);
+      await tell(told, 'cancelled', `Packing list ${list.id} was cancelled`, null);
+      await tellInformed(told, 'cancelled', `Packing list ${list.id} was cancelled`);
+      return { packingList: next };
     }
   }
   throw new HttpError(400, 'Unknown action.');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// K8/K9 reminders (daily run, 9.12.2026; README "Powiadomienia")
+
+/** Reminds the people whose turn it is about contracts that wait; returns how many contracts were reminded. */
+export async function remindContracts(baseUrl: string, today: string): Promise<number> {
+  const found = await call<{ total: number; items: ContractSummary[] }>('list', {
+    p_owner: null, p_statuses: Object.keys(FIRST_AFTER), p_q: null, p_limit: 500, p_offset: 0,
+  });
+  if (!found.items.length) return 0;
+  const people = await members();
+  const flow = flowOf(people);
+  const byEmail = new Map(people.map((p) => [p.email.toLowerCase(), p]));
+  let sent = 0;
+  for (const c of found.items) {
+    const reminder = contractReminder(c, workingDaysSince(c.updatedAt, today));
+    if (!reminder) continue;
+    const emails = reminder.target === 'administration' ? flow.administration
+      : reminder.target === 'signers' ? (flow.firstSigners.length ? flow.firstSigners : flow.board)
+      : reminder.target === 'board' ? flow.board
+      : [c.ownerEmail];
+    const to = emails.map((e) => byEmail.get(e.toLowerCase())).filter((p): p is Member => Boolean(p)).map((p) => ({ id: p.id, email: p.email, name: p.name }));
+    if (!to.length) continue;
+    await notifyBell(baseUrl, {
+      module: 'contracts',
+      kind: 'contracts.reminder.turn',
+      to,
+      title: reminder.title,
+      body: c.companyName,
+      link: `/contracts/${encodeURIComponent(c.id)}`,
+      subject: contractSubject(c.id),
+      email: { module: 'Kontrakty', title: reminder.mailTitle, lead: reminder.todo, todo: null, button: 'Otwórz kontrakt' },
+    });
+    sent++;
+  }
+  return sent;
 }

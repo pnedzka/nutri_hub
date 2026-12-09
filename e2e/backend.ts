@@ -27,6 +27,7 @@ import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../sh
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
@@ -161,6 +162,10 @@ export interface Backend {
   clientTransferPosts: Record<string, unknown>[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
+  /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
+  notifications: NotificationItem[];
+  /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
+  notificationWrites: { filter: string; body: Record<string, unknown> }[];
   /** Signs in as this person (call before page.goto). */
   as(person: TestPerson): Promise<void>;
   /** Adds a contract as if another person had generated it. */
@@ -257,6 +262,44 @@ export async function startBackend(page: Page): Promise<Backend> {
     me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
   } as ContractSetup);
 
+  // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
+  // lt, in), order, limit, a count in Content-Range, and PATCH of read_at / resolved_at.
+  const notifications: NotificationItem[] = [];
+  const notificationWrites: { filter: string; body: Record<string, unknown> }[] = [];
+  const notificationsRest = (route: Route, url: URL) => {
+    const request = route.request();
+    const value = (raw: string) => (raw === 'true' ? true : raw === 'false' ? false : raw === 'null' ? null : raw);
+    let rows = notifications.filter((n) => [...url.searchParams].every(([key, filter]) => {
+      if (['select', 'order', 'limit', 'offset'].includes(key)) return true;
+      const [op, ...rest] = filter.split('.');
+      const arg = rest.join('.');
+      const field = (n as unknown as Record<string, unknown>)[key];
+      if (op === 'eq') return field === value(arg);
+      if (op === 'is') return arg === 'null' ? field === null : field === value(arg);
+      if (op === 'gte') return typeof field === 'string' && field >= arg;
+      if (op === 'lt') return typeof field === 'string' && field < arg;
+      if (op === 'in') return arg.replace(/^\(|\)$/g, '').split(',').map((v) => v.replace(/"/g, '')).includes(String(field));
+      return true;
+    }));
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      notificationWrites.push({ filter: url.search, body });
+      rows.forEach((n) => Object.assign(n, body));
+      return route.fulfill({ status: 204, body: '' });
+    }
+    const order = url.searchParams.get('order');
+    if (order) {
+      const [field, dir] = order.split('.');
+      rows = [...rows].sort((a, b) => String((a as unknown as Record<string, unknown>)[field] ?? '').localeCompare(String((b as unknown as Record<string, unknown>)[field] ?? '')) * (dir === 'desc' ? -1 : 1));
+    }
+    const total = rows.length;
+    const limit = Number(url.searchParams.get('limit') ?? rows.length);
+    rows = rows.slice(0, limit);
+    const headers = { 'content-range': `0-${Math.max(0, rows.length - 1)}/${total}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' };
+    if (request.method() === 'HEAD') return route.fulfill({ status: 200, headers, body: '' });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(rows) });
+  };
+
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
   await page.route('http://supabase.test/**', async (route) => {
     const url = new URL(route.request().url());
@@ -266,6 +309,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       const single = (route.request().headers().accept ?? '').includes('vnd.pgrst.object');
       return json(route, single ? row : [row]);
     }
+    if (url.pathname === '/rest/v1/notifications') return notificationsRest(route, url);
     if (url.pathname.startsWith('/rest/v1/')) return json(route, []);
     if (url.pathname.startsWith('/realtime/')) return route.abort();
     return json(route, {});
@@ -731,6 +775,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   });
 
   return {
+    notifications,
+    notificationWrites,
     get people() {
       return backend.people;
     },

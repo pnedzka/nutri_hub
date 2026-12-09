@@ -433,6 +433,31 @@ grant update (read_at) on public.notifications to authenticated;
 
 -- Kept for 180 days (removed by the server's daily clean-up, api/_lib/notifications.ts).
 
+-- To do and updates (9.12.2026, migration hub_notifications_todo): `action` = the person has to act (the bell counts
+-- only these), `subject` = what it is about ('contract:S/2026/112'; groups updates and closes to-dos), `resolved_at` /
+-- `resolved_by` = the to-do is done (by them or someone else, or ticked off). The kinds are in shared/notifications.ts
+-- (isActionKind). The old rows: unread to-dos of the last 7 days stay to-dos, everything older is an update.
+alter table public.notifications add column if not exists action boolean not null default false;
+alter table public.notifications add column if not exists subject text check (char_length(subject) <= 120);
+alter table public.notifications add column if not exists resolved_at timestamptz;
+alter table public.notifications add column if not exists resolved_by text check (char_length(resolved_by) <= 120);
+create index if not exists notifications_open_subject on public.notifications (subject) where action and resolved_at is null;
+create index if not exists notifications_user_todo on public.notifications (user_id) where action and resolved_at is null;
+grant update (read_at, resolved_at) on public.notifications to authenticated;
+
+update public.notifications
+  set subject = 'contract:' || replace(substring(link from '^/contracts/([^/?]+)'), '%2F', '/')
+  where subject is null and module = 'contracts' and link ~ '^/contracts/[^/?]+' and link !~ '^/contracts/[^/?]+/packing-lists/';
+update public.notifications
+  set action = true
+  where not action and read_at is null and created_at > now() - interval '7 days'
+    and (kind like '%.turn' or kind in ('leave.submitted', 'leave.reminder', 'calendar.invited', 'contracts.transfer_requested', 'contracts.packing.submit', 'contracts.packing.return'));
+-- A contract's earlier to-dos are done once a later step of it was notified.
+update public.notifications n
+  set resolved_at = later.at
+  from (select subject, max(created_at) as at from public.notifications where subject is not null group by subject) later
+  where n.action and n.resolved_at is null and n.subject = later.subject and n.created_at < later.at - interval '1 minute';
+
 -- "Add calendar events" (calendar-events, 30.11.2026): the "Add event" button of the Calendar widget. Given once to
 -- everyone of Board and Administration (administrators have it anyway); later ticked in User management.
 update public.profiles

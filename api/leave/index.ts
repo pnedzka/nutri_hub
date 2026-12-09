@@ -19,8 +19,8 @@ import { appUrl, handle, HttpError, json, readJson } from '../_lib/http.js';
 import { calendarLeave, syncToCalendar } from '../_lib/googleCalendar.js';
 import { allSettings, approvedOnEntry, approversOf, balances, canDecide, mailedApprovers, managesLeave, noApprovalPeople, REQUEST_COLUMNS, todayInPoland, toRequestView, tripApprovers } from '../_lib/leave.js';
 import { appPeople, toPerson, type PersonRow } from '../_lib/people.js';
-import { leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
-import { notify } from '../_lib/notifications.js';
+import { enteredRequestDecided, forLeaveAdministration, leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
+import { notify, resolveTodos } from '../_lib/notifications.js';
 import { db } from '../_lib/supabase.js';
 
 export function GET(request: Request): Promise<Response> {
@@ -150,7 +150,11 @@ export function POST(request: Request): Promise<Response> {
           const approvers = approversOf(userId, settings.get(userId), people, deciders);
           return requestSubmitted(facts, owner, approvers, mailedApprovers(approvers, settings.get(userId), deciders));
         })();
-    for (const notice of notices) await notify(appUrl(request), notice);
+    // Leave administration (HR) hears about sick leave and leave saved without approval (U2, 9.12.2026).
+    const actorRow = byId.get(viewer.id) ?? { id: viewer.id, email: viewer.email, name: viewer.email };
+    const hrEvent = approvedNow && !forSomeoneElse ? 'self_approved' : approvedNow && type === 'sick' ? 'sick' : null;
+    if (hrEvent) notices.push(...forLeaveAdministration(facts, hrEvent, owner, actorRow, leaveAdministration(people)));
+    for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${row.id}` });
     // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts).
     if (row.status === 'approved') await syncToCalendar([calendarLeave(row, owner.name)], appUrl(request));
 
@@ -160,6 +164,9 @@ export function POST(request: Request): Promise<Response> {
 
 const ACTIONS = ['approve', 'reject', 'cancel'] as const;
 
+
+/** Leave administration (leave-admin given explicitly, not the administrators): the HR side (U2, 9.12.2026). */
+const leaveAdministration = (people: PersonRow[]) => people.filter((p) => p.apps.includes('leave-admin'));
 
 /** The person's manager, if they have one with access to Leave. */
 function managerOf(userId: string, settings: Map<string, { managerId: string | null }>, byId: Map<string, PersonRow>): PersonRow | null {
@@ -228,7 +235,14 @@ export function PATCH(request: Request): Promise<Response> {
             ? requestWithdrawn(facts, owner, approvers, mailedApprovers(approvers, settings.get(ownerId), deciders))
             : leaveCancelled(facts, row.status === 'approved', owner, actor, managerOf(ownerId, settings, byId), note)
           : requestDecided(facts, status, owner, actor, approvers.filter((p) => p.id !== viewer.id), note);
-      for (const notice of notices) await notify(appUrl(request), notice);
+      const enteredBy = row.created_by && String(row.created_by) !== ownerId ? byId.get(String(row.created_by)) ?? null : null;
+      if (status !== 'cancelled') notices.push(...enteredRequestDecided(facts, status, owner, actor, enteredBy));
+      if (status === 'cancelled' && row.status === 'approved' && ownerId !== viewer.id) {
+        notices.push(...forLeaveAdministration(facts, 'cancelled', owner, actor, leaveAdministration(people)));
+      }
+      // The approvers' to-do is done, whoever decided ("Done by …", 9.12.2026).
+      await resolveTodos(`leave:${String(row.id)}`, { name: actor.name });
+      for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${String(row.id)}` });
     }
     // Approved: into the shared Google Calendar; cancelled (also after approval): out of it. A rejected request was never there.
     if (status !== 'rejected') await syncToCalendar([calendarLeave(updated, owner?.name ?? 'Pracownik')], appUrl(request));
