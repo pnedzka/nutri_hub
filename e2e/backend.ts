@@ -696,14 +696,16 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels:
     case 'calendar': {
       const today = dayOf(new Date());
       const from = url.searchParams.get('from') ?? today;
+      const days = Number(url.searchParams.get('days') ?? 7);
       const full = seesFullCalendar({ role: me.role, apps: me.apps });
-      const items: CalendarItem[] = from !== today ? [] : [
+      // The fixed entries are today: shown when today is among the days asked for (the widget's week, the module's month).
+      const items: CalendarItem[] = today < from || today >= shiftDay(from, days) ? [] : [
         { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: full ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
         ...(full ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
         { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, everyone: true },
       ];
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
-      const week: CalendarWeek = { from, google: 'on', canAdd, labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...added.filter((e) => full || e.everyone)] };
+      const week: CalendarWeek = { from, days, google: 'on', canAdd, labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...added.filter((e) => full || e.everyone)] };
       return week;
     }
     default: return { error: 'Unknown widget' };

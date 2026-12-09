@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesFullCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesFullCalendar, shiftDay, type CalendarItem, isMonth, monthGrid, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
@@ -283,5 +283,18 @@ describe('eventDescription (the details window, 1.12.2026)', () => {
     expect(eventDescription('See: Dodane w Intranecie Nutri Partners przez X: https://a').addedBy).toBeNull();
     expect(eventDescription(null)).toEqual({ text: null, addedBy: null });
     expect(eventDescription('a'.repeat(3000)).text).toHaveLength(2001);
+  });
+});
+
+describe('monthGrid (the month view of the Calendar module)', () => {
+  it('starts on the Monday before the 1st and ends on the Sunday after the last day', () => {
+    // December 2026: Tuesday 1st … Thursday 31st.
+    expect(monthGrid('2026-12')).toEqual({ from: '2026-11-30', days: 35 });
+    // March 2027: Monday 1st … Wednesday 31st.
+    expect(monthGrid('2027-03')).toEqual({ from: '2027-03-01', days: 35 });
+    // February 2027: Monday 1st … Sunday 28th, exactly four weeks.
+    expect(monthGrid('2027-02')).toEqual({ from: '2027-02-01', days: 28 });
+    // August 2027: Sunday 1st … Tuesday 31st, six weeks.
+    expect(monthGrid('2027-08')).toEqual({ from: '2027-07-26', days: 42 });
   });
 });

@@ -13,6 +13,12 @@ test.beforeEach(async ({ page }) => {
 
 const calendar = (page: import('@playwright/test').Page) => page.getByRole('region', { name: 'Calendar' });
 
+/** Edit and Delete of an event are in its details (9.12.2026: the widget keeps only "Add event"). */
+async function eventAction(page: import('@playwright/test').Page, title: string, action: 'Edit' | 'Delete') {
+  await page.getByRole('button', { name: `Details of ${title}` }).first().click();
+  await page.getByRole('dialog', { name: title }).getByRole('button', { name: action }).click();
+}
+
 test('an administrator sees who is away and the company calendar, and can move by weeks', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/');
@@ -59,7 +65,7 @@ test('"Full calendar" shows every event and the type of leave to a person who is
   await add.getByLabel('Visible to everyone').check();
   await add.getByRole('button', { name: 'Add event' }).click();
   await expect(add).toHaveCount(0);
-  await widget.getByRole('button', { name: 'Edit Office closed' }).click();
+  await eventAction(page, 'Office closed', 'Edit');
   await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Visible to everyone')).toBeChecked();
 });
 
@@ -125,7 +131,7 @@ test('an administrator adds an event to the company calendar and deletes it agai
   await expect(widget.getByLabel('Repeats')).toBeVisible();
   await expect(widget.getByRole('link', { name: /Conference Centre/ })).toHaveAttribute('href', /google\.com\/maps\/search/);
   // Edit event (30.11.2026): the form opens with what was saved; the change is shown at once.
-  await widget.getByRole('button', { name: 'Edit Supplier visit' }).click();
+  await eventAction(page, 'Supplier visit', 'Edit');
   const editDialog = page.getByRole('dialog', { name: 'Edit the event' });
   await expect(editDialog.getByLabel('Title')).toHaveValue('Supplier visit');
   await expect(editDialog.getByLabel('Repeats')).toHaveValue('weekly');
@@ -136,10 +142,9 @@ test('an administrator adds an event to the company calendar and deletes it agai
   await expect(editDialog).toHaveCount(0);
   await expect(widget.getByText('Supplier audit')).toBeVisible();
   await expect(widget.getByLabel('Repeats')).toHaveCount(0);
-  // Only the event added here can be changed or deleted here; the one from Google cannot.
-  await expect(widget.getByRole('button', { name: 'Edit Meeting Board' })).toHaveCount(0);
-  await expect(widget.getByRole('button', { name: 'Delete Meeting Board' })).toHaveCount(0);
-  await widget.getByRole('button', { name: 'Delete Supplier audit' }).click();
+  // The widget has no Edit or Delete beside the events (9.12.2026): they are in the details.
+  await expect(widget.getByRole('button', { name: /^(Edit|Delete) / })).toHaveCount(0);
+  await eventAction(page, 'Supplier audit', 'Delete');
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(widget.getByText('Supplier audit')).toHaveCount(0);
 });
@@ -172,22 +177,26 @@ test('a click on an event opens its details; its author also gets Edit and Delet
   await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Title')).toHaveValue('Team lunch');
 });
 
-test('labels of events: managed in the widget, chosen when adding an event, shown with their colour (9.12.2026)', async ({ page }) => {
+test('labels of events: managed in the Calendar module, chosen when adding an event, shown with their colour (9.12.2026)', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/');
   const widget = calendar(page);
-  await widget.getByRole('button', { name: 'Labels' }).click();
-  const labels = page.getByRole('dialog', { name: 'Labels of events' });
-  await expect(labels.getByLabel('Name')).toHaveValue('Trade fair');
-  await labels.getByLabel('New label', { exact: true }).fill('Trade fair');
-  await labels.getByRole('button', { name: 'Add' }).click();
+  // The widget keeps only "Add event"; the labels are in Calendar → Labels.
+  await expect(widget.getByRole('button', { name: 'Labels' })).toHaveCount(0);
+  await widget.getByRole('link', { name: 'Open the calendar' }).click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await page.getByRole('navigation', { name: 'Calendar' }).getByRole('link', { name: 'Labels' }).click();
+  await expect(page).toHaveURL(/\/calendar\/labels$/);
+  await expect(page.getByLabel('Name')).toHaveValue('Trade fair');
+  await page.getByLabel('New label', { exact: true }).fill('Trade fair');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText('A label with this name already exists.')).toBeVisible();
-  await labels.getByLabel('New label', { exact: true }).fill('Training');
-  await labels.getByRole('radiogroup', { name: 'Colour of the new label' }).getByRole('radio', { name: 'Grape' }).click();
-  await labels.getByRole('button', { name: 'Add' }).click();
-  await expect(labels.getByTestId('label-row')).toHaveCount(2);
-  await labels.getByRole('button', { name: 'Close' }).click();
+  await page.getByLabel('New label', { exact: true }).fill('Training');
+  await page.getByRole('radiogroup', { name: 'Colour of the new label' }).getByRole('radio', { name: 'Grape' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByTestId('label-row')).toHaveCount(2);
 
+  await page.getByRole('link', { name: 'Home' }).first().click();
   await widget.getByRole('button', { name: 'Add event' }).click();
   const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
   await add.getByLabel('Title').fill('Excel course');
@@ -202,11 +211,38 @@ test('labels of events: managed in the widget, chosen when adding an event, show
   await expect(page.getByRole('dialog', { name: 'Excel course' }).getByText('Training')).toBeVisible();
 });
 
-test('only "Manage calendar labels" (and administrators) get the Labels button', async ({ page }) => {
+test('the Calendar module shows the month; Add event and the details work there too (9.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/calendar');
+  await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+  const month = page.getByTestId('calendar-month');
+  await expect(month.getByText('Meeting Board')).toBeVisible();
+  await expect(month.getByText('Tom Trader').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Add event' }).click();
+  const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await add.getByLabel('Title').fill('Stocktaking');
+  await add.getByRole('button', { name: 'Add event' }).click();
+  await expect(add).toHaveCount(0);
+  await month.getByRole('button', { name: 'Details of Stocktaking' }).click();
+  await expect(page.getByRole('dialog', { name: 'Stocktaking' }).getByRole('button', { name: 'Edit' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(month.getByText('Meeting Board')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Today' }).click();
+  await expect(month.getByText('Meeting Board')).toBeVisible();
+});
+
+test('only "Manage calendar labels" (and administrators) get the Labels tab of the Calendar module', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
-  await page.goto('/');
-  await expect(calendar(page).getByRole('button', { name: 'Add event' })).toBeVisible();
-  await expect(calendar(page).getByRole('button', { name: 'Labels' })).toHaveCount(0);
+  await page.goto('/calendar');
+  await expect(page.getByRole('button', { name: 'Add event' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Labels' })).toHaveCount(0);
+});
+
+test('without the calendar widget there is no Calendar module either', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts'] });
+  await page.goto('/calendar');
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('"Add calendar events" gives the button to a person without Full calendar', async ({ page }) => {
@@ -252,7 +288,7 @@ test.describe('on a tablet (6.12.2026)', () => {
   // iPad in landscape: seven narrow day columns and touch-sized buttons (44 px).
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
 
-  test('the Edit and Delete buttons of an event do not cover its time or squeeze its title', async ({ page }) => {
+  test('the title of an event keeps the width of its day column', async ({ page }) => {
     await backend.as(BOARD);
     await page.goto('/');
     const widget = calendar(page);
@@ -264,14 +300,7 @@ test.describe('on a tablet (6.12.2026)', () => {
     await dialog.getByRole('button', { name: 'Add event' }).click();
     await expect(dialog).toHaveCount(0);
 
-    const time = await widget.getByText('09:30–11:00').boundingBox();
-    const title = await widget.getByText('PN KR Training').boundingBox();
-    const edit = await widget.getByRole('button', { name: 'Edit PN KR Training' }).boundingBox();
-    const del = await widget.getByRole('button', { name: 'Delete PN KR Training' }).boundingBox();
-    if (!time || !title || !edit || !del) throw new Error('The event is not on the screen.');
-    // The buttons sit under the title, not over the time.
-    expect(edit.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
-    expect(del.y).toBeGreaterThanOrEqual(time.y + time.height);
+    await expect(widget.getByText('09:30–11:00')).toBeVisible();
     // The title keeps the card's width: "Training" is not broken in the middle of the word.
     const lines = await widget.getByText('PN KR Training').evaluate((element) => {
       const range = document.createRange();
@@ -279,7 +308,8 @@ test.describe('on a tablet (6.12.2026)', () => {
       return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
     });
     expect(lines).toBeLessThanOrEqual(2);
-    expect(edit.height).toBeGreaterThanOrEqual(44);
+    const details = await widget.getByRole('button', { name: 'Details of PN KR Training' }).boundingBox();
+    expect(details?.height ?? 0).toBeGreaterThanOrEqual(30);
   });
 });
 
@@ -301,9 +331,9 @@ test('@phone a long place of an event does not push the page sideways on a phone
   await expect(dialog).toHaveCount(0);
   await expect(widget.getByRole('link', { name: /Shopping Centre/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  // The buttons stay inside the card.
+  // The place stays inside the card.
   const card = await widget.getByText('Team training').locator('xpath=ancestor::li[1]').boundingBox();
-  const del = await widget.getByRole('button', { name: 'Delete Team training' }).boundingBox();
-  if (!card || !del) throw new Error('The event is not on the screen.');
-  expect(del.x + del.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  const link = await widget.getByRole('link', { name: /Shopping Centre/ }).boundingBox();
+  if (!card || !link) throw new Error('The event is not on the screen.');
+  expect(link.x + link.width).toBeLessThanOrEqual(card.x + card.width + 1);
 });
