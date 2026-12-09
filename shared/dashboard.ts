@@ -4,7 +4,7 @@
 
 import { canUse, type Role } from './access.js';
 
-export type WidgetId = 'news' | 'contracts' | 'leaderboard' | 'contest' | 'calendar';
+export type WidgetId = 'news' | 'contracts' | 'leaderboard' | 'contest' | 'calendar' | 'deliveries';
 
 /** Departments of `profiles.department` that the widgets look at (set in User management and My profile). */
 export const BOARD = 'Board';
@@ -35,10 +35,18 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
   if (widget === 'news') return moduleAvailable && canUse(viewer, 'news');
   if (widget === 'calendar') return (moduleAvailable && canUse(viewer, 'leave')) || seesFullCalendar(viewer) || addsCalendarEvents(viewer);
   if (widget === 'contest') return true;
+  if (widget === 'deliveries') return moduleAvailable && seesDeliveries(viewer);
   if (viewer.role === 'admin') return true;
   if (widget === 'contracts') return isIn(viewer.department, BOARD, ADMINISTRATION);
   return isIn(viewer.department, TRADE, ADMINISTRATION, BOARD);
 }
+
+/**
+ * Deliveries widget (Paweł 9.12.2026, for logistics): the people who see Contracts → Deliveries, i.e. every contract:
+ * administrators, View contracts, contract administration and signers (the server checks the same in view=deliveries).
+ */
+export const seesDeliveries = (viewer: Pick<Viewer, 'role' | 'apps'>) =>
+  viewer.role === 'admin' || ['contracts-view', 'contracts-admin', 'contracts-sign'].some((app) => viewer.apps.includes(app));
 
 /**
  * "Full calendar" (decision of 9.12.2026, replaces the departments Board and Administration): every event of the
