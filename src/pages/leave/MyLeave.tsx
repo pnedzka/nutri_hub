@@ -81,9 +81,9 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
     setError(null);
     try {
       const body: NewLeaveRequest = { type, start, end: lastDay, halfDay: halfDay && singleDay, note: note.trim() || undefined, userId: userId || undefined };
-      await api('/api/leave', { method: 'POST', body });
-      const approvedNow = forOther && (isAdmin || type === 'sick');
-      toast.success(approvedNow ? 'Leave entered' : 'Request sent', approvedNow ? undefined : forOther ? 'The manager will get an e-mail.' : 'Your manager will get an e-mail.');
+      const saved = await api<{ request: LeaveRequestView }>('/api/leave', { method: 'POST', body });
+      const approvedNow = saved.request.status === 'approved';
+      toast.success(approvedNow ? (forOther ? 'Leave entered' : 'Leave saved') : 'Request sent', approvedNow ? (forOther ? undefined : 'Approved: no approval needed.') : forOther ? 'The manager will get an e-mail.' : 'Your manager will get an e-mail.');
       setStart('');
       setEnd('');
       setHalfDay(false);
@@ -141,9 +141,10 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
           {dateIssue ?? limitIssue ?? `${formatDays(days)} of ${DEDUCTED.includes(type) ? 'annual leave' : LEAVE_TYPE_NAMES[type].toLowerCase()} (working days, without weekends and public holidays).`}
         </p>
       )}
+      {!forOther && overview.noApproval && <p className="text-sm text-gray-600">Your leave needs no approval: it is saved approved and goes to the calendar.</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Button type="submit" className="w-full sm:w-auto min-h-11" isLoading={busy} disabled={!start || Boolean(dateIssue) || Boolean(limitIssue)}>
-        {forOther ? 'Enter leave' : 'Send request'}
+        {forOther || overview.noApproval ? 'Enter leave' : 'Send request'}
       </Button>
     </form>
   );

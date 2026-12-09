@@ -25,7 +25,7 @@ async function moduleStubs(page: Page) {
     if (url.pathname === '/api/leave') {
       return json(route, {
         year: 2026, today: '2026-11-26', balance, requests: [request(1, 'pending'), request(2, 'approved', 'on_demand')],
-        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, people,
+        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, noApproval: false, people,
       });
     }
     if (url.pathname === '/api/leave/calendar') {
@@ -43,7 +43,7 @@ async function moduleStubs(page: Page) {
         year: 2026,
         employees: people.map((p, i) => ({
           person: p, isAdmin: i === 0, managesLeave: i === 0, configured: i > 0, settings: { managerId: null, annualDays: 26, startYear: 2026, carriedOver: 4 },
-          manager: i ? people[0] : null, balance, approvesTrips: false,
+          manager: i ? people[0] : null, balance, approvesTrips: false, noApproval: i === 0,
         })),
       });
     }

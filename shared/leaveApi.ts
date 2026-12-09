@@ -38,6 +38,8 @@ export interface LeaveOverview {
   isApprover: boolean;
   /** An administrator or Leave administration (leave-admin): leave for others, sick leave, Employees. */
   managesLeave: boolean;
+  /** The signed-in person's own requests are approved at once ("Leave without approval", Leave → Employees). */
+  noApproval: boolean;
   /** Those who manage leave: everyone with access to Leave, to enter leave for them. */
   people: Person[];
 }
@@ -92,6 +94,8 @@ export interface EmployeeRow {
   balance: Balance;
   /** Approves everyone's business trips (table leave_trip_approvers); administrators always can. */
   approvesTrips: boolean;
+  /** Own requests are approved at once, without a manager's decision (table leave_no_approval, e.g. the CEO). */
+  noApproval: boolean;
 }
 
 export interface EmployeesResponse {
@@ -107,4 +111,6 @@ export interface EmployeeSettingsUpdate extends Omit<LeaveSettings, 'managerId'>
   allowance: number;
   /** Approves everyone's business trips; left out = unchanged. */
   approvesTrips?: boolean;
+  /** Leave without approval; administrators only; left out = unchanged. */
+  noApproval?: boolean;
 }

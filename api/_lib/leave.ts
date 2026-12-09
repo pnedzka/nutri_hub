@@ -2,6 +2,7 @@
 // key (db()) and every endpoint checks the signed-in person first (requireApp). Who may do what is decided here.
 
 import {
+  ADMIN_ONLY,
   DEFAULT_ANNUAL_DAYS,
   leaveBalance,
   type Balance,
@@ -138,6 +139,26 @@ export async function tripApprovers(): Promise<Set<string>> {
   const { data, error } = await db().from('leave_trip_approvers').select('user_id');
   if (error) throw error;
   return new Set((data ?? []).map((row) => String(row.user_id)));
+}
+
+/**
+ * People whose own requests need nobody's approval (Leave → Employees, "Leave without approval", table
+ * leave_no_approval; owner's request of 9.12.2026: the CEO has nobody above him). Set only by administrators.
+ */
+export async function noApprovalPeople(): Promise<Set<string>> {
+  const { data, error } = await db().from('leave_no_approval').select('user_id');
+  if (error) throw error;
+  return new Set((data ?? []).map((row) => String(row.user_id)));
+}
+
+/**
+ * A new entry is saved approved, without waiting for anyone: entered for someone else by an administrator, sick leave
+ * entered for someone else by Leave administration, or any leave of a person with "Leave without approval" (also when
+ * Leave administration enters it for them: there is nobody to wait for).
+ */
+export function approvedOnEntry(entry: { forSomeoneElse: boolean; viewerIsAdmin: boolean; type: string; ownerNeedsNoApproval: boolean }): boolean {
+  if (entry.ownerNeedsNoApproval) return true;
+  return entry.forSomeoneElse && (entry.viewerIsAdmin || (ADMIN_ONLY as readonly string[]).includes(entry.type));
 }
 
 /** What a decision depends on besides the person: the request's type and the business trip approvers. */

@@ -4,7 +4,7 @@ import { accessChanges } from './accountNotices';
 import { renderApexMail } from './apexMail';
 import { contestAnnounced, contestFinished } from './contestNotices';
 import { dayInPoland, nextWorkingDay, workingDaysBefore } from './daily';
-import { leaveCancelled, leaveEntered, plDays, plRange, requestDecided, requestSubmitted, requestWaiting, requestWithdrawn, settingsChanged, teamAwayNext, type LeaveFacts } from './leaveNotices';
+import { leaveCancelled, leaveEntered, leaveSelfApproved, plDays, plRange, requestDecided, requestSubmitted, requestWaiting, requestWithdrawn, settingsChanged, teamAwayNext, type LeaveFacts } from './leaveNotices';
 import { recipientsOf } from './notifications';
 
 const anna = { id: 'a', email: 'anna@np.co', name: 'Anna Kowalska' };
@@ -179,5 +179,16 @@ describe('leave e-mails by type (25.11.2026)', () => {
     expect(requestSubmitted(vacation, owner, [boss])[0].email?.title).toBe('Anna prosi o urlop');
     expect(requestDecided(vacation, 'approved', owner, boss, [], null)[0].email?.lead).toContain('Udanego wypoczynku!');
     expect(leaveCancelled(vacation, true, owner, boss, null, null)[0].email?.lead).toContain('Dni wróciły do salda.');
+  });
+});
+
+describe('leave without approval (L12, 9.12.2026)', () => {
+  it('tells only the manager, in the bell, and nobody when there is no manager', () => {
+    const [notice, ...rest] = leaveSelfApproved(leave, anna, boss);
+    expect(rest).toEqual([]);
+    expect(notice.to).toEqual([boss]);
+    expect(notice.email).toBeUndefined();
+    expect(notice.title).toContain('Anna Kowalska is away');
+    expect(leaveSelfApproved(leave, anna, null)).toEqual([]);
   });
 });
