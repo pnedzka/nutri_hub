@@ -294,6 +294,56 @@ export interface CalendarItem {
   everyone?: boolean;
   /** Events added in the Intranet: the id of their label (CalendarWeek.labels), if any. */
   label?: string | null;
+  /** Events: the people invited in the Intranet (9.12.2026) and their answers. */
+  guests?: CalendarGuest[];
+  /** Events this person is invited to: their own answer (they may change it in the details). */
+  myResponse?: GuestResponse;
+}
+
+/** An answer to an invitation to an event (9.12.2026, owner's decision: Going / Not going). */
+export const GUEST_RESPONSES = ['pending', 'going', 'not_going'] as const;
+export type GuestResponse = (typeof GUEST_RESPONSES)[number];
+export const isGuestResponse = (value: unknown): value is GuestResponse => typeof value === 'string' && (GUEST_RESPONSES as readonly string[]).includes(value);
+
+/** A person invited to an event of the company calendar. */
+export interface CalendarGuest {
+  id: string;
+  name: string;
+  response: GuestResponse;
+}
+
+/** Someone who can be invited: an active account that sees the company calendar (canSeeWidget 'calendar'). */
+export interface CalendarPerson {
+  id: string;
+  name: string;
+}
+
+/** The most people one event may have invited. */
+export const GUESTS_MAX = 50;
+
+/** The invited people of the form (ids, without duplicates); undefined when the form does not say (keep them). */
+export function cleanGuests(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string' || !UUID.test(id))) throw new CalendarEventError('The invited people are invalid.');
+  const ids = [...new Set(value.map((id: string) => id.toLowerCase()))];
+  if (ids.length > GUESTS_MAX) throw new CalendarEventError(`You can invite up to ${GUESTS_MAX} people.`);
+  return ids;
+}
+
+const STAMP = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+/**
+ * "Add to my Google Calendar" for an invited person (the company calendar cannot send Google invitations: its service
+ * account is not in Google Workspace): Google's form for a new event in one's own calendar, filled in.
+ */
+export function googleCalendarLink(event: { title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null; recurrence?: string[] }): string {
+  const dates = event.allDay ? `${event.start.replace(/-/g, '')}/${event.end.replace(/-/g, '')}` : `${STAMP(event.start)}/${STAMP(event.end)}`;
+  const query = new URLSearchParams({ action: 'TEMPLATE', text: event.title, dates, ctz: 'Europe/Warsaw' });
+  if (event.location) query.set('location', event.location);
+  if (event.description) query.set('details', event.description);
+  const rule = event.recurrence?.find((r) => r.startsWith('RRULE:'));
+  if (rule) query.set('recur', rule);
+  return `https://calendar.google.com/calendar/render?${query}`;
 }
 
 export interface CalendarWeek {
@@ -307,6 +357,8 @@ export interface CalendarWeek {
   google: 'on' | 'off' | 'error' | null;
   /** May add events to the company calendar (who sees it, when it is connected). */
   canAdd?: boolean;
+  /** With canAdd: the people who can be invited to an event (9.12.2026). */
+  people?: CalendarPerson[];
   /** The labels of events (9.12.2026), and whether this person keeps their list. */
   labels?: CalendarLabel[];
   canManageLabels?: boolean;
@@ -365,6 +417,8 @@ export interface NewCalendarEvent {
   everyone?: boolean;
   /** The id of a label (CalendarLabel); empty = none. */
   label?: string;
+  /** The people invited (profiles ids, 9.12.2026); missing = no change when editing. */
+  guests?: string[];
 }
 
 export const REPEATS = {
@@ -498,7 +552,8 @@ export function eventDescription(raw: string | null | undefined): { text: string
   for (const footer of [HUB_FOOTER, OLD_HUB_FOOTER]) {
     const at = text.lastIndexOf(footer);
     if (at === -1 || (at > 0 && !text.slice(0, at).endsWith('\n'))) continue;
-    const line = text.slice(at + footer.length).trim();
+    // The line may be followed by the invited people ("Zaproszeni: …", googleCalendar.ts).
+    const line = text.slice(at + footer.length).trim().split('\n')[0];
     const name = line.replace(/:\s*https?:\/\/\S*$/, '').trim();
     if (name && !name.includes('\n')) {
       addedBy = name;
@@ -536,7 +591,7 @@ export function readRecurrence(lines: string[] | undefined, allDay: boolean): { 
  * An event of the company calendar as the "Edit event" form shows it (start/end: dates, or times with an offset, as
  * Google gives them). `repeatsOther`: it repeats in a way the form cannot show (made or changed in Google).
  */
-export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[]; everyone?: boolean; label?: string | null }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
+export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[]; everyone?: boolean; label?: string | null; guests?: string[] }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
   const description = (event.description ?? '').split(`\n\n${HUB_FOOTER}`)[0].split(`\n\n${OLD_HUB_FOOTER}`)[0];
   const repeats = readRecurrence(event.recurrence, event.allDay);
   const base = {
@@ -548,6 +603,7 @@ export function eventForm(event: { title: string; allDay: boolean; start: string
     repeatsOther: repeats === null,
     everyone: event.everyone === true,
     label: event.label ?? '',
+    guests: event.guests ?? [],
   };
   if (event.allDay) {
     return { ...base, allDay: true, date: event.start, endDate: shiftDay(event.end, -1), startTime: '09:00', endTime: '10:00' };

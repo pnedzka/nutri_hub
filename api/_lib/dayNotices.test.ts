@@ -32,6 +32,8 @@ describe('morningDigest (25.11.2026)', () => {
     expect(morningDigest(person('marek', { department: 'Board', apps: [] }), [], events, day, true)).toBeNull();
     const party = { id: '3', title: 'Christmas party', start: '2026-11-25T19:00:00+01:00', end: '2026-11-25T22:00:00+01:00', allDay: false, location: null, everyone: true };
     expect(morningDigest(person('jan'), [], [...events, party], day, true)!.body).toBe('Events: 19:00 Christmas party.');
+    // Invited in the Intranet (9.12.2026): the event too, also one occurrence of a series.
+    expect(morningDigest(person('jan'), [], events, day, true, new Set([events[0].id]))!.body).toBe(`Events: ${eventLine(events[0], day)}.`);
   });
 
   it('leaves out the person themselves, and says nothing to someone away all day or when nothing happens', () => {

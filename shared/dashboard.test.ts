@@ -239,7 +239,7 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
     const timed = cleanEvent({ title: 'Stand-up', date: '2026-12-01', allDay: false, startTime: '09:00', endTime: '09:15', repeat: 'weekdays', repeatUntil: '2027-01-31', location: 'Office', description: 'Daily' });
     expect(eventForm({ ...timed, description: 'Daily\n\nDodane w centrum aplikacji Nutri Partners przez A: https://hub.example' })).toEqual({
       title: 'Stand-up', allDay: false, date: '2026-12-01', endDate: '2026-12-01', startTime: '09:00', endTime: '09:15',
-      location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false, everyone: false, label: '',
+      location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false, everyone: false, label: '', guests: [],
     });
     // Events added after the rename to Intranet (1.12.2026) carry the new line; it is cut off too.
     expect(eventForm({ ...timed, description: 'Daily\n\nDodane w Intranecie Nutri Partners przez A: https://hub.example' }).description).toBe('Daily');

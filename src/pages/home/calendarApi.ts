@@ -1,10 +1,14 @@
-import type { CalendarItem, CalendarLabel, LabelColor, NewCalendarEvent } from '../../../shared/dashboard';
+import type { CalendarGuest, CalendarItem, CalendarLabel, GuestResponse, LabelColor, NewCalendarEvent } from '../../../shared/dashboard';
 import { api } from '../../lib/api';
 
 // The company calendar's events from the calendar widget (api/_lib/dashboard.ts, dashboardPost and dashboardDelete).
 const CALENDAR = '/api/people?resource=dashboard&widget=calendar';
 
 export const addEvent = (body: NewCalendarEvent) => api<{ event: CalendarItem }>(CALENDAR, { method: 'POST', body });
+
+/** An invited person's answer (9.12.2026). */
+export const respondToEvent = (id: string, response: Exclude<GuestResponse, 'pending'>) =>
+  api<{ ok: true; guests: CalendarGuest[] }>(CALENDAR, { method: 'POST', body: { action: 'respond', id, response } });
 
 /** Deletes an event added in the hub (its author or an administrator). */
 export const deleteEvent = (id: string) => api<{ ok: true }>(CALENDAR, { method: 'DELETE', body: { id } });

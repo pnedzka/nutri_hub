@@ -153,6 +153,8 @@ export interface CalendarEventRow {
   everyone?: boolean;
   /** Its label in the Intranet (calendar_labels.id). */
   label?: string;
+  /** An occurrence of a repeating event: the id of its series (invitations are kept for the series). */
+  series?: string;
 }
 
 interface GoogleEvent {
@@ -186,6 +188,7 @@ const toRow = (e: GoogleEvent): CalendarEventRow => {
     description: hidden ? null : e.description ?? null,
     ...(own?.source === HUB_EVENT && own.createdBy ? { createdBy: own.createdBy } : {}),
     ...(e.recurringEventId || e.recurrence?.length ? { recurring: true } : {}),
+    ...(e.recurringEventId ? { series: e.recurringEventId } : {}),
     ...(own?.everyone === '1' || e.visibility === 'public' ? { everyone: true } : {}),
     // A label: on events added here, and on events made in Google that an administrator labelled here (9.12.2026).
     ...(own?.label ? { label: own.label } : {}),
@@ -217,10 +220,12 @@ export async function listEvents(timeMin: string, timeMax: string): Promise<Cale
 
 /**
  * The event body of "Add event": who added it is in the description and in a private property; a label's colour is
- * the event's colour in Google (`color`: its colorId).
+ * the event's colour in Google (`color`: its colorId). The people invited in the Intranet (9.12.2026) are named on a
+ * line after it, for those who look in Google Calendar (Google guests are not possible: see calendarInvites.ts).
  */
-export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null) {
-  const footer = `${HUB_FOOTER}${author.name}: ${hubUrl}`;
+export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null, guests: string[] = []) {
+  const invited = guests.length ? `\nZaproszeni: ${guests.join(', ')}` : '';
+  const footer = `${HUB_FOOTER}${author.name}: ${hubUrl}${invited}`;
   return {
     summary: event.title,
     ...(event.location ? { location: event.location } : {}),
@@ -237,13 +242,13 @@ export function newEventBody(event: CleanCalendarEvent, author: { id: string; na
  * Adds an event to the company calendar (also from dev: it is a person's own step, not a copy of test data).
  * Null when the calendar is not set up; throws when Google refuses.
  */
-export async function createEvent(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null): Promise<CalendarEventRow | null> {
+export async function createEvent(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null, guests: string[] = []): Promise<CalendarEventRow | null> {
   const config = calendarConfig();
   if (!config) return null;
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events`, {
     method: 'POST',
     headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(newEventBody(event, author, hubUrl, color)),
+    body: JSON.stringify(newEventBody(event, author, hubUrl, color, guests)),
   });
   if (!response.ok) throw new Error(`Google Calendar insert: HTTP ${response.status}`);
   return toRow((await response.json()) as GoogleEvent);
@@ -381,13 +386,13 @@ export async function patchEvent(target: string, patch: Record<string, unknown>)
 }
 
 /** Replaces an event added in the hub (the caller checked hubEvent); the author stays the one who added it. */
-export async function updateEvent(target: string, event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null): Promise<CalendarEventRow | null> {
+export async function updateEvent(target: string, event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null, guests: string[] = []): Promise<CalendarEventRow | null> {
   const config = calendarConfig();
   if (!config) return null;
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(target)}`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(newEventBody(event, author, hubUrl, color)),
+    body: JSON.stringify(newEventBody(event, author, hubUrl, color, guests)),
   });
   if (!response.ok) throw new Error(`Google Calendar update: HTTP ${response.status}`);
   return toRow((await response.json()) as GoogleEvent);

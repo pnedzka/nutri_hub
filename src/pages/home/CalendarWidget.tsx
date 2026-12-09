@@ -125,7 +125,7 @@ export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
   const [from, setFrom] = useState(today);
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
-  const { add, open, labelOf, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], reload });
+  const { add, open, labelOf, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
   const days = data ? calendarDays(data.from, data.items) : [];
   const empty = days.every((d) => d.items.length === 0);
   return (
