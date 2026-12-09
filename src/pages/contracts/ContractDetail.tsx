@@ -42,6 +42,8 @@ interface Detail {
   /** The request to move the client of another trader in HubSpot (3.12.2026). */
   transfer?: ClientTransfer | null;
   transferCan?: { request: boolean; decide: boolean };
+  /** View contracts (read only, 9.12.2026): no files and no steps. */
+  viewOnly?: boolean;
 }
 
 /** Asking to take over the client of another trader, and the administrator's decision (3.12.2026). */
@@ -573,7 +575,7 @@ export function ContractDetail() {
       {detail.path && <ApprovalPath contract={c} people={detail.path} />}
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
-      {c.status !== 'cancelled' && <Documents detail={detail} onDone={load} />}
+      {c.status !== 'cancelled' && !detail.viewOnly && <Documents detail={detail} onDone={load} />}
       <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>

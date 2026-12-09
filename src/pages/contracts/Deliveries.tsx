@@ -1,0 +1,145 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { countryName, searchNorm } from '../../../shared/contractsApi.ts';
+import {
+  DELIVERY_GROUP_LABELS,
+  deliveryPlan,
+  deliveryWindow,
+  issuedLists,
+  shippedShare,
+  type DeliveryItem,
+} from '../../../shared/deliveries.ts';
+import { Input } from '../../components/Input';
+import { EmptyState, ErrorNote, Loading } from '../../components/States';
+import { api } from '../../lib/api';
+import { CONTRACTS_API } from './common';
+import { StatusPill } from './ui';
+
+// Deliveries (Paweł, 9.12.2026): the logistics plan of the contracts by delivery date, for people who see every contract
+// (logistics with View contracts, administration, signers). Rules in shared/deliveries.ts.
+
+type Direction = 'all' | 'S' | 'P';
+
+const fmtQty = (n: number) => n.toLocaleString('pl-PL', { maximumFractionDigits: 3 });
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function Row({ item }: { item: DeliveryItem }) {
+  const share = shippedShare(item);
+  const issued = issuedLists(item);
+  const sale = item.type === 'S';
+  const place = [item.delivery.incoterm, item.delivery.city, item.delivery.country ? countryName(item.delivery.country) : ''].filter(Boolean).join(' ');
+  return (
+    <li>
+      <Link to={`/contracts/${encodeURIComponent(item.id)}`} className="flex flex-col sm:flex-row sm:items-start gap-x-4 gap-y-1.5 px-4 sm:px-6 py-3 hover:bg-gray-50">
+        <div className="sm:w-36 shrink-0">
+          <p className="text-sm font-semibold text-gray-900 tabular-nums">{deliveryWindow(item.delivery)}</p>
+          <p className={`inline-flex items-center gap-1 text-xs ${sale ? 'text-[#CC1F1F]' : 'text-blue-700'}`}>
+            {sale ? <ArrowUpFromLine size={12} aria-hidden /> : <ArrowDownToLine size={12} aria-hidden />}
+            {sale ? 'Outgoing' : 'Incoming'}
+          </p>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-gray-900 truncate">{item.companyName}</p>
+          <p className="text-xs text-gray-500">
+            {item.id} · {item.ownerName}
+            {item.enovaOrder ? ` · enova ${item.enovaOrder}` : ''}
+          </p>
+          <p className="mt-1 text-sm text-gray-700">
+            {item.products.map((p, i) => (
+              <span key={i} className="mr-3 inline-block">
+                {p.name} <span className="whitespace-nowrap tabular-nums text-gray-500">{fmtQty(p.quantity)} {p.unit}</span>
+              </span>
+            ))}
+          </p>
+          {place && <p className="text-xs text-gray-500">{place}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+          <StatusPill status={item.status} />
+          {share !== null && (
+            <p className="text-xs text-gray-600 whitespace-nowrap" title="Quantity in packing lists, by product">
+              {share > 0 ? `In packing lists ${Math.round(share * 100)}%` : 'No packing list yet'}
+              {issued > 0 ? ` · ${issued} issued` : ''}
+            </p>
+          )}
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+export function Deliveries() {
+  const [items, setItems] = useState<DeliveryItem[] | null>(null);
+  const [error, setError] = useState('');
+  const [direction, setDirection] = useState<Direction>('all');
+  const [q, setQ] = useState('');
+  const [showDone, setShowDone] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ items: DeliveryItem[] }>(`${CONTRACTS_API}&view=deliveries`, { signal: controller.signal })
+      .then((r) => setItems(r.items))
+      .catch((e: Error) => e.name !== 'AbortError' && setError(e.message));
+    return () => controller.abort();
+  }, []);
+
+  const plan = useMemo(() => {
+    if (!items) return [];
+    const words = searchNorm(q).split(/\s+/).filter(Boolean);
+    const found = items.filter((i) => {
+      if (direction !== 'all' && i.type !== direction) return false;
+      if (!words.length) return true;
+      const text = searchNorm([i.id, i.companyName, i.ownerName, i.enovaOrder ?? '', i.delivery.city, countryName(i.delivery.country), ...i.products.map((p) => p.name)].join(' '));
+      return words.every((w) => text.includes(w));
+    });
+    return deliveryPlan(found, todayIso());
+  }, [items, direction, q]);
+
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!items) return <Loading />;
+  const shown = plan.filter((g) => showDone || g.group !== 'done');
+  const hiddenDone = plan.find((g) => g.group === 'done')?.items.length ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm" role="group" aria-label="Direction">
+          {([['all', 'All'], ['S', 'Outgoing (sales)'], ['P', 'Incoming (purchases)']] as [Direction, string][]).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={direction === id} onClick={() => setDirection(id)}
+              className={`min-h-11 sm:min-h-0 rounded-md px-3 py-1.5 font-medium ${direction === id ? 'bg-[#CC1F1F] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1">
+          <Input aria-label="Search deliveries" placeholder="Company, product, number, city…" leftIcon={<Search size={16} />}
+            value={q} onChange={(e) => setQ(e.target.value)} className="text-base sm:text-sm" />
+        </div>
+      </div>
+      <p className="text-xs text-gray-500">
+        Contracts of the last 12 months by delivery date. A sales contract counts as shipped when its packing lists cover every product.
+      </p>
+      {!shown.length && <EmptyState card>{q ? 'No deliveries match the search.' : 'No deliveries planned.'}</EmptyState>}
+      {shown.map((g) => (
+        <section key={g.group} className="space-y-2" aria-label={DELIVERY_GROUP_LABELS[g.group]}>
+          <h2 className={`text-xs font-semibold uppercase tracking-wider ${g.group === 'overdue' ? 'text-red-700' : 'text-gray-500'}`}>
+            {DELIVERY_GROUP_LABELS[g.group]} <span className="font-normal">({g.items.length})</span>
+          </h2>
+          <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
+            {g.items.map((i) => <Row key={i.id} item={i} />)}
+          </ul>
+        </section>
+      ))}
+      {hiddenDone > 0 && (
+        <div className="text-center">
+          <button type="button" onClick={() => setShowDone(!showDone)} className="min-h-11 sm:min-h-0 text-sm font-medium text-[#CC1F1F] hover:underline">
+            {showDone ? 'Hide shipped and past' : `Show shipped and past (${hiddenDone})`}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

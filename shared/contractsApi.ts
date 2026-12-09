@@ -421,7 +421,16 @@ export interface ContractSetup {
   /** The number the contract would get now (the database gives the final one when it is saved). */
   numberPreview: string;
   owners: OwnerOption[];
-  me: { email: string; isContractAdmin: boolean; canSign: boolean; preparesPacking?: boolean };
+  me: {
+    email: string;
+    isContractAdmin: boolean;
+    canSign: boolean;
+    preparesPacking?: boolean;
+    /** View contracts (read only, 9.12.2026): sees every contract. */
+    viewsAll?: boolean;
+    /** Has only View contracts: no steps, no files, no new contracts. */
+    readOnly?: boolean;
+  };
 }
 
 /** A file of the module's settings: the terms (OWS, OWZ) and the signatures of the people who sign. */
@@ -864,7 +873,23 @@ export function money(amount: number, currency: string): string {
 
 /** Whether this person may open the Contract generator at all. */
 export function usesContracts(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
-  return person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign'].some((app) => person.apps.includes(app));
+  return person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view'].some((app) => person.apps.includes(app));
+}
+
+/** The permissions of Contracts that let a person do something (create, accept, sign, prepare packing lists). */
+const ACTIVE_CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing'];
+
+/**
+ * View contracts (read only), Paweł 9.12.2026: logistics (Marek Wilk) sees every contract and its shipments, without
+ * the files (contract PDFs, terms, the client's scan, packing list PDFs), and changes nothing.
+ */
+export function viewsAllContracts(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role === 'admin' || person.apps.includes('contracts-view');
+}
+
+/** Whether the person only looks at contracts (contracts-view and no other permission of Contracts). */
+export function contractsReadOnly(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role !== 'admin' && person.apps.includes('contracts-view') && !ACTIVE_CONTRACT_APPS.some((app) => person.apps.includes(app));
 }
 
 /** "21069098" → "2106 90 98" (CN codes are written in pairs after the first four digits). */

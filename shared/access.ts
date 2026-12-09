@@ -17,6 +17,7 @@ export const APP_IDS = [
   'contracts-sign',
   'contracts-for-others',
   'contracts-packing',
+  'contracts-view',
   'complaints',
   'complaints-admin',
   'create-users',
@@ -41,6 +42,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'contracts-sign': 'Contract signing',
   'contracts-for-others': 'Create contracts for other traders',
   'contracts-packing': 'Prepare packing lists',
+  'contracts-view': 'View contracts (read only)',
   complaints: 'Complaints',
   'complaints-admin': 'Complaint administration',
   'create-users': 'Create user accounts',
@@ -63,8 +65,9 @@ export const APP_NAMES: Record<AppId, string> = {
  * "Full calendar" (decision of 9.12.2026) shows every event of the company calendar and the type of everyone's leave;
  * ticked by hand (at the start: everyone of Board and Administration, who saw it by department before). "Manage
  * calendar labels" (9.12.2026) keeps the list of labels of events (name and colour); at the start administration.
+ * "View contracts (read only)" (Paweł, 9.12.2026: logistics, e.g. Marek Wilk) shows every contract without files.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
