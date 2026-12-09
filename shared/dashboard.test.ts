@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesFullCalendar, shiftDay, type CalendarItem, isMonth, monthGrid, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, seesDeliveries, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesFullCalendar, shiftDay, type CalendarItem, isMonth, monthGrid, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
 describe('canSeeWidget', () => {
+  it('shows deliveries to the people who see Contracts → Deliveries, when Contracts is on', () => {
+    expect(canSeeWidget(viewer('admin', null), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-admin']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-sign']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Trade', ['contracts', 'contracts-packing']), 'deliveries')).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries', false)).toBe(false);
+    expect(seesDeliveries({ role: 'user', apps: [] })).toBe(false);
+  });
+
   it('shows the company contracts to administrators, Board and Administration only', () => {
     expect(canSeeWidget(viewer('admin', null), 'contracts')).toBe(true);
     expect(canSeeWidget(viewer('user', 'Board'), 'contracts')).toBe(true);

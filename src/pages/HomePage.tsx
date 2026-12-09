@@ -8,6 +8,7 @@ import { firstName } from '../lib/user';
 import { CalendarWidget } from './home/CalendarWidget';
 import { ContestWidget } from './home/ContestWidget';
 import { ContractsWidget } from './home/ContractsWidget';
+import { DeliveriesWidget } from './home/DeliveriesWidget';
 import { DoorCodesWidget } from './home/DoorCodesWidget';
 import { LeaderboardWidget } from './home/LeaderboardWidget';
 import { WelcomeCard } from './home/WelcomeCard';
@@ -27,7 +28,8 @@ export function HomePage() {
   const leaderboard = canSeeWidget(viewer, 'leaderboard');
   const news = canSeeWidget(viewer, 'news', available('news'));
   const calendar = canSeeWidget(viewer, 'calendar', available('leave'));
-  const anyWidget = contracts || leaderboard || news || calendar;
+  const deliveries = canSeeWidget(viewer, 'deliveries', available('contracts'));
+  const anyWidget = contracts || leaderboard || news || calendar || deliveries;
   return (
     <div className="space-y-6 sm:space-y-8">
       <WelcomeCard name={name} email={user.email} avatarUrl={profile?.avatarUrl ?? null} />
@@ -37,6 +39,8 @@ export function HomePage() {
       {/* Then Latest news, so new posts are seen as soon as the hub opens (owner's request, 26.11.2026). */}
       {news && <LatestNews />}
       <ContestWidget />
+      {/* Deliveries (logistics, 9.12.2026): overdue and this week's deliveries of Contracts → Deliveries. */}
+      {deliveries && <DeliveriesWidget />}
       {/* Wide screens (xl): Contracts (two columns) beside the leaderboard; either alone takes the whole width. Every
           card keeps its own height (items-start). Narrower screens (an iPad upright, phones): one column. */}
       {(contracts || leaderboard) && (

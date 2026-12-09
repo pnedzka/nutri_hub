@@ -54,7 +54,7 @@ Od 23.11.2026 (decyzja właściciela) strona główna to dashboard z widgetami, 
 
 Na górze karta powitalna (`src/pages/home/WelcomeCard.tsx`, od 24.11.2026, jak w starym intranecie): zdjęcie, „Welcome, <imię>! 👋” i losowy cytat, inny przy każdym wejściu. Cytaty pobierają się same: serwer Intranetu (`api/_lib/quotes.ts`, `GET /api/people?resource=quotes`) bierze z [ZenQuotes](https://zenquotes.io/) 50 cytatów z autorami, a Vercel trzyma je w cache 6 godzin, więc lista odświeża się sama kilka razy dziennie i nikt jej nie prowadzi. Odrzucamy zbyt długie i powtórzone (`cleanQuotes` w `shared/quotes.ts`). Pod cytatem jest autor i link do ZenQuotes, bo darmowe API prosi o podanie źródła. Gdy ZenQuotes nie odpowiada, karta bierze cytat z krótkiej listy zapasowej (`FALLBACK_QUOTES` w `shared/quotes.ts`). Stary intranet miał na sztywno 60 cytatów, jeden na dzień.
 
-Zaraz pod kartą powitalną jest „Latest news” (od 26.11.2026, prośba właściciela: nowe wpisy widać od razu po wejściu), potem konkurs, Contracts obok Sales leaderboard i Calendar.
+Zaraz pod kartą powitalną jest „Latest news” (od 26.11.2026, prośba właściciela: nowe wpisy widać od razu po wejściu), potem konkurs, Deliveries (logistyka), Contracts obok Sales leaderboard i Calendar.
 
 | Widget | Co pokazuje | Kto widzi |
 | --- | --- | --- |
@@ -62,6 +62,7 @@ Zaraz pod kartą powitalną jest „Latest news” (od 26.11.2026, prośba wła�
 | Sales leaderboard | liczba kontraktów (S i P) na osobę w miesiącu, jak w starym intranecie; uczestnicy: dział Trade i każdy z kontraktem, bez Board; admin widzi wszystkich, pozostali osoby z kontraktami i zawsze pierwszą trójkę | admini, Trade, Administration, Board |
 | Latest news | 3 najnowsze wpisy | uprawnienie `news` |
 | Konkurs (nazwa konkursu) | trwający konkurs sprzedażowy: miejsce, kontrakty i wartość własna, dystans do lidera, ranking z punktami | uczestnicy konkursu i admini |
+| Deliveries (od 9.12.2026, prośba właściciela: widget dla logistyki) | liczniki Overdue / This week / Next 4 weeks z Contracts → Deliveries (klik otwiera Deliveries), pod nimi do 6 dostaw zaległych i z tego tygodnia (kierunek, termin, numer, firma, enova, skąd → dokąd z flagami, tracking albo postęp packing list; klik otwiera kontrakt). Dane i reguły jak w Deliveries (`view=deliveries`, `shared/deliveries.ts`), bez nowego endpointu | ci, którzy widzą Deliveries: admini, `contracts-view`, `contracts-admin`, `contracts-sign` (`seesDeliveries`), gdy Contracts jest włączony |
 | Calendar | 7 dni od dzisiaj (strzałki: tydzień wstecz i naprzód): święta ustawowe, zatwierdzone nieobecności z Leave, wydarzenia ze wspólnego kalendarza Google firmy | nieobecności i święta: uprawnienie `leave` (gdy Leave jest włączony); wszystkie wydarzenia Google i rodzaje nieobecności: admini i uprawnienie **Full calendar** (`calendar-all`, `seesFullCalendar`, decyzja z 9.12.2026; wcześniej działy Board i Administration), bo kalendarz ma też prywatne wpisy; pozostali widzą tylko wydarzenia oznaczone „Visible to everyone” |
 
 - Reguły widoczności i liczenia są w `shared/dashboard.ts` (z testami): `canSeeWidget`, `summarize`, `rank`. Dział to `profiles.department`.
