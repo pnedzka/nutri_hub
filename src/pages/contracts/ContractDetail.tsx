@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, FileText, Pencil, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileText, Pencil, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
@@ -490,6 +490,8 @@ export function ContractDetail() {
   const { id = '' } = useParams();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const setup = useSetup();
+  const navigate = useNavigate();
 
   const load = useCallback(() => {
     api<Detail>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(id)}`)
@@ -530,6 +532,13 @@ export function ContractDetail() {
           {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
           {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
           <StatusPill status={c.status} />
+          {/* A new contract from this one (Paweł, 9.12.2026): everyone who may create contracts. */}
+          {setup && setup.owners.length > 0 && (
+            <Button variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5"
+              onClick={() => navigate(`/contracts/new?similar=${encodeURIComponent(c.id)}`)}>
+              <Copy size={16} /> Create similar
+            </Button>
+          )}
         </div>
       </div>
 

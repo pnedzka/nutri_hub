@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   searchNorm,
+  similarContract,
+  type Contract,
   searchSnippet,
   searchWords,
   transferActions,
@@ -386,5 +388,52 @@ describe('search (3.12.2026)', () => {
     expect(parts.at(-1)).toEqual({ text: '…', hit: false });
     expect(parts.find((p) => p.hit)?.text).toBe('drums');
     expect(parts.map((p) => p.text).join('').length).toBeLessThan(160);
+  });
+});
+
+describe('similarContract (Create similar, 9.12.2026)', () => {
+  const source = {
+    id: '12-S-MS-2026', type: 'S', status: 'client_signed', ownerEmail: 'm.swidnik@nutripartners.co', ownerName: 'M S',
+    createdByEmail: 'k.adamek@nutripartners.co', submissionDate: '2026-11-02', companyId: 7, companyName: 'Example GmbH',
+    currency: 'USD', amountNet: 9000, fxEurPerUnit: 0.9, amountEur: 8100, boardRequired: false, factoring: true, version: 3,
+    enovaOrder: 'ZO/1/2026', acceptedBy: { email: 'a', name: 'A', at: 'x' }, approvedBy: null, signedBy: { email: 'b', name: 'B', at: 'x', title: 'CEO' },
+    clientScan: { path: 'p', fileName: 'f.pdf', email: 'e', at: 'x' }, returnComment: 'old', createdAt: 'x', updatedAt: 'x',
+    data: {
+      ...(() => { const v = valid(); return { party: { ...v.party }, delivery: v.delivery, payment: { ...v.payment, notes: 'Bank X' }, documents: ['COA', 'Invoice'] }; })(),
+      products: [{ name: 'Whey protein 80', productId: 3, cnCode: '04041002', notes: 'Big bags', quantity: 2, unit: 'MT', unitPrice: 4.5, priceUnit: 'KG' }],
+      clientOwner: { email: 'mia@x.pl', name: 'Mia', companyId: 7, companyName: 'Example GmbH', reason: 'Asked me' },
+    },
+  } as unknown as Contract;
+  const owners = [{ email: 'm.swidnik@nutripartners.co' }, { email: 'tom@x.pl' }];
+
+  it('copies the client, goods, terms and documents', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    expect(f).toMatchObject({ type: 'S', companyId: 7, currency: 'USD', documents: ['COA', 'Invoice'] });
+    expect(f.party.companyName).toBe('Example GmbH');
+    expect(f.products).toEqual(source.data.products);
+    expect(f.delivery).toMatchObject({ incoterm: 'DAP', byAir: true, street: 'Lager 2', city: 'Berlin' });
+    expect(f.payment).toEqual({ prepaymentPercent: 30, days: 14, from: 'delivery', factoring: true, notes: 'Bank X' });
+  });
+
+  it('takes today as the contract date, leaves out delivery dates, reason, number and approvals', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    expect(f.submissionDate).toBe('2026-12-09');
+    expect(f.delivery.dateFrom).toBe('');
+    expect(f.delivery.dateTo).toBe('');
+    expect(f.clientOwnerReason).toBeUndefined();
+    expect(Object.keys(f)).not.toEqual(expect.arrayContaining(['id', 'enovaOrder', 'acceptedBy', 'signedBy', 'clientScan', 'events']));
+  });
+
+  it('keeps the owner only when the person may pick them', () => {
+    expect(similarContract(source, owners, 'tom@x.pl', '2026-12-09').ownerEmail).toBe('m.swidnik@nutripartners.co');
+    expect(similarContract(source, [{ email: 'tom@x.pl' }], 'tom@x.pl', '2026-12-09').ownerEmail).toBe('tom@x.pl');
+  });
+
+  it('does not share arrays with the source', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    f.products[0].name = 'Changed';
+    f.documents.push('Packing list');
+    expect(source.data.products[0].name).toBe('Whey protein 80');
+    expect(source.data.documents).toEqual(['COA', 'Invoice']);
   });
 });

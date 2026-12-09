@@ -796,6 +796,29 @@ const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 const real = (value: unknown) => (['-', 'x', 'X', 'n/a'].includes(str(value)) ? '' : str(value));
 
 /**
+ * "Create similar" (Paweł, 9.12.2026): a new contract filled in from an existing one. It copies the type, client,
+ * currency, goods (with quantities, prices, CN codes and notes), delivery terms and address, payment and documents.
+ * It does not copy the number, the dates (today's contract date, delivery dates to fill in), the reason for selling
+ * to another trader's client, the enova order number, acceptances, signatures, scans, packing lists or history.
+ * The owner stays when the person may pick them (`owners`), otherwise it is `fallbackOwner`.
+ */
+export function similarContract(c: Contract, owners: readonly { email: string }[], fallbackOwner: string, today: string): ContractInput {
+  const { party, products, delivery, payment, documents } = c.data;
+  return {
+    type: c.type,
+    submissionDate: today,
+    ownerEmail: owners.some((o) => o.email === c.ownerEmail) ? c.ownerEmail : fallbackOwner,
+    companyId: c.companyId,
+    party: { ...emptyParty(), ...party },
+    currency: c.currency,
+    products: products.map((l) => ({ ...l, cnCode: l.cnCode ?? '', notes: l.notes ?? '' })),
+    delivery: { ...emptyDelivery(), ...delivery, dateFrom: '', dateTo: '' },
+    payment: { ...payment, notes: payment.notes ?? '' },
+    documents: [...documents],
+  };
+}
+
+/**
  * The party and delivery address for a company picked in the form: from its latest contract in this module, else
  * from its client card in the intranet (the first saved delivery address), else only the name and VAT ID.
  */
