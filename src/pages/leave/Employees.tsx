@@ -5,6 +5,7 @@ import { Card, CardBody } from '../../components/Card';
 import { Link } from 'react-router-dom';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
 import { formatDays } from '../../../shared/leave';
 import type { EmployeeRow, EmployeeSettingsUpdate, EmployeesResponse } from '../../../shared/leaveApi';
@@ -19,6 +20,8 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
   const [startYear, setStartYear] = useState(String(row.settings.startYear));
   const [carriedOver, setCarriedOver] = useState(String(row.settings.carriedOver));
   const [approvesTrips, setApprovesTrips] = useState(row.approvesTrips);
+  const [noApproval, setNoApproval] = useState(row.noApproval);
+  const isAdmin = useAuth((s) => s.user?.role === 'admin');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +37,7 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
         startYear: Number(startYear),
         carriedOver: Number(carriedOver),
         approvesTrips,
+        ...(isAdmin ? { noApproval } : {}),
       };
       await api('/api/leave/employees', { method: 'PUT', body });
       toast.success('Saved', row.person.name);
@@ -79,6 +83,21 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
           </span>
         </label>
       )}
+      <label className={`flex min-h-11 items-start gap-3 text-sm sm:min-h-0 ${isAdmin ? 'text-gray-700' : 'text-gray-500'}`}>
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]"
+          checked={noApproval}
+          disabled={!isAdmin}
+          onChange={(e) => setNoApproval(e.target.checked)}
+        />
+        <span>
+          Leave without approval
+          <span className="block text-xs text-gray-500">
+            Their own leave is approved as soon as they enter it, without the manager's decision (e.g. the CEO).{!isAdmin && ' Only administrators change it.'}
+          </span>
+        </span>
+      </label>
       <p className="text-xs text-gray-500">
         “Days a year” is used for each new year. “Carried over” is the leave left from before (the old intranet), added to the first year.
       </p>
@@ -123,6 +142,7 @@ export function Employees({ onChange }: { onChange: () => void }) {
                     {!row.configured && <span className="ml-2 text-amber-700">Not set up</span>}
                   </p>
                   {row.approvesTrips && !row.isAdmin && <p className="mt-1 text-sm text-gray-600">Approves business trips</p>}
+                  {row.noApproval && <p className="mt-1 text-sm text-gray-600">Leave without approval</p>}
                 </div>
                 {editing !== row.person.id && (
                   <Button variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setEditing(row.person.id)}>
