@@ -25,7 +25,7 @@ export interface AccessGroup {
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
   { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
-  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'door-codes-admin'] },
+  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'] },
 ];
 
 /** Short names for the summary of a collapsed module and the columns of the Access table. */
@@ -47,6 +47,8 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'create-users': 'Create accounts',
   'edit-users': 'Edit profiles',
   'calendar-events': 'Calendar events',
+  'calendar-all': 'Full calendar',
+  'calendar-labels': 'Calendar labels',
   'door-codes-admin': 'Door codes',
 };
 
@@ -78,7 +80,7 @@ export const TEMPLATES: AccessTemplate[] = [
     id: 'administration',
     label: 'Administration',
     description: 'As Trade, plus e-mail signatures, accepting contracts, contracts for others, packing lists, leave administration, calendar events and user accounts.',
-    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'leave-admin', 'calendar-events', 'create-users', 'edit-users'],
+    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
   { id: 'logistics', label: 'Logistics', description: 'Packing lists of every accepted sales contract, leave and news.', apps: ['contracts', 'contracts-packing', 'leave', 'news'] },
   { id: 'basic', label: 'Basic', description: 'Leave and news only (e.g. Finances).', apps: ['leave', 'news'] },

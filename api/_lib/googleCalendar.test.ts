@@ -94,7 +94,7 @@ describe('writing outside production', () => {
 describe('Add event (30.11.2026)', () => {
   it('writes the author in the description and in a private property, timed events in Polish time', () => {
     const body = newEventBody(
-      { title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: null, description: 'Budget' },
+      { title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: null, description: 'Budget', everyone: false, label: null },
       { id: 'u1', name: 'Anna Kowalska' },
       'https://hub.example',
     );
@@ -103,11 +103,13 @@ describe('Add event (30.11.2026)', () => {
       description: 'Budget\n\nDodane w Intranecie Nutri Partners przez Anna Kowalska: https://hub.example',
       start: { dateTime: '2026-12-01T08:30:00.000Z', timeZone: 'Europe/Warsaw' },
       end: { dateTime: '2026-12-01T10:00:00.000Z', timeZone: 'Europe/Warsaw' },
-      extendedProperties: { private: { source: 'nutri-hub-event', createdBy: 'u1' } },
+      extendedProperties: { private: { source: 'nutri-hub-event', createdBy: 'u1', everyone: '0', label: '' } },
     });
-    const allDay = newEventBody({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: 'Poznań', description: null }, { id: 'u1', name: 'A' }, 'https://hub.example');
-    expect([allDay.start, allDay.end, allDay.location]).toEqual([{ date: '2026-12-01' }, { date: '2026-12-04' }, 'Poznań']);
-    const weekly = newEventBody({ title: 'Stand-up', allDay: true, start: '2026-12-01', end: '2026-12-02', location: null, description: null, recurrence: ['RRULE:FREQ=WEEKLY'] }, { id: 'u1', name: 'A' }, 'https://hub.example');
+    const allDay = newEventBody({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: 'Poznań', description: null, everyone: true, label: 'a1b2c3d4-0000-4000-8000-000000000001' }, { id: 'u1', name: 'A' }, 'https://hub.example', '11');
+    expect([allDay.start, allDay.end, allDay.location, allDay.extendedProperties.private.everyone]).toEqual([{ date: '2026-12-01' }, { date: '2026-12-04' }, 'Poznań', '1']);
+    // A label (9.12.2026): its id in the private properties, its colour as the event's colour in Google.
+    expect([allDay.colorId, allDay.extendedProperties.private.label]).toEqual(['11', 'a1b2c3d4-0000-4000-8000-000000000001']);
+    const weekly = newEventBody({ title: 'Stand-up', allDay: true, start: '2026-12-01', end: '2026-12-02', location: null, description: null, recurrence: ['RRULE:FREQ=WEEKLY'], everyone: false, label: null }, { id: 'u1', name: 'A' }, 'https://hub.example');
     expect(weekly.recurrence).toEqual(['RRULE:FREQ=WEEKLY']);
   });
 });

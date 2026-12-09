@@ -7,6 +7,7 @@
 //   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD  → CalendarWeek (7 days from `from`, default today)
 //   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
+//   POST/PATCH/DELETE …&widget=labels  → labels of events (api/_lib/calendarLabels.ts)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
 // widget the person may not see answers 403 without data. The contracts are those of the old intranet and of the hub's
@@ -23,8 +24,8 @@ import {
   dayStart,
   eventForm,
   isDay,
-  seesAllLeaveTypes,
-  seesCompanyCalendar,
+  seesFullCalendar,
+  managesCalendarLabels,
   addsCalendarEvents,
   shiftDay,
   type CalendarItem,
@@ -43,6 +44,7 @@ import {
 import { eachDate, holidayName, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
 import { requireUser } from './auth.js';
 import { activeContestFor } from './contests.js';
+import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
 import { calendarConfig, createEvent, deleteEvent, hubEvent, hubEventAuthor, listEvents, updateEvent, type CalendarEventRow } from './googleCalendar.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
@@ -81,7 +83,7 @@ async function departmentOf(id: string): Promise<string | null> {
 const leaveOn = () => isAvailable('leave', process.env.VITE_HUB_MODULES);
 
 /**
- * Approved leave in the days, as the widget shows it: the type to the Board and administrators (seesAllLeaveTypes) and
+ * Approved leave in the days, as the widget shows it: the type to administrators and "Full calendar" (seesFullCalendar) and
  * to those who see it in Leave, else "Absent".
  */
 async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; allTypes: boolean }, from: string, to: string): Promise<CalendarItem[]> {
@@ -140,6 +142,7 @@ async function calendarEditor(request: Request) {
 
 /** "Add event" in the calendar widget (decision of 30.11.2026): straight into the company's Google Calendar. */
 export function dashboardPost(request: Request): Promise<Response> {
+  if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     let event;
@@ -150,7 +153,7 @@ export function dashboardPost(request: Request): Promise<Response> {
       throw error;
     }
     const name = await authorName(viewer.id, viewer.email);
-    const row = await createEvent(event, { id: viewer.id, name }, appUrl(request));
+    const row = await createEvent(event, { id: viewer.id, name }, appUrl(request), await labelColor(event.label));
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
     return json({ event: eventItem(row, viewer) }, 201);
   });
@@ -184,6 +187,7 @@ async function eventToEdit(request: Request, id: string): Promise<Response> {
 
 /** Saves "Edit event" (decision of 30.11.2026): the whole series of a repeating event; the author stays who added it. */
 export function dashboardPatch(request: Request): Promise<Response> {
+  if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<Record<string, unknown>>(request);
@@ -196,7 +200,8 @@ export function dashboardPatch(request: Request): Promise<Response> {
       throw error;
     }
     const name = await authorName(found.author, found.author === viewer.id ? viewer.email : 'Nutri Partners');
-    const row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request));
+    const color = event.label && event.label === found.label ? await labelColor(event.label).catch(() => null) : await labelColor(event.label);
+    const row = await updateEvent(found.target, event, { id: found.author, name }, appUrl(request), color);
     if (!row) throw new HttpError(409, 'The company Google Calendar is not connected here.');
     return json({ event: eventItem(row, viewer) });
   });
@@ -204,6 +209,7 @@ export function dashboardPatch(request: Request): Promise<Response> {
 
 /** Deletes an event added in the hub: its author or an administrator. Events made in Google stay as they are. */
 export function dashboardDelete(request: Request): Promise<Response> {
+  if (isLabelsRequest(request)) return labelsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<{ id?: unknown }>(request);
@@ -215,7 +221,10 @@ export function dashboardDelete(request: Request): Promise<Response> {
   });
 }
 
-/** The calendar widget: holidays, who is away (people with Leave) and the company calendar (seesCompanyCalendar). */
+/**
+ * The calendar widget: holidays, who is away (people with Leave) and the company calendar: every event for
+ * administrators and "Full calendar" (seesFullCalendar), else only those marked "Visible to everyone".
+ */
 async function calendarWeek(viewer: Viewer & { id: string }, from: string): Promise<CalendarWeek> {
   const to = shiftDay(from, CALENDAR_DAYS - 1);
   const holidays: CalendarItem[] = eachDate(from, to).flatMap((day) => {
@@ -223,21 +232,21 @@ async function calendarWeek(viewer: Viewer & { id: string }, from: string): Prom
     return name ? [{ id: `holiday-${day}`, kind: 'holiday' as const, title: name, detail: null, start: day, end: shiftDay(day, 1), allDay: true, location: null }] : [];
   });
   const seesLeave = leaveOn() && canUse(viewer, 'leave');
-  const [away, google] = await Promise.all([
-    seesLeave ? absences({ id: viewer.id, isAdmin: viewer.role === 'admin', apps: toApps(viewer.apps), allTypes: seesAllLeaveTypes(viewer) }, from, to) : Promise.resolve([]),
-    seesCompanyCalendar(viewer)
-      ? listEvents(dayStart(from), dayStart(shiftDay(to, 1))).then(
-          (rows) => ({ state: rows ? ('on' as const) : ('off' as const), rows: rows ?? [] }),
-          (error) => {
-            logError('dashboard.calendar', error);
-            return { state: 'error' as const, rows: [] };
-          },
-        )
-      : Promise.resolve(null),
+  const [away, google, labels] = await Promise.all([
+    seesLeave ? absences({ id: viewer.id, isAdmin: viewer.role === 'admin', apps: toApps(viewer.apps), allTypes: seesFullCalendar(viewer) }, from, to) : Promise.resolve([]),
+    listEvents(dayStart(from), dayStart(shiftDay(to, 1))).then(
+      (rows) => ({ state: rows ? ('on' as const) : ('off' as const), rows: rows ?? [] }),
+      (error) => {
+        logError('dashboard.calendar', error);
+        return { state: 'error' as const, rows: [] };
+      },
+    ),
+    listLabels().catch((error) => (logError('dashboard.labels', error), [])),
   ]);
-  const events = (google?.rows ?? []).map((e) => eventItem(e, viewer));
-  const canAdd = addsCalendarEvents(viewer) && (google ? google.state === 'on' : !!calendarConfig());
-  return { from, google: google?.state ?? null, canAdd, items: [...holidays, ...away, ...events] };
+  const full = seesFullCalendar(viewer);
+  const events = google.rows.filter((e) => full || e.everyone).map((e) => eventItem(e, viewer));
+  const canAdd = addsCalendarEvents(viewer) && google.state === 'on';
+  return { from, google: google.state, canAdd, labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {

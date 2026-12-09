@@ -3,7 +3,7 @@ import { useFocusTrap } from '../lib/focusTrap';
 
 // A window over the page in the hub's style, instead of the browser's confirm() (whose text cannot be copied on
 // every device and which looks different in each browser). Escape and a click beside it close it; Tab stays inside;
-// the focus goes back where it was when it closes.
+// the focus goes back where it was when it closes. A long form scrolls inside, so the buttons stay on a short screen.
 
 export function Dialog({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   const titleId = useId();
@@ -17,12 +17,12 @@ export function Dialog({ title, onClose, children, footer }: { title: string; on
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-white shadow-xl border border-gray-100 pb-[env(safe-area-inset-bottom)]"
+        className="relative flex max-h-dvh w-full flex-col sm:max-h-[calc(100dvh-2rem)] sm:max-w-md rounded-t-2xl sm:rounded-xl bg-white shadow-xl border border-gray-100 pb-[env(safe-area-inset-bottom)]"
       >
         <h2 id={titleId} className="px-6 pt-5 text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">
           {title}
         </h2>
-        <div className="px-6 py-4 text-sm text-gray-600">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-6 py-4 text-sm text-gray-600">{children}</div>
         <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 px-6 py-4">{footer}</div>
       </div>
     </div>
