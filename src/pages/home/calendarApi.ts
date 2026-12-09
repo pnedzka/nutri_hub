@@ -1,4 +1,4 @@
-import type { CalendarItem, NewCalendarEvent } from '../../../shared/dashboard';
+import type { CalendarItem, CalendarLabel, LabelColor, NewCalendarEvent } from '../../../shared/dashboard';
 import { api } from '../../lib/api';
 
 // The company calendar's events from the calendar widget (api/_lib/dashboard.ts, dashboardPost and dashboardDelete).
@@ -20,3 +20,10 @@ export const eventToEdit = (id: string) => api<EventToEdit>(`${CALENDAR}&event=$
 
 /** Saves "Edit event": the whole series of a repeating event. */
 export const updateEvent = (id: string, body: NewCalendarEvent) => api<{ event: CalendarItem }>(CALENDAR, { method: 'PATCH', body: { ...body, id } });
+
+// Labels of events (9.12.2026): administrators and "Manage calendar labels" (api/_lib/calendarLabels.ts).
+const LABELS = '/api/people?resource=dashboard&widget=labels';
+
+export const addLabel = (body: { name: string; color: LabelColor }) => api<{ label: CalendarLabel }>(LABELS, { method: 'POST', body });
+export const updateLabel = (id: string, body: { name: string; color: LabelColor }) => api<{ label: CalendarLabel }>(LABELS, { method: 'PATCH', body: { ...body, id } });
+export const deleteLabel = (id: string) => api<{ ok: true }>(LABELS, { method: 'DELETE', body: { id } });

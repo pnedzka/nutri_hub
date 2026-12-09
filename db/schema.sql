@@ -491,3 +491,18 @@ create index if not exists office_door_codes_user on public.office_door_codes (u
 alter table public.door_code_events add column if not exists holder_id uuid references public.profiles (id) on delete set null;
 
 revoke all on public.office_door_codes, public.passkeys, public.webauthn_challenges, public.door_code_events from anon, authenticated;
+
+-- Labels of the company calendar's events (9.12.2026, owner's decision: a name and a colour each, chosen when adding an
+-- event; the list is kept by administrators and "Manage calendar labels", e.g. administration). color = the colorId of
+-- Google Calendar (1–11), so the event has the same colour there. The event keeps the label's id in its private
+-- properties in Google. Only the hub's server reads and writes it. Migration hub_calendar_labels.
+create table if not exists public.calendar_labels (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 40),
+  color text not null check (color in ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists calendar_labels_name on public.calendar_labels (lower(btrim(name)));
+alter table public.calendar_labels enable row level security;
+revoke all on public.calendar_labels from anon, authenticated;

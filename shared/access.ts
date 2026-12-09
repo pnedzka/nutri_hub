@@ -22,6 +22,8 @@ export const APP_IDS = [
   'create-users',
   'edit-users',
   'calendar-events',
+  'calendar-all',
+  'calendar-labels',
   'door-codes-admin',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
@@ -44,6 +46,8 @@ export const APP_NAMES: Record<AppId, string> = {
   'create-users': 'Create user accounts',
   'edit-users': 'Edit user profiles',
   'calendar-events': 'Add calendar events',
+  'calendar-all': 'Full calendar',
+  'calendar-labels': 'Manage calendar labels',
   'door-codes-admin': 'Manage door codes',
 };
 
@@ -56,8 +60,11 @@ export const APP_NAMES: Record<AppId, string> = {
  * 25.11.2026), their administration too (Jadwiga Woźny). "Add calendar events" (decision of 30.11.2026) is ticked
  * for Board and Administration, by hand or by the migration that gave it to them. "Manage door codes" (3.12.2026)
  * changes the PINs of the office doors (every active account sees them anyway); ticked by hand, e.g. Jadwiga Woźny.
+ * "Full calendar" (decision of 9.12.2026) shows every event of the company calendar and the type of everyone's leave;
+ * ticked by hand (at the start: everyone of Board and Administration, who saw it by department before). "Manage
+ * calendar labels" (9.12.2026) keeps the list of labels of events (name and colour); at the start administration.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events', 'door-codes-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';

@@ -27,12 +27,13 @@ const isIn = (department: string | null, ...names: string[]) => !!department && 
  *   Administration and Board;
  * - contest: everyone may ask; the server answers only with a contest the person takes part in (administrators: any);
  * - calendar (decision of 24.11.2026): people with Leave see who is away and the public holidays (moduleAvailable =
- *   Leave is on); administrators, Board and Administration also see the events of the company's Google Calendar
- *   (seesCompanyCalendar), which holds private entries too (doctor's visits, training), so nobody else sees them.
+ *   Leave is on) and the events of the company's Google Calendar marked "Visible to everyone"; administrators and
+ *   people with "Full calendar" (seesFullCalendar, decision of 9.12.2026) see every event, which holds private entries
+ *   too (doctor's visits, training).
  */
 export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable = true): boolean {
   if (widget === 'news') return moduleAvailable && canUse(viewer, 'news');
-  if (widget === 'calendar') return (moduleAvailable && canUse(viewer, 'leave')) || seesCompanyCalendar(viewer) || addsCalendarEvents(viewer);
+  if (widget === 'calendar') return (moduleAvailable && canUse(viewer, 'leave')) || seesFullCalendar(viewer) || addsCalendarEvents(viewer);
   if (widget === 'contest') return true;
   if (viewer.role === 'admin') return true;
   if (widget === 'contracts') return isIn(viewer.department, BOARD, ADMINISTRATION);
@@ -40,20 +41,62 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
 }
 
 /**
- * Sees the type of everyone's leave in the calendar widget (decision of 9.12.2026: the Board, e.g. Marcin Niećko, who is
- * not an administrator); others see the type only where Leave shows it to them (seesType), else "Absent".
+ * "Full calendar" (decision of 9.12.2026, replaces the departments Board and Administration): every event of the
+ * company's Google Calendar and the type of everyone's leave in the calendar widget. Others see only the events marked
+ * "Visible to everyone" and the type of leave only where Leave shows it to them (seesType), else "Absent".
  */
-export const seesAllLeaveTypes = (viewer: Pick<Viewer, 'role' | 'department'>) => viewer.role === 'admin' || isIn(viewer.department, BOARD);
-
-/** Sees the events of the company's Google Calendar in the calendar widget. */
-export const seesCompanyCalendar = (viewer: Viewer) => viewer.role === 'admin' || isIn(viewer.department, BOARD, ADMINISTRATION);
+export const seesFullCalendar = (viewer: Pick<Viewer, 'role' | 'apps'>) => canUse(viewer, 'calendar-all');
 
 /**
  * "Add event" in the calendar widget: the permission "Add calendar events" (decision of 30.11.2026, given to Board
- * and Administration; administrators have it anyway). It does not show the events of the company calendar to
- * people outside seesCompanyCalendar.
+ * and Administration; administrators have it anyway). It does not show the other events of the company calendar to
+ * people without seesFullCalendar.
  */
 export const addsCalendarEvents = (viewer: Viewer) => canUse(viewer, 'calendar-events');
+
+// ── Labels of events (decision of 9.12.2026) ──────────────────────────────────────────────────────────────────────
+
+/** The colours of Google Calendar's events (colorId → name and hex), so a label has the same colour there. */
+export const LABEL_COLORS = {
+  '11': { name: 'Tomato', hex: '#D50000' },
+  '4': { name: 'Flamingo', hex: '#E67C73' },
+  '6': { name: 'Tangerine', hex: '#F4511E' },
+  '5': { name: 'Banana', hex: '#F6BF26' },
+  '2': { name: 'Sage', hex: '#33B679' },
+  '10': { name: 'Basil', hex: '#0B8043' },
+  '7': { name: 'Peacock', hex: '#039BE5' },
+  '9': { name: 'Blueberry', hex: '#3F51B5' },
+  '1': { name: 'Lavender', hex: '#7986CB' },
+  '3': { name: 'Grape', hex: '#8E24AA' },
+  '8': { name: 'Graphite', hex: '#616161' },
+} as const;
+export type LabelColor = keyof typeof LABEL_COLORS;
+export const isLabelColor = (value: unknown): value is LabelColor => typeof value === 'string' && Object.hasOwn(LABEL_COLORS, value);
+
+/** A label of the company calendar's events: chosen when adding an event, kept by managesCalendarLabels. */
+export interface CalendarLabel {
+  id: string;
+  name: string;
+  color: LabelColor;
+}
+
+export const LABEL_NAME_MAX = 40;
+
+/** "Manage calendar labels" (decision of 9.12.2026: administrators and administration). */
+export const managesCalendarLabels = (viewer: Pick<Viewer, 'role' | 'apps'>) => canUse(viewer, 'calendar-labels');
+
+/** Checks a label from the form; throws CalendarEventError with a message for the person. */
+export function cleanLabel(input: unknown): { name: string; color: LabelColor } {
+  const body = (input ?? {}) as Record<string, unknown>;
+  const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+  if (!name) throw new CalendarEventError('Give the label a name.');
+  if (name.length > LABEL_NAME_MAX) throw new CalendarEventError(`A label can have up to ${LABEL_NAME_MAX} characters.`);
+  if (!isLabelColor(body.color)) throw new CalendarEventError('Choose the colour of the label.');
+  return { name, color: body.color };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isLabelId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
 // ── Months ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -244,6 +287,10 @@ export interface CalendarItem {
   description?: string | null;
   /** Events added in the Intranet: who added them (from that line). */
   addedBy?: string | null;
+  /** Events: marked "Visible to everyone" (in the Intranet, or as Public in Google). */
+  everyone?: boolean;
+  /** Events added in the Intranet: the id of their label (CalendarWeek.labels), if any. */
+  label?: string | null;
 }
 
 export interface CalendarWeek {
@@ -255,6 +302,9 @@ export interface CalendarWeek {
   google: 'on' | 'off' | 'error' | null;
   /** May add events to the company calendar (who sees it, when it is connected). */
   canAdd?: boolean;
+  /** The labels of events (9.12.2026), and whether this person keeps their list. */
+  labels?: CalendarLabel[];
+  canManageLabels?: boolean;
   items: CalendarItem[];
 }
 
@@ -293,6 +343,10 @@ export interface NewCalendarEvent {
   repeat?: Repeat;
   /** YYYY-MM-DD, the last day it may happen; empty = no end. */
   repeatUntil?: string;
+  /** Shown to everyone who sees the calendar widget, not only to "Full calendar" (decision of 9.12.2026). */
+  everyone?: boolean;
+  /** The id of a label (CalendarLabel); empty = none. */
+  label?: string;
 }
 
 export const REPEATS = {
@@ -337,6 +391,10 @@ export interface CleanCalendarEvent {
   description: string | null;
   /** RRULE lines of a repeating event. */
   recurrence?: string[];
+  /** "Visible to everyone". */
+  everyone: boolean;
+  /** The id of its label; the server checks that it exists. */
+  label: string | null;
 }
 
 export class CalendarEventError extends Error {}
@@ -381,12 +439,15 @@ export function cleanEvent(input: unknown): CleanCalendarEvent {
     recurrence = [recurrenceRule(repeat as Exclude<Repeat, 'none'>, until, body.allDay === true)];
   }
   const repeats = recurrence ? { recurrence } : {};
-  if (body.allDay === true) return { title, allDay: true, start: date, end: shiftDay(endDate, 1), location, description, ...repeats };
+  const everyone = body.everyone === true;
+  const label = body.label === undefined || body.label === null || body.label === '' ? null : body.label;
+  if (label !== null && !isLabelId(label)) throw new CalendarEventError('The label is invalid.');
+  if (body.allDay === true) return { title, allDay: true, start: date, end: shiftDay(endDate, 1), location, description, everyone, label, ...repeats };
   if (!isTime(body.startTime) || !isTime(body.endTime)) throw new CalendarEventError('Give the start and end time, or mark the event as all day.');
   const start = warsawTime(date, body.startTime);
   const end = warsawTime(endDate, body.endTime);
   if (end <= start) throw new CalendarEventError('The event has to end after it starts.');
-  return { title, allDay: false, start, end, location, description, ...repeats };
+  return { title, allDay: false, start, end, location, description, everyone, label, ...repeats };
 }
 
 /** "Dodane w centrum aplikacji Nutri Partners przez …" (googleCalendar.ts): the line the hub adds to the description. */
@@ -457,7 +518,7 @@ export function readRecurrence(lines: string[] | undefined, allDay: boolean): { 
  * An event of the company calendar as the "Edit event" form shows it (start/end: dates, or times with an offset, as
  * Google gives them). `repeatsOther`: it repeats in a way the form cannot show (made or changed in Google).
  */
-export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[] }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
+export function eventForm(event: { title: string; allDay: boolean; start: string; end: string; location: string | null; description: string | null; recurrence?: string[]; everyone?: boolean; label?: string | null }): Required<NewCalendarEvent> & { repeatsOther: boolean } {
   const description = (event.description ?? '').split(`\n\n${HUB_FOOTER}`)[0].split(`\n\n${OLD_HUB_FOOTER}`)[0];
   const repeats = readRecurrence(event.recurrence, event.allDay);
   const base = {
@@ -467,6 +528,8 @@ export function eventForm(event: { title: string; allDay: boolean; start: string
     repeat: repeats?.repeat ?? 'none',
     repeatUntil: repeats?.repeatUntil ?? '',
     repeatsOther: repeats === null,
+    everyone: event.everyone === true,
+    label: event.label ?? '',
   };
   if (event.allDay) {
     return { ...base, allDay: true, date: event.start, endDate: shiftDay(event.end, -1), startTime: '09:00', endTime: '10:00' };

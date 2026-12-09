@@ -20,6 +20,8 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
   'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",
+  'calendar-all': "Sees every event of the company calendar and the type of everyone's leave. Others see only events marked Visible to everyone.",
+  'calendar-labels': 'Adds, renames, recolours and deletes the labels people choose for calendar events.',
   'door-codes-admin': 'Enters the shared and personal PINs of the office doors shown on the home page. Never sees anyone\'s personal code.',
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
 };

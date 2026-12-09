@@ -1,11 +1,11 @@
 // The morning look at the day (decision of 25.11.2026): on working days at 7:00 the bell tells each person who is
 // away today and, to those who see the company's Google Calendar, today's events. Only the bell, no e-mail (Google
 // reminds the invited people itself). Who sees what is the same as in the dashboard's calendar widget
-// (shared/dashboard.ts): absences to people with Leave (in the bell only as "away", without the type), events to
-// administrators, Board and Administration. Pure, tested in dayNotices.test.ts; runDaily (daily.ts) sends it.
+// (shared/dashboard.ts): absences to people with Leave (in the bell only as "away", without the type), every event to
+// administrators and "Full calendar", the events marked "Visible to everyone" to the others who see the widget. Pure, tested in dayNotices.test.ts; runDaily (daily.ts) sends it.
 
 import { canUse } from '../../shared/access.js';
-import { seesCompanyCalendar, type Viewer } from '../../shared/dashboard.js';
+import { canSeeWidget, seesFullCalendar, type Viewer } from '../../shared/dashboard.js';
 import type { CalendarEventRow } from './googleCalendar.js';
 import type { Notice, Recipient } from './notifications.js';
 
@@ -38,7 +38,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function morningDigest(person: DigestPerson, away: AwayToday[], events: CalendarEventRow[] | null, day: string, leaveOn: boolean): Notice | null {
   if (away.some((a) => a.userId === person.id && !a.halfDay)) return null;
   const others = leaveOn && canUse(person, 'leave') ? away.filter((a) => a.userId !== person.id) : [];
-  const today = seesCompanyCalendar(person) ? events ?? [] : [];
+  const today = seesFullCalendar(person)
+    ? events ?? []
+    : canSeeWidget(person, 'calendar', leaveOn) ? (events ?? []).filter((e) => e.everyone) : [];
   if (!others.length && !today.length) return null;
   const head = [others.length ? `${plural(others.length, 'person', 'people')} away` : '', today.length ? plural(today.length, 'event', 'events') : '']
     .filter(Boolean)

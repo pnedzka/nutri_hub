@@ -144,6 +144,10 @@ export interface CalendarEventRow {
   recurring?: boolean;
   /** As kept in Google (may be HTML); the widget gets it as text (eventDescription). */
   description?: string | null;
+  /** "Visible to everyone": ticked in the Intranet, or Public in Google (decision of 9.12.2026). */
+  everyone?: boolean;
+  /** Its label in the Intranet (calendar_labels.id). */
+  label?: string;
 }
 
 interface GoogleEvent {
@@ -157,7 +161,7 @@ interface GoogleEvent {
   visibility?: string;
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
-  extendedProperties?: { private?: { source?: string; createdBy?: string } };
+  extendedProperties?: { private?: { source?: string; createdBy?: string; everyone?: string; label?: string } };
 }
 
 /** Events added in the hub (widget "Add event"); the leave copies have their own source. */
@@ -177,6 +181,8 @@ const toRow = (e: GoogleEvent): CalendarEventRow => {
     description: hidden ? null : e.description ?? null,
     ...(own?.source === HUB_EVENT && own.createdBy ? { createdBy: own.createdBy } : {}),
     ...(e.recurringEventId || e.recurrence?.length ? { recurring: true } : {}),
+    ...(own?.everyone === '1' || e.visibility === 'public' ? { everyone: true } : {}),
+    ...(own?.source === HUB_EVENT && own.label ? { label: own.label } : {}),
   };
 };
 
@@ -203,8 +209,11 @@ export async function listEvents(timeMin: string, timeMax: string): Promise<Cale
     .map(toRow);
 }
 
-/** The event body of "Add event": who added it is in the description and in a private property. */
-export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string) {
+/**
+ * The event body of "Add event": who added it is in the description and in a private property; a label's colour is
+ * the event's colour in Google (`color`: its colorId).
+ */
+export function newEventBody(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null) {
   const footer = `${HUB_FOOTER}${author.name}: ${hubUrl}`;
   return {
     summary: event.title,
@@ -213,7 +222,8 @@ export function newEventBody(event: CleanCalendarEvent, author: { id: string; na
     start: event.allDay ? { date: event.start } : { dateTime: event.start, timeZone: 'Europe/Warsaw' },
     end: event.allDay ? { date: event.end } : { dateTime: event.end, timeZone: 'Europe/Warsaw' },
     ...(event.recurrence ? { recurrence: event.recurrence } : {}),
-    extendedProperties: { private: { source: HUB_EVENT, createdBy: author.id } },
+    ...(event.label && color ? { colorId: color } : {}),
+    extendedProperties: { private: { source: HUB_EVENT, createdBy: author.id, everyone: event.everyone ? '1' : '0', label: event.label ?? '' } },
   };
 }
 
@@ -221,13 +231,13 @@ export function newEventBody(event: CleanCalendarEvent, author: { id: string; na
  * Adds an event to the company calendar (also from dev: it is a person's own step, not a copy of test data).
  * Null when the calendar is not set up; throws when Google refuses.
  */
-export async function createEvent(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string): Promise<CalendarEventRow | null> {
+export async function createEvent(event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null): Promise<CalendarEventRow | null> {
   const config = calendarConfig();
   if (!config) return null;
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events`, {
     method: 'POST',
     headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(newEventBody(event, author, hubUrl)),
+    body: JSON.stringify(newEventBody(event, author, hubUrl, color)),
   });
   if (!response.ok) throw new Error(`Google Calendar insert: HTTP ${response.status}`);
   return toRow((await response.json()) as GoogleEvent);
@@ -245,6 +255,8 @@ export interface HubEvent {
   location: string | null;
   description: string | null;
   recurrence?: string[];
+  everyone: boolean;
+  label: string | null;
 }
 
 async function getEvent(config: Config, id: string): Promise<GoogleEvent | null> {
@@ -277,6 +289,8 @@ export async function hubEvent(id: string): Promise<HubEvent | null> {
     location: series.location?.trim() || null,
     description: series.description ?? null,
     ...(series.recurrence?.length ? { recurrence: series.recurrence } : {}),
+    everyone: series.extendedProperties?.private?.everyone === '1' || series.visibility === 'public',
+    label: series.extendedProperties?.private?.label || null,
   };
 }
 
@@ -287,13 +301,13 @@ export async function hubEventAuthor(id: string): Promise<{ author: string; targ
 }
 
 /** Replaces an event added in the hub (the caller checked hubEvent); the author stays the one who added it. */
-export async function updateEvent(target: string, event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string): Promise<CalendarEventRow | null> {
+export async function updateEvent(target: string, event: CleanCalendarEvent, author: { id: string; name: string }, hubUrl: string, color?: string | null): Promise<CalendarEventRow | null> {
   const config = calendarConfig();
   if (!config) return null;
   const response = await fetch(`${API}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(target)}`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${await accessToken(config)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(newEventBody(event, author, hubUrl)),
+    body: JSON.stringify(newEventBody(event, author, hubUrl, color)),
   });
   if (!response.ok) throw new Error(`Google Calendar update: HTTP ${response.status}`);
   return toRow((await response.json()) as GoogleEvent);

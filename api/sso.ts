@@ -13,7 +13,7 @@ import { checkCron, runDaily } from './_lib/daily.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
-const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'door-codes-admin'];
+const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
 
 export function POST(request: Request): Promise<Response> {
   return handle(async () => {

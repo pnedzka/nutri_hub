@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Pencil, Repeat, Trash2 } from 'lucide-react';
-import { CALENDAR_DAYS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Pencil, Repeat, Tags, Trash2 } from 'lucide-react';
+import { CALENDAR_DAYS, LABEL_COLORS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
 import { EventDetails } from './EventDetails';
+import { LabelsDialog } from './LabelsDialog';
 import { deleteEvent, eventToEdit, type EventToEdit } from './calendarApi';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
@@ -62,8 +63,9 @@ const STYLE: Record<CalendarItem['kind'], string> = {
 const ACTION =
   'inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
 
-function Entry({ item, day, onOpen, onDelete, onEdit }: {
+function Entry({ item, label, day, onOpen, onDelete, onEdit }: {
   item: CalendarItem;
+  label?: CalendarLabel;
   day: string;
   onOpen: (item: CalendarItem) => void;
   onDelete: (item: CalendarItem) => void;
@@ -71,7 +73,16 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
 }) {
   const body = (
     <>
-      {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
+      {item.kind === 'event' && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+          {when(item, day)}
+          {label && (
+            <span className="inline-flex min-w-0 items-center gap-1 truncate" style={{ color: LABEL_COLORS[label.color].hex }}>
+              · {label.name}
+            </span>
+          )}
+        </p>
+      )}
       <p className="font-medium break-words">
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
@@ -80,7 +91,11 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
     </>
   );
   return (
-    <li className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''}`} data-kind={item.kind}>
+    <li
+      className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''} ${label ? 'border-l-4' : ''}`}
+      style={label ? { borderLeftColor: LABEL_COLORS[label.color].hex } : undefined}
+      data-kind={item.kind}
+    >
       {item.kind === 'event' ? (
         // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
         <button
@@ -135,9 +150,10 @@ const NOTE: Record<'off' | 'error', string> = {
 };
 
 /**
- * Seven days from today: public holidays, who is away (people with Leave; the type only for those who see it in
- * Leave) and, for administrators, Board and Administration, the events of the company's Google Calendar, where
- * they can also add an event and delete one added here (30.11.2026).
+ * Seven days from today: public holidays, who is away (people with Leave; the type only for "Full calendar" and those
+ * who see it in Leave) and the events of the company's Google Calendar (every event for "Full calendar", the others
+ * only those marked "Visible to everyone", 9.12.2026). "Add calendar events" adds an event and changes the ones added
+ * here (30.11.2026); events may have a label with a colour, whose list "Manage calendar labels" keeps (9.12.2026).
  */
 export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
@@ -146,6 +162,9 @@ export function CalendarWidget({ className }: { className?: string }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<EventToEdit | null>(null);
   const [open, setOpen] = useState<CalendarItem | null>(null);
+  const [managing, setManaging] = useState(false);
+  const labels = data?.labels ?? [];
+  const labelOf = (item: CalendarItem) => (item.label ? labels.find((l) => l.id === item.label) : undefined);
   const edit = async (item: CalendarItem) => {
     setOpen(null);
     try {
@@ -172,6 +191,15 @@ export function CalendarWidget({ className }: { className?: string }) {
   return (
     <Widget id="calendar" title="Calendar" icon={CalendarDays} className={className} action={
         <div className="flex flex-wrap items-center justify-end gap-1">
+          {data?.canManageLabels && (
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-gray-600 hover:bg-gray-100 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+            >
+              <Tags size={16} /> Labels
+            </button>
+          )}
           {data?.canAdd && (
             <button
               type="button"
@@ -202,7 +230,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} day={day} onOpen={setOpen} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
+                        <Entry key={item.id} item={item} label={labelOf(item)} day={day} onOpen={setOpen} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
                       ))}
                     </ul>
                   ) : (
@@ -213,9 +241,10 @@ export function CalendarWidget({ className }: { className?: string }) {
             </ol>
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
-          {adding && <AddEventDialog day={from} onClose={() => setAdding(false)} onAdded={reload} />}
-          {open && <EventDetails item={open} onClose={() => setOpen(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} />}
-          {editing && <AddEventDialog day={from} edit={editing} onClose={() => setEditing(null)} onAdded={reload} />}
+          {adding && <AddEventDialog day={from} labels={labels} onClose={() => setAdding(false)} onAdded={reload} />}
+          {managing && <LabelsDialog labels={labels} onClose={() => setManaging(false)} onChanged={reload} />}
+          {open && <EventDetails item={open} label={labelOf(open)} onClose={() => setOpen(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} />}
+          {editing && <AddEventDialog day={from} edit={editing} labels={labels} onClose={() => setEditing(null)} onAdded={reload} />}
         </>
       )}
     </Widget>

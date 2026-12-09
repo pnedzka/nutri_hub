@@ -19,7 +19,7 @@ import {
   type SearchMatch,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import type { AppId } from '../shared/access.ts';
@@ -230,6 +230,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const labels: CalendarLabel[] = [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', name: 'Trade fair', color: '7' }];
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
@@ -269,6 +270,29 @@ export async function startBackend(page: Page): Promise<Backend> {
     const request = route.request();
     const url = new URL(request.url());
     if (url.searchParams.get('resource') === 'dashboard') {
+      // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
+      if (url.searchParams.get('widget') === 'labels') {
+        if (!managesCalendarLabels(me)) return json(route, { error: 'You are not allowed to manage the labels of calendar events.' }, 403);
+        const body = request.postDataJSON() as Record<string, unknown>;
+        if (request.method() === 'DELETE') {
+          labels.splice(labels.findIndex((l) => l.id === body.id), 1);
+          return json(route, { ok: true });
+        }
+        try {
+          const clean = cleanLabel(body);
+          if (labels.some((l) => l.id !== body.id && l.name.toLowerCase() === clean.name.toLowerCase())) return json(route, { error: 'A label with this name already exists.' }, 409);
+          if (request.method() === 'PATCH') {
+            const label = labels.find((l) => l.id === body.id)!;
+            Object.assign(label, clean);
+            return json(route, { label });
+          }
+          const label = { id: `a1b2c3d4-0000-4000-8000-${String(labels.length + 1).padStart(12, '0')}`, ...clean };
+          labels.push(label);
+          return json(route, { label }, 201);
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
+      }
       // Add event / delete an event added here (calendar widget), as the server: only with "Add calendar events".
       const editor = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
       // Edit event: the form of an event added here, and saving it (the server replaces the event in Google).
@@ -285,7 +309,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         try {
           const e = cleanEvent(body);
           saved.set(body.id, e);
-          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
           return json(route, { event: added[index] });
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);
@@ -300,7 +324,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
         try {
           const e = cleanEvent(request.postDataJSON());
-          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
           saved.set(item.id, e);
           return json(route, { event: item }, 201);
@@ -308,7 +332,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
-      return json(route, dashboard(url, me, added));
+      return json(route, dashboard(url, me, added, labels));
     }
     if (url.searchParams.get('resource') === 'door-codes') {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
@@ -656,12 +680,13 @@ export async function startBackend(page: Page): Promise<Backend> {
 }
 
 /**
- * The home page's widgets. Calendar: an absence today and tomorrow for everyone with Leave (the type only for an
- * administrator), and the company's Google Calendar (a meeting today at 9:00) only for administrators, as the server.
+ * The home page's widgets. Calendar: an absence today and tomorrow for everyone with Leave (the type only with "Full
+ * calendar"), and the company's Google Calendar, as the server: a meeting today at 9:00 only with "Full calendar"
+ * (administrators too), a party at 18:00 marked "Visible to everyone" for all who see the widget.
  */
 const atHour = (day: string, hour: number) => new Date(new Date(dayStart(day)).getTime() + hour * 3_600_000).toISOString();
 
-function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknown {
+function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels: CalendarLabel[] = []): unknown {
   const month = url.searchParams.get('month') ?? monthOf(new Date());
   const none = { count: 0, eur: 0 };
   switch (url.searchParams.get('widget')) {
@@ -671,13 +696,14 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknow
     case 'calendar': {
       const today = dayOf(new Date());
       const from = url.searchParams.get('from') ?? today;
-      const admin = me.role === 'admin';
+      const full = seesFullCalendar({ role: me.role, apps: me.apps });
       const items: CalendarItem[] = from !== today ? [] : [
-        { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: admin ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
-        ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
+        { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: full ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
+        ...(full ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
+        { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, everyone: true },
       ];
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
-      const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd, items: [...items, ...(admin || canAdd ? added : [])] };
+      const week: CalendarWeek = { from, google: 'on', canAdd, labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...added.filter((e) => full || e.everyone)] };
       return week;
     }
     default: return { error: 'Unknown widget' };
