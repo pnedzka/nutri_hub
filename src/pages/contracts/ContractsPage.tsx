@@ -10,6 +10,7 @@ import { ContractDetail } from './ContractDetail';
 import { ContractForm } from './ContractForm';
 import { ContractList } from './ContractList';
 import { ContractSettings } from './ContractSettings';
+import { Deliveries } from './Deliveries';
 import { PackingListPage } from './PackingLists';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
@@ -35,14 +36,20 @@ export function ContractsPage() {
   const reviewer = Boolean(setup && (setup.me.isContractAdmin || setup.me.canSign));
   const trader = Boolean(setup && setup.owners.length > 0);
   const packing = Boolean(setup?.me.preparesPacking);
+  // View contracts (read only, 9.12.2026): logistics sees every contract; with nothing else they start there.
+  const seesAll = reviewer || Boolean(setup?.me.viewsAll);
+  const readOnly = Boolean(setup?.me.readOnly);
   // People who accept or sign contracts start on what waits for them (S10 of the UI audit, 26.11.2026); their own
   // contracts are one tab further. Everyone else starts on their own contracts.
   const tabs = [
     ...(reviewer ? [{ to: '/contracts', label: 'To do' }] : []),
-    { to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' },
-    ...(reviewer ? [{ to: '/contracts/all', label: 'All contracts' }] : []),
+    // Logistics with View contracts only starts on the delivery plan (9.12.2026).
+    ...(readOnly ? [{ to: '/contracts', label: 'Deliveries' }] : []),
+    ...(readOnly ? [] : [{ to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' }]),
+    ...(seesAll ? [{ to: '/contracts/all', label: 'All contracts' }] : []),
+    ...(seesAll && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
-    { to: '/contracts/archive', label: 'Archive (intranet)' },
+    ...(readOnly ? [] : [{ to: '/contracts/archive', label: 'Archive (intranet)' }]),
     ...(reviewer ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
 
@@ -64,11 +71,12 @@ export function ContractsPage() {
         <SetupContext.Provider value={setup}>
           <ModuleTabs label="Contracts" tabs={tabs} />
           <Routes>
-            <Route index element={<ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
+            <Route index element={readOnly ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
+            {seesAll && <Route path="deliveries" element={<Deliveries />} />}
             <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
             {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
             {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}
-            <Route path="all" element={<ContractList key="all" scope={reviewer ? 'all' : 'mine'} />} />
+            <Route path="all" element={<ContractList key="all" scope={seesAll ? 'all' : 'mine'} />} />
             {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
             {reviewer && <Route path="settings" element={<ContractSettings />} />}
             <Route path="archive" element={<ArchiveList />} />

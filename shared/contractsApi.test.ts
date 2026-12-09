@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cleanShipping,
+  editsShipping,
+  trackingChanged,
   searchNorm,
   similarContract,
   type Contract,
@@ -435,5 +438,34 @@ describe('similarContract (Create similar, 9.12.2026)', () => {
     f.documents.push('Packing list');
     expect(source.data.products[0].name).toBe('Whey protein 80');
     expect(source.data.documents).toEqual(['COA', 'Invoice']);
+  });
+});
+
+describe('shipping details', () => {
+  it('trims the fields, adds https to www links and refuses other links', () => {
+    expect(cleanShipping({ trackingNumber: ' 1Z9 ', trackingLink: 'www.dhl.com/x', notes: ' Ramp 3 ' })).toEqual({
+      shipping: { trackingNumber: '1Z9', trackingLink: 'https://www.dhl.com/x', notes: 'Ramp 3' }, problem: null,
+    });
+    expect(cleanShipping({ trackingLink: 'dhl.com/x' }).problem).toMatch(/web address/);
+    expect(cleanShipping({ trackingLink: 'javascript:alert(1)' }).problem).toMatch(/web address/);
+    expect(cleanShipping(null)).toEqual({ shipping: { trackingNumber: '', trackingLink: '', notes: '' }, problem: null });
+  });
+  it('is filled in by logistics, contract administration, packing, admins and the author, not on cancelled contracts', () => {
+    const signed = { status: 'signed' as const, ownerEmail: 'tom@x.com', createdByEmail: 'kim@x.com' };
+    expect(editsShipping({ role: 'user', apps: ['contracts-view'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-admin'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-packing'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'admin', apps: [] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts'], email: 'ann@x.com' }, signed)).toBe(false);
+    // The author too (9.12.2026): the trader of the contract or who made it.
+    expect(editsShipping({ role: 'user', apps: ['contracts'], email: 'Tom@x.com' }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-for-others'], email: 'kim@x.com' }, signed)).toBe(true);
+    expect(editsShipping({ role: 'admin', apps: [] }, { ...signed, status: 'cancelled' })).toBe(false);
+  });
+  it('tells the trader by e-mail only when the tracking changes', () => {
+    const before = { trackingNumber: 'A', trackingLink: '', notes: '' };
+    expect(trackingChanged(null, { trackingNumber: 'A', trackingLink: '', notes: '' })).toBe(true);
+    expect(trackingChanged(before, { ...before, notes: 'x' })).toBe(false);
+    expect(trackingChanged(before, { ...before, trackingLink: 'https://x' })).toBe(true);
   });
 });

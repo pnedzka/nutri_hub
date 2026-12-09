@@ -1,0 +1,128 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from '@playwright/test';
+import { TRADER, VIEWER, sampleContract, startBackend, type Backend } from './backend';
+
+// View contracts (read only, Paweł 9.12.2026): logistics sees every contract and its shipments, without files or steps.
+
+let backend: Backend;
+
+test.beforeEach(async ({ page }) => {
+  backend = await startBackend(page);
+});
+
+/** A day counted from today, yyyy-mm-dd (local time, as the page counts it). */
+const dayFromToday = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const withDelivery = (dateFrom: string, dateTo: string) => {
+  const { data } = sampleContract({ id: 'x' });
+  return { ...data, delivery: { ...data.delivery, dateFrom, dateTo } };
+};
+
+const section = (page: Page, title: string) => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+
+test('logistics with "View contracts" sees every contract without files and changes nothing', async ({ page }) => {
+  backend.seed({ id: '12-S-TT-2026', status: 'signed', clientScan: null });
+  backend.seed({ id: '13-S-TT-2026', status: 'admin_review', companyName: 'Waiting Ltd' });
+  backend.seed({ id: '14-P-TT-2026', type: 'P', status: 'signed', companyName: 'Supplier Ltd' });
+  await backend.as(VIEWER);
+  await page.goto('/contracts/all');
+
+  // Every contract, also the ones still waiting and the purchases; no new contracts, no archive with its files.
+  await expect(page.getByRole('link', { name: 'All contracts' })).toBeVisible();
+  await expect(page.getByText('Waiting Ltd')).toBeVisible();
+  await expect(page.getByText('Supplier Ltd')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'My contracts' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Archive (intranet)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New contract' })).toHaveCount(0);
+
+  await page.goto('/contracts/12-S-TT-2026');
+  await expect(page.getByRole('heading', { name: 'Acme Foods GmbH' })).toBeVisible();
+  await expect(section(page, 'Shipments')).toBeVisible();
+  // No PDFs, no steps.
+  await expect(section(page, 'Documents')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create similar' })).toHaveCount(0);
+  await expect(section(page, 'Shipments').getByRole('button', { name: 'New packing list' })).toHaveCount(0);
+  expect(backend.posts).toEqual([]);
+});
+
+test('logistics starts on the delivery plan: overdue, this week and later, outgoing and incoming', async ({ page }) => {
+  backend.seed({ id: '20-S-TT-2026', status: 'signed', companyName: 'Late Foods', enovaOrder: 'ZO/0001/12/2026', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
+  backend.seed({ id: '21-S-TT-2026', status: 'admin_review', companyName: 'Today Foods', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
+  backend.seed({ id: '22-P-TT-2026', type: 'P', status: 'signed', companyName: 'Supplier Ltd', data: withDelivery(dayFromToday(60), dayFromToday(70)) });
+  backend.seed({ id: '23-S-TT-2026', status: 'cancelled', companyName: 'Cancelled Ltd', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
+  await backend.as(VIEWER);
+  await page.goto('/contracts');
+
+  await expect(page.getByRole('link', { name: 'Deliveries' })).toBeVisible();
+  const overdue = page.getByRole('region', { name: 'Overdue' });
+  await expect(overdue.getByText('Late Foods')).toBeVisible();
+  await expect(overdue.getByText('No packing list yet')).toBeVisible();
+  // Where from and where to, with the country (Paweł, 9.12.2026).
+  await expect(overdue.getByText('Nutri Partners', { exact: true })).toBeVisible();
+  await expect(overdue.getByText('· Berlin, Germany')).toBeVisible();
+  // The enova order number on the list (Paweł, 9.12.2026).
+  await expect(overdue.getByText('Enova ZO/0001/12/2026')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'This week' }).getByText('Enova number not entered yet')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'This week' }).getByText('Today Foods')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Later' }).getByText('Supplier Ltd')).toBeVisible();
+  await expect(page.getByText('Incoming').first()).toBeVisible();
+  await expect(page.getByText('Cancelled Ltd')).toHaveCount(0);
+
+  // Only incoming goods; then a search.
+  await page.getByRole('button', { name: 'Incoming (purchases)' }).click();
+  await expect(page.getByText('Late Foods')).toHaveCount(0);
+  await expect(page.getByText('Supplier Ltd')).toBeVisible();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  // The search looks in every field as you type (Paweł, 9.12.2026), and says where a hidden word was found.
+  await page.getByLabel('Search deliveries').fill('zo/0001');
+  await expect(page.getByText('Late Foods')).toBeVisible();
+  await expect(page.getByText('Today Foods')).toHaveCount(0);
+  await page.getByLabel('Search deliveries').fill('late big bags');
+  await expect(page.getByText('Late Foods')).toBeVisible();
+  await expect(page.getByTestId('search-match')).toHaveText('Product notes: Big bags');
+  await expect(page.getByText('Today Foods')).toHaveCount(0);
+  await page.getByLabel('Search deliveries').fill('today');
+  await expect(page.getByText('Today Foods')).toBeVisible();
+  await expect(page.getByText('Late Foods')).toHaveCount(0);
+
+  await page.getByText('Today Foods').click();
+  await expect(page).toHaveURL(/\/contracts\/21-S-TT-2026$/);
+});
+
+test('logistics adds tracking and notes; the trader sees them in the contract and may change them', async ({ page }) => {
+  backend.seed({ id: '30-S-TT-2026', status: 'signed', companyName: 'Track Foods', data: withDelivery(dayFromToday(2), dayFromToday(3)) });
+  await backend.as(VIEWER);
+  await page.goto('/contracts/30-S-TT-2026');
+
+  const shipping = section(page, 'Shipping details');
+  await expect(shipping.getByText('No tracking or notes yet.')).toBeVisible();
+  await shipping.getByRole('button', { name: 'Add tracking or notes' }).click();
+  await shipping.getByLabel('Tracking link').fill('example.com/track');
+  await shipping.getByLabel('Tracking number').fill('1Z999AA10123456784');
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Enter the tracking link as a web address (https://…).')).toBeVisible();
+  await shipping.getByLabel('Tracking link').fill('https://track.example.com/1Z999AA10123456784');
+  await shipping.getByLabel('Notes').fill('Ramp 3, call the driver an hour before.');
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(shipping.getByText('1Z999AA10123456784', { exact: true })).toBeVisible();
+  await expect(shipping.getByRole('link', { name: 'https://track.example.com/1Z999AA10123456784' })).toHaveAttribute('href', 'https://track.example.com/1Z999AA10123456784');
+  await expect(shipping.getByText('Updated by Vic Viewer')).toBeVisible();
+  // Saved apart from the contract: the approval stays.
+  await expect(page.getByText('Signed by Nutri Partners').first()).toBeVisible();
+
+  // In the delivery plan, and found by the notes.
+  await page.goto('/contracts');
+  await expect(page.getByText('Tracking 1Z999AA10123456784')).toBeVisible();
+  await page.getByLabel('Search deliveries').fill('ramp');
+  await expect(page.getByTestId('search-match')).toContainText('Shipping notes');
+
+  // The trader, author of the contract, sees them and may change them too (Paweł 9.12.2026).
+  await backend.as(TRADER);
+  await page.goto('/contracts/30-S-TT-2026');
+  await expect(section(page, 'Shipping details').getByText('Ramp 3, call the driver an hour before.')).toBeVisible();
+  await expect(section(page, 'Shipping details').getByRole('button', { name: 'Edit shipping details' })).toBeVisible();
+});

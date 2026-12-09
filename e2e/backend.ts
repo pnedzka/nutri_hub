@@ -17,6 +17,11 @@ import {
   searchNorm,
   searchWords,
   type SearchMatch,
+  contractsReadOnly,
+  cleanShipping,
+  editsShipping,
+  type ShippingInfo,
+  viewsAllContracts,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
@@ -51,6 +56,8 @@ export const ADMINISTRATION: TestPerson = {
 };
 /** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
 export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
+/** Logistics looking at contracts read only (View contracts, 9.12.2026: Marek Wilk). */
+export const VIEWER: TestPerson = { email: 'vic.viewer@example.com', name: 'Vic Viewer', role: 'user', apps: ['contracts-view'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
 
 /** Administration who creates contracts for traders but does not accept them (Klaudia, contracts-for-others). */
@@ -202,6 +209,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const contracts = new Map<string, Contract>();
   const drafts = new Map<string, Draft>();
   const posts: Record<string, unknown>[] = [];
+  const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
@@ -245,8 +253,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   });
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
-    owners: me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing') },
+    owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
   } as ContractSetup);
 
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
@@ -490,6 +498,8 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
           const lists = packingLists.filter((l) => l.contractId === c.id);
+          // View contracts (read only): the packing lists without steps or signatures, as the server.
+          if (contractsReadOnly(me)) return json(route, { lists, canCreate: false, can: {}, defaults: {}, signatures: {}, viewOnly: true });
           return json(route, {
             lists,
             canCreate: canCreatePacking(c, packingViewer()),
@@ -497,6 +507,25 @@ export async function startBackend(page: Page): Promise<Backend> {
             defaults: {},
             signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
           });
+        }
+        case 'deliveries': {
+          // As contracts_api.deliveries (db/central/contracts_deliveries.sql): not cancelled, with packing lists.
+          if (!(me.isContractAdmin || me.canSign || viewsAllContracts(me))) return json(route, { error: 'Deliveries are for people who see every contract.' }, 403);
+          const items = [...contracts.values()].filter((c) => c.status !== 'cancelled').map((c) => ({
+            id: c.id, type: c.type, status: c.status, ownerName: c.ownerName, companyName: c.companyName, submissionDate: c.submissionDate, enovaOrder: c.enovaOrder,
+            delivery: { incoterm: c.data.delivery.incoterm, city: c.data.delivery.city, country: c.data.delivery.country, dateFrom: c.data.delivery.dateFrom, dateTo: c.data.delivery.dateTo },
+            party: { city: c.data.party.city, country: c.data.party.country },
+            products: c.data.products.map((p) => ({ name: p.name, quantity: p.quantity, unit: p.unit })),
+            packingLists: packingLists.filter((l) => l.contractId === c.id && l.status !== 'cancelled').map((l) => ({ id: l.id, status: l.status, data: l.data })),
+            shipping: shipping.get(c.id) ?? null,
+            // A few of contracts_api.search_fields.
+            searchFields: [
+              ...c.data.products.flatMap((p) => (p.notes ? [{ label: 'Product notes', value: p.notes }] : [])),
+              { label: 'VAT ID', value: c.data.party.vatId },
+              { label: 'Delivery instructions', value: c.data.delivery.instructions },
+            ].filter((f) => f.value),
+          }));
+          return json(route, { items });
         }
         case 'list': {
           if (url.searchParams.get('scope') === 'shipping') {
@@ -522,9 +551,16 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
           const transfer = transfers.get(c.id) ?? null;
+          const ship = { shipping: shipping.get(c.id) ?? null, canEditShipping: editsShipping(me, c) };
+          if (contractsReadOnly(me)) {
+            return json(route, {
+              contract: c, can: [], files: { terms: null, signature: null, scan: null }, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
+              transfer: null, transferCan: { request: false, decide: false }, viewOnly: true, ...ship,
+            });
+          }
           return json(route, {
             contract: c, can: allowedActions(c, viewer()), files, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
-            transfer, transferCan: transferActions(c, transfer, transferViewer(transfer?.toEmail ?? c.ownerEmail)),
+            transfer, transferCan: transferActions(c, transfer, transferViewer(transfer?.toEmail ?? c.ownerEmail)), ...ship,
           });
         }
         default: return json(route, { error: `Unknown view ${view}` }, 400);
@@ -533,6 +569,19 @@ export async function startBackend(page: Page): Promise<Backend> {
 
     const body = request.postDataJSON() as Record<string, unknown>;
     posts.push(body);
+    if (body.action === 'shipping') {
+      // As contracts_api.shipping_set (db/central/contracts_shipping.sql), with an event in the history.
+      const c = contracts.get(String(body.id));
+      if (!c) return json(route, { error: 'No such contract.' }, 404);
+      if (!editsShipping(me, c)) return json(route, { error: 'You cannot change the shipping details of this contract.' }, 403);
+      const { shipping: input, problem } = cleanShipping(body.shipping);
+      if (problem) return json(route, { error: problem }, 400);
+      const saved: ShippingInfo = { ...input, updatedBy: { email: me.email, name: me.name }, updatedAt: new Date().toISOString() };
+      shipping.set(c.id, saved);
+      c.events = [...(c.events ?? []), event(c, 'shipping', [input.trackingNumber, input.trackingLink, input.notes].filter(Boolean).join(' · '))];
+      return json(route, { shipping: saved });
+    }
+    if (contractsReadOnly(me)) return json(route, { error: 'You can only view contracts.' }, 403);
     const action = String(body.action);
     if (action === 'create') {
       // The server validates the contract again: the same function, the same date.
