@@ -193,6 +193,50 @@ test('an administrator changes and deletes events made in Google Calendar too (9
   await expect(widget.getByText('Christmas party')).toHaveCount(0);
 });
 
+test('inviting people to an event: they see it, answer Going and open it from the link (9.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await add.getByLabel('Title').fill('Strategy workshop');
+  // Only people of the Intranet who see the calendar; typing a name lists them, × takes one away again.
+  await add.getByLabel('Find a person to invite').fill('tia');
+  await add.getByRole('button', { name: 'Tia Trade' }).click();
+  await add.getByLabel('Find a person to invite').fill('tom');
+  await add.getByRole('button', { name: 'Tom Trader' }).click();
+  await add.getByRole('button', { name: 'Remove Tia Trade' }).click();
+  await expect(add.getByRole('list', { name: 'Invited' }).getByRole('listitem')).toHaveText(['Tom Trader']);
+  await add.getByRole('button', { name: 'Add event' }).click();
+  await expect(add).toHaveCount(0);
+  await widget.getByRole('button', { name: 'Details of Strategy workshop' }).click();
+  const details = page.getByRole('dialog', { name: 'Strategy workshop' });
+  await expect(details.getByRole('list', { name: 'Invited people' })).toContainText('Tom Trader');
+  await expect(details.getByLabel('No answer yet')).toBeVisible();
+  // The author is not invited: no answer buttons.
+  await expect(details.getByRole('group', { name: 'Your answer' })).toHaveCount(0);
+  await details.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByRole('list', { name: 'Invited' })).toContainText('Tom Trader');
+
+  // Tom has only Leave: the event is not "Visible to everyone", but he is invited, so he sees it and answers.
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave'] });
+  await page.goto('/');
+  await calendar(page).getByRole('button', { name: 'Details of Strategy workshop' }).click();
+  const invited = page.getByRole('dialog', { name: 'Strategy workshop' });
+  const answer = invited.getByRole('group', { name: 'Your answer' });
+  await expect(answer).toContainText('You are invited. Are you going?');
+  await expect(answer.getByRole('link', { name: 'Add to my Google Calendar' })).toHaveAttribute('href', /calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=Strategy\+workshop/);
+  await answer.getByRole('button', { name: 'Going', exact: true }).click();
+  await expect(answer).toContainText('Your answer: Going');
+  await expect(answer.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(invited.getByLabel('Going', { exact: true }).first()).toBeVisible();
+
+  // The link of the notification and the e-mail opens the event in the Calendar module.
+  await page.goto(`/calendar?event=event-added-1&day=${shiftDayIso(0)}`);
+  await expect(page.getByRole('dialog', { name: 'Strategy workshop' })).toBeVisible();
+  await expect(page).toHaveURL(/\/calendar$/);
+});
+
 test('a person who is not an administrator cannot change events made in Google Calendar', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-all', 'calendar-events'] });
   await page.goto('/');

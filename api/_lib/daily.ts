@@ -7,6 +7,7 @@ import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { finishContests } from './contestNotices.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
+import { guestsOf } from './calendarInvites.js';
 import { calendarLeave, calendarConfig, listEvents, syncToCalendar } from './googleCalendar.js';
 import { recentlyEnded } from './contests.js';
 import { HttpError } from './http.js';
@@ -114,9 +115,15 @@ export async function sendDigests(baseUrl: string, today: string): Promise<numbe
   const events = people.some((p) => canSeeWidget(p, 'calendar', leaveOn))
     ? await listEvents(dayStart(today), dayStart(shiftDay(today, 1))).catch((e) => (logError('daily.digest', e), null))
     : null;
+  // Who is invited to today's events (calendarInvites.ts): they see them even when not "Visible to everyone".
+  const invited = new Map<string, Set<string>>();
+  if (events?.length) {
+    const guests = await guestsOf(events.map((e) => e.series ?? e.id)).catch((e) => (logError('daily.digest', e), new Map()));
+    for (const [eventId, list] of guests) for (const g of list) invited.set(g.id, (invited.get(g.id) ?? new Set()).add(eventId));
+  }
   let sent = 0;
   for (const person of people) {
-    const notice = morningDigest(person, away, events, today, leaveOn);
+    const notice = morningDigest(person, away, events, today, leaveOn, invited.get(person.id));
     if (notice) {
       await notify(baseUrl, notice);
       sent++;

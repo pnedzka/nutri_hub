@@ -19,7 +19,7 @@ import {
   type SearchMatch,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { addsCalendarEvents, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import type { AppId } from '../shared/access.ts';
@@ -302,12 +302,22 @@ export async function startBackend(page: Page): Promise<Backend> {
       if (request.method() === 'GET' && wanted && isGoogleEvent(wanted)) {
         if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
         const e = { ...googleEvent(wanted, dayOf(new Date())), ...google.edits.get(wanted) };
-        return json(route, { id: wanted, form: eventForm({ ...e, description: e.description ?? null }), fromGoogle: true });
+        return json(route, { id: wanted, form: eventForm({ ...e, description: e.description ?? null, guests: [] }), fromGoogle: true });
       }
       if (request.method() === 'GET' && wanted) {
         const form = saved.get(wanted);
         if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
-        return json(route, { id: wanted, form: eventForm(form) });
+        const guests = added.find((e) => e.id === wanted)?.guests?.map((g) => g.id) ?? [];
+        return json(route, { id: wanted, form: eventForm({ ...form, guests }) });
+      }
+      // An invited person's answer (9.12.2026), as the server: anyone invited, also without "Add calendar events".
+      if (request.method() === 'POST' && (request.postDataJSON() as { action?: string }).action === 'respond') {
+        const body = request.postDataJSON() as { id: string; response: CalendarGuest['response'] };
+        const item = added.find((e) => e.id === body.id);
+        const guest = item?.guests?.find((g) => g.id === userId(me));
+        if (!item || !guest) return json(route, { error: 'You are not invited to this event.' }, 403);
+        guest.response = body.response;
+        return json(route, { ok: true, response: body.response, guests: item.guests });
       }
       if (request.method() === 'PATCH' && isGoogleEvent((request.postDataJSON() as { id: string }).id)) {
         const body = request.postDataJSON() as { id: string };
@@ -327,7 +337,9 @@ export async function startBackend(page: Page): Promise<Backend> {
         try {
           const e = cleanEvent(body);
           saved.set(body.id, e);
-          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          const ids = cleanGuests((body as { guests?: unknown }).guests);
+          const guests = ids === undefined ? added[index].guests : guestsOf(ids, added[index].guests);
+          added[index] = { ...added[index], guests, title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
           return json(route, { event: added[index] });
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);
@@ -347,7 +359,8 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
         try {
           const e = cleanEvent(request.postDataJSON());
-          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
+          const ids = cleanGuests((request.postDataJSON() as { guests?: unknown }).guests) ?? [];
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, guests: guestsOf(ids), kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
           saved.set(item.id, e);
           return json(route, { event: item }, 201);
@@ -742,11 +755,22 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels:
       ];
       const items = fixed.filter((e) => !google.deleted.has(e.id)).map((e): CalendarItem => ({ ...e, ...google.edits.get(e.id), ...(e.kind === 'event' && me.role === 'admin' ? { canDelete: true } : {}) }));
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
-      const week: CalendarWeek = { from, days, google: 'on', canAdd, labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...added.filter((e) => full || e.everyone)] };
+      // Invited people see an event even when it is not "Visible to everyone", with their own answer (9.12.2026).
+      const mine = (e: CalendarItem) => e.guests?.find((g) => g.id === userId(me));
+      const shown = added.filter((e) => full || e.everyone || mine(e)).map((e) => ({ ...e, ...(mine(e) ? { myResponse: mine(e)!.response } : {}) }));
+      const week: CalendarWeek = { from, days, google: 'on', canAdd, ...(canAdd ? { people: INVITABLE.map((p) => ({ id: userId(p), name: p.name })) } : {}), labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...shown] };
       return week;
     }
     default: return { error: 'Unknown widget' };
   }
+}
+
+/** The people who can be invited to events (the server: everyone who sees the company calendar). */
+const INVITABLE: TestPerson[] = [TRADER, TRADER_TWO, BOARD];
+
+/** The guests of the form, keeping the answers of those invited before. */
+function guestsOf(ids: string[], before: CalendarGuest[] = []): CalendarGuest[] {
+  return ids.map((id) => before.find((g) => g.id === id) ?? { id, name: INVITABLE.find((p) => userId(p) === id)?.name ?? 'Former user', response: 'pending' as const });
 }
 
 const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;

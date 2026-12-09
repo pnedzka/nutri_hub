@@ -1,16 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import type { CalendarItem, CalendarLabel } from '../../../shared/dashboard';
+import type { CalendarItem, CalendarLabel, CalendarPerson, GuestResponse } from '../../../shared/dashboard';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
 import { EventDetails } from './EventDetails';
-import { deleteEvent, eventToEdit, type EventToEdit } from './calendarApi';
+import { deleteEvent, eventToEdit, respondToEvent, type EventToEdit } from './calendarApi';
 
 /**
  * The windows of the company calendar, shared by the home page widget and the Calendar module (9.12.2026): "Add event",
  * the details of an event (a click on it) and, for its author and administrators, Edit and Delete there.
  */
-export function useEventDialogs({ day, labels, reload }: { day: string; labels: CalendarLabel[]; reload: () => void }): {
+export function useEventDialogs({ day, labels, people = [], reload }: { day: string; labels: CalendarLabel[]; people?: CalendarPerson[]; reload: () => void }): {
   add: () => void;
   open: (item: CalendarItem) => void;
   labelOf: (item: CalendarItem) => CalendarLabel | undefined;
@@ -41,11 +41,22 @@ export function useEventDialogs({ day, labels, reload }: { day: string; labels: 
       toast.error('Could not delete the event', (err as Error).message);
     }
   };
+  const respond = async (item: CalendarItem, response: Exclude<GuestResponse, 'pending'>) => {
+    try {
+      const { guests } = await respondToEvent(item.id, response);
+      // The details stay open with the new answer; the calendar reloads behind them.
+      setOpened((o) => (o && o.id === item.id ? { ...o, myResponse: response, guests } : o));
+      reload();
+      toast.success(response === 'going' ? 'You are going' : 'You are not going');
+    } catch (err) {
+      toast.error('Could not save your answer', (err as Error).message);
+    }
+  };
   const dialogs = (
     <>
-      {adding && <AddEventDialog day={day} labels={labels} onClose={() => setAdding(false)} onAdded={reload} />}
-      {opened && <EventDetails item={opened} label={labelOf(opened)} onClose={() => setOpened(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} />}
-      {editing && <AddEventDialog day={day} edit={editing} labels={labels} onClose={() => setEditing(null)} onAdded={reload} />}
+      {adding && <AddEventDialog day={day} labels={labels} people={people} onClose={() => setAdding(false)} onAdded={reload} />}
+      {opened && <EventDetails item={opened} label={labelOf(opened)} onClose={() => setOpened(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} onRespond={respond} />}
+      {editing && <AddEventDialog day={day} edit={editing} labels={labels} people={people} onClose={() => setEditing(null)} onAdded={reload} />}
     </>
   );
   return { add: () => setAdding(true), open: setOpened, labelOf, dialogs };
