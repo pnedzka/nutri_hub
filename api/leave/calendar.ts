@@ -1,9 +1,9 @@
 //   GET /api/leave/calendar?month=YYYY-MM → CalendarResponse (shared/leaveApi.ts)
 //
 // Everyone sees who is away (approved leave) without the type; the person, their manager and administrators also
-// see the type and the pending requests.
+// see the type and the pending requests. Remote work is not an absence: everyone sees it as such (WORKING_TYPES).
 
-import { eachDate, polishHolidays, type LeaveType } from '../../shared/leave.js';
+import { eachDate, isWorkingType, polishHolidays, type LeaveType } from '../../shared/leave.js';
 import type { CalendarEntry, CalendarResponse } from '../../shared/leaveApi.js';
 import { requireApp } from '../_lib/auth.js';
 import { handle, HttpError, json } from '../_lib/http.js';
@@ -39,13 +39,14 @@ export function GET(request: Request): Promise<Response> {
       const ownerId = String(row.user_id);
       const detailed = seesType(viewer, ownerId, settings.get(ownerId), { type: String(row.type), tripApprovers: trips });
       if (row.status === 'pending' && !detailed) continue;
+      const shown = detailed || isWorkingType(row.type);
       entries.push({
         personId: ownerId,
         start: String(row.start_date),
         end: String(row.end_date),
         halfDay: Boolean(row.half_day),
         status: row.status as CalendarEntry['status'],
-        type: detailed ? (row.type as LeaveType) : null,
+        type: shown ? (row.type as LeaveType) : null,
       });
     }
 

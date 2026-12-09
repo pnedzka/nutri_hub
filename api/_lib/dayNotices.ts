@@ -15,6 +15,8 @@ export interface AwayToday {
   userId: string;
   name: string;
   halfDay: boolean;
+  /** Remote work (9.12.2026): the person works, so the digest lists them apart, as "Remote". */
+  remote?: boolean;
 }
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
@@ -33,20 +35,27 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /**
  * The notification for one person, or null when there is nothing to tell. `leaveOn`: the Leave module is on;
  * `events`: today's events of the company calendar (null when it could not be read). The person's own absence is
- * left out, and a person who is away all day gets nothing.
+ * left out, and a person who is away all day gets nothing (working remotely is not away).
  */
 export function morningDigest(person: DigestPerson, away: AwayToday[], events: CalendarEventRow[] | null, day: string, leaveOn: boolean): Notice | null {
-  if (away.some((a) => a.userId === person.id && !a.halfDay)) return null;
-  const others = leaveOn && canUse(person, 'leave') ? away.filter((a) => a.userId !== person.id) : [];
+  if (away.some((a) => a.userId === person.id && !a.halfDay && !a.remote)) return null;
+  const seen = leaveOn && canUse(person, 'leave') ? away.filter((a) => a.userId !== person.id) : [];
+  const others = seen.filter((a) => !a.remote);
+  const remote = seen.filter((a) => a.remote);
   const today = seesFullCalendar(person)
     ? events ?? []
     : canSeeWidget(person, 'calendar', leaveOn) ? (events ?? []).filter((e) => e.everyone) : [];
-  if (!others.length && !today.length) return null;
-  const head = [others.length ? `${plural(others.length, 'person', 'people')} away` : '', today.length ? plural(today.length, 'event', 'events') : '']
+  if (!others.length && !remote.length && !today.length) return null;
+  const head = [
+    others.length ? `${plural(others.length, 'person', 'people')} away` : '',
+    remote.length ? `${plural(remote.length, 'person', 'people')} remote` : '',
+    today.length ? plural(today.length, 'event', 'events') : '',
+  ]
     .filter(Boolean)
     .join(', ');
   const body = [
     others.length ? `Away: ${others.map((a) => (a.halfDay ? `${a.name} (half day)` : a.name)).join(', ')}.` : '',
+    remote.length ? `Remote: ${remote.map((a) => (a.halfDay ? `${a.name} (half day)` : a.name)).join(', ')}.` : '',
     today.length ? `Events: ${today.map((e) => eventLine(e, day)).join('; ')}.` : '',
   ]
     .filter(Boolean)

@@ -10,8 +10,8 @@
 // Each request has its own event id (lv + the request's uuid without dashes; Google allows a–v and 0–9), so writing
 // again only updates it and cancelling deletes it. The daily run (api/_lib/daily.ts) repeats the recent changes, so a
 // failed call is corrected the next morning. Privacy: the title says only "urlop" (annual leave, on demand),
-// "delegacja" or "nieobecność" (the other types, e.g. sick leave), as the hub's calendar shows "Absent" to others;
-// no notes.
+// "delegacja", "praca zdalna" (remote work, 9.12.2026: not an absence, everyone sees it) or "nieobecność" (the other
+// types, e.g. sick leave), as the hub's calendar shows "Absent" to others; no notes.
 
 import { createSign } from 'node:crypto';
 import { HUB_FOOTER, type CleanCalendarEvent } from '../../shared/dashboard.js';
@@ -65,7 +65,11 @@ export function calendarConfig(env: Record<string, string | undefined> = process
 export const eventId = (requestId: string) => `lv${requestId.replace(/-/g, '').toLowerCase()}`;
 
 export function eventTitle(leave: Pick<CalendarLeave, 'type' | 'halfDay' | 'personName'>): string {
-  const what = leave.type === 'business_trip' ? 'delegacja' : leave.type === 'vacation' || leave.type === 'on_demand' ? 'urlop' : 'nieobecność';
+  const what =
+    leave.type === 'business_trip' ? 'delegacja'
+    : leave.type === 'remote_work' ? 'praca zdalna'
+    : leave.type === 'vacation' || leave.type === 'on_demand' ? 'urlop'
+    : 'nieobecność';
   return `${leave.personName}: ${what}${leave.halfDay ? ' (pół dnia)' : ''}`;
 }
 
