@@ -65,6 +65,12 @@ function Row({ item }: { item: DeliveryItem }) {
           ))}
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-sm">
+            <span className="font-semibold text-gray-900 tabular-nums">{item.id}</span>
+            {item.enovaOrder
+              ? <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-800 tabular-nums">Enova {item.enovaOrder}</span>
+              : <span className="text-xs text-gray-500">Enova number not entered yet</span>}
+          </p>
           <PlaceLine label="From" place={from} />
           <PlaceLine label="To" place={to} />
           <p className="pt-1 text-sm text-gray-700">
@@ -75,9 +81,8 @@ function Row({ item }: { item: DeliveryItem }) {
             ))}
           </p>
           <p className="text-xs text-gray-500">
-            {item.id} · {item.ownerName}
+            {item.ownerName}
             {item.delivery.incoterm ? ` · ${item.delivery.incoterm}${item.delivery.city ? ` ${item.delivery.city}` : ''}` : ''}
-            {item.enovaOrder ? ` · enova ${item.enovaOrder}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">

@@ -50,7 +50,7 @@ test('logistics with "View contracts" sees every contract without files and chan
 });
 
 test('logistics starts on the delivery plan: overdue, this week and later, outgoing and incoming', async ({ page }) => {
-  backend.seed({ id: '20-S-TT-2026', status: 'signed', companyName: 'Late Foods', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
+  backend.seed({ id: '20-S-TT-2026', status: 'signed', companyName: 'Late Foods', enovaOrder: 'ZO/0001/12/2026', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
   backend.seed({ id: '21-S-TT-2026', status: 'admin_review', companyName: 'Today Foods', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
   backend.seed({ id: '22-P-TT-2026', type: 'P', status: 'signed', companyName: 'Supplier Ltd', data: withDelivery(dayFromToday(60), dayFromToday(70)) });
   backend.seed({ id: '23-S-TT-2026', status: 'cancelled', companyName: 'Cancelled Ltd', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
@@ -64,6 +64,9 @@ test('logistics starts on the delivery plan: overdue, this week and later, outgo
   // Where from and where to, with the country (Paweł, 9.12.2026).
   await expect(overdue.getByText('Nutri Partners', { exact: true })).toBeVisible();
   await expect(overdue.getByText('· Berlin, Germany')).toBeVisible();
+  // The enova order number on the list (Paweł, 9.12.2026).
+  await expect(overdue.getByText('Enova ZO/0001/12/2026')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'This week' }).getByText('Enova number not entered yet')).toBeVisible();
   await expect(page.getByRole('region', { name: 'This week' }).getByText('Today Foods')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Later' }).getByText('Supplier Ltd')).toBeVisible();
   await expect(page.getByText('Incoming').first()).toBeVisible();
