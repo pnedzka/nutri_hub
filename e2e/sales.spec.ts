@@ -69,10 +69,10 @@ test('the board chooses the period: a shortcut or own dates, kept in the address
 
   await period.getByRole('button', { name: 'Custom' }).click();
   await period.getByLabel('From').fill('2026-03-01');
-  await period.getByLabel('To').fill('2026-02-01');
+  await period.getByLabel('To', { exact: true }).fill('2026-02-01');
   await period.getByRole('button', { name: 'Show' }).click();
   await expect(period.getByRole('alert')).toHaveText('The period must start before it ends.');
-  await period.getByLabel('To').fill('2026-05-31');
+  await period.getByLabel('To', { exact: true }).fill('2026-05-31');
   await period.getByRole('button', { name: 'Show' }).click();
   await expect(page).toHaveURL(/\/sales\?from=2026-03-01&to=2026-05-31$/);
   await expect.poll(() => requests.at(-1)!.search).toContain('from=2026-03-01&to=2026-05-31');

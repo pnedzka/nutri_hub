@@ -3,7 +3,7 @@
 // leave on the next working day; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
 
 import { isAvailable, toApps } from '../../shared/access.js';
-import { dayStart, seesCompanyCalendar, shiftDay } from '../../shared/dashboard.js';
+import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { finishContests } from './contestNotices.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
@@ -108,7 +108,7 @@ export async function sendDigests(baseUrl: string, today: string): Promise<numbe
     }
     away = [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   }
-  const events = people.some(seesCompanyCalendar)
+  const events = people.some((p) => canSeeWidget(p, 'calendar', leaveOn))
     ? await listEvents(dayStart(today), dayStart(shiftDay(today, 1))).catch((e) => (logError('daily.digest', e), null))
     : null;
   let sent = 0;

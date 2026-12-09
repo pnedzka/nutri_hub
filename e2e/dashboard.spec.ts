@@ -2,8 +2,8 @@
 import { expect, test } from '@playwright/test';
 import { BOARD, TRADER, startBackend, type Backend } from './backend';
 
-// Home page: the calendar widget (who is away, holidays and, for administrators, Board and Administration, the
-// company's Google Calendar). See e2e/backend.ts for what the fake server answers.
+// Home page: the calendar widget (who is away, holidays and the company's Google Calendar: every event with "Full
+// calendar", only those marked "Visible to everyone" for the others, decision of 9.12.2026). See e2e/backend.ts for what the fake server answers.
 
 let backend: Backend;
 
@@ -30,17 +30,40 @@ test('an administrator sees who is away and the company calendar, and can move b
   await expect(widget.getByText('Meeting Board')).toBeVisible();
 });
 
-test('a person with Leave sees only who is away, without the type or the company calendar', async ({ page }) => {
+test('a person with Leave sees who is away without the type, and only the events for everyone', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave'] });
   await page.goto('/');
   const widget = calendar(page);
   await expect(widget.getByText('Tom Trader').first()).toBeVisible();
   await expect(widget.getByText('Absent').first()).toBeVisible();
+  await expect(widget.getByText('Christmas party')).toBeVisible();
   await expect(widget.getByText('Meeting Board')).toHaveCount(0);
   await expect(widget.getByText('Business trip')).toHaveCount(0);
+  await widget.getByRole('button', { name: 'Details of Christmas party' }).click();
+  await expect(page.getByRole('dialog', { name: 'Christmas party' }).getByText('Visible to everyone')).toBeVisible();
 });
 
-test('without Leave and outside the Board and Administration there is no calendar', async ({ page }) => {
+test('"Full calendar" shows every event and the type of leave to a person who is not an administrator (9.12.2026)', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-all', 'calendar-events'] });
+  await page.goto('/');
+  const widget = calendar(page);
+  await expect(widget.getByText('Meeting Board')).toBeVisible();
+  await expect(widget.getByText('Business trip').first()).toBeVisible();
+  await widget.getByRole('button', { name: 'Details of Meeting Board' }).click();
+  await expect(page.getByRole('dialog', { name: 'Meeting Board' }).getByText('Full calendar only')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // An event added for everyone stays marked so when edited.
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await add.getByLabel('Title').fill('Office closed');
+  await add.getByLabel('Visible to everyone').check();
+  await add.getByRole('button', { name: 'Add event' }).click();
+  await expect(add).toHaveCount(0);
+  await widget.getByRole('button', { name: 'Edit Office closed' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Visible to everyone')).toBeChecked();
+});
+
+test('without Leave, Full calendar or Add calendar events there is no calendar', async ({ page }) => {
   await backend.as(TRADER);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
@@ -82,10 +105,10 @@ test('an administrator adds an event to the company calendar and deletes it agai
   // A time that ends before it starts is refused with a message.
   await dialog.getByLabel('Title').fill('Supplier visit');
   await dialog.getByLabel('From').fill('15:00');
-  await dialog.getByLabel('To').fill('14:00');
+  await dialog.getByLabel('To', { exact: true }).fill('14:00');
   await dialog.getByRole('button', { name: 'Add event' }).click();
   await expect(dialog.getByRole('alert')).toHaveText('The event has to end after it starts.');
-  await dialog.getByLabel('To').fill('16:30');
+  await dialog.getByLabel('To', { exact: true }).fill('16:30');
   // The place comes from the address suggestions of the map (Photon, OpenStreetMap; answered here by the test).
   await page.route('https://photon.komoot.io/api/**', (route) =>
     route.fulfill({ json: { features: [{ properties: { name: 'Conference Centre', street: 'Main Street', housenumber: '5', postcode: '00-001', city: 'Sample Town', country: 'Poland' } }] } }));
@@ -149,7 +172,44 @@ test('a click on an event opens its details; its author also gets Edit and Delet
   await expect(page.getByRole('dialog', { name: 'Edit the event' }).getByLabel('Title')).toHaveValue('Team lunch');
 });
 
-test('"Add calendar events" gives the button to a person outside Board and Administration', async ({ page }) => {
+test('labels of events: managed in the widget, chosen when adding an event, shown with their colour (9.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const widget = calendar(page);
+  await widget.getByRole('button', { name: 'Labels' }).click();
+  const labels = page.getByRole('dialog', { name: 'Labels of events' });
+  await expect(labels.getByLabel('Name')).toHaveValue('Trade fair');
+  await labels.getByLabel('New label', { exact: true }).fill('Trade fair');
+  await labels.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByText('A label with this name already exists.')).toBeVisible();
+  await labels.getByLabel('New label', { exact: true }).fill('Training');
+  await labels.getByRole('radiogroup', { name: 'Colour of the new label' }).getByRole('radio', { name: 'Grape' }).click();
+  await labels.getByRole('button', { name: 'Add' }).click();
+  await expect(labels.getByTestId('label-row')).toHaveCount(2);
+  await labels.getByRole('button', { name: 'Close' }).click();
+
+  await widget.getByRole('button', { name: 'Add event' }).click();
+  const add = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
+  await add.getByLabel('Title').fill('Excel course');
+  await add.getByRole('group', { name: 'Label (optional)' }).getByText('Training').click();
+  await expect(add.getByRole('radio', { name: 'Training' })).toBeChecked();
+  await add.getByRole('button', { name: 'Add event' }).click();
+  await expect(add).toHaveCount(0);
+  const entry = widget.locator('li[data-kind="event"]').filter({ hasText: 'Excel course' });
+  await expect(entry.getByText('· Training')).toBeVisible();
+  await expect(entry).toHaveCSS('border-left-color', 'rgb(142, 36, 170)');
+  await widget.getByRole('button', { name: 'Details of Excel course' }).click();
+  await expect(page.getByRole('dialog', { name: 'Excel course' }).getByText('Training')).toBeVisible();
+});
+
+test('only "Manage calendar labels" (and administrators) get the Labels button', async ({ page }) => {
+  await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
+  await page.goto('/');
+  await expect(calendar(page).getByRole('button', { name: 'Add event' })).toBeVisible();
+  await expect(calendar(page).getByRole('button', { name: 'Labels' })).toHaveCount(0);
+});
+
+test('"Add calendar events" gives the button to a person without Full calendar', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
   await page.goto('/');
   await expect(calendar(page).getByRole('button', { name: 'Add event' })).toBeVisible();
@@ -200,7 +260,7 @@ test.describe('on a tablet (6.12.2026)', () => {
     const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
     await dialog.getByLabel('Title').fill('PN KR Training');
     await dialog.getByLabel('From').fill('09:30');
-    await dialog.getByLabel('To').fill('11:00');
+    await dialog.getByLabel('To', { exact: true }).fill('11:00');
     await dialog.getByRole('button', { name: 'Add event' }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -231,7 +291,7 @@ test('@phone a long place of an event does not push the page sideways on a phone
   const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
   await dialog.getByLabel('Title').fill('Team training');
   await dialog.getByLabel('From').fill('08:30');
-  await dialog.getByLabel('To').fill('10:00');
+  await dialog.getByLabel('To', { exact: true }).fill('10:00');
   const place = 'Shopping Centre New World, Long Street 20, 00-001 Sample Town, Poland';
   await page.route('https://photon.komoot.io/api/**', (route) =>
     route.fulfill({ json: { features: [{ properties: { name: 'Shopping Centre New World', street: 'Long Street', housenumber: '20', postcode: '00-001', city: 'Sample Town', country: 'Poland' } }] } }));

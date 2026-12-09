@@ -1,7 +1,7 @@
-import { CalendarDays, MapPin, Pencil, Repeat, Trash2, UserRound } from 'lucide-react';
+import { CalendarDays, Eye, MapPin, Pencil, Repeat, Tag, Trash2, UserRound } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
-import { mapsLink, shiftDay, type CalendarItem } from '../../../shared/dashboard';
+import { LABEL_COLORS, mapsLink, shiftDay, type CalendarItem, type CalendarLabel } from '../../../shared/dashboard';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const LOCAL_DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Warsaw' });
@@ -27,8 +27,10 @@ function eventWhen(item: Pick<CalendarItem, 'allDay' | 'start' | 'end'>): string
  * The details of an event in the calendar widget (a click on it, 1.12.2026): when, repeats, place, description and
  * who added it. Its author and administrators also get Edit and Delete here, as beside the event.
  */
-export function EventDetails({ item, onClose, onEdit, onDelete }: {
+export function EventDetails({ item, label, onClose, onEdit, onDelete }: {
   item: CalendarItem;
+  /** Its label (9.12.2026), if it has one that still exists. */
+  label?: CalendarLabel | null;
   onClose: () => void;
   onEdit: (item: CalendarItem) => void;
   onDelete: (item: CalendarItem) => void;
@@ -73,6 +75,21 @@ export function EventDetails({ item, onClose, onEdit, onDelete }: {
                 {item.location}
               </a>
             </dd>
+          </div>
+        )}
+        {label && (
+          <div className="flex gap-2.5">
+            <dt className="pt-0.5 text-gray-400"><Tag size={16} aria-label="Label" /></dt>
+            <dd className="flex items-center gap-1.5 text-gray-800">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: LABEL_COLORS[label.color].hex }} aria-hidden="true" />
+              {label.name}
+            </dd>
+          </div>
+        )}
+        {item.kind === 'event' && (
+          <div className="flex gap-2.5">
+            <dt className="pt-0.5 text-gray-400"><Eye size={16} aria-label="Who sees it" /></dt>
+            <dd className="text-gray-800">{item.everyone ? 'Visible to everyone' : 'Full calendar only'}</dd>
           </div>
         )}
         {item.addedBy && (
