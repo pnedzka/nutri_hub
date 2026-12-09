@@ -106,32 +106,46 @@ export function deliveryWindow(d: Pick<Delivery, 'dateFrom' | 'dateTo'>): string
   return `${fmt(from, from.slice(0, 4) !== to.slice(0, 4))}–${fmt(to, true)}`;
 }
 
-/** One end of a delivery: who, in which city and country (ISO code). */
+/** One end of a delivery: who, in which city and country (ISO code); `note` when the contract does not say where. */
 export interface Place {
   name: string;
   city: string;
   country: string;
+  note?: string;
 }
 
 export const OUR_NAME = 'Nutri Partners';
 
+/** Incoterms where the goods change hands at the start (the named place is where they are collected). */
+const AT_ORIGIN = ['EXW', 'FCA', 'FAS', 'FOB'];
+
+/** Whether the named place of the Incoterms is where the goods are collected (E and F terms), not where they arrive. */
+export const collectedAtNamedPlace = (incoterm: string) => AT_ORIGIN.includes(incoterm.toUpperCase());
+
 /**
- * Where the goods go from and to (Paweł, 9.12.2026: "skąd, dokąd" clear in the list). Outgoing: from the place of
- * loading of the latest packing list (Nutri Partners until there is one) to the buyer at the delivery address.
- * Incoming: from the supplier at its address to Nutri Partners at the delivery address.
+ * Where the goods go from and to (Paweł, 9.12.2026: "skąd, dokąd" clear in the list). The contract's delivery address
+ * is the Incoterms named place: with E and F terms (EXW, FCA, FAS, FOB) the place where the goods are collected,
+ * with C and D terms the place where they arrive (Paweł 9.12.2026: FCA Oosterhout is the supplier's, not our warehouse).
+ * Outgoing: from the place of loading of the latest packing list (else Nutri Partners, at the named place with E/F
+ * terms) to the buyer (at the named place with C/D terms; with E/F terms the buyer collects).
+ * Incoming: from the supplier (at the named place with E/F terms, else at its address) to Nutri Partners (at the named
+ * place with C/D terms; with E/F terms we collect and the contract has no destination).
  */
 export function deliveryRoute(item: Pick<DeliveryItem, 'type' | 'companyName' | 'delivery' | 'party' | 'packingLists'>): { from: Place; to: Place } {
+  const named = { city: item.delivery.city, country: item.delivery.country };
+  const atOrigin = collectedAtNamedPlace(item.delivery.incoterm);
+  const term = item.delivery.incoterm.toUpperCase();
   if (item.type === 'P') {
-    return {
-      from: { name: item.companyName, city: item.party.city, country: item.party.country },
-      to: { name: OUR_NAME, city: item.delivery.city, country: item.delivery.country },
-    };
+    return atOrigin
+      ? { from: { name: item.companyName, ...named }, to: { name: OUR_NAME, city: '', country: '', note: `we collect (${term})` } }
+      : { from: { name: item.companyName, city: item.party.city, country: item.party.country }, to: { name: OUR_NAME, ...named } };
   }
   const loading = [...item.packingLists].reverse().find((l) => l.status !== 'cancelled' && l.data?.loading?.city)?.data.loading;
-  return {
-    from: loading ? { name: loading.name || OUR_NAME, city: loading.city, country: loading.country } : { name: OUR_NAME, city: '', country: '' },
-    to: { name: item.companyName, city: item.delivery.city, country: item.delivery.country },
-  };
+  const from: Place = loading
+    ? { name: loading.name || OUR_NAME, city: loading.city, country: loading.country }
+    : atOrigin ? { name: OUR_NAME, ...named } : { name: OUR_NAME, city: '', country: '', note: 'place of loading not set yet' };
+  const to: Place = atOrigin ? { name: item.companyName, city: '', country: '', note: `the buyer collects (${term})` } : { name: item.companyName, ...named };
+  return { from, to };
 }
 
 /** 🇩🇪 for "DE" (regional indicator letters); empty for anything that is not a two-letter code. */

@@ -56,7 +56,7 @@ describe('deliveries (Contracts → Deliveries)', () => {
 
 describe('where from and where to', () => {
   it('sends a sale from the place of loading (or Nutri Partners) to the buyer at the delivery address', () => {
-    expect(deliveryRoute(item())).toEqual({ from: { name: 'Nutri Partners', city: '', country: '' }, to: { name: 'Acme', city: 'Berlin', country: 'DE' } });
+    expect(deliveryRoute(item())).toEqual({ from: { name: 'Nutri Partners', city: '', country: '', note: 'place of loading not set yet' }, to: { name: 'Acme', city: 'Berlin', country: 'DE' } });
     const pl = { id: 'PL-1', status: 'draft', data: { shipmentDate: '2026-12-08', loading: { name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' }, lines: [] } } as unknown as DeliveryItem['packingLists'][number];
     expect(deliveryRoute(item({ packingLists: [pl] })).from).toEqual({ name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' });
     expect(shipments(item({ packingLists: [pl] }))).toEqual([{ id: 'PL-1', date: '2026-12-08', issued: false }]);
@@ -65,6 +65,19 @@ describe('where from and where to', () => {
   it('brings a purchase from the supplier to Nutri Partners', () => {
     const p = item({ type: 'P', companyName: 'Supplier', delivery: { ...item().delivery, city: 'Rzeszów', country: 'PL' } });
     expect(deliveryRoute(p)).toEqual({ from: { name: 'Supplier', city: 'Hamburg', country: 'DE' }, to: { name: 'Nutri Partners', city: 'Rzeszów', country: 'PL' } });
+  });
+
+  it('reads the named place of E and F terms as where the goods are collected (Paweł 9.12.2026: FCA Oosterhout)', () => {
+    const fca = { ...item().delivery, incoterm: 'FCA' as const, city: 'Oosterhout', country: 'NL' };
+    expect(deliveryRoute(item({ type: 'P', companyName: 'Supplier', delivery: fca }))).toEqual({
+      from: { name: 'Supplier', city: 'Oosterhout', country: 'NL' },
+      to: { name: 'Nutri Partners', city: '', country: '', note: 'we collect (FCA)' },
+    });
+    const exw = { ...item().delivery, incoterm: 'EXW' as const, city: 'Rzeszów', country: 'PL' };
+    expect(deliveryRoute(item({ delivery: exw }))).toEqual({
+      from: { name: 'Nutri Partners', city: 'Rzeszów', country: 'PL' },
+      to: { name: 'Acme', city: '', country: '', note: 'the buyer collects (EXW)' },
+    });
   });
 
   it('draws flags from country codes', () => {
