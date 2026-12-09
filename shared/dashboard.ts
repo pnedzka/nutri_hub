@@ -39,6 +39,12 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
   return isIn(viewer.department, TRADE, ADMINISTRATION, BOARD);
 }
 
+/**
+ * Sees the type of everyone's leave in the calendar widget (decision of 9.12.2026: the Board, e.g. Marcin Niećko, who is
+ * not an administrator); others see the type only where Leave shows it to them (seesType), else "Absent".
+ */
+export const seesAllLeaveTypes = (viewer: Pick<Viewer, 'role' | 'department'>) => viewer.role === 'admin' || isIn(viewer.department, BOARD);
+
 /** Sees the events of the company's Google Calendar in the calendar widget. */
 export const seesCompanyCalendar = (viewer: Viewer) => viewer.role === 'admin' || isIn(viewer.department, BOARD, ADMINISTRATION);
 
