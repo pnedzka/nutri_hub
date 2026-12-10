@@ -4,16 +4,20 @@ import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
 import { EventDetails } from './EventDetails';
+import { useEventPeek } from './EventPeek';
 import { deleteEvent, eventToEdit, respondToEvent, type EventToEdit } from './calendarApi';
 
 /**
  * The windows of the company calendar, shared by the home page widget and the Calendar module (9.12.2026): "Add event",
- * the details of an event (a click on it) and, for its author and administrators, Edit and Delete there.
+ * the details of an event (a click on it) and, for its author and administrators, Edit and Delete there; a card with the
+ * details when the mouse rests on an event (`peek`, 10.12.2026).
  */
 export function useEventDialogs({ day, labels, people = [], reload }: { day: string; labels: CalendarLabel[]; people?: CalendarPerson[]; reload: () => void }): {
   add: () => void;
   open: (item: CalendarItem) => void;
   labelOf: (item: CalendarItem) => CalendarLabel | undefined;
+  /** Props for the button of an event: the card on hover (EventPeek). */
+  peek: ReturnType<typeof useEventPeek>['bind'];
   dialogs: ReactNode;
 } {
   const toast = useToast();
@@ -21,6 +25,11 @@ export function useEventDialogs({ day, labels, people = [], reload }: { day: str
   const [editing, setEditing] = useState<EventToEdit | null>(null);
   const [opened, setOpened] = useState<CalendarItem | null>(null);
   const labelOf = (item: CalendarItem) => (item.label ? labels.find((l) => l.id === item.label) : undefined);
+  const { bind, hide, peek } = useEventPeek(labelOf);
+  const open = (item: CalendarItem) => {
+    hide();
+    setOpened(item);
+  };
   const edit = async (item: CalendarItem) => {
     setOpened(null);
     try {
@@ -54,10 +63,20 @@ export function useEventDialogs({ day, labels, people = [], reload }: { day: str
   };
   const dialogs = (
     <>
+      {peek}
       {adding && <AddEventDialog day={day} labels={labels} people={people} onClose={() => setAdding(false)} onAdded={reload} />}
       {opened && <EventDetails item={opened} label={labelOf(opened)} onClose={() => setOpened(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} onRespond={respond} />}
       {editing && <AddEventDialog day={day} edit={editing} labels={labels} people={people} onClose={() => setEditing(null)} onAdded={reload} />}
     </>
   );
-  return { add: () => setAdding(true), open: setOpened, labelOf, dialogs };
+  return {
+    add: () => {
+      hide();
+      setAdding(true);
+    },
+    open,
+    labelOf,
+    peek: bind,
+    dialogs,
+  };
 }

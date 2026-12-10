@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Repeat } from 'lucide-react';
 import { CALENDAR_DAYS, LABEL_COLORS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { when } from './calendarFormat';
+import type { useEventPeek } from './EventPeek';
 import { useEventDialogs } from './useEventDialogs';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
@@ -47,11 +48,12 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
-function Entry({ item, label, day, onOpen }: {
+function Entry({ item, label, day, onOpen, peek }: {
   item: CalendarItem;
   label?: CalendarLabel;
   day: string;
   onOpen: (item: CalendarItem) => void;
+  peek: ReturnType<typeof useEventPeek>['bind'];
 }) {
   const body = (
     <>
@@ -82,6 +84,7 @@ function Entry({ item, label, day, onOpen }: {
         // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
         <button
           type="button"
+          {...peek(item)}
           onClick={() => onOpen(item)}
           aria-haspopup="dialog"
           aria-label={`Details of ${item.title}`}
@@ -125,7 +128,7 @@ export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
   const [from, setFrom] = useState(today);
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
-  const { add, open, labelOf, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
+  const { add, open, labelOf, peek, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
   const days = data ? calendarDays(data.from, data.items) : [];
   const empty = days.every((d) => d.items.length === 0);
   return (
@@ -169,7 +172,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} label={labelOf(item)} day={day} onOpen={open} />
+                        <Entry key={item.id} item={item} label={labelOf(item)} day={day} onOpen={open} peek={peek} />
                       ))}
                     </ul>
                   ) : (
