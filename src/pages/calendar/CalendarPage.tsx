@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { api } from '../../lib/api';
 import { WidgetState } from '../home/Widget';
 import { when } from '../home/calendarFormat';
+import type { useEventPeek } from '../home/EventPeek';
 import { useEventDialogs } from '../home/useEventDialogs';
 import { Labels } from './Labels';
 
@@ -47,7 +48,9 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   event: 'bg-[#F5F5F5] text-gray-800 hover:bg-gray-200/60',
 };
 
-function Chip({ item, label, day, onOpen }: { item: CalendarItem; label?: CalendarLabel; day: string; onOpen: (item: CalendarItem) => void }) {
+type Peek = ReturnType<typeof useEventPeek>['bind'];
+
+function Chip({ item, label, day, onOpen, peek }: { item: CalendarItem; label?: CalendarLabel; day: string; onOpen: (item: CalendarItem) => void; peek: Peek }) {
   const text = (
     <>
       {item.kind === 'event' && !item.allDay && <span className="mr-1 text-gray-500">{when(item, day).split('–')[0]}</span>}
@@ -61,12 +64,13 @@ function Chip({ item, label, day, onOpen }: { item: CalendarItem; label?: Calend
   return (
     <li data-kind={item.kind}>
       {item.kind === 'event' ? (
+        // The title attribute is gone: the card on hover shows the whole event (10.12.2026).
         <button
           type="button"
+          {...peek(item)}
           onClick={() => onOpen(item)}
           aria-haspopup="dialog"
           aria-label={`Details of ${item.title}`}
-          title={label ? `${item.title} · ${label.name}` : item.title}
           className={`${className} min-h-11 lg:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]`}
           style={style}
         >
@@ -79,11 +83,12 @@ function Chip({ item, label, day, onOpen }: { item: CalendarItem; label?: Calend
   );
 }
 
-function MonthView({ data, month, today, onOpen, labelOf }: {
+function MonthView({ data, month, today, onOpen, labelOf, peek }: {
   data: CalendarWeek;
   month: string;
   today: string;
   onOpen: (item: CalendarItem) => void;
+  peek: Peek;
   labelOf: (item: CalendarItem) => CalendarLabel | undefined;
 }) {
   const days = calendarDays(data.from, data.items, data.days ?? 7);
@@ -116,7 +121,7 @@ function MonthView({ data, month, today, onOpen, labelOf }: {
             {items.length > 0 && (
               <ul className="space-y-1">
                 {items.map((item) => (
-                  <Chip key={item.id} item={item} label={labelOf(item)} day={day} onOpen={onOpen} />
+                  <Chip key={item.id} item={item} label={labelOf(item)} day={day} onOpen={onOpen} peek={peek} />
                 ))}
               </ul>
             )}
@@ -143,7 +148,7 @@ export function CalendarPage() {
   const { data, error, reload } = useMonth(month);
   const labels = data?.labels ?? [];
   // A new event starts on today's date in this month, else on the 1st of the month shown.
-  const { add, open, labelOf, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, people: data?.people, reload });
+  const { add, open, labelOf, peek, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, people: data?.people, reload });
   useEffect(() => {
     if (!linked || !data) return;
     // A repeating event: its occurrence on that day (Google's ids: <series>_<time>).
@@ -186,7 +191,7 @@ export function CalendarPage() {
         <WidgetState kind="loading" />
       ) : (
         <>
-          <MonthView data={data} month={month} today={today} onOpen={open} labelOf={labelOf} />
+          <MonthView data={data} month={month} today={today} onOpen={open} labelOf={labelOf} peek={peek} />
           {labels.length > 0 && (
             <ul className="flex flex-wrap gap-3 text-xs text-gray-600" aria-label="Labels">
               {labels.map((l) => (
