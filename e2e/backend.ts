@@ -567,8 +567,9 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
         case 'deliveries': {
           // As contracts_api.deliveries (db/central/contracts_deliveries.sql): not cancelled, with packing lists.
-          if (!(me.isContractAdmin || me.canSign || viewsAllContracts(me))) return json(route, { error: 'Deliveries are for people who see every contract.' }, 403);
-          const items = [...contracts.values()].filter((c) => c.status !== 'cancelled').map((c) => ({
+          // Traders (10.12.2026): only their own contracts.
+          const seesAllDeliveries = me.isContractAdmin || me.canSign || viewsAllContracts(me);
+          const items = [...contracts.values()].filter((c) => c.status !== 'cancelled' && (seesAllDeliveries || c.ownerEmail === me.email)).map((c) => ({
             id: c.id, type: c.type, status: c.status, ownerName: c.ownerName, companyName: c.companyName, submissionDate: c.submissionDate, enovaOrder: c.enovaOrder,
             delivery: { incoterm: c.data.delivery.incoterm, city: c.data.delivery.city, country: c.data.delivery.country, dateFrom: c.data.delivery.dateFrom, dateTo: c.data.delivery.dateTo },
             party: { city: c.data.party.city, country: c.data.party.country },
@@ -582,7 +583,7 @@ export async function startBackend(page: Page): Promise<Backend> {
               { label: 'Delivery instructions', value: c.data.delivery.instructions },
             ].filter((f) => f.value),
           }));
-          return json(route, { items });
+          return json(route, { items, scope: seesAllDeliveries ? 'all' : 'mine' });
         }
         case 'list': {
           if (url.searchParams.get('scope') === 'shipping') {

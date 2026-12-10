@@ -47,7 +47,8 @@ export function ContractsPage() {
     ...(readOnly ? [{ to: '/contracts', label: 'Deliveries' }] : []),
     ...(readOnly ? [] : [{ to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' }]),
     ...(seesAll ? [{ to: '/contracts/all', label: 'All contracts' }] : []),
-    ...(seesAll && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
+    // Traders too, with their own contracts only (Paweł 10.12.2026; the server filters).
+    ...((seesAll || trader) && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
     ...(readOnly ? [] : [{ to: '/contracts/archive', label: 'Archive (intranet)' }]),
     ...(reviewer ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
@@ -72,7 +73,7 @@ export function ContractsPage() {
           <ModuleTabs label="Contracts" tabs={tabs} />
           <Routes>
             <Route index element={readOnly ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
-            {seesAll && <Route path="deliveries" element={<Deliveries />} />}
+            {(seesAll || trader) && <Route path="deliveries" element={<Deliveries />} />}
             <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
             {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
             {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}

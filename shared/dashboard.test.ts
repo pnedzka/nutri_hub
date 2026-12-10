@@ -9,7 +9,9 @@ describe('canSeeWidget', () => {
     expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries')).toBe(true);
     expect(canSeeWidget(viewer('user', null, ['contracts-admin']), 'deliveries')).toBe(true);
     expect(canSeeWidget(viewer('user', null, ['contracts-sign']), 'deliveries')).toBe(true);
-    expect(canSeeWidget(viewer('user', 'Trade', ['contracts', 'contracts-packing']), 'deliveries')).toBe(false);
+    // Traders see their own contracts' deliveries (10.12.2026); packing alone does not open Deliveries.
+    expect(canSeeWidget(viewer('user', 'Trade', ['contracts']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-packing']), 'deliveries')).toBe(false);
     expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries', false)).toBe(false);
     expect(seesDeliveries({ role: 'user', apps: [] })).toBe(false);
   });
