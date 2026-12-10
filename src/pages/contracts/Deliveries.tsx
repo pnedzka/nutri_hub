@@ -24,7 +24,7 @@ import { CONTRACTS_API } from './common';
 import { StatusPill } from './ui';
 
 // Deliveries (Paweł, 9.12.2026): the logistics plan of the contracts by delivery date, for people who see every contract
-// (logistics with View contracts, administration, signers). Rules in shared/deliveries.ts.
+// (logistics with View contracts, administration, signers; traders since 10.12.2026 with their own contracts only). Rules in shared/deliveries.ts.
 
 type Direction = 'all' | 'S' | 'P';
 
@@ -107,6 +107,7 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
 
 export function Deliveries() {
   const [items, setItems] = useState<DeliveryItem[] | null>(null);
+  const [own, setOwn] = useState(false);
   const [error, setError] = useState('');
   const [direction, setDirection] = useState<Direction>('all');
   const [q, setQ] = useState('');
@@ -114,8 +115,11 @@ export function Deliveries() {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ items: DeliveryItem[] }>(`${CONTRACTS_API}&view=deliveries`, { signal: controller.signal })
-      .then((r) => setItems(r.items))
+    api<{ items: DeliveryItem[]; scope?: 'all' | 'mine' }>(`${CONTRACTS_API}&view=deliveries`, { signal: controller.signal })
+      .then((r) => {
+        setOwn(r.scope === 'mine');
+        setItems(r.items);
+      })
       .catch((e: Error) => e.name !== 'AbortError' && setError(e.message));
     return () => controller.abort();
   }, []);
@@ -156,7 +160,7 @@ export function Deliveries() {
         </div>
       </div>
       <p className="text-xs text-gray-500">
-        Contracts of the last 12 months by delivery date. A sales contract counts as shipped when its packing lists cover every product.
+        {own ? 'Your contracts' : 'Contracts'} of the last 12 months by delivery date. A sales contract counts as shipped when its packing lists cover every product.
       </p>
       {!shown.length && <EmptyState card>{q ? 'No deliveries match the search.' : 'No deliveries planned.'}</EmptyState>}
       {shown.map((g) => (

@@ -82,12 +82,16 @@ function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
 export function DeliveriesWidget({ className }: { className?: string }) {
   const user = useAuth((s) => s.user);
   const [items, setItems] = useState<DeliveryItem[] | null>(null);
+  const [own, setOwn] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ items: DeliveryItem[] }>(`${CONTRACTS_API}&view=deliveries`, { signal: controller.signal })
-      .then((r) => setItems(r.items))
+    api<{ items: DeliveryItem[]; scope?: 'all' | 'mine' }>(`${CONTRACTS_API}&view=deliveries`, { signal: controller.signal })
+      .then((r) => {
+        setOwn(r.scope === 'mine');
+        setItems(r.items);
+      })
       .catch((e: Error) => e.name !== 'AbortError' && setError(e.message));
     return () => controller.abort();
   }, []);
@@ -107,7 +111,7 @@ export function DeliveriesWidget({ className }: { className?: string }) {
   const more = urgent.length - MAX_ROWS;
 
   return (
-    <Widget id="deliveries" title="Deliveries" icon={Truck} className={className}>
+    <Widget id="deliveries" title={own ? 'My deliveries' : 'Deliveries'} icon={Truck} className={className}>
       {error ? (
         <WidgetState kind="error">{error}</WidgetState>
       ) : !items ? (
@@ -132,6 +136,7 @@ export function DeliveriesWidget({ className }: { className?: string }) {
                 <Link to={link} className="font-medium text-[#CC1F1F] hover:underline">{more} more in Deliveries.</Link>{' '}
               </>
             )}
+            {own && 'Your contracts only. '}
             Overdue: sales contracts whose delivery date has passed and whose packing lists do not cover every product yet.
           </p>
         </>
