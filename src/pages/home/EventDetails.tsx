@@ -1,34 +1,9 @@
 import { useState } from 'react';
-import { Calendar, CalendarDays, Check, CircleHelp, Eye, MapPin, Pencil, Repeat, Tag, Trash2, UserRound, Users, X } from 'lucide-react';
+import { Calendar, CalendarDays, Check, Eye, MapPin, Pencil, Repeat, Tag, Trash2, UserRound, Users, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
-import { LABEL_COLORS, googleCalendarLink, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type GuestResponse } from '../../../shared/dashboard';
-
-const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const LOCAL_DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Warsaw' });
-const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
-
-/** "Mon, 1 Dec 2026, 09:00–10:00", "Mon, 1 Dec 2026 – Wed, 3 Dec 2026 · all day" and so on (Polish time). */
-function eventWhen(item: Pick<CalendarItem, 'allDay' | 'start' | 'end'>): string {
-  if (item.allDay) {
-    const last = shiftDay(item.end, -1);
-    const first = DAY.format(new Date(`${item.start}T00:00:00Z`));
-    return last === item.start ? `${first} · all day` : `${first} – ${DAY.format(new Date(`${last}T00:00:00Z`))} · all day`;
-  }
-  const start = new Date(item.start);
-  const end = new Date(item.end);
-  const day = LOCAL_DAY.format(start);
-  const endDay = LOCAL_DAY.format(end);
-  return day === endDay
-    ? `${day}, ${TIME.format(start)}–${TIME.format(end)}`
-    : `${day}, ${TIME.format(start)} – ${endDay}, ${TIME.format(end)}`;
-}
-
-const ANSWER: Record<GuestResponse, { text: string; icon: typeof Check; className: string }> = {
-  going: { text: 'Going', icon: Check, className: 'text-green-700' },
-  not_going: { text: 'Not going', icon: X, className: 'text-red-700' },
-  pending: { text: 'No answer yet', icon: CircleHelp, className: 'text-gray-400' },
-};
+import { ANSWER, eventWhen } from './calendarFormat';
+import { LABEL_COLORS, googleCalendarLink, mapsLink, type CalendarItem, type CalendarLabel, type GuestResponse } from '../../../shared/dashboard';
 
 /**
  * The details of an event in the calendar widget (a click on it, 1.12.2026): when, repeats, place, description and

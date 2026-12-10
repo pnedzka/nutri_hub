@@ -302,6 +302,48 @@ test('the Calendar module shows the month; Add event and the details work there 
   await expect(month.getByText('Meeting Board')).toBeVisible();
 });
 
+test('resting the mouse on an event shows a card with its details, in the widget and in the Calendar module (10.12.2026)', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/');
+  const peek = page.getByRole('tooltip');
+  const meeting = calendar(page).getByRole('button', { name: 'Details of Meeting Board' });
+  await meeting.hover();
+  await expect(peek).toBeVisible();
+  await expect(peek.getByText('Meeting Board')).toBeVisible();
+  await expect(peek.getByText('Rzeszów')).toBeVisible();
+  await expect(peek.getByText(/Agenda:/)).toBeVisible();
+  await expect(peek.getByText('Click for details')).toBeVisible();
+  await expect(meeting).toHaveAttribute('aria-describedby', 'calendar-event-peek');
+  // Moving away takes it away; a click opens the full details without the card.
+  await page.mouse.move(0, 0);
+  await expect(peek).toHaveCount(0);
+  await meeting.hover();
+  await expect(peek).toBeVisible();
+  await meeting.click();
+  await expect(page.getByRole('dialog', { name: 'Meeting Board' })).toBeVisible();
+  await expect(peek).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.goto('/calendar');
+  await page.getByTestId('calendar-month').getByRole('button', { name: 'Details of Christmas party' }).hover();
+  await expect(peek.getByText('Christmas party')).toBeVisible();
+  // The card stays inside the window.
+  const box = (await peek.boundingBox())!;
+  const size = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+});
+
+test('@phone on a phone a tap opens the details of an event, with no card on hover (10.12.2026)', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch screens only');
+  await backend.as(BOARD);
+  await page.goto('/');
+  await calendar(page).getByRole('button', { name: 'Details of Meeting Board' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Meeting Board' })).toBeVisible();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
 test('only "Manage calendar labels" (and administrators) get the Labels tab of the Calendar module', async ({ page }) => {
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'calendar-events'] });
   await page.goto('/calendar');
