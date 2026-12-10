@@ -152,8 +152,25 @@ test('logistics sees the overdue and this week\'s deliveries on the home page; t
   await expect(page).toHaveURL(/\/contracts$/);
   await expect(page.getByRole('region', { name: 'Overdue' }).getByText('Late Foods')).toBeVisible();
 
+});
+
+// Traders (Paweł 10.12.2026): the widget and the Deliveries tab, with their own contracts only.
+test('a trader sees the deliveries of their own contracts only, on the home page and in Contracts', async ({ page }) => {
+  backend.seed({ id: '40-S-TT-2026', status: 'signed', companyName: 'My Late Client', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
+  backend.seed({ id: '41-S-XX-2026', status: 'signed', companyName: 'Someone Elses Client', ownerEmail: 'x.other@nutripartners.co', ownerName: 'Xavier Other', createdByEmail: 'x.other@nutripartners.co', data: withDelivery(dayFromToday(0), dayFromToday(0)) });
   await backend.as({ ...TRADER, apps: ['contracts', 'leave', 'news'] });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Latest news' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Deliveries' })).toHaveCount(0);
+
+  const widget = page.getByRole('region', { name: 'My deliveries' });
+  await expect(widget.getByText(/My Late Client/)).toBeVisible();
+  await expect(widget.getByText('Your contracts only.', { exact: false })).toBeVisible();
+  await expect(widget.getByText(/Someone Elses Client/)).toHaveCount(0);
+  await expect(widget.getByRole('link', { name: /This week\s*0\s*deliveries/ })).toBeVisible();
+
+  await page.goto('/contracts');
+  await page.getByRole('link', { name: 'Deliveries' }).click();
+  await expect(page).toHaveURL(/\/contracts\/deliveries$/);
+  await expect(page.getByText('Your contracts of the last 12 months', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Overdue' }).getByText('My Late Client')).toBeVisible();
+  await expect(page.getByText('Someone Elses Client')).toHaveCount(0);
 });

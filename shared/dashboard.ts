@@ -42,11 +42,12 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
 }
 
 /**
- * Deliveries widget (Paweł 9.12.2026, for logistics): the people who see Contracts → Deliveries, i.e. every contract:
- * administrators, View contracts, contract administration and signers (the server checks the same in view=deliveries).
+ * Deliveries widget (Paweł 9.12.2026, for logistics): the people who see Contracts → Deliveries. Administrators, View
+ * contracts, contract administration and signers see every contract's deliveries; traders (Paweł 10.12.2026) only
+ * those of their own contracts (the server filters in view=deliveries).
  */
 export const seesDeliveries = (viewer: Pick<Viewer, 'role' | 'apps'>) =>
-  viewer.role === 'admin' || ['contracts-view', 'contracts-admin', 'contracts-sign'].some((app) => viewer.apps.includes(app));
+  viewer.role === 'admin' || ['contracts', 'contracts-for-others', 'contracts-view', 'contracts-admin', 'contracts-sign'].some((app) => viewer.apps.includes(app));
 
 /**
  * "Full calendar" (decision of 9.12.2026, replaces the departments Board and Administration): every event of the

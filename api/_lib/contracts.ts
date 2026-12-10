@@ -523,9 +523,23 @@ export function contractsGet(request: Request): Promise<Response> {
       case 'packingLists':
         return json(await packingListsView(params.get('id') ?? '', me));
       case 'deliveries': {
-        // The logistics plan (9.12.2026): people who see every contract (db/central/contracts_deliveries.sql).
-        if (!(viewer.isContractAdmin || viewer.canSign || viewsAll(me))) throw new HttpError(403, 'Deliveries are for people who see every contract.');
-        return json({ items: await call<DeliveryItem[]>('deliveries', {}) });
+        // The logistics plan (9.12.2026): people who see every contract get every delivery
+        // (db/central/contracts_deliveries.sql); traders (Paweł 10.12.2026) only those of their own contracts, the same
+        // contracts as My contracts (owner, or created for others with contracts-for-others).
+        const items = await call<DeliveryItem[]>('deliveries', {});
+        if (viewer.isContractAdmin || viewer.canSign || viewsAll(me)) return json({ items, scope: 'all' });
+        // contracts_api.list gives at most 200 per page, newest first.
+        const ids = new Set<string>();
+        for (let offset = 0; offset < 2000; offset += 200) {
+          const page = await call<ContractList>('list', {
+            p_owner: me.email,
+            ...(uses(me, 'contracts-for-others') ? { p_created_by: me.email } : {}),
+            p_statuses: null, p_q: null, p_limit: 200, p_offset: offset,
+          });
+          page.items.forEach((c) => ids.add(c.id));
+          if (page.items.length < 200) break;
+        }
+        return json({ items: items.filter((i) => ids.has(i.id)), scope: 'mine' });
       }
       case 'archive': {
         // Old contracts from the intranet, read only (db/central/contracts_archive.sql).
