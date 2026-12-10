@@ -39,13 +39,22 @@ export function HomePage() {
       {/* Then Latest news, so new posts are seen as soon as the hub opens (owner's request, 26.11.2026). */}
       {news && <LatestNews />}
       <ContestWidget />
-      {/* Deliveries (logistics, 9.12.2026): overdue and this week's deliveries of Contracts → Deliveries. */}
-      {deliveries && <DeliveriesWidget />}
-      {/* Wide screens (xl): Contracts (two columns) beside the leaderboard; either alone takes the whole width. Every
-          card keeps its own height (items-start). Narrower screens (an iPad upright, phones): one column. */}
+      {/* Deliveries (logistics, 9.12.2026): overdue and this week's deliveries of Contracts → Deliveries. Beside the
+          leaderboard it goes under Contracts (below), so the tall leaderboard leaves no empty space (Paweł 10.12.2026). */}
+      {deliveries && !(contracts && leaderboard) && <DeliveriesWidget />}
+      {/* Wide screens (xl): Contracts (two columns) beside the leaderboard, Deliveries under Contracts; either alone
+          takes the whole width. Narrower screens (an iPad upright, phones): one column, Contracts, Deliveries,
+          leaderboard. */}
       {(contracts || leaderboard) && (
         <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-3">
-          {contracts && <ContractsWidget className={leaderboard ? 'xl:col-span-2' : 'xl:col-span-3'} />}
+          {contracts && leaderboard ? (
+            <div className="space-y-4 sm:space-y-6 xl:col-span-2">
+              <ContractsWidget />
+              {deliveries && <DeliveriesWidget />}
+            </div>
+          ) : (
+            contracts && <ContractsWidget className="xl:col-span-3" />
+          )}
           {leaderboard && <LeaderboardWidget className={contracts ? '' : 'xl:col-span-3'} />}
         </div>
       )}
