@@ -1,3 +1,4 @@
+import type { RegulatoryNote } from './regulatory.js';
 // The API of the Contract generator (/contracts, people with the `contracts` app), shared by the server and the browser.
 // Served by api/people.ts with ?resource=contracts (the Hobby plan allows 12 functions, all used). The data lives in
 // the central database (Supabase nutri-central-db, schemas contracts and contracts_api, db/central/contracts_api.sql).
@@ -135,6 +136,8 @@ export interface ContractInput {
   documents: RequiredDocument[];
   /** Why the trader makes a sales contract for a client of another trader (required then, see otherTradersClient). */
   clientOwnerReason?: string;
+  /** Why the trader sells a product that is not allowed in the EU (required then, see shared/regulatory.ts). */
+  regulatoryReason?: string;
 }
 
 /** The HubSpot owner of the contract's company (contracts_api.client_owner, the main company after merging duplicates). */
@@ -226,6 +229,8 @@ export function transferActions(
 export type ContractData = Pick<ContractInput, 'party' | 'products' | 'delivery' | 'payment' | 'documents'> & {
   /** Set when the company is a client of another trader (otherTradersClient). */
   clientOwner?: ClientOwnerNote | null;
+  /** Set when a sales contract has products not allowed in the EU (novel food, 11.12.2026): which, and why. */
+  regulatory?: RegulatoryNote | null;
 };
 
 export const STATUSES = ['admin_review', 'signature', 'board', 'signed', 'client_signed', 'returned', 'cancelled'] as const;
@@ -775,6 +780,7 @@ export function cleanContract(raw: unknown, today = new Date().toISOString().sli
     payment,
     documents,
     clientOwnerReason: text(r.clientOwnerReason, 500),
+    regulatoryReason: text(r.regulatoryReason, 500),
   };
   return { contract, problems };
 }
@@ -962,6 +968,7 @@ export function contractChanges(before: Partial<Contract['data']> | null | undef
   for (const [key, label] of PAYMENT_FIELDS) add(label, before.payment?.[key], after.payment?.[key]);
   add('Documents', (before.documents ?? []).join(', '), (after.documents ?? []).join(', '));
   add('Reason (client of another trader)', before.clientOwner?.reason, after.clientOwner?.reason);
+  add('Reason (product not allowed in the EU)', before.regulatory?.reason, after.regulatory?.reason);
   return changes;
 }
 

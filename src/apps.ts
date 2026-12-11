@@ -1,12 +1,12 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
-import { canUse, isAppId, isAvailable, type AppId, type ModuleId } from '../shared/access.ts';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
   /** 'users', 'calls', 'sales' and 'contests' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests' | 'calendar';
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests' | 'calendar' | 'regulatory';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -16,9 +16,10 @@ export interface AppTile {
    * 'app': shown to people who may use the app (`profiles.apps`; administrators see all).
    * 'everyone': every signed-in person (Team).
    * 'calendar': the Calendar module, for the people who see the calendar widget (seesCalendar).
+   * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
    * 'admin': administrators only. Hiding a tile is only a convenience: each app checks access itself.
    */
-  audience: 'app' | 'everyone' | 'calendar' | 'admin';
+  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'admin';
   /**
    * Opens in a new tab: apps outside our user base (the intranet). Our own apps open in the same tab and link back
    * to the hub from their header.
@@ -111,6 +112,15 @@ export const APPS: AppTile[] = [
     audience: 'app',
   },
   {
+    // Regulatory status (11.12.2026): may a product be sold in Poland (EU novel food).
+    id: 'regulatory',
+    name: 'Regulatory status',
+    description: 'Can I sell this in Poland? Novel food status of our products from the EU sources.',
+    url: '/regulatory',
+    icon: ShieldCheck,
+    audience: 'regulatory',
+  },
+  {
     id: 'complaints',
     name: 'Complaints',
     description: "Clients' complaints about delivered goods: register, handle with the supplier and settle them.",
@@ -200,6 +210,7 @@ export function sectionsFor(
         (a) =>
           a.audience === 'everyone' ||
           (a.audience === 'calendar' && seesCalendar(user, enabledModules)) ||
+          (a.audience === 'regulatory' && available('regulatory', enabledModules) && seesRegulatory(user)) ||
           // Administrators create accounts in User management (Administration).
           (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) && !(a.id === 'create-users' && user.role === 'admin') &&
             !(a.id === 'edit-users' && user.role === 'admin') &&

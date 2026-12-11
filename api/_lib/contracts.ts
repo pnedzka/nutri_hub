@@ -86,6 +86,8 @@ import { contractsBetween } from './intranetContracts.js';
 import { isMonth, monthStart, shiftMonth } from '../../shared/dashboard.js';
 import { db } from './supabase.js';
 import type { DeliveryItem } from '../../shared/deliveries.js';
+import { needingReason, productIds, regulatoryNote, type RegulatoryNote } from '../../shared/regulatory.js';
+import { productStatuses } from './regulatory.js';
 
 export const isContractsRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'contracts';
 
@@ -578,6 +580,9 @@ export function contractsGet(request: Request): Promise<Response> {
         const other = otherTradersClient(params.get('type') === 'P' ? 'P' : 'S', found, ownerEmail, people);
         return json({ clientOwner: other ? { name: other.name, companyName: other.companyName } : null });
       }
+      case 'regulatory':
+        // The status of the form's products (novel food): badges and the warning (shared/regulatory.ts).
+        return json({ products: await productStatuses((params.get('ids') ?? '').split(',').map(Number)) });
       case 'products':
         return json({ products: await call('product_search', { p_q: params.get('q') ?? '', p_limit: 15 }) });
       case 'cn':
@@ -661,8 +666,23 @@ async function learnCn(data: Contract['data']) {
   }
 }
 
-const content = ({ party, products, delivery, payment, documents }: ContractInput, clientOwner: ClientOwnerNote | null = null) =>
-  ({ party, products, delivery, payment, documents, ...(clientOwner ? { clientOwner } : {}) });
+const content = ({ party, products, delivery, payment, documents }: ContractInput, clientOwner: ClientOwnerNote | null = null, regulatory: RegulatoryNote | null = null) =>
+  ({ party, products, delivery, payment, documents, ...(clientOwner ? { clientOwner } : {}), ...(regulatory ? { regulatory } : {}) });
+
+/**
+ * Products not allowed in the EU in a sales contract (novel food, decision of 11.12.2026): a warning and a required
+ * reason, never a block. The note (which products, why, the reason) goes into the contract's data.
+ */
+async function regulatoryCheck(input: ContractInput, type: ContractInput['type']): Promise<RegulatoryNote | null> {
+  if (type !== 'S') return null;
+  const statuses = await productStatuses(productIds(input.products));
+  const note = regulatoryNote(type, statuses, input.regulatoryReason);
+  if (note === 'missing') {
+    const names = needingReason(type, statuses).map((s) => s.product);
+    throw new HttpError(409, `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not allowed in the EU as food. Write why you are making this contract.`);
+  }
+  return note;
+}
 
 /** The company found in the database replaces a merged duplicate, or links a company the trader typed by hand. */
 const withCompany = (input: ContractInput, found: ClientOwner | null) => ({ ...meta(input), companyId: found?.companyId ?? input.companyId });
@@ -685,7 +705,8 @@ export function contractsPost(request: Request): Promise<Response> {
       if (!owner) throw new HttpError(400, 'Choose the trader who owns the contract.');
       const check = await clientCheck(input, owner.email, people);
       const note = clientNote(check.other, input);
-      const contract = await call<Contract>('create_contract', { p_data: content(input, note), p_meta: withCompany(input, check.found), p_owner: owner, p_actor: actor });
+      const regulatory = await regulatoryCheck(input, input.type);
+      const contract = await call<Contract>('create_contract', { p_data: content(input, note, regulatory), p_meta: withCompany(input, check.found), p_owner: owner, p_actor: actor });
       await learnCn(contract.data);
       if (body.draftId && UUID.test(body.draftId)) {
         await getDraft(body.draftId, me).then(() => call('draft_delete', { p_id: body.draftId }), () => undefined);
@@ -744,12 +765,13 @@ export function contractsPost(request: Request): Promise<Response> {
         const input = validInput(body.contract);
         const check = await clientCheck({ ...input, type: current.type }, current.ownerEmail, people);
         const note = clientNote(check.other, input);
+        const regulatory = await regulatoryCheck(input, current.type);
         // At every stage (2.12.2026): the author's edit goes to administration again, anyone else's back to the author;
         // acceptance, signatures and the client's scan are cleared (db/central/contracts_edit_any_stage.sql).
         const byAuthor = editStarts(current, me.email) === 'admin_review';
         const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
         const contract = await call<Contract>('edit_contract', {
-          p_id: id, p_data: content(input, note), p_meta: { ...withCompany(input, check.found), type: current.type }, p_actor: actor,
+          p_id: id, p_data: content(input, note, regulatory), p_meta: { ...withCompany(input, check.found), type: current.type }, p_actor: actor,
           p_by_author: byAuthor, p_comment: comment || null,
         });
         await learnCn(contract.data);

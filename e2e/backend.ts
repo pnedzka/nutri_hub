@@ -29,6 +29,7 @@ import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, pa
 import type { TeamMember } from '../shared/profile.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
+import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 
@@ -152,6 +153,8 @@ export interface Backend {
   sharedHistory: Record<string, unknown>[];
   /** HubSpot owners of companies, by company name (lower case), as contracts_api.client_owner finds them. */
   clientOwners: Map<string, { email: string; name: string }>;
+  /** Regulatory status of catalogue products by product id (contracts_api.product_regulatory, novel food). */
+  regulatory: Map<number, ProductRegulatory>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
   /** Companies of HubSpot owner lookup by HubSpot id (contracts_api.transfer_company), for /client-transfers. */
@@ -220,6 +223,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   let seq = 14;
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
+  const regulatory: Backend['regulatory'] = new Map();
   const transfers: Backend['transfers'] = new Map();
   const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
   const clientTransfers: Backend['clientTransfers'] = [];
@@ -514,6 +518,18 @@ export async function startBackend(page: Page): Promise<Backend> {
       Object.assign(t, { status: body.approve ? 'approved' : 'rejected', decidedByName: me.name, decidedAt: now(), decisionComment: (body.comment as string) || null });
       return json(route, { transfer: t });
     }
+    if (url.searchParams.get('resource') === 'regulatory') {
+      const view = url.searchParams.get('view') ?? 'board';
+      if (view === 'changes') return json(route, { changes: [] });
+      if (view === 'restrictions') return json(route, { restrictions: [{ id: 1, substance: 'Yohimbe bark (Pausinystalia yohimbe)', status: 'forbidden', note: 'Banned in food', legalBasis: 'Reg. (EU) 2019/650' }] });
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const status = url.searchParams.get('status');
+      const all = [...regulatory.values()].filter((r) => !q || r.product.toLowerCase().includes(q));
+      const counts: Record<string, number> = {};
+      for (const r of all) counts[r.status] = (counts[r.status] ?? 0) + 1;
+      const items = all.filter((r) => !status || status === 'all' || r.status === status).map((r) => ({ ...r, category: 'Tea & Botanicals', sold12m: 2 }));
+      return json(route, { counts, total: items.length, items, updatedAt: '2026-12-11T14:45:00Z' });
+    }
     if (url.searchParams.get('resource') !== 'contracts') return json(route, request.method() === 'GET' ? {} : { ok: true });
 
     if (request.method() === 'GET') {
@@ -522,6 +538,8 @@ export async function startBackend(page: Page): Promise<Backend> {
       switch (view) {
         case 'setup': return json(route, setup());
         case 'companies': return json(route, { companies: [] });
+        case 'regulatory':
+          return json(route, { products: (url.searchParams.get('ids') ?? '').split(',').map(Number).map((id) => regulatory.get(id)).filter(Boolean) });
         case 'clientOwner': {
           const found = otherOwner(url.searchParams.get('type') ?? 'S', url.searchParams.get('name') ?? '', url.searchParams.get('owner') || me.email);
           return json(route, { clientOwner: found ? { name: found.name, companyName: url.searchParams.get('name') } : null });
@@ -648,12 +666,14 @@ export async function startBackend(page: Page): Promise<Backend> {
       const other = otherOwner(input.type, input.party.companyName, input.ownerEmail || me.email);
       if (other && !input.clientOwnerReason) return json(route, { error: `${input.party.companyName} is a client of ${other.name} in HubSpot. Write why you are making this contract.` }, 409);
       const clientOwner = other ? { ...other, companyId: 1, companyName: input.party.companyName, reason: input.clientOwnerReason ?? '' } : null;
+      const reg = regulatoryNote(input.type, productIds(input.products).map((id) => regulatory.get(id)).filter((r): r is ProductRegulatory => Boolean(r)), input.regulatoryReason);
+      if (reg === 'missing') return json(route, { error: 'Not allowed in the EU as food. Write why you are making this contract.' }, 409);
       const id = `${seq++}-${input.type}-TT-2026`;
       const amount = contractTotal(input.products);
       const c = sampleContract({
         id, type: input.type, currency: input.currency, companyName: input.party.companyName, amountNet: amount, amountEur: amount,
         boardRequired: amount > BOARD_THRESHOLD_EUR, factoring: input.payment.factoring, submissionDate: input.submissionDate,
-        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents, ...(clientOwner ? { clientOwner } : {}) },
+        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents, ...(clientOwner ? { clientOwner } : {}), ...(reg ? { regulatory: reg } : {}) },
         ...(input.ownerEmail ? { ownerEmail: input.ownerEmail, ownerName: [TRADER, ADMINISTRATION].find((p) => p.email === input.ownerEmail)?.name ?? input.ownerEmail } : {}),
         createdByEmail: me.email,
       });
@@ -787,6 +807,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     contracts,
     doorCodes,
     clientOwners,
+    regulatory,
     transfers,
     hubspotCompanies,
     clientTransfers,
