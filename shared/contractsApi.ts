@@ -560,13 +560,21 @@ const anyOf = (names: string[], fallback: string) => {
  * client's signed scan. Empty for cancelled contracts.
  */
 export function approvalPath(
-  contract: Pick<Contract, 'status' | 'ownerName' | 'boardRequired' | 'acceptedBy' | 'approvedBy' | 'signedBy' | 'clientScan'>,
+  contract: Pick<Contract, 'status' | 'ownerName' | 'boardRequired' | 'acceptedBy' | 'approvedBy' | 'signedBy' | 'clientScan'> &
+    Partial<Pick<Contract, 'ownerEmail' | 'events'>>,
   people: ApprovalPeople,
 ): PathStep[] {
   if (contract.status === 'cancelled') return [];
   const returned = contract.status === 'returned';
+  // Administration often creates contracts for traders (contracts-for-others): the first step names whoever last sent
+  // the contract to administration (created, corrected or edited), not always the trader.
+  const sent = [...(contract.events ?? [])].reverse().find((e) => e.toStatus === 'admin_review');
+  const forOther = sent && sent.actorName && sent.actorEmail.toLowerCase() !== (contract.ownerEmail ?? '').toLowerCase();
+  const sendLabel = returned ? 'Corrects and sends again' : 'Sends the contract';
   const steps: Omit<PathStep, 'state'>[] = [
-    { key: 'trader', label: returned ? 'Corrects and sends again' : 'Sends the contract', who: contract.ownerName },
+    forOther
+      ? { key: 'trader', label: `${sendLabel} for ${contract.ownerName}`, who: sent.actorName, by: sent.actorName, at: sent.at }
+      : { key: 'trader', label: sendLabel, who: contract.ownerName, at: sent?.at },
     { key: 'accept', label: 'Accepts (order in enova)', who: anyOf(people.administration, 'Administration'), by: contract.acceptedBy?.name, at: contract.acceptedBy?.at },
     ...(contract.boardRequired
       ? [

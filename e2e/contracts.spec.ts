@@ -315,6 +315,18 @@ test.describe('approval flow', () => {
     await expect(path.getByRole('listitem').nth(3)).toContainText(BOARD.name);
   });
 
+  test('a contract created by administration for a trader names who sent it in the approval path', async ({ page }) => {
+    backend.seed({ id: '13-P-TT-2026', type: 'P', status: 'signature', createdByEmail: ASSISTANT.email, enovaOrder: 'ZO/5',
+      acceptedBy: { email: ADMINISTRATION.email, name: ADMINISTRATION.name, at: '2026-12-11T11:06:20Z' },
+      events: [{ at: '2026-12-11T11:06:04Z', actorEmail: ASSISTANT.email, actorName: ASSISTANT.name, action: 'created', fromStatus: null, toStatus: 'admin_review', comment: null }] });
+    await backend.as(TRADER);
+    await page.goto('/contracts/13-P-TT-2026');
+    const first = page.getByRole('list', { name: 'Approval path' }).getByRole('listitem').first();
+    await expect(first).toContainText(ASSISTANT.name);
+    await expect(first).toContainText(`Sends the contract for ${TRADER.name}`);
+    await expect(page.getByRole('list', { name: 'Approval path' }).getByRole('listitem').last()).toContainText(TRADER.name);
+  });
+
   test('a trader corrects a returned contract and sends it again', async ({ page }) => {
     backend.seed({ id: '10-S-TT-2026', status: 'returned', returnComment: 'Change the quantity' });
     await backend.as(TRADER);
