@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Building2, Copy, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Building2, Copy, Plus, Save, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   COMMON_INCOTERMS,
@@ -45,6 +45,9 @@ import { CONTRACTS_API, useSetup } from './common';
 import { Section } from './ui';
 import { CountrySelect, NumberInput } from './fields';
 import { Loading } from '../../components/States';
+import { RegulatoryBadge, RegulatoryReasons } from '../../components/Regulatory';
+import { needingReason, productIds, reasons, sourceLine, warns, type ProductRegulatory } from '../../../shared/regulatory.ts';
+import { available } from '../../apps';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -75,8 +78,11 @@ const restoreLine = (l: Partial<ProductLine>): ProductLine => ({
 });
 
 function fromContract(c: Contract): ContractInput {
-  const { clientOwner, ...data } = c.data;
-  const form: ContractInput = { type: c.type, submissionDate: c.submissionDate, ownerEmail: c.ownerEmail, companyId: c.companyId, currency: c.currency, ...data, clientOwnerReason: clientOwner?.reason ?? '' };
+  const { clientOwner, regulatory, ...data } = c.data;
+  const form: ContractInput = {
+    type: c.type, submissionDate: c.submissionDate, ownerEmail: c.ownerEmail, companyId: c.companyId, currency: c.currency, ...data,
+    clientOwnerReason: clientOwner?.reason ?? '', regulatoryReason: regulatory?.reason ?? '',
+  };
   return { ...form, products: form.products.map(restoreLine) };
 }
 
@@ -412,6 +418,24 @@ export function ContractForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyKey]);
 
+  // May the products be sold in the EU (novel food, 11.12.2026)? Badges on the lines; a sales contract with a product
+  // that is not allowed needs a reason (a warning, never a block).
+  const [regulatory, setRegulatory] = useState<ProductRegulatory[]>([]);
+  const [regReasonMissing, setRegReasonMissing] = useState(false);
+  const regIds = productIds(form.products).sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    if (!available('regulatory') || !regIds) return;
+    const controller = new AbortController();
+    api<{ products: ProductRegulatory[] }>(`${CONTRACTS_API}&view=regulatory&ids=${regIds}`, { signal: controller.signal })
+      .then((r) => setRegulatory(r.products))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [regIds]);
+  const regOf = (productId: number | null) => (productId ? regulatory.find((r) => r.productId === productId) ?? null : null);
+  const shownReg = regIds ? regulatory.filter((r) => regIds.split(',').includes(String(r.productId))) : [];
+  const regForbidden = needingReason(form.type, shownReg);
+  const regWarnings = shownReg.filter((r) => warns(r) && !regForbidden.includes(r));
+
   // Saving an edit by someone other than the author sends the contract back to the author; after acceptance every edit
   // clears the acceptance and signatures (decision of 2.12.2026).
   const toAuthor = Boolean(editing) && editStarts(editing!, setup.me.email) === 'returned';
@@ -443,6 +467,13 @@ export function ContractForm() {
     if (noReason && !found.length) {
       toast.error('Write the reason', `${clientOwner!.companyName} is a client of ${clientOwner!.name}.`);
       document.getElementById('client-owner-reason')?.focus();
+      return;
+    }
+    const noRegReason = regForbidden.length > 0 && !contract.regulatoryReason;
+    setRegReasonMissing(noRegReason);
+    if (noRegReason && !found.length) {
+      toast.error('Write the reason', `${regForbidden.map((r) => r.product).join(', ')}: not allowed in the EU as food.`);
+      document.getElementById('regulatory-reason')?.focus();
       return;
     }
     if (found.length) {
@@ -602,6 +633,12 @@ export function ContractForm() {
             <div key={i}>
               <ProductRow line={line} index={i} currency={form.currency} errors={errors} onChange={(l) => setLine(i, l)}
                 onRemove={form.products.length > 1 ? () => set('products', form.products.filter((_, j) => j !== i)) : undefined} />
+              {regOf(line.productId) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                  <RegulatoryBadge status={regOf(line.productId)!} />
+                  {warns(regOf(line.productId)!) && <span>{reasons(regOf(line.productId)!)[0]}</span>}
+                </div>
+              )}
               {errors[`products.${i}.priceUnit`] && <p className="mt-1 text-xs text-red-600">{errors[`products.${i}.priceUnit`]}</p>}
             </div>
           ))}
@@ -611,6 +648,41 @@ export function ContractForm() {
             </Button>
             <p className="text-base font-semibold text-gray-900">Total net: {money(total, form.currency)}</p>
           </div>
+          {regForbidden.length > 0 && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 space-y-3">
+              <div className="flex items-start gap-2 text-sm text-red-900">
+                <ShieldAlert size={18} className="mt-0.5 shrink-0" aria-hidden />
+                <div>
+                  <p className="font-semibold">
+                    {regForbidden.map((r) => r.product).join(', ')} {regForbidden.length === 1 ? 'is' : 'are'} not allowed in the EU as food
+                  </p>
+                  {regForbidden.map((r) => (
+                    <div key={r.productId} className="text-red-800">
+                      <RegulatoryReasons status={r} />
+                      <p className="text-xs text-red-700/80">{sourceLine(r)}</p>
+                    </div>
+                  ))}
+                  <p className="mt-1 text-red-800">You can still make the contract, but write why. The reason is kept in the contract.</p>
+                </div>
+              </div>
+              <Textarea id="regulatory-reason" label="Why are you making this contract? (required)" rows={2} maxLength={500}
+                value={form.regulatoryReason ?? ''} onChange={(e) => { set('regulatoryReason', e.target.value); setRegReasonMissing(false); }}
+                placeholder="e.g. export outside the EU, feed use, the customer holds an authorisation" className="text-base sm:text-sm" />
+              {regReasonMissing && <p className="text-xs text-red-600">Write the reason before you send the contract.</p>}
+            </div>
+          )}
+          {regWarnings.map((r) => (
+            <div key={r.productId} role="note" className={`rounded-lg border px-4 py-3 text-sm ${r.status === 'forbidden' ? 'border-red-200 bg-red-50 text-red-900' : r.status === 'pending' ? 'border-gray-200 bg-gray-50 text-gray-700' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+              <p className="flex items-start gap-2">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
+                <span>
+                  <span className="font-semibold">{r.product}</span>: {reasons(r)[0] ?? 'check the status before you sell it.'}
+                  {r.status === 'conditional' && ' Make sure the customer uses it that way.'}
+                  <span className="block text-xs opacity-80">{sourceLine(r)}</span>
+                </span>
+              </p>
+            </div>
+          ))}
         </div>
       </Section>
 

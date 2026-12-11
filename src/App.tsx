@@ -3,11 +3,12 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { ConfirmHost } from './components/ConfirmHost';
 import { Toasts } from './components/Toasts';
-import { canEditProfiles, canUse, type AppId } from '../shared/access.ts';
+import { canEditProfiles, canUse, seesRegulatory, type AppId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { available, seesCalendar } from './apps';
 import { useAuth } from './lib/auth';
 import { CalendarPage } from './pages/calendar/CalendarPage';
+import { RegulatoryPage } from './pages/regulatory/RegulatoryPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
@@ -76,6 +77,12 @@ function CalendarOnly({ children }: { children: ReactNode }) {
   return user && seesCalendar(user) ? <>{children}</> : <Navigate to="/" replace />;
 }
 
+/** Regulatory status: everyone who works with products (Contracts, Purchase Manager); the API checks again. */
+function RegulatoryOnly({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  return user && seesRegulatory(user) ? <>{children}</> : <Navigate to="/" replace />;
+}
+
 export default function App() {
   const { status, init, passwordSetup } = useAuth();
   useEffect(() => init(), [init]);
@@ -95,6 +102,7 @@ export default function App() {
           {available('contracts') && <Route path="/contracts/*" element={<AppOnly app="contracts"><ContractsPage /></AppOnly>} />}
           {available('complaints') && <Route path="/complaints/*" element={<AppOnly app="complaints"><ComplaintsPage /></AppOnly>} />}
           {available('purchase') && <Route path="/purchase/*" element={<AppOnly app="purchase"><PurchasePage /></AppOnly>} />}
+          {available('regulatory') && <Route path="/regulatory/*" element={<RegulatoryOnly><RegulatoryPage /></RegulatoryOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/profile" element={<ProfilePage />} />
