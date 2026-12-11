@@ -312,6 +312,22 @@ describe('approvalPath', () => {
     expect(path.slice(1).every((s) => s.state === 'next')).toBe(true);
   });
 
+  it('created by administration for a trader: the first step names who sent it', () => {
+    const event = (actorEmail: string, actorName: string, action: string, at: string) =>
+      ({ at, actorEmail, actorName, action, fromStatus: null, toStatus: 'admin_review' as const, comment: null });
+    const created = event('jadwiga@x.pl', 'Jadwiga Woźny', 'created', '2026-12-11T11:06:04Z');
+    const path = approvalPath({ ...base, ownerEmail: 'tom@x.pl', status: 'signature', acceptedBy: stamp('Jadwiga Woźny'), events: [created] }, people);
+    expect(path[0]).toMatchObject({ state: 'done', who: 'Jadwiga Woźny', by: 'Jadwiga Woźny', label: 'Sends the contract for Tom Trader', at: created.at });
+    expect(path[3]).toMatchObject({ key: 'client', who: 'Tom Trader' });
+    // The trader edits it later: the trader sent it last.
+    const edited = event('TOM@x.pl', 'Tom Trader', 'edited', '2026-12-11T12:00:00Z');
+    expect(approvalPath({ ...base, ownerEmail: 'tom@x.pl', status: 'admin_review', events: [created, edited] }, people)[0]).toMatchObject({
+      who: 'Tom Trader',
+      label: 'Sends the contract',
+      at: edited.at,
+    });
+  });
+
   it('signed by the client: all done; cancelled: no path', () => {
     const scan = { path: 'p', fileName: 'f.pdf', email: 'x@example.com', at: '2026-12-03T10:00:00Z' };
     const path = approvalPath({ ...base, status: 'client_signed', acceptedBy: stamp('A'), signedBy: { ...stamp('M'), title: 'CEO' }, clientScan: scan }, people);

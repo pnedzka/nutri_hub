@@ -1107,8 +1107,10 @@ export async function remindContracts(baseUrl: string, today: string): Promise<n
     const emails = reminder.target === 'administration' ? flow.administration
       : reminder.target === 'signers' ? (flow.firstSigners.length ? flow.firstSigners : flow.board)
       : reminder.target === 'board' ? flow.board
-      : [c.ownerEmail];
-    const to = emails.map((e) => byEmail.get(e.toLowerCase())).filter((p): p is Member => Boolean(p)).map((p) => ({ id: p.id, email: p.email, name: p.name }));
+      // The trader and whoever created the contract for them (contracts-for-others) handle it together (11.12.2026):
+      // the list has no author, so only these few contracts are read whole.
+      : [c.ownerEmail, (await call<Contract | null>('get', { p_id: c.id }))?.createdByEmail ?? ''];
+    const to = [...new Set(emails.map((e) => e.toLowerCase()))].map((e) => byEmail.get(e)).filter((p): p is Member => Boolean(p)).map((p) => ({ id: p.id, email: p.email, name: p.name }));
     if (!to.length) continue;
     await notifyBell(baseUrl, {
       module: 'contracts',
