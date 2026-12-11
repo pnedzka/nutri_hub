@@ -48,7 +48,7 @@ export function HomePage() {
       {(contracts || leaderboard) && (
         <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-3">
           {contracts && leaderboard ? (
-            <div className="space-y-4 sm:space-y-6 xl:col-span-2">
+            <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-span-2">
               <ContractsWidget />
               {deliveries && <DeliveriesWidget />}
             </div>
