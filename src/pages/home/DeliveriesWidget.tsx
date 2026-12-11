@@ -62,8 +62,10 @@ function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-gray-900">
             <span className="font-medium tabular-nums">{item.id}</span> · {item.companyName}
-            {item.enovaOrder && <span className="text-gray-500"> · Enova {item.enovaOrder}</span>}
+            {item.enovaOrder && <span className="hidden text-gray-500 sm:inline"> · Enova {item.enovaOrder}</span>}
           </span>
+          {/* Phones: the Enova number on its own line, so a long company name does not cut it off (11.12.2026). */}
+          {item.enovaOrder && <span className="block text-xs text-gray-500 tabular-nums sm:hidden">Enova {item.enovaOrder}</span>}
           <span className="flex items-center gap-1 text-xs text-gray-600">
             {placeText(from)}
             <ArrowRight size={12} className="text-gray-400" aria-label="to" />
