@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_OPTION_SORT,
@@ -25,6 +25,8 @@ import { formatDateTime } from '../../lib/format';
 import { useToast } from '../../lib/toast';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
+import { RegulatoryBadge } from '../../components/Regulatory';
+import { reasons, sourceLine, warns } from '../../../shared/regulatory.ts';
 import { PURCHASE_API, dateAgo, day, money, kg, sourceName } from './format';
 import { OfferSearch } from './OfferSearch';
 import { useNbpRates } from './nbp';
@@ -114,8 +116,23 @@ function ProposalCard({ proposal: p, onDecide }: { proposal: Proposal; onDecide:
             {[p.category, `BID BUY ${dateAgo(p.bidBuyAt)}`, open && p.openUntil && `open until ${day(p.openUntil)}`].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <Pill tone={STATUS_TONE[p.status]}>{PROPOSAL_STATUS_NAMES[p.status]}</Pill>
+        <div className="flex flex-wrap items-center gap-2">
+          {p.regulatory && p.regulatory.status !== 'unchecked' && <RegulatoryBadge status={p.regulatory} />}
+          <Pill tone={STATUS_TONE[p.status]}>{PROPOSAL_STATUS_NAMES[p.status]}</Pill>
+        </div>
       </div>
+      {p.regulatory && warns(p.regulatory) && (
+        <div role="note" className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${p.regulatory.status === 'forbidden' ? 'border-red-200 bg-red-50 text-red-900' : p.regulatory.status === 'pending' ? 'border-gray-200 bg-gray-50 text-gray-700' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            {p.regulatory.status === 'forbidden'
+              ? 'Not allowed in the EU as food: offer it only for export, feed or a customer with an authorisation. '
+              : p.regulatory.status === 'pending' ? 'Status unclear: check before offering. ' : ''}
+            {reasons(p.regulatory)[0]}
+            <span className="block text-xs opacity-80">{sourceLine(p.regulatory)}</span>
+          </span>
+        </div>
+      )}
 
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
         <div>

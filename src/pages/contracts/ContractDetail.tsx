@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, Download, FileText, Pencil, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
@@ -618,6 +618,7 @@ export function ContractDetail() {
           {c.factoring && <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Factoring</span>}
           {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
           {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
+          {c.data.regulatory && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Not allowed in EU</span>}
           <StatusPill status={c.status} />
           {/* A new contract from this one (Paweł, 9.12.2026): everyone who may create contracts. */}
           {setup && setup.owners.length > 0 && (
@@ -637,6 +638,19 @@ export function ContractDetail() {
             Reason from the trader: {c.data.clientOwner.reason}
           </span>
         </p>
+      )}
+
+      {c.data.regulatory && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <ShieldAlert size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <p className="font-semibold">
+              {c.data.regulatory.products.map((p) => p.name).join(', ')} {c.data.regulatory.products.length === 1 ? 'was' : 'were'} not allowed in the EU as food when the contract was saved
+            </p>
+            {c.data.regulatory.products.map((p) => <p key={p.productId}>{p.why}</p>)}
+            <p className="mt-1">Reason from the trader: {c.data.regulatory.reason}</p>
+          </div>
+        </div>
       )}
 
       <ClientTransferBox detail={detail} onDone={load} />
