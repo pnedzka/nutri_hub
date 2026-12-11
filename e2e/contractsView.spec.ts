@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
-import { TRADER, VIEWER, sampleContract, startBackend, type Backend } from './backend';
+import { BOARD, TRADER, VIEWER, sampleContract, startBackend, type Backend } from './backend';
 
 // View contracts (read only, Paweł 9.12.2026): logistics sees every contract and its shipments, without files or steps.
 
@@ -140,7 +140,7 @@ test('logistics sees the overdue and this week\'s deliveries on the home page; t
   await expect(widget.getByRole('link', { name: /This week\s*1\s*delivery/ })).toBeVisible();
   const list = widget.getByRole('list', { name: 'Overdue and this week' });
   await expect(list.getByText(/Late Foods/)).toBeVisible();
-  await expect(list.getByText(/Enova ZO\/0030\/12\/2026/)).toBeVisible();
+  await expect(list.getByText(/Enova ZO\/0030\/12\/2026/).filter({ visible: true })).toBeVisible();
   await expect(list.getByText(/Today Foods/)).toBeVisible();
   await expect(widget.getByText('Far Supplier')).toHaveCount(0);
 
@@ -173,4 +173,22 @@ test('a trader sees the deliveries of their own contracts only, on the home page
   await expect(page.getByText('Your contracts of the last 12 months', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Overdue' }).getByText('My Late Client')).toBeVisible();
   await expect(page.getByText('Someone Elses Client')).toHaveCount(0);
+});
+
+// Phone (Paweł 11.12.2026, "coś się nam rozjechało"): with Contracts and the leaderboard, Deliveries goes under Contracts
+// in one column. A long row (company, Enova number) must be cut with "…", not widen the page off the screen.
+test('@phone the home page with Deliveries under Contracts is no wider than a phone screen', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  backend.seed({
+    id: '50-S-TT-2026', status: 'signed', companyName: 'A Very Long Company Name Of A Food Ingredients Distributor GmbH & Co. KG',
+    enovaOrder: 'ZO/0050/12/2026', data: withDelivery(dayFromToday(-10), dayFromToday(-3)),
+  });
+  await backend.as(BOARD);
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Deliveries' }).getByText(/A Very Long Company/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Contracts' })).toBeVisible();
+  // The Enova number has its own line on a phone, so the long name does not cut it off.
+  await expect(page.getByRole('region', { name: 'Deliveries' }).getByText('Enova ZO/0050/12/2026', { exact: true }).filter({ visible: true })).toBeVisible();
+  // On a phone the browser widens the page to its content, so compare with the screen, not with window.innerWidth.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
