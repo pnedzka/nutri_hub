@@ -16,6 +16,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-admin': 'Accepts contracts after entering the order in enova; sees all contracts.',
   'contracts-sign': 'Signs contracts; board members sign those above 100 000 EUR.',
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
+  'contracts-archive': 'Sees every old contract from the intranet in Archive (intranet); without it a trader sees only their own.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Contract signing.',
   'contracts-view': 'Sees every contract, its stage and shipments, read only and without files (PDFs, scans). For logistics.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
