@@ -516,8 +516,15 @@ test.describe('archive (intranet)', () => {
     await expect(page.getByText(/belongs to another trader/)).toBeVisible();
   });
 
-  test('administration sees every old contract and can filter them', async ({ page }) => {
+  test('without Intranet contract archive, administration sees only its own old contracts', async ({ page }) => {
     await backend.as(ADMINISTRATION);
+    await page.goto('/contracts/archive');
+    await expect(page.getByText('No old contracts match.')).toBeVisible();
+    await expect(page.getByText('Supplier Ltd')).toHaveCount(0);
+  });
+
+  test('Intranet contract archive shows every old contract, which can be filtered', async ({ page }) => {
+    await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'contracts-archive'] });
     await page.goto('/contracts/archive');
     await expect(page.getByText('Supplier Ltd')).toBeVisible();
     await page.getByLabel('Type').selectOption('S');

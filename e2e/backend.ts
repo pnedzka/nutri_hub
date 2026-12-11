@@ -536,7 +536,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         case 'files': return json(route, { files: [] });
         case 'archive': {
           // Same rules as contracts_api.archive_list: a trader sees only their own old contracts, by name.
-          const viewerName = archiveViewerName({ name: me.name, ...viewer() });
+          const viewerName = archiveViewerName(me);
           const mine = ARCHIVE.filter((c) => viewerName === null || c.ownerName === viewerName);
           const type = url.searchParams.get('type');
           const owner = url.searchParams.get('owner');
@@ -547,7 +547,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { total: items.length, items, owners: [...new Set(mine.map((c) => c.ownerName))].sort(), years: [...new Set(mine.map((c) => Number(c.submissionDate?.slice(0, 4))))] });
         }
         case 'archiveOne': {
-          const viewerName = archiveViewerName({ name: me.name, ...viewer() });
+          const viewerName = archiveViewerName(me);
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
           return c ? json(route, { contract: archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
