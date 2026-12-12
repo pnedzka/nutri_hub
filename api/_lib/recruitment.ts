@@ -437,8 +437,8 @@ async function summarisePending(deadline: number): Promise<number> {
 /** One run reads for at most this long (the function may run 300 s; summaries take a few seconds each). */
 const FETCH_BUDGET_MS = 150_000;
 const SUMMARY_BUDGET_MS = 240_000;
-/** The first run reads the e-mails of the last 90 days that are still in the mailbox. */
-const FIRST_RUN_DAYS = 90;
+/** The first run imports the e-mails of the last 2 months still in the mailbox (owner, 12.12.2026); a large backlog continues in the next runs. */
+const FIRST_RUN_DAYS = 61;
 
 async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
