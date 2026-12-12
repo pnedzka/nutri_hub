@@ -187,9 +187,15 @@ async function getContract(id: string): Promise<Contract> {
 
 /** How long the file links of a contract work (Paweł, 30.11.2026: 2 hours; the page also asks for new ones). */
 const SIGNED_LINK_SECONDS = 2 * 60 * 60;
+/**
+ * Signature images of the signers: 5 minutes (security audit 12.12.2026, N4). The page asks for a fresh link right
+ * before it builds a PDF, so a short link is enough and a leaked one soon stops working.
+ */
+const SIGNATURE_LINK_SECONDS = 5 * 60;
 
 async function signedUrl(path: string): Promise<string | null> {
-  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, SIGNED_LINK_SECONDS);
+  const seconds = path.startsWith('signatures/') ? SIGNATURE_LINK_SECONDS : SIGNED_LINK_SECONDS;
+  const { data, error } = await centralDb().storage.from(BUCKET).createSignedUrl(path, seconds);
   if (error) return null;
   return data.signedUrl;
 }
