@@ -25,6 +25,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'calendar-all': "Sees every event of the company calendar and the type of everyone's leave. Others see only events marked Visible to everyone.",
   'calendar-labels': 'Adds, renames, recolours and deletes the labels people choose for calendar events.',
   'door-codes-admin': 'Enters the shared and personal PINs of the office doors shown on the home page. Never sees anyone\'s personal code.',
+  'phone-calls': 'Imports the T-Mobile invoices and sees the phone calls report of every employee (personal data).',
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
 };
 

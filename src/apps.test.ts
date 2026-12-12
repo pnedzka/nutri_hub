@@ -50,6 +50,13 @@ describe('sectionsFor', () => {
     expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team']]]);
   });
 
+  it('shows Phone calls analyser to a user with the permission, where the module is on (12.12.2026)', () => {
+    expect(ids({ role: 'user', apps: ['phone-calls'] })).toEqual([['Your apps', ['team', 'phone-calls']]]);
+    expect(ids({ role: 'user', apps: ['phone-calls'] }, 'news')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'admin', apps: ['phone-calls'] })[0][1]).not.toContain('phone-calls');
+    expect(APPS.find((a) => a.id === 'phone-calls')?.url).toBe('/calls');
+  });
+
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
       ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'team']],

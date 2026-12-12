@@ -115,7 +115,7 @@ export default function App() {
           <Route path="/users/new" element={<CreatorsOnly><NewUserPage /></CreatorsOnly>} />
           <Route path="/users/:id" element={<ProfileEditorsOnly><UserEditPage /></ProfileEditorsOnly>} />
           <Route path="/contests" element={<AdminOnly><ContestsPage /></AdminOnly>} />
-          {available('calls') && <Route path="/calls" element={<AdminOnly><CallsPage /></AdminOnly>} />}
+          {available('calls') && <Route path="/calls" element={<AppOnly app="phone-calls"><CallsPage /></AppOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

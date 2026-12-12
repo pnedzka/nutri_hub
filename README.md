@@ -29,7 +29,7 @@ Strona startowa dla pracowników Nutri Partners i **jedyne miejsce zarządzania 
   - **Deactivate / Reactivate:** dla osób, które odchodzą. Konto jest zablokowane w Supabase Auth (`ban_duration`) i ma `profiles.deactivated_at`: nie zaloguje się (w już otwartych aplikacjach najpóźniej po godzinie, gdy wygaśnie token), znika z Team i modułów, a jego dokumenty, urlopy i wpisy zostają. Reaktywacja przywraca dostęp;
   - **Offices:** lista biur (miasto + adres po angielsku do stopek), z której każdy wybiera swoje biuro;
   - admin ma zawsze wszystkie aplikacje. Kafelek i uprawnienie starego intranetu (`intranet`) usunięte 2.12.2026 (decyzja właściciela); wartość została też zdjęta z `profiles.apps`, a `toApps` pomija ją, gdyby gdzieś została.
-- **Phone calls analyser** (`/calls`, tylko Admin, sekcja Administration; na produkcji od 23.10.2026): import faktur T-Mobile (PDF) i raport połączeń pracowników. Opis w „Phone calls analyser” niżej.
+- **Phone calls analyser** (`/calls`, admini (sekcja Administration) i osoby z uprawnieniem „Phone calls analyser” (`phone-calls`, od 12.12.2026: Klaudia Adamek i Jadwiga Woźny wgrywają faktury); na produkcji od 23.10.2026): import faktur T-Mobile (PDF) i raport połączeń pracowników. Opis w „Phone calls analyser” niżej.
 - **Purchase Manager** (`/purchase`, uprawnienie `purchase`; na produkcji od 29.10.2026): przegląd produktów AI i propozycji bid sell z centralnej bazy Apex 2.0. Opis w „Purchase Manager” niżej.
 - **Linki z e-maili** (zaproszenie 24 h, reset hasła 1 h) otwierają Intranet: ustawiasz hasło i od razu jesteś zalogowany.
 - Nasze aplikacje otwierają się w tej samej karcie. Logo i przycisk „All apps” („Wszystkie aplikacje”) w ich nagłówkach prowadzą z powrotem tutaj.
