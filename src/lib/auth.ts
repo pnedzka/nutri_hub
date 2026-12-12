@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Session } from '@supabase/supabase-js';
 import { EXPIRED_LINK } from '../../shared/authLink.ts';
+import { mfaStep, type MfaStep } from '../../shared/mfa.ts';
 import { api, onSessionRejected } from './api';
 import { setMonitoringUser } from './monitoring';
 import { authLink, supabase } from './supabase';
@@ -17,6 +18,14 @@ interface AuthState {
   passwordSetup: 'invite' | 'recovery' | null;
   /** Shown on the login screen: why the e-mail link did not work, or that the session has ended. */
   linkError: string | null;
+  /** Two-step verification still to do before using the Intranet (shared/mfa.ts, src/pages/MfaPage.tsx). */
+  mfa: MfaStep;
+  /** Someone without the obligation chose to set up an authenticator (My profile), so the set-up may be cancelled. */
+  mfaOptional: boolean;
+  /** The authenticator step is done (the session is now aal2), or an optional set-up was cancelled. */
+  mfaDone: () => void;
+  /** My profile → Two-step verification → Turn on. */
+  startMfaSetup: () => void;
   init: () => () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -50,6 +59,21 @@ const linkVerification = authLink && authLink.kind !== 'error' && (authLink.toke
 const loggingOut = supabase && window.location.pathname === '/logout' ? supabase.auth.signOut({ scope: 'local' }) : null;
 if (loggingOut) window.history.replaceState(null, '', '/');
 
+/**
+ * The two-step verification still needed for this session. The session's own level and authenticators (no request);
+ * the server checks the level again on every call (api/_lib/auth.ts). A session that cannot be read asks for nothing
+ * here: the server then refuses it with a message.
+ */
+async function mfaFor(role: AppUser['role']): Promise<MfaStep> {
+  try {
+    const { data, error } = await supabase!.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error || !data) return null;
+    return mfaStep(role, data.currentLevel, data.nextLevel);
+  } catch {
+    return null;
+  }
+}
+
 // Sign-in for the shared user base. Accounts are created, invited and reset here, in the hub (Users).
 export const useAuth = create<AuthState>((set, get) => {
   async function loadUser(session: Session | null) {
@@ -74,7 +98,7 @@ export const useAuth = create<AuthState>((set, get) => {
       return;
     }
     const user = toAppUser(session.user, data as Profile | null);
-    set({ status: 'signedIn', user, error: null });
+    set({ status: 'signedIn', user, error: null, mfa: await mfaFor(user.role), mfaOptional: false });
     setMonitoringUser(user);
   }
 
@@ -90,6 +114,10 @@ export const useAuth = create<AuthState>((set, get) => {
     session: null,
     user: null,
     error: null,
+    mfa: null,
+    mfaOptional: false,
+    mfaDone: () => set({ mfa: null, mfaOptional: false }),
+    startMfaSetup: () => set({ mfa: 'enroll', mfaOptional: true }),
     passwordSetup: authLink && authLink.kind !== 'error' ? authLink.kind : null,
     linkError: authLink?.kind === 'error' ? authLink.message : null,
     init: () => {
@@ -133,7 +161,7 @@ export const useAuth = create<AuthState>((set, get) => {
     },
     signOut: async () => {
       await supabase?.auth.signOut();
-      set({ status: 'signedOut', session: null, user: null, passwordSetup: null });
+      set({ status: 'signedOut', session: null, user: null, passwordSetup: null, mfa: null, mfaOptional: false });
     },
     setPassword: async (password) => {
       if (!supabase) throw new Error('The app is not configured.');

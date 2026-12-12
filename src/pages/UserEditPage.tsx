@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BadgeCheck, History, KeyRound, UserRound, Users } from 'lucide-react';
+import { BadgeCheck, History, KeyRound, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
@@ -20,6 +20,7 @@ import { formatDateTime } from '../lib/format';
 import { useAuth } from '../lib/auth';
 import { usePeople } from '../lib/people';
 import { useToast } from '../lib/toast';
+import { askConfirm } from '../lib/confirm';
 import { Empty, ErrorNote, Loading } from './leave/ui';
 import type { UserRow } from './UsersPage';
 import { Pill } from '../components/Pill';
@@ -98,6 +99,55 @@ function AccessCard({ user, onSaved }: { user: UserRow; onSaved: (apps: AppId[])
               )}
             </div>
           </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Two-step verification: status and, for a lost phone, a reset by an administrator (shared/mfa.ts). */
+function TwoStepAdminCard({ user, onReset }: { user: UserRow; onReset: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const reset = async () => {
+    const who = user.full_name || user.email;
+    const ok = await askConfirm(`Reset two-step verification for ${who}?`, {
+      confirmLabel: 'Reset',
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api('/api/admin/users', { method: 'PATCH', body: { id: user.id, resetMfa: true } });
+      toast.success('Two-step verification reset', user.role === 'admin' ? 'They set it up again at their next sign-in.' : undefined);
+      onReset();
+    } catch (e) {
+      toast.error('Could not reset two-step verification', (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader className="flex items-center gap-2">
+        <ShieldCheck size={16} className="text-[#CC1F1F]" />
+        <h2 className="text-sm font-semibold text-gray-900">Two-step verification</h2>
+        <span className="ml-auto">
+          <Pill tone={user.mfa ? 'green' : 'muted'}>{user.mfa ? 'On' : 'Off'}</Pill>
+        </span>
+      </CardHeader>
+      <CardBody className="space-y-3">
+        <p className="text-sm text-gray-600">
+          {user.mfa
+            ? 'Sign-in needs a code from an authenticator app. Reset it when the person has lost their phone.'
+            : user.role === 'admin'
+              ? 'Administrators set it up at their next sign-in.'
+              : 'Off. The person can turn it on in My profile.'}
+        </p>
+        {user.mfa && (
+          <Button variant="secondary" isLoading={busy} onClick={() => void reset()}>
+            Reset two-step verification
+          </Button>
         )}
       </CardBody>
     </Card>
@@ -369,6 +419,16 @@ export function UserEditPage() {
         />
       )}
       {user && isAdmin && available('sales') && <IctLevelCard key={`ict-${user.id}`} user={user} onSaved={() => void loadHistory()} />}
+      {user && isAdmin && user.status !== 'deactivated' && (
+        <TwoStepAdminCard
+          key={`mfa-${user.id}`}
+          user={user}
+          onReset={() => {
+            setUser((u) => (u ? { ...u, mfa: false } : u));
+            void loadHistory();
+          }}
+        />
+      )}
       {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
       {user && isAdmin && user.status !== 'deactivated' && <MailboxCard key={`mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && (

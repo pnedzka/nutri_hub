@@ -169,8 +169,12 @@ export interface Backend {
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
   notificationWrites: { filter: string; body: Record<string, unknown> }[];
-  /** Signs in as this person (call before page.goto). */
-  as(person: TestPerson): Promise<void>;
+  /** Two-step verification in Supabase Auth: the authenticators of the signed-in person, every code they sent and
+   * the e-mails of accounts that have it on in User management. */
+  mfa: { factors: { id: string; factor_type: 'totp'; status: 'verified' | 'unverified'; friendly_name: string }[]; codes: string[]; accounts: Set<string> };
+
+  /** Signs in as this person (call before page.goto); `aal1` = password only, before the authenticator code. */
+  as(person: TestPerson, level?: 'aal1' | 'aal2'): Promise<void>;
   /** Adds a contract as if another person had generated it. */
   seed(contract: Partial<Contract> & Pick<Contract, 'id'>): Contract;
 }
@@ -214,6 +218,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   // The apps of each account in User management, as the test people have them; saving the apps changes them.
   const accountApps = new Map<string, AppId[]>([TRADER, ADMINISTRATION, LOGISTICS, SIGNER, ASSISTANT, TRADER_TWO, NEWCOMER].map((p) => [p.email, [...p.apps] as AppId[]]));
   let me: TestPerson = TRADER;
+  const mfa: Backend['mfa'] = { factors: [], codes: [], accounts: new Set() };
   const contracts = new Map<string, Contract>();
   const drafts = new Map<string, Draft>();
   const posts: Record<string, unknown>[] = [];
@@ -307,7 +312,29 @@ export async function startBackend(page: Page): Promise<Backend> {
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
   await page.route('http://supabase.test/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/auth/v1/user') return json(route, authUser(me));
+    if (url.pathname === '/auth/v1/user') return json(route, { ...authUser(me), factors: mfa.factors });
+    // Two-step verification (auth.mfa): enroll, challenge, verify (a new aal2 session) and unenroll.
+    if (url.pathname === '/auth/v1/factors' && route.request().method() === 'POST') {
+      const factor = { id: `factor-${mfa.factors.length + 1}`, factor_type: 'totp' as const, status: 'unverified' as const, friendly_name: 'Authenticator' };
+      mfa.factors.push(factor);
+      return json(route, { id: factor.id, type: 'totp', friendly_name: factor.friendly_name, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg"/>', secret: 'E2ESECRETBASE32', uri: 'otpauth://totp/test' } });
+    }
+    const factorPath = /^\/auth\/v1\/factors\/([^/]+)(?:\/(challenge|verify))?$/.exec(url.pathname);
+    if (factorPath) {
+      const [, id, step] = factorPath;
+      if (route.request().method() === 'DELETE') {
+        mfa.factors = mfa.factors.filter((f) => f.id !== id);
+        return json(route, { id });
+      }
+      if (step === 'challenge') return json(route, { id: 'challenge-1', type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+      if (step === 'verify') {
+        const code = String((route.request().postDataJSON() as { code?: string }).code ?? '');
+        mfa.codes.push(code);
+        if (code !== '123456') return json(route, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }, 422);
+        mfa.factors = mfa.factors.map((f) => (f.id === id ? { ...f, status: 'verified' as const } : f));
+        return json(route, { ...sessionFor(me, 'aal2'), user: { ...authUser(me), factors: mfa.factors } });
+      }
+    }
     if (url.pathname.startsWith('/rest/v1/profiles')) {
       const row = { id: userId(me), full_name: me.name, role: me.role, apps: me.apps, avatar_path: null, department: '' };
       const single = (route.request().headers().accept ?? '').includes('vnd.pgrst.object');
@@ -448,7 +475,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         return json(route, {
           users: backend.people.map((p) => ({
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
-            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId,
+            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, mfa: mfa.accounts.has(p.email),
           })),
         });
       }
@@ -457,6 +484,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       const person = backend.people.find((p) => p.id === body.id);
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
+      if (person && body.resetMfa) mfa.accounts.delete(person.email);
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
@@ -818,9 +846,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     accountChanges,
     sharedHistory,
     files,
-    async as(person) {
+    mfa,
+    async as(person, level = 'aal2') {
       me = person;
-      await signIn(page, person);
+      await signIn(page, person, level);
     },
     seed(patch) {
       const c = sampleContract(patch);
@@ -896,9 +925,16 @@ function authUser(p: TestPerson) {
   return { id: userId(p), aud: 'authenticated', role: 'authenticated', email: p.email, app_metadata: {}, user_metadata: { full_name: p.name }, created_at: '2026-01-01T00:00:00Z' };
 }
 
-/** A stored Supabase session that is valid for an hour, so the client does not refresh it (no network needed). */
-async function signIn(page: Page, p: TestPerson) {
+/** A Supabase session valid for an hour: an unsigned JWT that carries the sign-in level (aal) that auth.mfa reads. */
+function sessionFor(p: TestPerson, level: 'aal1' | 'aal2') {
   const expires = Math.floor(Date.now() / 1000) + 3600;
-  const session = { access_token: 'e2e-token', token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: 'e2e-refresh', user: authUser(p) };
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: userId(p), aud: 'authenticated', role: 'authenticated', exp: expires, aal: level })}.e2e`;
+  return { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: 'e2e-refresh', user: authUser(p) };
+}
+
+/** A stored Supabase session that is valid for an hour, so the client does not refresh it (no network needed). */
+async function signIn(page: Page, p: TestPerson, level: 'aal1' | 'aal2' = 'aal2') {
+  const session = sessionFor(p, level);
   await page.addInitScript((value) => window.localStorage.setItem('sb-supabase-auth-token', value), JSON.stringify(session));
 }
