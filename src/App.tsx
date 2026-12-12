@@ -17,6 +17,7 @@ import { ContractsPage } from './pages/contracts/ContractsPage';
 import { HomePage } from './pages/HomePage';
 import { LeavePage } from './pages/leave/LeavePage';
 import { LoginPage } from './pages/LoginPage';
+import { MfaPage } from './pages/MfaPage';
 import { NewUserPage } from './pages/NewUserPage';
 import { NewsPage } from './pages/news/NewsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -84,13 +85,15 @@ function RegulatoryOnly({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
-  const { status, init, passwordSetup } = useAuth();
+  const { status, init, passwordSetup, mfa } = useAuth();
   useEffect(() => init(), [init]);
 
   let content: ReactNode;
   if (status === 'loading') content = <Spinner />;
   else if (status === 'unconfigured') content = <SetupPage />;
   else if (status !== 'signedIn') content = <LoginPage />;
+  // Two-step verification before anything else, also before a new password from an e-mail link.
+  else if (mfa) content = <MfaPage />;
   else if (passwordSetup) content = <SetPasswordPage />;
   else
     content = (
