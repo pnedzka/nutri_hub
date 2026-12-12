@@ -3,6 +3,9 @@
 -- is compared with the period of the same length right before it. Dates are whole days (closed_on of the contract),
 -- both ends included.
 --
+-- Margin, break-even and target (keys margin, pace, purchaseCommissionPct, marginEur in the months, the alert
+-- break_even_pace): db/central/sales_break_even.sql, added 5.12.2026 (migration reports_api_break_even).
+--
 -- Replaces the fixed 30/90 days of dashboard_api.sales_board() and sales_trader(bigint) (db/central/sales_reports_api.sql),
 -- which stay for older deployments. Read only; the database is shared by dev and production.
 -- Applied through MCP on 4.12.2026 (migration reports_api_period).
@@ -128,13 +131,16 @@ begin
       'traders_in_ranking', (select count(*) from ranked)
     ),
     'teamMonthly', (
-      select coalesce(jsonb_agg(jsonb_build_object('month', m.month, 'eur', coalesce(x.eur, 0), 'contracts', coalesce(x.contracts, 0)) order by m.month), '[]')
+      select coalesce(jsonb_agg(jsonb_build_object('month', m.month, 'eur', coalesce(x.eur, 0), 'contracts', coalesce(x.contracts, 0),
+                                                   'marginEur', coalesce(mm.eur, 0)) order by m.month), '[]')
       from months m
       left join (
         select tm.month, sum(tm.eur) eur, sum(tm.contracts) contracts
         from reports.v_trader_monthly tm join ranked r on r.employee_id = tm.employee_id
         group by tm.month
       ) x on x.month = m.month
+      left join reports.f_trader_margin_months(null, (select min(month) from months),
+                                               ((select max(month) from months) + interval '1 month - 1 day')::date) mm on mm.month = m.month
     ),
     'traders', (
       select coalesce(jsonb_agg(tr.data || jsonb_build_object(
@@ -143,12 +149,14 @@ begin
           from months m left join reports.v_trader_monthly tm on tm.month = m.month and tm.employee_id = tr.employee_id
         ),
         'customersOwned', (select count(*) from reports.customer_owners co where co.employee_id = tr.employee_id),
+        'margin', reports.f_trader_margin_json(tr.employee_id, p_from, p_to),
         'targetEur', (select sum(g.target_eur) from reports.targets g join target_months tm on tm.month = g.month
                       where g.employee_id = tr.employee_id)
       ) order by (tr.data->>'eur')::numeric desc), '[]')
       from reports.f_trader_row(p_from, p_to) tr where tr.in_ranking
     ),
-    'alerts', (select coalesce(jsonb_agg(to_jsonb(a)), '[]') from reports.v_alerts a),
+    'alerts', (select coalesce(jsonb_agg(x.a), '[]') from (
+                 select to_jsonb(a) a from reports.v_alerts a union all select b from reports.f_break_even_alerts() b) x),
     'concentration', (
       select coalesce(jsonb_agg(to_jsonb(c) order by c.rank), '[]')
       from (
@@ -195,7 +203,23 @@ begin
                     join target_months tm on tm.month = g.month),
       'eurWithTarget', (select coalesce(sum(eur), 0) from s where s.employee_id in (select employee_id from with_target)),
       'tradersWithTarget', (select count(*) from with_target)),
-    'ictLevels', (select coalesce(jsonb_agg(to_jsonb(l) order by l.sort), '[]') from reports.ict_levels l)
+    'ictLevels', (select coalesce(jsonb_agg(to_jsonb(l) order by l.sort), '[]') from reports.ict_levels l),
+    -- Margin of the traders in the ranking against the break-even and the target of their positions (prorated to the
+    -- period; break-even % and target % only over the traders with a position).
+    'margin', (
+      select jsonb_build_object(
+        'eur', coalesce(sum((y.x->>'eur')::numeric), 0),
+        'prevEur', coalesce(sum((y.x->>'prevEur')::numeric), 0),
+        'purchaseEur', coalesce(sum((y.x->>'purchaseEur')::numeric), 0),
+        'eurWithPosition', coalesce(sum((y.x->>'eur')::numeric) filter (where y.x->>'breakEvenEur' is not null), 0),
+        'breakEvenEur', sum((y.x->>'breakEvenEur')::numeric),
+        'targetEur', sum((y.x->>'targetEur')::numeric),
+        'tradersWithPosition', count(*) filter (where y.x->>'breakEvenEur' is not null),
+        'syncedAt', reports.f_margin_synced_at())
+      from (select reports.f_trader_margin_json(r.employee_id, p_from, p_to) x from ranked r) y
+    ),
+    'pace', reports.f_pace_json(least(p_to, (now() at time zone 'Europe/Warsaw')::date)),
+    'purchaseCommissionPct', (select (s.value #>> '{}')::numeric from reports.settings s where s.key = 'purchase_commission_pct')
   ) into v_result;
   return v_result;
 end
@@ -229,6 +253,8 @@ begin
       select jsonb_agg(jsonb_build_object(
         'month', m.month, 'eur', coalesce(tm.eur, 0), 'contracts', coalesce(tm.contracts, 0),
         'ownEur', coalesce(tm.eur_own_market, 0),
+        'marginEur', coalesce(mm.eur, 0),
+        'breakEvenEur', reports.f_prorate_q(lv.break_even_eur_q, m.month, (m.month + interval '1 month - 1 day')::date),
         'targetEur', (select g.target_eur from reports.targets g where g.employee_id = p_employee_id and g.month = m.month),
         'teamAvgEur', (
           select round(avg(coalesce(x.eur, 0)), 2)
@@ -236,6 +262,10 @@ begin
           where t.in_ranking
         )) order by m.month)
       from months m left join reports.v_trader_monthly tm on tm.month = m.month and tm.employee_id = p_employee_id
+      left join reports.f_trader_margin_months(p_employee_id, (select min(month) from months),
+                                               ((select max(month) from months) + interval '1 month - 1 day')::date) mm on mm.month = m.month
+      left join (select l.* from reports.traders t join reports.ict_levels l on l.level = t.ict_level
+                 where t.employee_id = p_employee_id) lv on true
     ),
     'emailWeekly', (
       select coalesce(jsonb_agg(to_jsonb(w) - 'mailbox' - 'employee_id' order by w.week_start), '[]')
@@ -263,7 +293,9 @@ begin
       from (select * from cp order by closed_at desc limit 50) c
     ),
     'contractsTotal', (select count(*) from cp),
-    'alerts', (select coalesce(jsonb_agg(to_jsonb(a)), '[]') from reports.v_alerts a where a.employee_id = p_employee_id),
+    'alerts', (select coalesce(jsonb_agg(x.a), '[]') from (
+                 select to_jsonb(a) a from reports.v_alerts a where a.employee_id = p_employee_id
+                 union all select b from reports.f_break_even_alerts(p_employee_id) b) x),
     'apex', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'company', a.company_name, 'product', a.product_name, 'sentAt', coalesce(a.sent_at, a.created_at),
@@ -273,7 +305,10 @@ begin
       where a.employee_id = p_employee_id and not coalesce(a.is_test, false)
         and (coalesce(a.sent_at, a.created_at) at time zone 'Europe/Warsaw')::date between p_from and p_to
     ),
-    'ownedCustomers', (select count(*) from reports.customer_owners co where co.employee_id = p_employee_id)
+    'ownedCustomers', (select count(*) from reports.customer_owners co where co.employee_id = p_employee_id),
+    'margin', reports.f_trader_margin_json(p_employee_id, p_from, p_to) || jsonb_build_object('syncedAt', reports.f_margin_synced_at()),
+    'pace', reports.f_pace_json(least(p_to, (now() at time zone 'Europe/Warsaw')::date), p_employee_id),
+    'purchaseCommissionPct', (select (s.value #>> '{}')::numeric from reports.settings s where s.key = 'purchase_commission_pct')
   ) into v_result;
   return v_result;
 end
