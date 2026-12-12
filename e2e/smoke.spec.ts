@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { BOARD, TRADER, startBackend, type TestPerson } from './backend';
+import { ADMINISTRATION, BOARD, TRADER, startBackend, type TestPerson } from './backend';
 
 // Smoke test (W5 of the UI audit, 26.11.2026): every page of the hub opens on a computer and on a phone without an
 // error, without the "Something went wrong" message and without sideways scrolling, and names itself in the browser
@@ -112,6 +112,23 @@ for (const [path, title] of PAGES.filter(([p]) => ['/', '/news', '/leave', '/con
     await opens(page, TRADER_APPS, path, title);
   });
 }
+
+test('@phone administration with "Phone calls analyser" opens it from the menu; without it /calls goes home (12.12.2026)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const backend = await startBackend(page);
+  await moduleStubs(page);
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news', 'phone-calls'] });
+  await page.goto('/team');
+  await page.getByRole('link', { name: 'Phone calls analyser' }).first().click();
+  await expect(page).toHaveURL(/\/calls$/);
+  await expect(page).toHaveTitle('Phone calls analyser – Nutri Partners');
+  await expect(page.getByRole('alert').filter({ hasText: 'Something went wrong' })).toHaveCount(0);
+
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news'] });
+  await page.goto('/calls');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Phone calls analyser' })).toHaveCount(0);
+});
 
 test('@phone the leave calendar starts at today, also when the month does not fit the screen', async ({ page }) => {
   const backend = await startBackend(page);
