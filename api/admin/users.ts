@@ -14,7 +14,10 @@
 //   GET   /api/admin/users              → { users: (Profile & { created_at, documents, status, last_sign_in_at, profile })[] }
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId? } → { user, invited }
-//   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId? } → { user, sent? }
+//   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, resetMfa? } → { user, sent? }
+//
+// `resetMfa: true` removes the person's authenticators (two-step verification, shared/mfa.ts), e.g. after a lost phone:
+// an administrator then sets up a new one at the next sign-in, anyone else may turn it on again in My profile.
 //
 // `managerId` is the person's manager (profiles.manager_id, set only by administrators; null = none): approves their
 // leave (api/_lib/leave.ts).
@@ -116,6 +119,7 @@ export function GET(request: Request): Promise<Response> {
           documents: counts.get(u.id) ?? 0,
           status: accountStatus(account, Boolean(u.deactivated_at)),
           last_sign_in_at: account?.last_sign_in_at ?? null,
+          mfa: (account?.factors ?? []).some((f) => f.status === 'verified'),
           manager_id: (u.manager_id as string | null) ?? null,
           profile: toTeamMember(u, avatars),
         };
@@ -208,11 +212,11 @@ export function POST(request: Request): Promise<Response> {
 export function PATCH(request: Request): Promise<Response> {
   return handle(async () => {
     const admin = await requireProfileEditor(request);
-    const body = await readJson<{ id?: unknown; role?: unknown; fullName?: unknown; apps?: unknown; password?: unknown; sendLink?: unknown; active?: unknown; managerId?: unknown }>(request);
+    const body = await readJson<{ id?: unknown; role?: unknown; fullName?: unknown; apps?: unknown; password?: unknown; sendLink?: unknown; active?: unknown; managerId?: unknown; resetMfa?: unknown }>(request);
     if (typeof body.id !== 'string') throw new HttpError(400, 'User ID is missing.');
     // "Edit user profiles": only the name and the manager; access and the account itself stay with administrators.
-    if (admin.role !== 'admin' && (body.role !== undefined || body.apps !== undefined || body.password !== undefined || body.sendLink !== undefined || body.active !== undefined)) {
-      throw new HttpError(403, 'Only administrators can change roles, apps, passwords and account status.');
+    if (admin.role !== 'admin' && (body.role !== undefined || body.apps !== undefined || body.password !== undefined || body.sendLink !== undefined || body.active !== undefined || body.resetMfa !== undefined)) {
+      throw new HttpError(403, 'Only administrators can change roles, apps, passwords, two-step verification and account status.');
     }
     if (body.id === admin.id && body.role !== undefined && role(body.role) !== 'admin') {
       throw new HttpError(400, 'You cannot remove administrator rights from yourself.');
@@ -240,6 +244,21 @@ export function PATCH(request: Request): Promise<Response> {
       const { error } = await db().auth.admin.updateUserById(body.id, { password: body.password });
       if (error) throw new HttpError(400, 'Could not change the password.');
       await logProfileEvent(body.id, admin.id, 'password');
+    }
+    if (body.resetMfa === true) {
+      const { data: found, error } = await db().auth.admin.mfa.listFactors({ userId: body.id });
+      if (error) {
+        logError('users.mfa.list', error);
+        throw new HttpError(500, 'Could not reset two-step verification.');
+      }
+      for (const factor of found.factors) {
+        const { error: deleteError } = await db().auth.admin.mfa.deleteFactor({ id: factor.id, userId: body.id });
+        if (deleteError) {
+          logError('users.mfa.delete', deleteError);
+          throw new HttpError(500, 'Could not reset two-step verification.');
+        }
+      }
+      await logProfileEvent(body.id, admin.id, 'mfa_reset');
     }
     if (typeof body.active === 'boolean' && body.active === Boolean(current.deactivated_at)) {
       const { error } = await db().auth.admin.updateUserById(body.id, { ban_duration: body.active ? 'none' : BAN_FOREVER });

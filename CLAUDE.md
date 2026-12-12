@@ -52,6 +52,7 @@ Właściciel: Paweł Nędzka. Rozmawiamy po polsku, interfejs jest po angielsku.
 - `/?q=…` przekierowuje na whoisowner (`src/lib/legacy.ts`), bo dawniej ta domena należała do owner lookup.
 - Logowanie: wspólna baza Supabase neutralizatora (`https://edzjkumjutffodfpasmf.supabase.co`; w dev `nutri-dev`, zob. „Środowiska”), hasło (`signInWithPassword`) tylko w Intranecie; aplikacje dostają sesję z Intranetu (niżej).
   - Rola i aplikacje: `profiles.role`, `profiles.apps`, czytane w przeglądarce (RLS: własny wiersz). Zmienia je tylko serwer Intranetu.
+- **Weryfikacja dwuetapowa** (12.12.2026, audyt bezpieczeństwa NABD, decyzja właściciela): admini muszą mieć TOTP (sesja `aal2`, inaczej 403 z `requireUser`), pozostali mogą włączyć w My profile; reset w User management → Edit. `shared/mfa.ts`, `src/pages/MfaPage.tsx`, README „Logowanie”.
 - **Jedno logowanie przez Intranet, na `*.vercel.app`** (decyzja z 18.10.2026; subdomeny `nutripartners.co` odrzucone). Kafelek i aplikacja bez sesji prowadzą do `/sso`; Intranet daje aplikacji jednorazowy token Supabase (`magiclink`) w `#sso=…`, a aplikacja zakłada z niego **własną** sesję. Szczegóły w README („Logowanie”).
   - Nie przekazywać samej sesji (access/refresh token) w linku: rotacja refresh tokenów wylogowałaby obie aplikacje.
   - Wylogowanie w aplikacji prowadzi do `/logout` Intranetu. Preview: `VITE_SSO_PREVIEW_ORIGINS` pozwala wracać na podglądy PR-ów.
