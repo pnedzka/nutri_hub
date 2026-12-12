@@ -1,0 +1,104 @@
+import { useCallback, useEffect, useState } from 'react';
+import { MailSearch, Plus, UserRoundSearch } from 'lucide-react';
+import { Route, Routes, useNavigate } from 'react-router-dom';
+import type { FetchResult, RecruitmentSetup } from '../../../shared/recruitment.ts';
+import { Button } from '../../components/Button';
+import { ModuleTabs } from '../../components/ModuleTabs';
+import { PageHeader } from '../../components/PageHeader';
+import { ErrorNote, Loading } from '../../components/States';
+import { api } from '../../lib/api';
+import { useToast } from '../../lib/toast';
+import { CandidateDetail } from './CandidateDetail';
+import { CandidateForm } from './CandidateForm';
+import { CandidateList } from './CandidateList';
+import { PositionsPage } from './PositionsPage';
+import { RecruitmentSettingsPage } from './RecruitmentSettingsPage';
+import { RECRUITMENT_API, SetupContext, post } from './common';
+
+/**
+ * Recruitment (12.12.2026): candidates' applications from join@ (read every 2 hours on working days) and added by
+ * hand, with the CV, a summary by Claude, statuses, notes and ratings. Recruitment administration (and administrators)
+ * also keep the positions, delete candidates on request and set how long the data is kept (GDPR).
+ */
+export function RecruitmentPage() {
+  const [setup, setSetup] = useState<RecruitmentSetup | null>(null);
+  const [error, setError] = useState('');
+  const [fetching, setFetching] = useState(false);
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const reload = useCallback(() => {
+    api<RecruitmentSetup>(`${RECRUITMENT_API}&view=setup`)
+      .then((s) => {
+        setSetup(s);
+        setError('');
+      })
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  useEffect(reload, [reload]);
+
+  async function fetchNow() {
+    setFetching(true);
+    try {
+      const r = await post<FetchResult>({ action: 'fetch' });
+      toast.success(r.imported ? `${r.imported} new application${r.imported === 1 ? '' : 's'}` : 'No new applications', r.more ? 'More e-mails wait: they are read in the next run.' : undefined);
+      reload();
+      navigate('/recruitment');
+    } catch (e) {
+      toast.error('join@ could not be read', (e as Error).message);
+      reload();
+    } finally {
+      setFetching(false);
+    }
+  }
+
+  const admin = Boolean(setup?.me.isAdmin);
+  const tabs = [
+    { to: '/recruitment', label: 'Candidates' },
+    { to: '/recruitment/positions', label: 'Positions' },
+    { to: '/recruitment/other', label: 'Other e-mails', count: setup?.otherCount },
+    ...(admin ? [{ to: '/recruitment/settings', label: 'Settings' }] : []),
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Recruitment"
+        icon={UserRoundSearch}
+        actions={
+          setup && (
+            <>
+              {admin && setup.mailbox.configured && (
+                <Button variant="secondary" className="min-h-11 sm:min-h-0" isLoading={fetching} onClick={fetchNow}>
+                  {!fetching && <MailSearch size={16} />}
+                  Check join@ now
+                </Button>
+              )}
+              <Button className="min-h-11 sm:min-h-0" onClick={() => navigate('/recruitment/new')}>
+                <Plus size={16} />
+                Add candidate
+              </Button>
+            </>
+          )
+        }
+      >
+        Applications from join@nutripartners.co. The summaries are written by AI: always check the CV.
+      </PageHeader>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!setup && !error && <Loading />}
+      {setup && (
+        <SetupContext.Provider value={{ setup, reload }}>
+          <ModuleTabs label="Recruitment" tabs={tabs} />
+          <Routes>
+            <Route index element={<CandidateList key="application" kind="application" />} />
+            <Route path="other" element={<CandidateList key="other" kind="other" />} />
+            <Route path="positions" element={<PositionsPage />} />
+            {admin && <Route path="settings" element={<RecruitmentSettingsPage />} />}
+            <Route path="new" element={<CandidateForm />} />
+            <Route path=":id" element={<CandidateDetail />} />
+          </Routes>
+        </SetupContext.Provider>
+      )}
+    </div>
+  );
+}

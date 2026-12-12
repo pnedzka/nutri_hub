@@ -14,6 +14,10 @@
       "destination": "/api/sso?job=daily"
     },
     {
+      "source": "/api/recruitment-fetch",
+      "destination": "/api/sso?job=recruitment"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

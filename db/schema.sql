@@ -558,3 +558,116 @@ create table if not exists public.calendar_invites (
 create index if not exists calendar_invites_user on public.calendar_invites (user_id);
 alter table public.calendar_invites enable row level security;
 revoke all on public.calendar_invites from anon, authenticated;
+
+-- Recruitment (/recruitment, owner's decision of 12.12.2026; README "Rekrutacja"): candidates' applications from
+-- join@nutripartners.co (the careers form of the website) and added by hand, with the CV in the private bucket
+-- "recruitment", a summary by Claude Haiku, statuses, notes, ratings and positions. Personal data (GDPR): an
+-- application is deleted 6 months after its recruitment ended (12 with the consent to future recruitments, settings in
+-- recruitment_state), an e-mail that is not an application after 30 days (api/_lib/recruitment.ts, the daily run).
+-- RLS on and no policies: only the hub's server (secret key) reads and writes these tables and the bucket.
+-- Migration hub_recruitment: nutri-dev with the PR, production with the release.
+create table if not exists public.recruitment_positions (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  closed_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.recruitment_candidates (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null default 'application' check (kind in ('application', 'other')),
+  source text not null check (source in ('join', 'manual')),
+  -- The Message-ID of the e-mail to join@ (each e-mail becomes one candidate once).
+  message_id text unique check (char_length(message_id) <= 998),
+  full_name text check (char_length(full_name) <= 120),
+  email text check (char_length(email) <= 254),
+  phone text check (char_length(phone) <= 40),
+  position_id uuid references public.recruitment_positions (id) on delete set null,
+  applied_for text check (char_length(applied_for) <= 200),
+  status text not null default 'new' check (status in ('new', 'screening', 'interview', 'offer', 'hired', 'rejected')),
+  rating smallint check (rating between 1 and 5),
+  future_consent boolean not null default false,
+  -- A person set the consent by hand: Claude's reading of the e-mail no longer changes it.
+  consent_by_person boolean not null default false,
+  mail_from text check (char_length(mail_from) <= 320),
+  mail_subject text check (char_length(mail_subject) <= 500),
+  message text check (char_length(message) <= 20000),
+  summary jsonb,
+  summary_state text not null default 'pending' check (summary_state in ('pending', 'done', 'failed', 'none')),
+  received_at timestamptz not null default now(),
+  -- Hired or Rejected: the time to keep the data starts.
+  closed_at timestamptz,
+  -- The people of the module were told the data is deleted soon.
+  warned_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists recruitment_candidates_received on public.recruitment_candidates (received_at desc);
+create index if not exists recruitment_candidates_position on public.recruitment_candidates (position_id);
+
+create table if not exists public.recruitment_files (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 200),
+  mime text not null check (char_length(mime) <= 120),
+  size integer not null check (size >= 0),
+  -- candidates/<candidate id>/<random>-<name> in the bucket "recruitment".
+  path text not null unique check (char_length(path) <= 300),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_files_candidate on public.recruitment_files (candidate_id);
+
+create table if not exists public.recruitment_notes (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  author_id uuid references public.profiles (id) on delete set null,
+  body text not null check (char_length(btrim(body)) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_notes_candidate on public.recruitment_notes (candidate_id, created_at);
+
+-- The history of a candidate, also who opened their files (GDPR: who had access).
+create table if not exists public.recruitment_events (
+  id bigint generated always as identity primary key,
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  actor_id uuid references public.profiles (id) on delete set null,
+  action text not null check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note')),
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_events_candidate on public.recruitment_events (candidate_id, created_at);
+
+-- Deleted candidates, without their data: when, why and by whom (the proof that the data was deleted on time).
+create table if not exists public.recruitment_deletions (
+  id bigint generated always as identity primary key,
+  reason text not null check (reason in ('retention', 'request', 'manual', 'other_mail')),
+  kind text not null check (kind in ('application', 'other')),
+  received_at timestamptz,
+  actor_id uuid references public.profiles (id) on delete set null,
+  deleted_at timestamptz not null default now()
+);
+
+-- The module's settings ('settings') and where reading join@ stopped ('mailbox': the IMAP UID of the last e-mail).
+create table if not exists public.recruitment_state (
+  key text primary key check (key in ('settings', 'mailbox')),
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.recruitment_positions enable row level security;
+alter table public.recruitment_candidates enable row level security;
+alter table public.recruitment_files enable row level security;
+alter table public.recruitment_notes enable row level security;
+alter table public.recruitment_events enable row level security;
+alter table public.recruitment_deletions enable row level security;
+alter table public.recruitment_state enable row level security;
+revoke all on public.recruitment_positions, public.recruitment_candidates, public.recruitment_files, public.recruitment_notes,
+  public.recruitment_events, public.recruitment_deletions, public.recruitment_state from anon, authenticated;
+
+-- The private bucket of the CVs (only the server, with short signed links to open a file).
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('recruitment', 'recruitment', false, 15728640)
+on conflict (id) do nothing;
