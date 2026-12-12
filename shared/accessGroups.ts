@@ -24,7 +24,7 @@ export interface AccessGroup {
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
-  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase'] },
+  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls'] },
   { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'] },
 ];
 
@@ -52,6 +52,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'calendar-all': 'Full calendar',
   'calendar-labels': 'Calendar labels',
   'door-codes-admin': 'Door codes',
+  'phone-calls': 'Phone calls',
 };
 
 /** "Contracts: Accept, Packing lists": a module with the roles the person has, for a collapsed block. */
