@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ExternalLink, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Merge, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   MAX_FILE_MB,
@@ -23,6 +23,7 @@ import { useToast } from '../../lib/toast';
 import { dateTime, shortDate } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { post, uploadFiles, useSetup } from './common';
+import { MailSection } from './MailSection';
 import { Stars, StatusPill } from './ui';
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
@@ -63,6 +64,10 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
       return d.state === 'done' ? 'AI summary written' : d.state === 'failed' ? 'AI summary failed' : 'AI found nothing to summarise';
     case 'note':
       return 'Note added';
+    case 'merged':
+      return `Merged: another application of ${d.receivedAt ? shortDate(String(d.receivedAt)) : 'this person'}${d.files ? ` (${String(d.files)} file${d.files === 1 ? '' : 's'})` : ''}`;
+    case 'mail_sent':
+      return `E-mail sent: ${String(d.subject ?? '')}`;
   }
 }
 
@@ -133,6 +138,11 @@ export function CandidateDetail() {
     }
   }
 
+  async function merge(sourceId: string, label: string) {
+    const ok = await askConfirm(`Merge ${label} into this card?\n\nIts files, notes and history move here and the other card is removed. Do it only when it is the same person.`);
+    if (ok) await act('merge', { action: 'merge', sourceId }, reload);
+  }
+
   async function remove() {
     if (!c) return;
     const ok = await askConfirm(
@@ -165,6 +175,28 @@ export function CandidateDetail() {
         {c.kind === 'other' ? 'Other e-mails' : 'Candidates'}
       </Link>
 
+      {c.duplicates.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-medium">May be the same person</p>
+          <ul className="mt-2 space-y-2">
+            {c.duplicates.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link to={`/recruitment/${d.id}`} className="underline">
+                  {candidateName(d)}
+                </Link>
+                <span className="text-xs">
+                  {d.email ?? 'no e-mail'} · {shortDate(d.receivedAt)}
+                </span>
+                <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={Boolean(busy)} onClick={() => merge(d.id, candidateName(d))}>
+                  <Merge size={14} />
+                  Merge into this card
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <Section title={candidateName(c)} aside={c.kind === 'application' && <StatusPill status={c.status} />}>
         {editing ? (
           <form
@@ -194,6 +226,7 @@ export function CandidateDetail() {
                 ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="text-[#CC1F1F] hover:underline">{c.phone}</a> : '–'],
                 ['Applies for', c.appliedFor],
                 ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : 'join@'}`],
+                ['Applications', c.applications > 1 ? `${c.applications} e-mails${c.lastReceivedAt ? `, last ${dateTime(c.lastReceivedAt)}` : ''}` : null],
               ]}
             />
             <Button
@@ -334,6 +367,8 @@ export function CandidateDetail() {
           </div>
         </Section>
       )}
+
+      {c.kind === 'application' && <MailSection c={c} onSent={load} />}
 
       <Section title={`Notes (${c.notes.length})`}>
         <div className="space-y-3">

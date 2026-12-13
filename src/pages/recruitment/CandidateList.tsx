@@ -86,6 +86,11 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="flex items-center gap-2 font-medium text-gray-900">
                     <span className="truncate">{candidateName(c)}</span>
+                    {c.applications > 1 && (
+                      <span className="shrink-0 rounded bg-gray-100 px-1.5 text-xs font-medium text-gray-600" title={`${c.applications} applications`}>
+                        ×{c.applications}
+                      </span>
+                    )}
                     <Stars value={c.rating} />
                   </p>
                   <p className="text-xs text-gray-500">

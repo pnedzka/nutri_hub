@@ -70,6 +70,10 @@ export interface CandidateListItem {
   fileCount: number;
   /** When the data is deleted (YYYY-MM-DD), or null while the recruitment goes on. */
   deleteAfter: string | null;
+  /** How many e-mails the person sent (their duplicates are merged into this card). */
+  applications: number;
+  /** The latest of them, when the person applied again. */
+  lastReceivedAt: string | null;
 }
 
 export interface CandidateFile {
@@ -87,7 +91,7 @@ export interface CandidateNote {
   createdAt: string;
 }
 
-export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note'] as const;
+export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent'] as const;
 export type EventAction = (typeof EVENT_ACTIONS)[number];
 
 export interface CandidateEvent {
@@ -109,6 +113,28 @@ export interface Candidate extends CandidateListItem {
   files: CandidateFile[];
   notes: CandidateNote[];
   events: CandidateEvent[];
+  /** E-mails sent to the candidate from join@. */
+  messages: SentMessage[];
+  /** Other cards that may be the same person (the same name, another e-mail): a person decides to merge them. */
+  duplicates: { id: string; fullName: string | null; email: string | null; receivedAt: string }[];
+}
+
+export interface SentMessage {
+  id: string;
+  to: string;
+  subject: string;
+  body: string;
+  sentBy: string | null;
+  sentAt: string;
+}
+
+export interface MailTemplate {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+  /** The status the candidate gets when the e-mail is sent, or null. */
+  setsStatus: CandidateStatus | null;
 }
 
 export interface RecruitmentSettings {
@@ -138,12 +164,17 @@ export interface RecruitmentSetup {
   mailbox: MailboxState;
   /** E-mails that are not applications, for the tab's counter. */
   otherCount: number;
+  templates: MailTemplate[];
+  /** E-mails to candidates can be sent from join@ here (the password is set; production only). */
+  canSend: boolean;
 }
 
 export interface FetchResult {
   imported: number;
   skipped: number;
   summarised: number;
+  /** Cards merged into an earlier card of the same e-mail address. */
+  merged: number;
   /** More e-mails wait (the time of one run ran out). */
   more: boolean;
 }
@@ -466,3 +497,123 @@ export function matchesSearch(c: Pick<CandidateListItem, 'fullName' | 'email' | 
 
 /** A candidate's name for people: the name, the e-mail, or "Unknown candidate". */
 export const candidateName = (c: Pick<CandidateListItem, 'fullName' | 'email'>) => c.fullName || c.email || 'Unknown candidate';
+
+// --- one card per person (stage 2, owner's decision of 13.12.2026) ---------------------------------------------------
+
+/** The facts of a card that decide how two cards of one person become one. */
+export interface MergeFacts {
+  receivedAt: string;
+  lastReceivedAt: string | null;
+  applications: number;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  appliedFor: string | null;
+  positionId: string | null;
+  rating: number | null;
+  futureConsent: boolean;
+  consentByPerson: boolean;
+  status: CandidateStatus;
+  closedAt: string | null;
+}
+
+const later = (a: string, b: string) => (Date.parse(a) >= Date.parse(b) ? a : b);
+export const lastApplied = (c: { receivedAt: string; lastReceivedAt: string | null }) => (c.lastReceivedAt ? later(c.lastReceivedAt, c.receivedAt) : c.receivedAt);
+
+/**
+ * The changes (database columns) of the card that stays when `source` is merged into it: the e-mails are counted,
+ * empty details are filled from the other card, the higher rating and any consent stay. A person rejected before who
+ * applied again starts anew (New), and the time to keep the data counts from the latest application.
+ */
+export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles: boolean): Record<string, unknown> {
+  const last = later(lastApplied(kept), lastApplied(source));
+  const patch: Record<string, unknown> = {
+    applications: kept.applications + source.applications,
+    last_received_at: last === kept.receivedAt ? null : last,
+    future_consent: kept.futureConsent || source.futureConsent,
+    consent_by_person: kept.consentByPerson || source.consentByPerson,
+    warned_at: null,
+  };
+  if (!kept.fullName && source.fullName) patch.full_name = source.fullName;
+  if (!kept.email && source.email) patch.email = source.email;
+  if (!kept.phone && source.phone) patch.phone = source.phone;
+  if (!kept.appliedFor && source.appliedFor) patch.applied_for = source.appliedFor;
+  if (!kept.positionId && source.positionId) patch.position_id = source.positionId;
+  if (source.rating && (!kept.rating || source.rating > kept.rating)) patch.rating = source.rating;
+  if (kept.status === 'rejected' && kept.closedAt && Date.parse(lastApplied(source)) > Date.parse(kept.closedAt)) {
+    patch.status = 'new';
+    patch.closed_at = null;
+  }
+  // The newest CV is read again, so the summary is of the person as they are now.
+  if (sourceHasFiles) patch.summary_state = 'pending';
+  return patch;
+}
+
+/** The key of one person among the applications: the e-mail address, lower case (null: cannot be matched). */
+export const personKey = (email: string | null | undefined) => (email && email.trim() ? email.trim().toLowerCase() : null);
+
+/** The same name written the same way (case, accents and spaces aside): a hint for a person, never merged alone. */
+export const sameName = (a: string | null, b: string | null) => {
+  const norm = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase().replace(/\s+/g, ' ').trim();
+  return Boolean(a && b && norm(a) && norm(a) === norm(b));
+};
+
+// --- answers from templates ------------------------------------------------------------------------------------------
+
+export const TEMPLATE_FIELDS = ['{first_name}', '{position}', '{sender}'] as const;
+
+/** The first name for "Hi {first_name}": the first word of the name, or "there" / empty. */
+export function firstName(fullName: string | null): string {
+  const first = (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+  return first.length > 1 ? first : '';
+}
+
+/** The position's title for a letter, without the place in brackets: "Junior Trader (Lublin)" → "Junior Trader". */
+export const positionForLetter = (title: string | null) => (title ? title.replace(/\s*\([^)]*\)\s*$/, '').trim() || title : null);
+
+/**
+ * A template filled in for one candidate. Without a known position {position} stays, so the person writes it in
+ * (an e-mail with a field in braces is not sent, `unfilledFields`).
+ */
+export function fillTemplate(text: string, facts: { fullName: string | null; position: string | null; sender: string }): string {
+  const name = firstName(facts.fullName);
+  let out = text.replace(/Hi \{first_name\},/g, name ? `Hi ${name},` : 'Hello,').replace(/\{first_name\}/g, name);
+  if (facts.position) out = out.replace(/\{position\}/g, facts.position);
+  return out.replace(/\{sender\}/g, facts.sender);
+}
+
+/** The template fields still in a text (to be filled in before sending). */
+export const unfilledFields = (text: string) => [...new Set(text.match(/\{(first_name|position|sender)\}/g) ?? [])];
+
+/** A template as typed in Settings. */
+export function cleanTemplate(body: unknown): Omit<MailTemplate, 'id'> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const name = text(b.name, 80, 'The name');
+  if (!name) throw new RecruitmentError('Enter the name of the template.');
+  const mail = cleanMail(b);
+  const setsStatus = b.setsStatus === null || b.setsStatus === undefined || b.setsStatus === '' ? null : b.setsStatus;
+  if (setsStatus !== null && (!isStatus(setsStatus) || setsStatus === 'new')) throw new RecruitmentError('Choose the status the template sets.');
+  return { name, ...mail, setsStatus };
+}
+
+/** The subject and text of an e-mail to a candidate. */
+export function cleanMail(body: unknown): { subject: string; body: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const subject = text(b.subject, 200, 'The subject');
+  if (!subject) throw new RecruitmentError('Enter the subject.');
+  if (typeof b.body !== 'string' || !b.body.trim()) throw new RecruitmentError('Write the e-mail.');
+  const content = b.body.replace(/\r/g, '').trim();
+  if (content.length > 6000) throw new RecruitmentError('An e-mail can have at most 6000 characters.');
+  return { subject, body: content };
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The HTML of an e-mail to a candidate: the text in paragraphs, the logo above, the privacy note below. */
+export function mailHtml(content: string, logoUrl: string): string {
+  const paragraphs = content
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+  return `<!doctype html><html><body style="margin:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #eeeeee;border-radius:8px"><tr><td style="padding:24px 32px 8px"><img src="${escapeHtml(logoUrl)}" width="150" height="29" alt="Nutri Partners" style="display:block;border:0"></td></tr><tr><td style="padding:16px 32px 8px;font-size:15px;line-height:1.55">${paragraphs}</td></tr><tr><td style="padding:12px 32px 24px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.5;color:#777777">Nutri Partners · <a href="https://nutripartners.co" style="color:#cc1f1f;text-decoration:none">nutripartners.co</a> · <a href="https://nutripartners.co/privacy-policy" style="color:#cc1f1f;text-decoration:none">Privacy Policy</a></td></tr></table></td></tr></table></body></html>`;
+}
