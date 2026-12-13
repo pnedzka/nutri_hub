@@ -94,7 +94,7 @@ export function recruitmentFake(): RecruitmentFake {
   };
   const templates: MailTemplate[] = [
     { id: '00000000-0000-4000-8000-00000000e001', name: 'Interview invitation (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We would like to meet you.\n\nBest regards,\n{sender}\nNutri Partners', setsStatus: 'interview' },
-    { id: '00000000-0000-4000-8000-00000000e003', name: 'Interview details (EN)', subject: 'Interview at Nutri Partners', body: 'Hi {first_name},\n\nDate: {interview_date}\nTime: {interview_time}\nPlace: {interview_place}\n\nBest regards,\n{sender}', setsStatus: 'interview' },
+    { id: '00000000-0000-4000-8000-00000000e003', name: 'Interview details (EN)', subject: 'Interview at Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time}\nPlace: {interview_place}\n\nBest regards,\n{sender}', setsStatus: 'interview' },
     { id: '00000000-0000-4000-8000-00000000e002', name: 'Rejection (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We will not continue this time.\n\nBest regards,\n{sender}', setsStatus: 'rejected' },
   ];
   const team: TeamMember[] = [

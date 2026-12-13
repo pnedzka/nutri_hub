@@ -780,10 +780,10 @@ alter table public.recruitment_events add constraint recruitment_events_action_c
 insert into public.recruitment_templates (name, subject, body, sets_status)
 select t.name, t.subject, t.body, t.sets_status from (values
   ('Interview details (EN)', 'Interview at Nutri Partners',
-   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to invite you to an interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,\n{sender}\nNutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,\n{sender}\nNutri Partners',
    'interview'),
   ('Szczegóły rozmowy (PL)', 'Rozmowa rekrutacyjna w Nutri Partners',
-   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Zapraszamy na rozmowę:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Z zainteresowaniem zapoznaliśmy się z Pani/Pana zgłoszeniem i chcielibyśmy zaprosić Panią/Pana na rozmowę rekrutacyjną:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,\n{sender}\nNutri Partners',
    'interview')
 ) as t(name, subject, body, sets_status)
 where not exists (select 1 from public.recruitment_templates r where r.name = t.name);
