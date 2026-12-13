@@ -22,6 +22,7 @@ import {
   type Position,
   type RecruitmentSetup,
 } from '../shared/recruitment.ts';
+import { cleanInterview, cleanScore, interviewFacts, nextInterview, officePlace, overlaps, type Interview, type InterviewConflict, type InterviewOffice, type TeamMember } from '../shared/recruitmentInterviews.ts';
 import type { Role } from '../shared/access.ts';
 
 // The Recruitment API (api/_lib/recruitment.ts) in memory, with the same rules (shared/recruitment.ts). Made-up people.
@@ -35,7 +36,14 @@ export interface RecruitmentFake {
   templates: MailTemplate[];
   /** E-mails "sent" to candidates: to, subject, body. */
   sent: { to: string; subject: string; body: string }[];
+  /** Stage 3: other people of the team (the signed-in person is added) and the offices. */
+  team: TeamMember[];
+  offices: InterviewOffice[];
 }
+
+/** Made-up colleagues: Lena has Recruitment, Marek does not and is on leave (a clash on any day). */
+export const LENA = '00000000-0000-4000-8000-00000000a001';
+export const MAREK = '00000000-0000-4000-8000-00000000a002';
 
 export function recruitmentFake(): RecruitmentFake {
   const positions: Position[] = [{ id: '00000000-0000-4000-8000-00000000f001', title: 'Junior Trader', open: true, createdAt: '2026-12-01T09:00:00Z', closedAt: null, candidates: 1 }];
@@ -67,6 +75,7 @@ export function recruitmentFake(): RecruitmentFake {
     events: [{ id: '1', action: 'created', details: { source: 'join' }, actor: null, createdAt: '2026-12-11T08:30:00Z' }],
     messages: [],
     duplicates: [],
+    interviews: [],
     applications: 1,
     lastReceivedAt: null,
   };
@@ -81,12 +90,22 @@ export function recruitmentFake(): RecruitmentFake {
     receivedAt: '2026-12-12T10:00:00Z',
     files: [{ id: '00000000-0000-4000-8000-00000000d002', name: 'CV_2026.pdf', mime: 'application/pdf', size: 90_000, createdAt: '2026-12-12T10:00:00Z' }],
     events: [{ id: '1', action: 'created', details: { source: 'join' }, actor: null, createdAt: '2026-12-12T10:00:00Z' }],
+    interviews: [],
   };
   const templates: MailTemplate[] = [
     { id: '00000000-0000-4000-8000-00000000e001', name: 'Interview invitation (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We would like to meet you.\n\nBest regards,\n{sender}\nNutri Partners', setsStatus: 'interview' },
+    { id: '00000000-0000-4000-8000-00000000e003', name: 'Interview details (EN)', subject: 'Interview at Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time}\nPlace: {interview_place}\n\nBest regards,\n{sender}', setsStatus: 'interview' },
     { id: '00000000-0000-4000-8000-00000000e002', name: 'Rejection (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We will not continue this time.\n\nBest regards,\n{sender}', setsStatus: 'rejected' },
   ];
-  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], templates, sent: [] };
+  const team: TeamMember[] = [
+    { id: LENA, name: 'Lena Lublin', recruitment: true },
+    { id: MAREK, name: 'Marek Sales', recruitment: false },
+  ];
+  const offices: InterviewOffice[] = [
+    { id: '00000000-0000-4000-8000-00000000b001', name: 'Lublin', address: 'Example Street 1, Lublin, Poland' },
+    { id: '00000000-0000-4000-8000-00000000b002', name: 'Rzeszów', address: 'Sample Street 2, Rzeszów, Poland' },
+  ];
+  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], templates, sent: [], team, offices };
 }
 
 interface Me {
@@ -97,6 +116,19 @@ interface Me {
 }
 
 type Answer = { body: unknown; status?: number };
+
+const teamOf = (fake: RecruitmentFake, me: Me): TeamMember[] => [{ id: me.id, name: me.name, recruitment: true }, ...fake.team].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+
+function conflicts(fake: RecruitmentFake, me: Me, clean: ReturnType<typeof cleanInterview>, excludeId: unknown): InterviewConflict[] {
+  const names = new Map(teamOf(fake, me).map((t) => [t.id, t.name]));
+  const out: InterviewConflict[] = [];
+  if (clean.people.includes(MAREK)) out.push({ userId: MAREK, name: 'Marek Sales', kind: 'leave', title: 'Absent', start: clean.startsAt, end: clean.endsAt, allDay: true });
+  for (const c of fake.candidates)
+    for (const i of c.interviews)
+      if (i.id !== excludeId && i.status === 'scheduled' && overlaps(i.startsAt, i.endsAt, clean.startsAt, clean.endsAt))
+        for (const p of i.people) if (clean.people.includes(p.id)) out.push({ userId: p.id, name: names.get(p.id) ?? null, kind: 'interview', title: 'Another interview', start: i.startsAt, end: i.endsAt, allDay: false });
+  return out;
+}
 
 function refresh(fake: RecruitmentFake, c: Candidate): Candidate {
   const position = fake.positions.find((p) => p.id === c.positionId);
@@ -117,7 +149,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
   if (request.method() === 'GET') {
     const view = url.searchParams.get('view');
     if (view === 'setup') {
-      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length, templates: fake.templates, canSend: true } satisfies RecruitmentSetup };
+      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length, templates: fake.templates, canSend: true, team: teamOf(fake, me), offices: fake.offices, calendar: false } satisfies RecruitmentSetup };
     }
     if (view === 'list') {
       const kind = url.searchParams.get('kind') === 'other' ? 'other' : 'application';
@@ -148,7 +180,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
           kind: 'application', source: 'manual', ...data, positionId: (body.positionId as string | null) ?? null, positionTitle: null, appliedFor: null, status: 'new', rating: null,
           receivedAt: new Date().toISOString(), headline: null, summaryState: 'pending', fileCount: 0, deleteAfter: null, mailFrom: null, mailSubject: null,
           message: (body.note as string) || null, summary: null, futureConsent: false, closedAt: null, files: [], notes: [], events: [],
-          messages: [], duplicates: [], applications: 1, lastReceivedAt: null,
+          messages: [], duplicates: [], interviews: [], applications: 1, lastReceivedAt: null,
         };
         event(created, 'created', { source: 'manual' });
         fake.candidates.unshift(created);
@@ -178,6 +210,54 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
         fake.templates = fake.templates.filter((x) => x.id !== body.id);
         return { body: { templates: fake.templates } };
+      case 'interview.check': {
+        const clean = cleanInterview(body);
+        return { body: { conflicts: conflicts(fake, me, clean, body.interviewId), calendarChecked: false } };
+      }
+      case 'interview.save': {
+        const target = fake.candidates.find((x) => x.id === body.candidateId);
+        if (!target) return { body: { error: 'This candidate was not found.' }, status: 404 };
+        const clean = cleanInterview(body);
+        const office = fake.offices.find((o) => o.id === clean.officeId);
+        const names = new Map(teamOf(fake, me).map((t) => [t.id, t.name]));
+        const existing = target.interviews.find((i) => i.id === body.interviewId);
+        const people = clean.people.map((id) => existing?.people.find((p) => p.id === id) ?? { id, name: names.get(id) ?? 'Someone', response: null, rating: null, note: null, ratedAt: null });
+        const saved: Interview = {
+          id: existing?.id ?? `00000000-0000-4000-8000-0000000a${String(target.interviews.length + 1).padStart(4, '0')}`,
+          startsAt: clean.startsAt, endsAt: clean.endsAt, mode: clean.mode, officeId: clean.officeId, place: office ? officePlace(office) : null,
+          meetingUrl: clean.meetingUrl, status: 'scheduled', createdBy: me.id, inCalendar: false, people,
+        };
+        if (existing) {
+          Object.assign(existing, saved);
+          event(target, 'interview_changed', { at: saved.startsAt });
+        } else {
+          target.interviews.unshift(saved);
+          event(target, 'interview', { at: saved.startsAt });
+          if (target.status === 'new' || target.status === 'screening') {
+            target.status = 'interview';
+            event(target, 'status', { to: 'interview' });
+          }
+        }
+        return { body: { id: saved.id, status: target.status } };
+      }
+      case 'interview.cancel':
+      case 'interview.rate': {
+        const owner = fake.candidates.find((x) => x.interviews.some((i) => i.id === body.id));
+        const i = owner?.interviews.find((x) => x.id === body.id);
+        if (!owner || !i) return { body: { error: 'This interview was not found.' }, status: 404 };
+        if (body.action === 'interview.cancel') {
+          i.status = 'cancelled';
+          event(owner, 'interview_cancelled');
+        } else {
+          const score = cleanScore(body);
+          const p = i.people.find((x) => x.id === me.id);
+          if (!p) return { body: { error: 'Only the participants rate the interview.' }, status: 403 };
+          if (new Date(i.startsAt).getTime() > Date.now()) return { body: { error: 'You can rate the interview once it has started.' }, status: 400 };
+          Object.assign(p, { rating: score.rating, note: score.note, ratedAt: new Date().toISOString() });
+          event(owner, 'interview_rated', { rating: score.rating });
+        }
+        return { body: { ok: true } };
+      }
       case 'settings':
         if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
         return { body: { settings: cleanSettings(body) } };
@@ -230,7 +310,8 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
       }
       case 'send': {
         const mail = cleanMail(body);
-        const facts = { fullName: c.fullName, position: c.positionTitle, sender: me.name };
+        const next = nextInterview(c.interviews);
+        const facts = { fullName: c.fullName, position: c.positionTitle, sender: me.name, interview: next ? interviewFacts(next) : null };
         const subject = fillTemplate(mail.subject, facts);
         const text = fillTemplate(mail.body, facts);
         const missing = unfilledFields(`${subject}\n${text}`);
