@@ -21,7 +21,7 @@ function currentMonth(): string {
 }
 
 const describe = (entry: CalendarEntry) =>
-  `${entry.type ? LEAVE_TYPE_NAMES[entry.type] : 'Absent'}${entry.status === 'pending' ? ' (waiting for approval)' : ''}`;
+  `${entry.type ? LEAVE_TYPE_NAMES[entry.type] : 'Absent'}${entry.status === 'pending' ? ' (waiting for approval)' : ''}${entry.delegate ? ` · Covered by ${entry.delegate}` : ''}`;
 
 const REMOTE = '#0284C7';
 
