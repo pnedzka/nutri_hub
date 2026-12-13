@@ -13,7 +13,7 @@
 //
 //   GET   /api/admin/users              → { users: (Profile & { created_at, documents, status, last_sign_in_at, profile })[] }
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
-//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, mailbox?: { phone? } }
+//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, mailbox?: { phone?, description?, size? } }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null }
 //   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, resetMfa? } → { user, sent? }
 //
@@ -33,6 +33,7 @@
 
 import type { User } from '@supabase/supabase-js';
 import { newAccountProblem, toApps } from '../../shared/access.js';
+import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
@@ -180,8 +181,16 @@ export function POST(request: Request): Promise<Response> {
     // A company mailbox on dhosting (administrators only), made first: when dhosting refuses, nothing is created yet.
     const wantsMailbox = body.mailbox !== undefined && body.mailbox !== null && body.mailbox !== false;
     if (wantsMailbox && creator.role !== 'admin') throw new HttpError(403, 'Only administrators create company mailboxes.');
-    const phone = wantsMailbox && typeof (body.mailbox as { phone?: unknown }).phone === 'string' ? String((body.mailbox as { phone: string }).phone) : '';
-    const mailbox = wantsMailbox ? await createCompanyMailbox({ email, fullName, phone }) : null;
+    const box = (wantsMailbox && typeof body.mailbox === 'object' ? body.mailbox : {}) as { phone?: unknown; description?: unknown; size?: unknown };
+    const mailbox = wantsMailbox
+      ? await createCompanyMailbox({
+          email,
+          fullName,
+          phone: typeof box.phone === 'string' ? box.phone : '',
+          description: typeof box.description === 'string' ? box.description.slice(0, 100) : '',
+          size: mailboxSize(box.size),
+        })
+      : null;
 
     const created = invite
       ? await createInvitedUser(email, fullName)
