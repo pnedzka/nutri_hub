@@ -84,6 +84,7 @@ import { requireUser, type Profile } from './auth.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, type Recipient } from './notifications.js';
+import { cancelInterview, conflictsFor, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
 import { db } from './supabase.js';
 
 export const isRecruitmentRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'recruitment';
@@ -235,7 +236,7 @@ async function names(ids: (string | null)[]): Promise<Map<string, string>> {
 async function candidate(id: string): Promise<Candidate> {
   const row = (await run('recruitment.candidate', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('id', id).maybeSingle())) as Row | null;
   if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
-  const [files, notes, events, all, config, sent, namesakes] = await Promise.all([
+  const [files, notes, events, all, config, sent, namesakes, interviews] = await Promise.all([
     run('recruitment.files', db().from('recruitment_files').select('id, name, mime, size, created_at').eq('candidate_id', id).order('created_at')) as Promise<Row[]>,
     run('recruitment.notes', db().from('recruitment_notes').select('id, author_id, body, created_at').eq('candidate_id', id).order('created_at')) as Promise<Row[]>,
     run('recruitment.events', db().from('recruitment_events').select('id, actor_id, action, details, created_at').eq('candidate_id', id).order('created_at', { ascending: false }).limit(200)) as Promise<Row[]>,
@@ -248,6 +249,7 @@ async function candidate(id: string): Promise<Candidate> {
           db().from('recruitment_candidates').select('id, full_name, email, received_at').eq('kind', 'application').neq('id', id).ilike('full_name', String(row.full_name).replace(/[%_\\]/g, '')).limit(10),
         ) as Promise<Row[]>)
       : Promise.resolve([] as Row[]),
+    interviewsOf(id),
   ]);
   const who = await names([...notes.map((n) => n.author_id as string | null), ...events.map((e) => e.actor_id as string | null), ...sent.map((m) => m.sent_by as string | null)]);
   const base = listItem(row, new Map(all.map((p) => [p.id, p])), files.length, config);
@@ -283,6 +285,7 @@ async function candidate(id: string): Promise<Candidate> {
     duplicates: namesakes
       .filter((d) => sameName((row.full_name as string | null) ?? null, (d.full_name as string | null) ?? null))
       .map((d) => ({ id: String(d.id), fullName: (d.full_name as string | null) ?? null, email: (d.email as string | null) ?? null, receivedAt: String(d.received_at) })),
+    interviews,
   };
 }
 
@@ -676,6 +679,7 @@ async function removeCandidate(id: string, reason: 'retention' | 'request' | 'ma
     const { error } = await db().storage.from(BUCKET).remove(files.map((f) => String(f.path)));
     if (error) throw failed('recruitment.delete.storage', error as { code?: string });
   }
+  await dropCandidateInterviews(id);
   await run('recruitment.delete', db().from('recruitment_candidates').delete().eq('id', id));
   await run('recruitment.delete.log', db().from('recruitment_deletions').insert({ reason, kind: row.kind, received_at: row.received_at, actor_id: actorId }));
 }
@@ -763,6 +767,7 @@ async function mergeCandidates(keptId: string, sourceId: string, actorId: string
   await run('recruitment.merge.notes', db().from('recruitment_notes').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
   await run('recruitment.merge.events', db().from('recruitment_events').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
   await run('recruitment.merge.messages', db().from('recruitment_messages').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
+  await run('recruitment.merge.interviews', db().from('recruitment_interviews').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
   const patch = mergePatch(mergeFacts(kept), mergeFacts(source), files.length > 0);
   await update(keptId, patch);
   await run('recruitment.merge.delete', db().from('recruitment_candidates').delete().eq('id', sourceId));
@@ -829,7 +834,7 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   if (!to) throw new HttpError(400, 'The candidate has no e-mail address. Add it in the contact details.');
   const mail = input(() => cleanMail(body));
   const position = row.position_id ? (await positions()).find((p) => p.id === row.position_id) : undefined;
-  const facts = { fullName: (row.full_name as string | null) ?? null, position: positionForLetter(position?.title ?? null), sender: person.full_name?.trim() || person.email };
+  const facts = { fullName: (row.full_name as string | null) ?? null, position: positionForLetter(position?.title ?? null), sender: person.full_name?.trim() || person.email, interview: await nextInterviewFacts(id) };
   const subject = fillTemplate(mail.subject, facts);
   const content = fillTemplate(mail.body, facts);
   const missing = unfilledFields(`${subject}\n${content}`);
@@ -918,12 +923,14 @@ export function recruitmentGet(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const view = url.searchParams.get('view');
     if (view === 'setup') {
-      const [all, config, mailbox, other, list] = await Promise.all([
+      const [all, config, mailbox, other, list, people, places] = await Promise.all([
         positions(),
         settings(),
         readState('mailbox'),
         run('recruitment.other.count', db().from('recruitment_candidates').select('id').eq('kind', 'other')) as Promise<Row[]>,
         templates(),
+        team(),
+        offices(),
       ]);
       return json({
         me: { isAdmin: person.manager },
@@ -933,6 +940,9 @@ export function recruitmentGet(request: Request): Promise<Response> {
         otherCount: other.length,
         templates: list,
         canSend: Boolean(env('RECRUITMENT_IMAP_PASSWORD') && (env('MAIL_SMTP_HOST') || env('MAIL_IMAP_HOST'))),
+        team: people,
+        offices: places,
+        calendar: interviewsInCalendar(),
       } satisfies RecruitmentSetup);
     }
     if (view === 'list') return json({ items: await list(url.searchParams.get('kind') === 'other' ? 'other' : 'application') });
@@ -959,6 +969,9 @@ export function recruitmentGet(request: Request): Promise<Response> {
  *   send { id, subject, body, templateId?, setStatus? }  (an e-mail to the candidate from join@)
  *   template.save { id?, name, subject, body, setsStatus? } → { templates };  template.delete { id } → { templates }
  *                                                                                  (Recruitment administration)
+ *   interview.check { date, time, duration, mode, people, interviewId? } → ConflictCheck   (warnings, stage 3)
+ *   interview.save { candidateId, interviewId?, date, time, duration, mode, officeId?, meetingUrl?, people } → { id, status }
+ *   interview.cancel { id };  interview.rate { id, rating, note? }  (participants only)
  */
 export function recruitmentPost(request: Request): Promise<Response> {
   return handle(async () => {
@@ -1097,6 +1110,16 @@ export function recruitmentPost(request: Request): Promise<Response> {
         await run('recruitment.template.delete', db().from('recruitment_templates').delete().eq('id', body.id));
         return json({ templates: await templates() });
       }
+      case 'interview.check':
+        return json(await conflictsFor(body));
+      case 'interview.save':
+        return json(await saveInterview(body, person, appUrl(request)));
+      case 'interview.cancel':
+        await cancelInterview(body.id, person, appUrl(request));
+        return json({ ok: true });
+      case 'interview.rate':
+        await rateInterview(body.id, body, person);
+        return json({ ok: true });
       default:
         throw new HttpError(400, 'Unknown action.');
     }

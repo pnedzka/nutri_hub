@@ -5,6 +5,7 @@
 // it goes to the logs, Sentry or the tests (fixtures are made up).
 
 import type { AppId, Role } from './access.ts';
+import type { Interview, InterviewOffice, TeamMember } from './recruitmentInterviews.ts';
 
 export const STATUSES = ['new', 'screening', 'interview', 'offer', 'hired', 'rejected'] as const;
 export type CandidateStatus = (typeof STATUSES)[number];
@@ -91,7 +92,7 @@ export interface CandidateNote {
   createdAt: string;
 }
 
-export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent'] as const;
+export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent', 'interview', 'interview_changed', 'interview_cancelled', 'interview_rated'] as const;
 export type EventAction = (typeof EVENT_ACTIONS)[number];
 
 export interface CandidateEvent {
@@ -117,6 +118,8 @@ export interface Candidate extends CandidateListItem {
   messages: SentMessage[];
   /** Other cards that may be the same person (the same name, another e-mail): a person decides to merge them. */
   duplicates: { id: string; fullName: string | null; email: string | null; receivedAt: string }[];
+  /** Interviews (stage 3), the newest first. */
+  interviews: Interview[];
 }
 
 export interface SentMessage {
@@ -167,6 +170,11 @@ export interface RecruitmentSetup {
   templates: MailTemplate[];
   /** E-mails to candidates can be sent from join@ here (the password is set; production only). */
   canSend: boolean;
+  /** Stage 3: who can take part in interviews, and the offices for interviews on site. */
+  team: TeamMember[];
+  offices: InterviewOffice[];
+  /** Interviews go to the company Google calendar here (production only). */
+  calendar: boolean;
 }
 
 export interface FetchResult {
@@ -575,15 +583,25 @@ export const positionForLetter = (title: string | null) => (title ? title.replac
  * A template filled in for one candidate. Without a known position {position} stays, so the person writes it in
  * (an e-mail with a field in braces is not sent, `unfilledFields`).
  */
-export function fillTemplate(text: string, facts: { fullName: string | null; position: string | null; sender: string }): string {
+export function fillTemplate(
+  text: string,
+  facts: { fullName: string | null; position: string | null; sender: string; interview?: { date: string; time: string; place: string } | null },
+): string {
   const name = firstName(facts.fullName);
   let out = text.replace(/Hi \{first_name\},/g, name ? `Hi ${name},` : 'Hello,').replace(/\{first_name\}/g, name);
   if (facts.position) out = out.replace(/\{position\}/g, facts.position);
+  // Stage 3 (13.12.2026): the details of the candidate's next interview, when there is one.
+  if (facts.interview) {
+    out = out
+      .replace(/\{interview_date\}/g, facts.interview.date)
+      .replace(/\{interview_time\}/g, facts.interview.time)
+      .replace(/\{interview_place\}/g, facts.interview.place);
+  }
   return out.replace(/\{sender\}/g, facts.sender);
 }
 
 /** The template fields still in a text (to be filled in before sending). */
-export const unfilledFields = (text: string) => [...new Set(text.match(/\{(first_name|position|sender)\}/g) ?? [])];
+export const unfilledFields = (text: string) => [...new Set(text.match(/\{(first_name|position|sender|interview_date|interview_time|interview_place)\}/g) ?? [])];
 
 /** A template as typed in Settings. */
 export function cleanTemplate(body: unknown): Omit<MailTemplate, 'id'> {

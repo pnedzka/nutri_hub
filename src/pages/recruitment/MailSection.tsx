@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Send } from 'lucide-react';
 import { STATUS_LABELS, fillTemplate, positionForLetter, unfilledFields, type Candidate, type CandidateStatus } from '../../../shared/recruitment.ts';
+import { interviewFacts, nextInterview } from '../../../shared/recruitmentInterviews.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
@@ -27,7 +28,8 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
   function choose(id: string) {
     setTemplateId(id);
     const t = setup.templates.find((x) => x.id === id);
-    const facts = { fullName: c.fullName, position: positionForLetter(c.positionTitle), sender };
+    const next = nextInterview(c.interviews);
+    const facts = { fullName: c.fullName, position: positionForLetter(c.positionTitle), sender, interview: next ? interviewFacts(next) : null };
     setSubject(t ? fillTemplate(t.subject, facts) : '');
     setBody(t ? fillTemplate(t.body, facts) : '');
     setSetStatus(t?.setsStatus ?? '');

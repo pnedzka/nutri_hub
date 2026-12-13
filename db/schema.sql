@@ -730,3 +730,60 @@ select * from (values
    'rejected')
 ) as t(name, subject, body, sets_status)
 where not exists (select 1 from public.recruitment_templates);
+
+-- Recruitment, stage 3 (13.12.2026, owner's decision): interviews. One time chosen by us (not a choice of times for
+-- the candidate); the team members who take part; online (a link) or at an office (Rzeszów or Lublin). The event goes
+-- to the company Google calendar (production only) with the participants in calendar_invites; a clash with their
+-- other events, leave or interviews is shown as a warning, never a block. Each participant rates the interview (1–5)
+-- and adds a note. Deleted with the candidate. Migration hub_recruitment_interviews.
+create table if not exists public.recruitment_interviews (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  mode text not null check (mode in ('online', 'onsite')),
+  office_id uuid references public.offices (id) on delete set null,
+  -- The office's address when it was saved (on site), for the e-mails.
+  place text check (char_length(place) <= 300),
+  meeting_url text check (char_length(meeting_url) <= 500),
+  -- The event in the company Google calendar (null outside production).
+  event_id text,
+  status text not null default 'scheduled' check (status in ('scheduled', 'cancelled')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create index if not exists recruitment_interviews_candidate on public.recruitment_interviews (candidate_id, starts_at);
+create index if not exists recruitment_interviews_time on public.recruitment_interviews (starts_at) where status = 'scheduled';
+
+create table if not exists public.recruitment_interview_people (
+  interview_id uuid not null references public.recruitment_interviews (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  rating smallint check (rating between 1 and 5),
+  note text check (char_length(note) <= 2000),
+  rated_at timestamptz,
+  primary key (interview_id, user_id)
+);
+create index if not exists recruitment_interview_people_user on public.recruitment_interview_people (user_id);
+
+alter table public.recruitment_interviews enable row level security;
+alter table public.recruitment_interview_people enable row level security;
+revoke all on public.recruitment_interviews, public.recruitment_interview_people from anon, authenticated;
+
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
+                    'interview', 'interview_changed', 'interview_cancelled', 'interview_rated'));
+
+-- Templates with the interview's details: {interview_date}, {interview_time}, {interview_place}.
+insert into public.recruitment_templates (name, subject, body, sets_status)
+select t.name, t.subject, t.body, t.sets_status from (values
+  ('Interview details (EN)', 'Interview at Nutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to invite you to an interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Szczegóły rozmowy (PL)', 'Rozmowa rekrutacyjna w Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Zapraszamy na rozmowę:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'interview')
+) as t(name, subject, body, sets_status)
+where not exists (select 1 from public.recruitment_templates r where r.name = t.name);

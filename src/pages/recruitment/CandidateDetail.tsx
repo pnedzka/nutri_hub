@@ -23,6 +23,7 @@ import { useToast } from '../../lib/toast';
 import { dateTime, shortDate } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { post, uploadFiles, useSetup } from './common';
+import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
 import { Stars, StatusPill } from './ui';
 
@@ -68,6 +69,14 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
       return `Merged: another application of ${d.receivedAt ? shortDate(String(d.receivedAt)) : 'this person'}${d.files ? ` (${String(d.files)} file${d.files === 1 ? '' : 's'})` : ''}`;
     case 'mail_sent':
       return `E-mail sent: ${String(d.subject ?? '')}`;
+    case 'interview':
+      return `Interview scheduled${d.at ? ` for ${dateTime(String(d.at))}` : ''}`;
+    case 'interview_changed':
+      return `Interview changed${d.at ? ` to ${dateTime(String(d.at))}` : ''}`;
+    case 'interview_cancelled':
+      return 'Interview cancelled';
+    case 'interview_rated':
+      return `Interview rated${d.rating ? ` ${String(d.rating)} of 5` : ''}`;
   }
 }
 
@@ -367,6 +376,8 @@ export function CandidateDetail() {
           </div>
         </Section>
       )}
+
+      {c.kind === 'application' && <InterviewSection c={c} onChange={load} />}
 
       {c.kind === 'application' && <MailSection c={c} onSent={load} />}
 
