@@ -14,6 +14,7 @@
 // `?resource=client-transfers` is Client transfers: asking to take over a client from HubSpot owner lookup (api/_lib/clientTransfers.ts).
 // `?resource=regulatory` is Regulatory status: may a product be sold in Poland (api/_lib/regulatory.ts, shared/regulatory.ts).
 // `?resource=recruitment` is Recruitment: candidates' applications from join@ (api/_lib/recruitment.ts, shared/recruitment.ts).
+// `?resource=interview-answer` is a candidate's answer to an interview (public, by the token in the e-mail; recruitment.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -30,7 +31,7 @@ import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from '.
 import { handle, HttpError, json, readJson } from './_lib/http.js';
 import { isQuotesRequest, quotesGet } from './_lib/quotes.js';
 import { isRegulatoryRequest, regulatoryGet } from './_lib/regulatory.js';
-import { isRecruitmentRequest, recruitmentGet, recruitmentPost } from './_lib/recruitment.js';
+import { interviewAnswerGet, interviewAnswerPost, isInterviewAnswerRequest, isRecruitmentRequest, recruitmentGet, recruitmentPost } from './_lib/recruitment.js';
 import { isMailboxRequest, mailboxDelete, mailboxGet, mailboxPost } from './_lib/mailbox.js';
 import { MEMBER_COLUMNS, saveProfile, signAvatars, toTeamMember } from './_lib/profiles.js';
 import { db } from './_lib/supabase.js';
@@ -59,6 +60,7 @@ export function GET(request: Request): Promise<Response> {
   if (isDoorCodesRequest(request)) return doorCodesGet(request);
   if (isRegulatoryRequest(request)) return regulatoryGet(request);
   if (isRecruitmentRequest(request)) return recruitmentGet(request);
+  if (isInterviewAnswerRequest(request)) return interviewAnswerGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const [{ data, error }, officeList] = await Promise.all([
@@ -93,6 +95,7 @@ export function POST(request: Request): Promise<Response> {
   if (isDashboardRequest(request)) return dashboardPost(request);
   if (isDoorCodesRequest(request)) return doorCodesPost(request);
   if (isRecruitmentRequest(request)) return recruitmentPost(request);
+  if (isInterviewAnswerRequest(request)) return interviewAnswerPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const body = await readJson<{ id?: unknown }>(request);

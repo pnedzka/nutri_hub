@@ -10,6 +10,7 @@ import { useAuth } from './lib/auth';
 import { CalendarPage } from './pages/calendar/CalendarPage';
 import { RegulatoryPage } from './pages/regulatory/RegulatoryPage';
 import { RecruitmentPage } from './pages/recruitment/RecruitmentPage';
+import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
@@ -90,6 +91,9 @@ export default function App() {
   useEffect(() => init(), [init]);
 
   let content: ReactNode;
+  // A candidate's answer to an interview (Recruitment, 13.12.2026): a public page from the e-mail, without signing in.
+  const answerToken = available('recruitment') ? /^\/interview\/([0-9a-f]{64})\/?$/.exec(window.location.pathname)?.[1] : undefined;
+  if (answerToken) return <InterviewAnswerPage token={answerToken} />;
   if (status === 'loading') content = <Spinner />;
   else if (status === 'unconfigured') content = <SetupPage />;
   else if (status !== 'signedIn') content = <LoginPage />;

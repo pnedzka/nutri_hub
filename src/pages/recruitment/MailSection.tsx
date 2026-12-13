@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Send } from 'lucide-react';
-import { STATUS_LABELS, fillTemplate, positionForLetter, unfilledFields, type Candidate, type CandidateStatus } from '../../../shared/recruitment.ts';
+import { STATUS_LABELS, fillTemplate, missingBeforeSending, positionForLetter, type Candidate, type CandidateStatus } from '../../../shared/recruitment.ts';
 import { interviewFacts, nextInterview } from '../../../shared/recruitmentInterviews.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
@@ -35,7 +35,7 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
     setSetStatus(t?.setsStatus ?? '');
   }
 
-  const missing = unfilledFields(`${subject}\n${body}`);
+  const missing = missingBeforeSending(`${subject}\n${body}`);
 
   async function send() {
     if (!c.email) return;
@@ -81,7 +81,7 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
               ))}
             </Select>
             <Input label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="text-base sm:text-sm" />
-            <Textarea id="mail-body" label="E-mail" rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" hint={`To ${c.email}, from join@nutripartners.co. Replies come to join@.`} />
+            <Textarea id="mail-body" label="E-mail" rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" hint={`To ${c.email}, from join@nutripartners.co. Replies come to join@.${body.includes('{interview_confirm_link}') ? ' The link to confirm the interview is added when the e-mail is sent.' : ''}`} />
             {missing.length > 0 && <p className="text-sm text-amber-700">Fill in {missing.join(', ')} before sending.</p>}
             <Select
               id="mail-status"

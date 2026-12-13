@@ -54,6 +54,36 @@ export interface Interview {
   /** The event is in the company Google calendar. */
   inCalendar: boolean;
   people: InterviewPerson[];
+  /** The candidate's answer from the link in the e-mail (stage 3b); cleared when the time changes. */
+  candidateAnswer: CandidateAnswer | null;
+  candidateNote: string | null;
+  candidateAnsweredAt: string | null;
+}
+
+export type CandidateAnswer = 'confirmed' | 'reschedule';
+
+/** The public page /interview/<token>: only the time and place (no name, no other data of the candidate). */
+export interface InterviewInvite {
+  date: string;
+  time: string;
+  mode: InterviewMode;
+  place: string | null;
+  meetingUrl: string | null;
+  state: 'scheduled' | 'cancelled' | 'over';
+  answer: CandidateAnswer | null;
+  note: string | null;
+}
+
+/** The candidate's token in the link: 64 hexadecimal characters. */
+export const isInviteToken = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
+/** The candidate's answer: { answer: 'confirmed' | 'reschedule', note? } (a note is asked for with another time). */
+export function cleanAnswer(input: unknown): { answer: CandidateAnswer; note: string | null } {
+  const b = (input ?? {}) as Record<string, unknown>;
+  if (b.answer !== 'confirmed' && b.answer !== 'reschedule') throw new RecruitmentError('Choose an answer.');
+  const note = typeof b.note === 'string' ? b.note.trim() : '';
+  if (note.length > 1000) throw new RecruitmentError('The message can have up to 1000 characters.');
+  return { answer: b.answer, note: note || null };
 }
 
 export interface CleanInterview {

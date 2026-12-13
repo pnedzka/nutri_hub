@@ -26,7 +26,11 @@ import {
   overlaps,
   interviewFacts,
   officePlace,
+  type CandidateAnswer,
   type CleanInterview,
+  type InterviewInvite,
+  cleanAnswer,
+  isInviteToken,
   type ConflictCheck,
   type GuestAnswer,
   type Interview,
@@ -39,7 +43,7 @@ import { changeGuests, dropGuests, guestsOf, invitablePeople, whenInPolish } fro
 import { calendarConfig, createEvent, deleteEvent, listEvents, updateEvent, writesCalendar } from './googleCalendar.js';
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
-import { notify, type Recipient } from './notifications.js';
+import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { db } from './supabase.js';
 
 type Row = Record<string, unknown>;
@@ -98,7 +102,7 @@ async function recipients(ids: string[]): Promise<Recipient[]> {
   return rows.map((r) => ({ id: String(r.id), email: String(r.email ?? ''), name: nameOf(r) }));
 }
 
-const INTERVIEW_COLUMNS = 'id, candidate_id, starts_at, ends_at, mode, office_id, place, meeting_url, event_id, status, created_by';
+const INTERVIEW_COLUMNS = 'id, candidate_id, starts_at, ends_at, mode, office_id, place, meeting_url, event_id, status, created_by, candidate_answer, candidate_note, candidate_answered_at';
 
 /** The interviews of a candidate, the newest first, with the participants, their answers and ratings. */
 export async function interviewsOf(candidateId: string): Promise<Interview[]> {
@@ -131,6 +135,9 @@ export async function interviewsOf(candidateId: string): Promise<Interview[]> {
       status: r.status === 'cancelled' ? 'cancelled' : 'scheduled',
       createdBy: (r.created_by as string | null) ?? null,
       inCalendar: Boolean(eventId),
+      candidateAnswer: (r.candidate_answer as CandidateAnswer | null) ?? null,
+      candidateNote: (r.candidate_note as string | null) ?? null,
+      candidateAnsweredAt: (r.candidate_answered_at as string | null) ?? null,
       people: people
         .filter((p) => p.interview_id === r.id)
         .map((p) => ({
@@ -146,11 +153,11 @@ export async function interviewsOf(candidateId: string): Promise<Interview[]> {
   });
 }
 
-/** The template fields of the candidate's next interview, or null. */
-export async function nextInterviewFacts(candidateId: string): Promise<{ date: string; time: string; place: string } | null> {
-  const rows = (await run('recruitment.interviews.next', db().from('recruitment_interviews').select('starts_at, ends_at, mode, place, meeting_url, status').eq('candidate_id', candidateId).eq('status', 'scheduled'))) as Row[];
-  const next = nextInterview(rows.map((r) => ({ startsAt: String(r.starts_at), endsAt: String(r.ends_at), mode: r.mode as InterviewMode, place: (r.place as string | null) ?? null, meetingUrl: (r.meeting_url as string | null) ?? null, status: 'scheduled' as const })));
-  return next ? interviewFacts(next) : null;
+/** The template fields of the candidate's next interview (with the link to confirm it), or null. */
+export async function nextInterviewFacts(candidateId: string, baseUrl: string): Promise<{ date: string; time: string; place: string; link: string } | null> {
+  const rows = (await run('recruitment.interviews.next', db().from('recruitment_interviews').select('starts_at, ends_at, mode, place, meeting_url, status, candidate_token').eq('candidate_id', candidateId).eq('status', 'scheduled'))) as Row[];
+  const next = nextInterview(rows.map((r) => ({ startsAt: String(r.starts_at), endsAt: String(r.ends_at), mode: r.mode as InterviewMode, place: (r.place as string | null) ?? null, meetingUrl: (r.meeting_url as string | null) ?? null, status: 'scheduled' as const, token: String(r.candidate_token) })));
+  return next ? { ...interviewFacts(next), link: `${baseUrl}/interview/${next.token}` } : null;
 }
 
 // --- clashes --------------------------------------------------------------------------------------------------------
@@ -271,7 +278,7 @@ async function candidateFacts(id: string, anyKind = false): Promise<CandidateFac
 const placeText = (i: { mode: InterviewMode; place: string | null; meetingUrl: string | null }) =>
   i.mode === 'onsite' ? (i.place ?? 'Biuro Nutri Partners') : i.meetingUrl ? `Online: ${i.meetingUrl}` : 'Online (link zostanie podany)';
 
-function calendarEvent(clean: CleanInterview, place: string | null, c: CandidateFacts, baseUrl: string): CleanCalendarEvent {
+function calendarEvent(clean: CleanInterview, place: string | null, c: CandidateFacts, baseUrl: string, people: string[], scheduledBy: string): CleanCalendarEvent {
   const position = positionForLetter(c.position);
   return {
     title: interviewTitle(c.fullName),
@@ -279,7 +286,14 @@ function calendarEvent(clean: CleanInterview, place: string | null, c: Candidate
     start: clean.startsAt,
     end: clean.endsAt,
     location: clean.mode === 'onsite' ? place : clean.meetingUrl,
-    description: [position ? `Stanowisko: ${position}` : null, `Karta kandydata w Intranecie: ${baseUrl}/recruitment/${c.id}`].filter(Boolean).join('\n'),
+    // Everything the participants need, without the candidate's contact details (the calendar is shared).
+    description: [
+      position ? `Stanowisko: ${position}` : null,
+      clean.mode === 'onsite' ? `Forma: w biurze (${place ?? 'Nutri Partners'})` : clean.meetingUrl ? `Forma: online, link do spotkania: ${clean.meetingUrl}` : 'Forma: online (link zostanie podany)',
+      `Uczestnicy: ${people.join(', ')}`,
+      `Zaplanował(a): ${scheduledBy}`,
+      `Karta kandydata (CV, notatki, oceny) w Intranecie: ${baseUrl}/recruitment/${c.id}`,
+    ].filter(Boolean).join('\n'),
     everyone: false,
     label: null,
   };
@@ -365,7 +379,6 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
   const active = await recipients(clean.people);
   if (active.length !== clean.people.length) throw new HttpError(400, 'Some of the participants no longer have an account.');
   const guestNames = clean.people.map((id) => active.find((p) => p.id === id)!.name);
-  const event = calendarEvent(clean, place, c, baseUrl);
 
   let id: string;
   let before: Row | null = null;
@@ -388,10 +401,19 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
   // The calendar event (its author stays the one who scheduled the interview).
   const authorId = (before?.created_by as string | null) ?? person.id;
   const author = authorId === person.id ? actor : { id: authorId, name: (await recipients([authorId]))[0]?.name ?? actor.name };
+  const event = calendarEvent(clean, place, c, baseUrl, guestNames, author.name);
   const eventId = await writeEvent((before?.event_id as string | null) ?? null, event, author, baseUrl, guestNames);
 
-  const patch = { starts_at: clean.startsAt, ends_at: clean.endsAt, mode: clean.mode, office_id: clean.officeId, place, meeting_url: clean.meetingUrl, event_id: eventId, updated_at: new Date().toISOString() };
+  const moved = before ? interviewChanges(
+    { startsAt: String(before.starts_at), endsAt: String(before.ends_at), mode: before.mode as InterviewMode, officeId: (before.office_id as string | null) ?? null, meetingUrl: (before.meeting_url as string | null) ?? null },
+    clean,
+  ) : [];
+  // A new time or place must be confirmed again by the candidate (stage 3b).
+  const answer = moved.length ? { candidate_answer: null, candidate_note: null, candidate_answered_at: null } : {};
+  const patch = { starts_at: clean.startsAt, ends_at: clean.endsAt, mode: clean.mode, office_id: clean.officeId, place, meeting_url: clean.meetingUrl, event_id: eventId, updated_at: new Date().toISOString(), ...answer };
   await run('recruitment.interview.update', db().from('recruitment_interviews').update(patch).eq('id', id));
+  // A new time answers the candidate's request for another one (the to-do of the participants is done).
+  if (moved.length) await resolveTodos(`recruitment-interview:${id}`, actor);
 
   // The participants: those who stay keep their ratings.
   const added = clean.people.filter((p) => !peopleBefore.includes(p));
@@ -418,10 +440,7 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
     }
     await tell(baseUrl, 'interview', clean.people, actor, c, { ...clean, place }, clean.people, event);
   } else {
-    const changes = interviewChanges(
-      { startsAt: String(before.starts_at), endsAt: String(before.ends_at), mode: before.mode as InterviewMode, officeId: (before.office_id as string | null) ?? null, meetingUrl: (before.meeting_url as string | null) ?? null },
-      clean,
-    );
+    const changes = moved;
     await logEvent(c.id, person.id, 'interview_changed', { at: clean.startsAt, mode: clean.mode });
     if (changes.length) await tell(baseUrl, 'interview_changed', clean.people.filter((p) => !added.includes(p)), actor, c, { ...clean, place }, clean.people, event);
     await tell(baseUrl, 'interview', added, actor, c, { ...clean, place }, clean.people, event);
@@ -440,10 +459,11 @@ export async function cancelInterview(id: unknown, person: Person, baseUrl: stri
   const c = await candidateFacts(String(row.candidate_id), true);
   await run('recruitment.interview.cancel', db().from('recruitment_interviews').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', id));
   await dropEvent((row.event_id as string | null) ?? null);
+  await resolveTodos(`recruitment-interview:${id}`, { name: personName(person) });
   const people = ((await run('recruitment.interview.cancel.people', db().from('recruitment_interview_people').select('user_id').eq('interview_id', id))) as Row[]).map((r) => String(r.user_id));
   await logEvent(c.id, person.id, 'interview_cancelled', { at: String(row.starts_at) });
   const i = { startsAt: String(row.starts_at), endsAt: String(row.ends_at), mode: row.mode as InterviewMode, place: (row.place as string | null) ?? null, meetingUrl: (row.meeting_url as string | null) ?? null };
-  const event = calendarEvent({ ...i, officeId: null, people }, i.place, c, baseUrl);
+  const event = calendarEvent({ ...i, officeId: null, people }, i.place, c, baseUrl, [], personName(person));
   await tell(baseUrl, 'interview_cancelled', people, { id: person.id, name: personName(person) }, c, i, people, event);
 }
 
@@ -477,4 +497,67 @@ async function dropEvent(eventId: string | null): Promise<void> {
 export async function dropCandidateInterviews(candidateId: string): Promise<void> {
   const rows = (await run('recruitment.interviews.drop', db().from('recruitment_interviews').select('event_id').eq('candidate_id', candidateId).not('event_id', 'is', null))) as Row[];
   for (const r of rows) await dropEvent(String(r.event_id));
+}
+
+// --- the candidate's answer (stage 3b, public page /interview/<token>) ----------------------------------------------
+
+async function byToken(token: unknown): Promise<Row> {
+  if (!isInviteToken(token)) throw new HttpError(404, 'This link is not valid. / Ten link jest nieprawidłowy.');
+  const row = (await run('recruitment.invite', db().from('recruitment_interviews').select(`${INTERVIEW_COLUMNS}, candidate_token`).eq('candidate_token', token).maybeSingle())) as Row | null;
+  if (!row) throw new HttpError(404, 'This link is no longer valid. / Ten link jest już nieaktualny.');
+  return row;
+}
+
+function invite(row: Row, now = new Date()): InterviewInvite {
+  const i = { startsAt: String(row.starts_at), endsAt: String(row.ends_at), mode: row.mode as InterviewMode, place: (row.place as string | null) ?? null, meetingUrl: (row.meeting_url as string | null) ?? null };
+  const facts = interviewFacts(i);
+  return {
+    date: facts.date,
+    time: facts.time,
+    mode: i.mode,
+    place: i.place,
+    meetingUrl: i.meetingUrl,
+    state: row.status === 'cancelled' ? 'cancelled' : new Date(i.endsAt).getTime() <= now.getTime() ? 'over' : 'scheduled',
+    answer: (row.candidate_answer as CandidateAnswer | null) ?? null,
+    note: (row.candidate_note as string | null) ?? null,
+  };
+}
+
+/** GET: the time and place of the interview behind the link (nothing else about the candidate). */
+export async function publicInvite(token: unknown): Promise<InterviewInvite> {
+  return invite(await byToken(token));
+}
+
+/** POST { token, answer, note? }: saved on the interview; the participants (and who scheduled it) are told. */
+export async function answerInvite(body: Record<string, unknown>, baseUrl: string): Promise<InterviewInvite> {
+  const row = await byToken(body.token);
+  const state = invite(row);
+  if (state.state !== 'scheduled') throw new HttpError(400, state.state === 'cancelled' ? 'This interview was cancelled. / Ta rozmowa została odwołana.' : 'This interview is over. / Ta rozmowa już się odbyła.');
+  const answer = input(() => cleanAnswer(body));
+  const saved = (await run(
+    'recruitment.invite.answer',
+    db().from('recruitment_interviews').update({ candidate_answer: answer.answer, candidate_note: answer.note, candidate_answered_at: new Date().toISOString() }).eq('id', row.id).select(`${INTERVIEW_COLUMNS}, candidate_token`).single(),
+  )) as Row;
+  const c = await candidateFacts(String(row.candidate_id));
+  await logEvent(c.id, null, 'candidate_answer', { answer: answer.answer });
+  try {
+    const people = ((await run('recruitment.invite.people', db().from('recruitment_interview_people').select('user_id').eq('interview_id', row.id))) as Row[]).map((r) => String(r.user_id));
+    const ids = [...new Set([...people, ...(row.created_by ? [String(row.created_by)] : [])])];
+    const who = candidateName({ fullName: c.fullName, email: c.email });
+    const when = whenInPolish({ allDay: false, start: String(row.starts_at), end: String(row.ends_at) });
+    const link = `/recruitment/${c.id}`;
+    if (answer.answer === 'confirmed') {
+      await resolveTodos(`recruitment-interview:${row.id}`, { name: who });
+      await notify(baseUrl, { module: 'recruitment', kind: 'recruitment.candidate_confirmed', to: await recipients(ids), subject: `recruitment:${c.id}`, link, title: `${who} confirmed the interview`, body: when });
+    } else {
+      await notify(baseUrl, {
+        module: 'recruitment', kind: 'recruitment.candidate_reschedule', to: await recipients(ids), subject: `recruitment-interview:${row.id}`, link,
+        title: `${who} asks for another interview time`, body: answer.note ?? when,
+        email: { module: 'Rekrutacja', title: `Prośba o inny termin: ${who}`, lead: `Kandydat ${who} prosi o inny termin rozmowy.`, details: [['Obecny termin', when]], comment: answer.note, button: 'Otwórz kartę kandydata', footer: 'Dostajesz tę wiadomość, bo bierzesz udział w tej rozmowie rekrutacyjnej albo ją zaplanowałeś(-aś).' },
+      });
+    }
+  } catch (error) {
+    logError('recruitment.invite.notify', error);
+  }
+  return invite(saved);
 }
