@@ -69,9 +69,10 @@ declare
   v_today date := (now() at time zone 'Europe/Warsaw')::date;
   f core.leave_mail_forwards;
 begin
-  select * into f from core.leave_mail_forwards
-  where mailbox = v_mailbox and v_today between start_date and end_date
-  order by start_date limit 1;
+  -- Kolumny z aliasem: request_id, end_date itd. to też nazwy pól wyniku funkcji.
+  select lf.* into f from core.leave_mail_forwards lf
+  where lf.mailbox = v_mailbox and v_today between lf.start_date and lf.end_date
+  order by lf.start_date limit 1;
   if not found or coalesce(p_message_id, '') = '' then return; end if;
   insert into core.leave_mail_forwarded (mailbox, message_id, request_id) values (v_mailbox, p_message_id, f.request_id)
   on conflict do nothing;
