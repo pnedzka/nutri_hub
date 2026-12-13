@@ -7,6 +7,7 @@ import { useToast } from '../../lib/toast';
 import { dateTime } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { post, useSetup } from './common';
+import { TemplatesSection } from './TemplatesSection';
 
 /** How long the data is kept (GDPR) and the state of reading join@ (Recruitment administration). */
 export function RecruitmentSettingsPage() {
@@ -61,6 +62,7 @@ export function RecruitmentSettingsPage() {
           <p className="text-xs text-gray-500">The data is deleted every night when its time is up; a week before, the bell tells Recruitment administration. Deletions are recorded without the candidates' data.</p>
         </form>
       </Section>
+      <TemplatesSection />
       <Section title="Reading join@">
         <div className="space-y-1 text-sm text-gray-700">
           <p>

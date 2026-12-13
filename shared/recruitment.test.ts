@@ -5,6 +5,17 @@ import {
   addMonths,
   canManageRecruitment,
   cleanCandidate,
+  cleanMail,
+  cleanTemplate,
+  fillTemplate,
+  lastApplied,
+  mailHtml,
+  mergePatch,
+  personKey,
+  positionForLetter,
+  sameName,
+  unfilledFields,
+  type MergeFacts,
   cleanSettings,
   cleanUpload,
   daysLeft,
@@ -132,4 +143,75 @@ describe('readApplication', () => {
 
 it('docxText reads paragraphs', () => {
   expect(docxText('<w:p><w:r><w:t>Jan &amp; Co</w:t></w:r></w:p><w:p><w:t>Sales</w:t></w:p>')).toBe('Jan & Co\nSales');
+});
+
+describe('one card per person (stage 2)', () => {
+  const base: MergeFacts = {
+    receivedAt: '2026-11-01T10:00:00Z',
+    lastReceivedAt: null,
+    applications: 1,
+    fullName: 'Jan Testowy',
+    email: 'jan@example.com',
+    phone: null,
+    appliedFor: null,
+    positionId: null,
+    rating: 3,
+    futureConsent: false,
+    consentByPerson: false,
+    status: 'screening',
+    closedAt: null,
+  };
+
+  it('counts the e-mails, fills empty details and keeps the higher rating and any consent', () => {
+    const patch = mergePatch(base, { ...base, receivedAt: '2026-12-01T10:00:00Z', phone: '+48 600 100 200', positionId: 'p1', rating: 5, futureConsent: true, applications: 2 }, true);
+    expect(patch).toMatchObject({ applications: 3, last_received_at: '2026-12-01T10:00:00Z', phone: '+48 600 100 200', position_id: 'p1', rating: 5, future_consent: true, summary_state: 'pending', warned_at: null });
+    expect(patch).not.toHaveProperty('status');
+  });
+
+  it('keeps what the card already has; no new files, no new summary', () => {
+    const patch = mergePatch({ ...base, positionId: 'p0', rating: 4 }, { ...base, receivedAt: '2026-10-01T10:00:00Z', positionId: 'p1', rating: 2 }, false);
+    expect(patch).not.toHaveProperty('position_id');
+    expect(patch).not.toHaveProperty('rating');
+    expect(patch).not.toHaveProperty('summary_state');
+    expect(patch.last_received_at).toBeNull();
+  });
+
+  it('a person rejected before who applies again starts anew', () => {
+    const rejected = { ...base, status: 'rejected' as const, closedAt: '2026-11-15T10:00:00Z' };
+    expect(mergePatch(rejected, { ...base, receivedAt: '2026-12-01T10:00:00Z' }, true)).toMatchObject({ status: 'new', closed_at: null });
+    expect(mergePatch(rejected, { ...base, receivedAt: '2026-11-10T10:00:00Z' }, true)).not.toHaveProperty('status');
+  });
+
+  it('matches people by e-mail and hints by the same name', () => {
+    expect(personKey(' Jan@Example.com ')).toBe('jan@example.com');
+    expect(personKey(null)).toBeNull();
+    expect(sameName('Paweł  Rzonca', 'pawel rzonca')).toBe(true);
+    expect(sameName('Jan Testowy', 'Jan Testowy-Nowak')).toBe(false);
+    expect(lastApplied({ receivedAt: '2026-11-01T10:00:00Z', lastReceivedAt: '2026-12-01T10:00:00Z' })).toBe('2026-12-01T10:00:00Z');
+  });
+});
+
+describe('answers from templates (stage 2)', () => {
+  it('fills in the name, the position without the city and the sender', () => {
+    const text = 'Hi {first_name},\n\nThank you for applying for {position}.\n\n{sender}';
+    expect(fillTemplate(text, { fullName: 'Jan Testowy', position: positionForLetter('Junior International Commodity Trader (Lublin)'), sender: 'Rita Recruiter' })).toBe(
+      'Hi Jan,\n\nThank you for applying for Junior International Commodity Trader.\n\nRita Recruiter',
+    );
+    expect(fillTemplate(text, { fullName: null, position: null, sender: 'Rita' })).toBe('Hello,\n\nThank you for applying for {position}.\n\nRita');
+    expect(unfilledFields('for {position} and {position}')).toEqual(['{position}']);
+  });
+
+  it('checks a template and an e-mail', () => {
+    expect(cleanTemplate({ name: ' Rejection ', subject: 'Your application', body: 'Hi', setsStatus: 'rejected' })).toEqual({ name: 'Rejection', subject: 'Your application', body: 'Hi', setsStatus: 'rejected' });
+    expect(() => cleanTemplate({ name: 'X', subject: 'S', body: 'B', setsStatus: 'new' })).toThrow('Choose the status');
+    expect(() => cleanMail({ subject: '', body: 'x' })).toThrow('Enter the subject.');
+    expect(() => cleanMail({ subject: 'x', body: 'a'.repeat(6001) })).toThrow('at most 6000');
+  });
+
+  it('writes the HTML with the text escaped', () => {
+    const html = mailHtml('Hi <Jan>,\n\nLine one\nline two', 'https://nutripartners.vercel.app/logo.png');
+    expect(html).toContain('<p style="margin:0 0 14px">Hi &lt;Jan&gt;,</p>');
+    expect(html).toContain('Line one<br>line two');
+    expect(html).toContain('https://nutripartners.co/privacy-policy');
+  });
 });
