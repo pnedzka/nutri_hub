@@ -55,6 +55,8 @@ export const ACTION_KINDS: readonly string[] = [
   'contracts.transfer_requested',
   'contracts.packing.submit',
   'contracts.packing.return',
+  // The candidate asks for another interview time (Recruitment, 13.12.2026): someone has to propose one.
+  'recruitment.candidate_reschedule',
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */
