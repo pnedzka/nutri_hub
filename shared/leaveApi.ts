@@ -88,6 +88,8 @@ export interface CalendarEntry {
   status: 'approved' | 'pending';
   /** Only for the person, their manager and administrators; others see "Absent". */
   type: LeaveType | null;
+  /** The colleague who takes over the e-mails (13.12.2026, owner's request); everyone sees it, it is who to ask. */
+  delegate?: string | null;
 }
 
 export interface CalendarResponse {

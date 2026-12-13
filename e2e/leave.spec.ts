@@ -205,3 +205,21 @@ test('@phone without a colleague for the e-mails the form asks first, and "Choos
   await expect(page.getByText('Request sent')).toBeVisible();
   expect(sent[0]).toMatchObject({ delegateId: 'tom' });
 });
+
+// 13.12.2026, owner's request: the Leave calendar shows who covers the e-mails of a person on leave.
+test('@phone the Leave calendar shows who covers a person on leave', async ({ page }) => {
+  const backend = await startBackend(page);
+  await leaveApi(page, { noApproval: false });
+  await page.route('**/api/leave/calendar**', (route) =>
+    json(route, {
+      month: '2026-12',
+      today: '2026-12-09',
+      people: [ceo, hr, tom],
+      entries: [{ personId: 'hr', start: '2026-12-21', end: '2026-12-23', halfDay: false, status: 'approved', type: null, delegate: tom.name }],
+      holidays: [],
+    }),
+  );
+  await backend.as(CEO);
+  await page.goto('/leave/calendar');
+  await expect(page.getByText(`21 Dec 2026 – 23 Dec 2026 · Absent · Covered by ${tom.name}`)).toBeVisible();
+});
