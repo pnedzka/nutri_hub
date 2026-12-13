@@ -93,6 +93,18 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Prośba właściciela 13.12.2026: bez kolegi do maili pytamy, czy na pewno nikt nie ma odpowiadać (własny wniosek).
+    if (away && !forOther && !delegate && colleagues.length > 0) {
+      const ok = await askConfirm(
+        'Nobody will answer your e-mails?\n\nYou have not chosen a colleague to take over your e-mails while you are away. Clients writing to you will only get the out-of-office reply, if it is on.',
+        { confirmLabel: 'Send without a colleague', cancelLabel: 'Choose a colleague' },
+      );
+      if (!ok) {
+        // Po zamknięciu okno oddaje fokus przyciskowi, więc wybór kolegi dostaje go chwilę później.
+        setTimeout(() => document.getElementById('leave-delegate')?.focus(), 0);
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     try {

@@ -58,6 +58,7 @@ test('@phone the leave of someone without approval is saved approved, not sent f
   await page.locator('#leave-start').fill('2026-12-14');
   await page.locator('#leave-end').fill('2026-12-16');
   await page.getByRole('button', { name: 'Enter leave' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send without a colleague' }).click();
   await expect(page.getByText('Leave saved')).toBeVisible();
   await expect(page.getByText('Request sent')).toHaveCount(0);
   expect(sent).toHaveLength(1);
@@ -72,6 +73,7 @@ test('everyone else still sends a request to the manager', async ({ page }) => {
   await page.locator('#leave-end').fill('2026-12-16');
   await expect(page.getByText('Your leave needs no approval')).toHaveCount(0);
   await page.getByRole('button', { name: 'Send request' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send without a colleague' }).click();
   await expect(page.getByText('Request sent')).toBeVisible();
 });
 
@@ -173,6 +175,7 @@ test('no out-of-office reply when switched off, and none for remote work', async
   await page.locator('#leave-auto-reply').uncheck();
   await expect(page.locator('#leave-auto-reply-text')).toHaveCount(0);
   await page.getByRole('button', { name: 'Send request' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send without a colleague' }).click();
   await expect(page.getByText('Request sent')).toBeVisible();
   expect(sent[0]).toMatchObject({ autoReply: false });
   expect(sent[0]).not.toHaveProperty('autoReplyText');
@@ -180,4 +183,25 @@ test('no out-of-office reply when switched off, and none for remote work', async
   await page.locator('#leave-type').selectOption('remote_work');
   await expect(page.locator('#leave-delegate')).toHaveCount(0);
   await expect(page.locator('#leave-auto-reply')).toHaveCount(0);
+});
+
+test('@phone without a colleague for the e-mails the form asks first, and "Choose a colleague" goes back to the list', async ({ page }) => {
+  const backend = await startBackend(page);
+  const sent: Record<string, unknown>[] = [];
+  await leaveApi(page, { noApproval: false, sent: sent as unknown[] });
+  await backend.as(CEO);
+  await page.goto('/leave');
+  await page.locator('#leave-start').fill('2026-12-14');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Nobody will answer your e-mails?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Choose a colleague' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await expect(page.locator('#leave-delegate')).toBeFocused();
+
+  await page.locator('#leave-delegate').selectOption({ label: tom.name });
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Request sent')).toBeVisible();
+  expect(sent[0]).toMatchObject({ delegateId: 'tom' });
 });
