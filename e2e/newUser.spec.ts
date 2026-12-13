@@ -1,0 +1,145 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from '@playwright/test';
+import { BOARD, TRADER, startBackend, type Backend, type TestPerson } from './backend';
+
+// User management → Add user as a wizard (owner's decision of 13.12.2026): a step indicator on top, "Next" checks the
+// step, visited steps open again without losing anything, a summary with Edit before the only save.
+
+let backend: Backend;
+
+test.beforeEach(async ({ page }) => {
+  backend = await startBackend(page);
+});
+
+const RZESZOW = '00000000-0000-4000-8000-0000000000a1';
+const steps = (page: Page) => page.getByRole('navigation', { name: 'Steps' });
+const next = (page: Page) => page.getByRole('button', { name: /^Next/ }).click();
+const posted = () => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'email' in c.body)?.body;
+
+async function person(page: Page, email: string, name = 'Anna Nowak') {
+  await page.goto('/users/new');
+  await page.getByRole('textbox', { name: 'E-mail' }).fill(email);
+  await page.getByLabel('Full name').fill(name);
+  await next(page);
+}
+
+test('an administrator goes through every step and creates the account with its mailbox', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Desktop indicator.');
+  backend.mailboxDomains.push('example.com');
+  await backend.as(BOARD);
+  await page.goto('/users/new');
+
+  // "Next" checks the step: no address, no name.
+  await next(page);
+  await expect(page.getByText('Enter the e-mail address the person will sign in with.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'E-mail' }).fill('anna.nowak@example.com');
+  await page.getByLabel('Full name').fill('Anna Nowak');
+  await next(page);
+
+  // Team and role: the department ticks its template in Access.
+  await expect(page.getByRole('heading', { name: 'Team and role' })).toBeVisible();
+  await expect(steps(page).getByRole('button', { name: /1\. Person, done/ })).toBeVisible();
+  await page.getByLabel('Department').fill('Trade');
+  await page.getByLabel('Job title').fill('International Commodity Trader');
+  await page.getByLabel('Office').selectOption({ label: 'Rzeszów' });
+  await page.getByLabel('Mobile', { exact: true }).fill('600 abc');
+  await next(page);
+  await expect(page.getByText(/Mobile: enter digits only/)).toBeVisible();
+  await page.getByLabel('Mobile', { exact: true }).fill('600 100 200');
+  await page.getByLabel('Manager').selectOption({ label: TRADER.name });
+  await next(page);
+
+  await expect(page.getByRole('heading', { name: 'Apps and access' })).toBeVisible();
+  await expect(page.getByText(/Ticked from the department: the Trade template/)).toBeVisible();
+  await next(page);
+
+  // Company mailbox: 5 GB by default, the mobile offered for the text message, the knowledge base ticked.
+  await expect(page.getByLabel('Create the mailbox on dhosting')).toBeChecked();
+  await expect(page.getByLabel('Mailbox size')).toHaveValue('5');
+  await expect(page.getByLabel('Connect to the knowledge base')).toBeChecked();
+  await page.getByRole('button', { name: /Use their mobile/ }).click();
+  await page.getByLabel('Mailbox description').fill('Anna Nowak, Trade');
+  await next(page);
+
+  // Door codes: the usual doors of each office are suggested; a code is optional.
+  await expect(page.getByRole('heading', { name: 'Door codes' })).toBeVisible();
+  await page.locator(`#new-code-${RZESZOW}-0`).fill('2580');
+  await next(page);
+
+  await expect(page.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
+  await next(page);
+
+  // Summary: Edit goes back and the answers stay.
+  await expect(page.getByRole('heading', { name: 'Check and create' })).toBeVisible();
+  await expect(page.getByText('Trade · International Commodity Trader')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Team and role' }).click();
+  await expect(page.getByLabel('Job title')).toHaveValue('International Commodity Trader');
+  await steps(page).getByRole('button', { name: /7\. Summary/ }).click();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+
+  await expect(page.getByText('Company mailbox created')).toBeVisible();
+  await expect(page.getByTestId('mailbox-password')).toHaveText('Mbx-Test-Pass-42');
+  await expect(page.getByText('The mailbox is connected to the knowledge base.')).toBeVisible();
+  expect(posted()).toMatchObject({
+    email: 'anna.nowak@example.com',
+    fullName: 'Anna Nowak',
+    role: 'user',
+    apps: ['neutralizer', 'owner-lookup', 'news', 'leave', 'contracts', 'complaints'],
+    profile: { department: 'Trade', jobTitle: 'International Commodity Trader', mobile: '600 100 200', officeId: RZESZOW },
+    mailbox: { phone: '600 100 200', description: 'Anna Nowak, Trade', size: '5', knowledgeBase: true },
+  });
+  await expect.poll(() => backend.doorCodes.offices[0].codes.filter((c) => c.userId === '00000000-0000-4000-8000-00000000e001').map((c) => c.code)).toEqual(['2580']);
+});
+
+test('the mailbox step is passed over for an address outside the company domains', async ({ page }) => {
+  backend.mailboxDomains.push('example.com');
+  await backend.as(BOARD);
+  await person(page, 'anna@gmail.com');
+  await next(page);
+  await next(page);
+  await expect(page.getByRole('heading', { name: 'Door codes' })).toBeVisible();
+  await next(page);
+  await next(page);
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByText(/Invitation sent to/)).toBeVisible();
+  expect(posted()?.mailbox).toBeUndefined();
+});
+
+test('a refusal from the server takes the wizard back to the step it is about', async ({ page }) => {
+  await backend.as(BOARD);
+  await person(page, TRADER.email, TRADER.name);
+  for (let i = 0; i < 4; i++) await next(page);
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await expect(page.getByText('A user with this address already exists.').first()).toBeVisible();
+});
+
+test('with "Create user accounts" the whole wizard is there, without the administrator role', async ({ page }) => {
+  const CREATOR: TestPerson = { email: 'cara.creator@example.com', name: 'Cara Creator', role: 'user', apps: ['create-users', 'news', 'leave'] };
+  backend.mailboxDomains.push('example.com');
+  await backend.as(CREATOR);
+  await person(page, 'new.one@example.com', 'New One');
+  await expect(page.getByLabel('Manager')).toBeVisible();
+  await expect(page.getByText('Administrator', { exact: true })).toHaveCount(0);
+  await next(page);
+  await next(page);
+  await expect(page.getByLabel('Create the mailbox on dhosting')).toBeVisible();
+  await next(page);
+  await page.getByText('Set a start password').click();
+  await next(page);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Account created. Pass on the sign-in details:')).toBeVisible();
+  expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'] });
+});
+
+test('@phone the wizard fits a phone and its list of steps opens', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  await backend.as(BOARD);
+  await person(page, 'phone.person@example.com', 'Phone Person');
+  await expect(steps(page).getByText('Step 2 of')).toBeVisible();
+  await steps(page).getByRole('button', { name: /Team and role/ }).click();
+  await steps(page).getByRole('button', { name: /Person/ }).last().click();
+  await expect(page.getByRole('textbox', { name: 'E-mail' })).toHaveValue('phone.person@example.com');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
