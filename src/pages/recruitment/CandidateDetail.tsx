@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeft, ExternalLink, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  MAX_FILE_MB,
+  RECRUITMENT_API,
+  STATUSES,
+  STATUS_LABELS,
+  candidateName,
+  daysLeft,
+  fileSize,
+  isStatus,
+  type Candidate,
+  type CandidateEvent,
+} from '../../../shared/recruitment.ts';
+import { Button } from '../../components/Button';
+import { Select, Textarea } from '../../components/Field';
+import { Input } from '../../components/Input';
+import { ErrorNote, Loading } from '../../components/States';
+import { api } from '../../lib/api';
+import { askConfirm } from '../../lib/confirm';
+import { useToast } from '../../lib/toast';
+import { dateTime, shortDate } from '../contracts/common';
+import { Section } from '../contracts/ui';
+import { post, uploadFiles, useSetup } from './common';
+import { Stars, StatusPill } from './ui';
+
+function Rows({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+      {rows
+        .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+        .map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-gray-500">{k}</dt>
+            <dd className="text-gray-900 break-words">{v}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function eventText(e: CandidateEvent, positions: Map<string, string>): string {
+  const d = e.details;
+  switch (e.action) {
+    case 'created':
+      return d.source === 'manual' ? 'Added by hand' : 'Application from join@';
+    case 'status':
+      return `Status: ${isStatus(d.to) ? STATUS_LABELS[d.to] : String(d.to)}`;
+    case 'position':
+      return `Position: ${d.positionId ? (positions.get(String(d.positionId)) ?? 'a position') : 'Spontaneous application'}`;
+    case 'rating':
+      return d.rating ? `Rated ${String(d.rating)} of 5` : 'Rating cleared';
+    case 'consent':
+      return d.value ? 'Consent to future recruitments: yes' : 'Consent to future recruitments: no';
+    case 'edited':
+      return d.kind ? (d.kind === 'other' ? 'Moved to Other e-mails' : 'Moved to Candidates') : 'Contact details changed';
+    case 'file_added':
+      return `File added: ${String(d.file ?? '')}`;
+    case 'file_opened':
+      return `Opened ${String(d.file ?? 'a file')}`;
+    case 'summary':
+      return d.state === 'done' ? 'AI summary written' : d.state === 'failed' ? 'AI summary failed' : 'AI found nothing to summarise';
+    case 'note':
+      return 'Note added';
+  }
+}
+
+export function CandidateDetail() {
+  const { id = '' } = useParams();
+  const { setup, reload } = useSetup();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [c, setC] = useState<Candidate | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
+
+  const load = useCallback(
+    () =>
+      api<{ candidate: Candidate }>(`${RECRUITMENT_API}&view=candidate&id=${encodeURIComponent(id)}`)
+        .then((r) => {
+          setC(r.candidate);
+          setError('');
+        })
+        .catch((e: Error) => setError(e.message)),
+    [id],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function act(label: string, body: Record<string, unknown>, after?: () => void) {
+    setBusy(label);
+    try {
+      await post({ ...body, id });
+      after?.();
+      await load();
+    } catch (e) {
+      toast.error('Not saved', (e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function openFile(fileId: string) {
+    // Opened first, so the browser does not block it as a pop-up after waiting for the link.
+    const tab = window.open('', '_blank');
+    try {
+      const { url } = await api<{ url: string }>(`${RECRUITMENT_API}&view=file&id=${encodeURIComponent(fileId)}`);
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+      load();
+    } catch (e) {
+      tab?.close();
+      toast.error('The file could not be opened', (e as Error).message);
+    }
+  }
+
+  async function addFiles(list: FileList | null) {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    setBusy('upload');
+    try {
+      await uploadFiles(id, files);
+      await load();
+    } catch (e) {
+      toast.error('Not uploaded', (e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function remove() {
+    if (!c) return;
+    const ok = await askConfirm(
+      `Delete ${candidateName(c)}?\n\nTheir data, files, notes and history are deleted for good. Do it when the candidate asks for it (GDPR) or the data should not be here. Only the date of the deletion is kept.`,
+    );
+    if (!ok) return;
+    setBusy('delete');
+    try {
+      await post({ action: 'delete', id, reason: 'request' });
+      toast.success('Candidate deleted');
+      reload();
+      navigate('/recruitment');
+    } catch (e) {
+      toast.error('Not deleted', (e as Error).message);
+      setBusy('');
+    }
+  }
+
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!c) return <Loading />;
+
+  const positions = new Map(setup.positions.map((p) => [p.id, p.title]));
+  const left = c.deleteAfter ? daysLeft(c.deleteAfter) : null;
+  const back = c.kind === 'other' ? '/recruitment/other' : '/recruitment';
+
+  return (
+    <div className="space-y-4">
+      <Link to={back} className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-sm text-gray-500 hover:text-gray-800">
+        <ArrowLeft size={16} />
+        {c.kind === 'other' ? 'Other e-mails' : 'Candidates'}
+      </Link>
+
+      <Section title={candidateName(c)} aside={c.kind === 'application' && <StatusPill status={c.status} />}>
+        {editing ? (
+          <form
+            className="grid gap-3 sm:grid-cols-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act('edit', { action: 'edit', ...contact }, () => setEditing(false));
+            }}
+          >
+            <Input label="Name" value={contact.fullName} onChange={(e) => setContact({ ...contact, fullName: e.target.value })} className="text-base sm:text-sm" />
+            <Input label="E-mail" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className="text-base sm:text-sm" />
+            <Input label="Phone" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className="text-base sm:text-sm" />
+            <div className="flex gap-2 sm:col-span-3">
+              <Button type="submit" size="sm" isLoading={busy === 'edit'} className="min-h-11 sm:min-h-0">
+                Save
+              </Button>
+              <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-4">
+            <Rows
+              rows={[
+                ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="text-[#CC1F1F] hover:underline">{c.email}</a> : '–'],
+                ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="text-[#CC1F1F] hover:underline">{c.phone}</a> : '–'],
+                ['Applies for', c.appliedFor],
+                ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : 'join@'}`],
+              ]}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              className="min-h-11 sm:min-h-0"
+              onClick={() => {
+                setContact({ fullName: c.fullName ?? '', email: c.email ?? '', phone: c.phone ?? '' });
+                setEditing(true);
+              }}
+            >
+              Edit contact details
+            </Button>
+          </div>
+        )}
+        {c.kind === 'application' && (
+          <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3">
+            <Select id="candidate-status" label="Status" value={c.status} disabled={Boolean(busy)} onChange={(e) => act('status', { action: 'status', status: e.target.value })} className="text-base sm:text-sm">
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+            <Select
+              id="candidate-position"
+              label="Position"
+              value={c.positionId ?? ''}
+              disabled={Boolean(busy)}
+              onChange={(e) => act('position', { action: 'position', positionId: e.target.value || null })}
+              className="text-base sm:text-sm"
+            >
+              <option value="">Spontaneous application</option>
+              {setup.positions
+                .filter((p) => p.open || p.id === c.positionId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                    {p.open ? '' : ' (closed)'}
+                  </option>
+                ))}
+            </Select>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Rating</span>
+              <Stars value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />
+            </div>
+          </div>
+        )}
+      </Section>
+
+      <Section
+        title="Summary (AI)"
+        aside={
+          <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-0" isLoading={busy === 'summarise'} onClick={() => act('summarise', { action: 'summarise' })}>
+            {busy !== 'summarise' && <RefreshCw size={14} />}
+            {c.summary ? 'Write again' : 'Summarise'}
+          </Button>
+        }
+      >
+        {c.summary ? (
+          <div className="space-y-3 text-sm">
+            <p className="text-gray-900">{c.summary.summary}</p>
+            <Rows
+              rows={[
+                ['Experience', c.summary.yearsExperience !== null ? `${c.summary.yearsExperience} years` : null],
+                ['Education', c.summary.education],
+                ['Languages', c.summary.languages.join(', ')],
+                ['Location', c.summary.location],
+                ['Fit', c.summary.fit],
+              ]}
+            />
+            <p className="inline-flex items-center gap-1 text-xs text-gray-400">
+              <Sparkles size={12} />
+              Written by AI from the e-mail and files. It does not decide: always check the CV.
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">
+            {c.summaryState === 'pending'
+              ? 'The summary is written in a moment (with the next reading of join@).'
+              : c.summaryState === 'failed'
+                ? 'The summary could not be written. Try again.'
+                : 'No CV or text to summarise.'}
+          </p>
+        )}
+      </Section>
+
+      <Section
+        title={`Files (${c.files.length})`}
+        aside={
+          <label className={`inline-flex min-h-11 sm:min-h-0 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 ${busy === 'upload' ? 'opacity-50' : ''}`}>
+            <Paperclip size={14} />
+            {busy === 'upload' ? 'Uploading…' : 'Add file'}
+            <input
+              type="file"
+              multiple
+              className="sr-only"
+              aria-label="Add files"
+              disabled={Boolean(busy)}
+              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp"
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        }
+      >
+        {c.files.length ? (
+          <ul className="divide-y divide-gray-100">
+            {c.files.map((f) => (
+              <li key={f.id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-gray-900">{f.name}</p>
+                  <p className="text-xs text-gray-500">
+                    {fileSize(f.size)} · {shortDate(f.createdAt)}
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => openFile(f.id)}>
+                  <ExternalLink size={14} />
+                  Open
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-gray-500">No files. Add the CV (up to {MAX_FILE_MB} MB).</p>
+        )}
+        <p className="mt-3 text-xs text-gray-400">Who opens a file is noted in the history.</p>
+      </Section>
+
+      {(c.message || c.mailSubject) && (
+        <Section title={c.source === 'manual' ? 'Where the candidate comes from' : 'E-mail to join@'}>
+          <div className="space-y-2 text-sm">
+            {c.mailSubject && <p className="font-medium text-gray-900">{c.mailSubject}</p>}
+            {c.mailFrom && <p className="text-xs text-gray-500">From: {c.mailFrom}</p>}
+            {c.message && <p className="whitespace-pre-wrap break-words text-gray-700 max-h-96 overflow-y-auto">{c.message}</p>}
+          </div>
+        </Section>
+      )}
+
+      <Section title={`Notes (${c.notes.length})`}>
+        <div className="space-y-3">
+          {c.notes.map((n) => (
+            <div key={n.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
+              <p className="whitespace-pre-wrap break-words text-gray-900">{n.body}</p>
+              <p className="mt-1 text-xs text-gray-500">
+                {n.author ?? 'Someone'} · {dateTime(n.createdAt)}
+              </p>
+            </div>
+          ))}
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (note.trim()) act('note', { action: 'note', body: note }, () => setNote(''));
+            }}
+          >
+            <Textarea id="candidate-note" aria-label="New note" rows={2} placeholder="e.g. after the interview: …" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
+            <Button type="submit" size="sm" isLoading={busy === 'note'} disabled={!note.trim()} className="min-h-11 sm:min-h-0">
+              Add note
+            </Button>
+          </form>
+        </div>
+      </Section>
+
+      <Section title="Data protection (GDPR)">
+        <div className="space-y-3 text-sm">
+          <p className="text-gray-700">
+            {c.deleteAfter
+              ? left !== null && left <= 0
+                ? 'The data is deleted tonight.'
+                : `The data is deleted on ${shortDate(c.deleteAfter)} (in ${left} day${left === 1 ? '' : 's'}).`
+              : 'The data is kept while the recruitment goes on. The time to delete it starts when the candidate is hired or rejected, or the position is closed.'}
+          </p>
+          {c.kind === 'application' && (
+            <label className="flex min-h-11 items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[#CC1F1F]"
+                checked={c.futureConsent}
+                disabled={Boolean(busy)}
+                onChange={(e) => act('consent', { action: 'consent', value: e.target.checked })}
+              />
+              <span>
+                Consent to future recruitments
+                <span className="block text-xs text-gray-500">
+                  Data kept {setup.settings.consentMonths} months instead of {setup.settings.retentionMonths}. Tick only when the candidate agreed to it in writing.
+                </span>
+              </span>
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="min-h-11 sm:min-h-0"
+              disabled={Boolean(busy)}
+              onClick={() => act('kind', { action: 'kind', kind: c.kind === 'other' ? 'application' : 'other' }, reload)}
+            >
+              {c.kind === 'other' ? 'It is an application: move to Candidates' : 'Not an application: move to Other e-mails'}
+            </Button>
+            {setup.me.isAdmin && (
+              <Button size="sm" variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy === 'delete'} onClick={remove}>
+                {busy !== 'delete' && <Trash2 size={14} />}
+                Delete now
+              </Button>
+            )}
+          </div>
+        </div>
+      </Section>
+
+      <Section title="History">
+        <ul className="space-y-1.5 text-sm">
+          {c.events.map((e) => (
+            <li key={e.id} className="flex flex-wrap gap-x-2 text-gray-700">
+              <span>{eventText(e, positions)}</span>
+              <span className="text-xs text-gray-500 self-center">
+                {e.actor ? `${e.actor} · ` : ''}
+                {dateTime(e.createdAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </div>
+  );
+}

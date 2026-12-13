@@ -1,0 +1,468 @@
+// Recruitment (/recruitment, owner's decision of 12.12.2026): candidates' applications from join@nutripartners.co
+// (the careers form of the website) catalogued in the Intranet: a list with statuses, the CV, a summary by Claude
+// Haiku, notes and ratings, positions, and deletion after the time the GDPR allows. Rules and types shared by the
+// server (api/_lib/recruitment.ts) and the screens (src/pages/recruitment/). Candidates' data is personal: nothing of
+// it goes to the logs, Sentry or the tests (fixtures are made up).
+
+import type { AppId, Role } from './access.ts';
+
+export const STATUSES = ['new', 'screening', 'interview', 'offer', 'hired', 'rejected'] as const;
+export type CandidateStatus = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<CandidateStatus, string> = {
+  new: 'New',
+  screening: 'Screening',
+  interview: 'Interview',
+  offer: 'Offer',
+  hired: 'Hired',
+  rejected: 'Rejected',
+};
+
+export const isStatus = (value: unknown): value is CandidateStatus => typeof value === 'string' && (STATUSES as readonly string[]).includes(value);
+
+/** Hired and Rejected end the candidate's recruitment: the time to keep their data starts then. */
+export const isClosedStatus = (status: CandidateStatus) => status === 'hired' || status === 'rejected';
+
+/** An e-mail to join@ that is an application, or something else (an offer of a service, a newsletter). */
+export type CandidateKind = 'application' | 'other';
+export type CandidateSource = 'join' | 'manual';
+/** The summary by Claude: waiting, written, failed (can be run again), or not possible (no CV nor text). */
+export type SummaryState = 'pending' | 'done' | 'failed' | 'none';
+
+export interface CandidateSummary {
+  /** 3–4 sentences about the person's experience. */
+  summary: string;
+  education: string | null;
+  languages: string[];
+  location: string | null;
+  yearsExperience: number | null;
+  /** How the person fits the position, or the kind of work they look for (no position). */
+  fit: string | null;
+}
+
+export interface Position {
+  id: string;
+  title: string;
+  open: boolean;
+  createdAt: string;
+  closedAt: string | null;
+  /** Candidates of the position (applications only). */
+  candidates: number;
+}
+
+export interface CandidateListItem {
+  id: string;
+  kind: CandidateKind;
+  source: CandidateSource;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  positionId: string | null;
+  positionTitle: string | null;
+  /** What the person wrote they apply for (from the form or the e-mail). */
+  appliedFor: string | null;
+  status: CandidateStatus;
+  rating: number | null;
+  receivedAt: string;
+  /** The first sentence of the summary, for the list. */
+  headline: string | null;
+  summaryState: SummaryState;
+  fileCount: number;
+  /** When the data is deleted (YYYY-MM-DD), or null while the recruitment goes on. */
+  deleteAfter: string | null;
+}
+
+export interface CandidateFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface CandidateNote {
+  id: string;
+  author: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note'] as const;
+export type EventAction = (typeof EVENT_ACTIONS)[number];
+
+export interface CandidateEvent {
+  id: string;
+  action: EventAction;
+  details: Record<string, unknown>;
+  actor: string | null;
+  createdAt: string;
+}
+
+export interface Candidate extends CandidateListItem {
+  mailFrom: string | null;
+  mailSubject: string | null;
+  /** The text of the e-mail or the note of the person who added the candidate. */
+  message: string | null;
+  summary: CandidateSummary | null;
+  futureConsent: boolean;
+  closedAt: string | null;
+  files: CandidateFile[];
+  notes: CandidateNote[];
+  events: CandidateEvent[];
+}
+
+export interface RecruitmentSettings {
+  /** Months to keep an application after its recruitment ended. */
+  retentionMonths: number;
+  /** The same when the person agreed to future recruitments. */
+  consentMonths: number;
+  /** Days to keep an e-mail to join@ that is not an application. */
+  otherDays: number;
+}
+
+export const DEFAULT_SETTINGS: RecruitmentSettings = { retentionMonths: 6, consentMonths: 12, otherDays: 30 };
+
+export interface MailboxState {
+  /** The password of join@ is in the project's variables. */
+  configured: boolean;
+  lastRunAt: string | null;
+  /** The last run failed: why, in words for people. */
+  lastError: string | null;
+  lastImported: number;
+}
+
+export interface RecruitmentSetup {
+  me: { isAdmin: boolean };
+  positions: Position[];
+  settings: RecruitmentSettings;
+  mailbox: MailboxState;
+  /** E-mails that are not applications, for the tab's counter. */
+  otherCount: number;
+}
+
+export interface FetchResult {
+  imported: number;
+  skipped: number;
+  summarised: number;
+  /** More e-mails wait (the time of one run ran out). */
+  more: boolean;
+}
+
+export const RECRUITMENT_API = '/api/people?resource=recruitment';
+
+/** Administrators and "Recruitment administration": positions, deleting, settings. */
+export const canManageRecruitment = (person: { role: Role; apps: readonly (AppId | string)[] }) =>
+  person.role === 'admin' || person.apps.includes('recruitment-admin');
+
+export class RecruitmentError extends Error {}
+
+// --- keeping the data (GDPR) ----------------------------------------------------------------------------------------
+
+/** The day `months` after a timestamp (YYYY-MM-DD, UTC); the 31st becomes the last day of a shorter month. */
+export function addMonths(iso: string, months: number): string {
+  const d = new Date(iso);
+  const day = d.getUTCDate();
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, last));
+  return target.toISOString().slice(0, 10);
+}
+
+export function addDays(iso: string, days: number): string {
+  return new Date(new Date(iso).getTime() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export interface RetentionFacts {
+  kind: CandidateKind;
+  receivedAt: string;
+  /** When the candidate got Hired or Rejected. */
+  closedAt: string | null;
+  futureConsent: boolean;
+  /** Without a position: an open application ("Spontaneous applications"). */
+  positionId: string | null;
+  positionClosedAt: string | null;
+}
+
+/**
+ * When the data of a candidate is deleted (owner's decision of 12.12.2026): 6 months after their recruitment ended,
+ * 12 with the consent to future recruitments. It ends when the candidate is Hired or Rejected, or when their position
+ * is closed; an open application without a position counts from the day it came. Not an application: 30 days.
+ */
+export function deleteAfter(c: RetentionFacts, settings: RecruitmentSettings = DEFAULT_SETTINGS): string | null {
+  if (c.kind === 'other') return addDays(c.receivedAt, settings.otherDays);
+  const start = c.closedAt ?? c.positionClosedAt ?? (c.positionId ? null : c.receivedAt);
+  if (!start) return null;
+  return addMonths(start, c.futureConsent ? settings.consentMonths : settings.retentionMonths);
+}
+
+/** Days left before the deletion (negative = overdue), counted in whole days. */
+export function daysLeft(deleteOn: string, now = new Date()): number {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.round((Date.parse(`${deleteOn}T00:00:00Z`) - today) / 86_400_000);
+}
+
+/** Days before the deletion when the people of the module are told (the bell). */
+export const WARN_DAYS = 7;
+
+// --- input ----------------------------------------------------------------------------------------------------------
+
+const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]{2,}$/;
+
+function text(value: unknown, max: number, label: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new RecruitmentError(`${label} is not valid.`);
+  const clean = value.replace(/\s+/g, ' ').trim();
+  if (clean.length > max) throw new RecruitmentError(`${label} can have at most ${max} characters.`);
+  return clean || null;
+}
+
+export interface CandidateInput {
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+}
+
+/** The person's name and contact details, typed by hand. */
+export function cleanCandidate(body: unknown): CandidateInput {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const fullName = text(b.fullName, 120, 'The name');
+  if (!fullName) throw new RecruitmentError('Enter the name of the candidate.');
+  const email = text(b.email, 254, 'The e-mail')?.toLowerCase() ?? null;
+  if (email && !EMAIL.test(email)) throw new RecruitmentError('The e-mail address is not valid.');
+  const phone = text(b.phone, 40, 'The phone');
+  if (phone && !/^[+()\d][\d\s()./-]{4,}$/.test(phone)) throw new RecruitmentError('The phone number is not valid.');
+  return { fullName, email, phone };
+}
+
+export function cleanPositionTitle(value: unknown): string {
+  const title = text(value, 120, 'The title');
+  if (!title) throw new RecruitmentError('Enter the title of the position.');
+  return title;
+}
+
+export function cleanNote(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw new RecruitmentError('Write the note.');
+  const body = value.trim();
+  if (body.length > 4000) throw new RecruitmentError('A note can have at most 4000 characters.');
+  return body;
+}
+
+export function cleanRating(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) throw new RecruitmentError('The rating is from 1 to 5 stars.');
+  return value;
+}
+
+export function cleanSettings(body: unknown): RecruitmentSettings {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const whole = (value: unknown, min: number, max: number, label: string) => {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new RecruitmentError(`${label} must be from ${min} to ${max}.`);
+    return value;
+  };
+  const retentionMonths = whole(b.retentionMonths, 1, 24, 'Months to keep applications');
+  const consentMonths = whole(b.consentMonths, 1, 36, 'Months with consent');
+  if (consentMonths < retentionMonths) throw new RecruitmentError('With consent the data can be kept as long or longer, not shorter.');
+  return { retentionMonths, consentMonths, otherDays: whole(b.otherDays, 1, 90, 'Days to keep other e-mails') };
+}
+
+/** Stored settings, with the defaults for anything missing or wrong. */
+export function readSettings(value: unknown): RecruitmentSettings {
+  try {
+    return cleanSettings({ ...DEFAULT_SETTINGS, ...((value ?? {}) as object) });
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+// --- files ----------------------------------------------------------------------------------------------------------
+
+export const MAX_FILE_MB = 15;
+export const MAX_FILES = 10;
+
+/** CVs and certificates: PDF, Word, OpenDocument, text and photos. */
+export const FILE_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  odt: 'application/vnd.oasis.opendocument.text',
+  rtf: 'application/rtf',
+  txt: 'text/plain',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const extension = (name: string) => name.toLowerCase().match(/\.([a-z0-9]{1,5})$/)?.[1] ?? '';
+
+/** The type of a file by its name, or null when the module does not keep such files. */
+export function fileType(name: string): string | null {
+  return FILE_TYPES[extension(name)] ?? null;
+}
+
+/** A file name safe for the storage path: letters, digits, dots, dashes; at most 80 characters. */
+export function safeFileName(name: string): string {
+  const ext = extension(name);
+  const base = name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/ł/g, 'l')
+    .replace(/Ł/g, 'L')
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+  return `${base || 'file'}${ext ? `.${ext}` : ''}`;
+}
+
+/** A file for the module, checked before an upload link is given. */
+export function cleanUpload(body: unknown): { name: string; mime: string; size: number } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.fileName !== 'string' || !b.fileName.trim() || b.fileName.length > 200) throw new RecruitmentError('The file has no name.');
+  const mime = fileType(b.fileName);
+  if (!mime) throw new RecruitmentError('Add a PDF, Word (DOC, DOCX), ODT, RTF, TXT or a photo (JPG, PNG, WebP).');
+  const size = typeof b.size === 'number' && Number.isFinite(b.size) ? Math.round(b.size) : -1;
+  if (size <= 0) throw new RecruitmentError('The file is empty.');
+  if (size > MAX_FILE_MB * 1024 * 1024) throw new RecruitmentError(`A file can have at most ${MAX_FILE_MB} MB.`);
+  return { name: b.fileName.trim(), mime, size };
+}
+
+export function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} kB`;
+}
+
+// --- e-mails to join@ -----------------------------------------------------------------------------------------------
+
+export interface MailFacts {
+  subject: string | null;
+  from: string | null;
+  /** The Auto-Submitted header (RFC 3834), lower case, or null. */
+  autoSubmitted: string | null;
+  /** E-mail addresses of the company's accounts (lower case). */
+  employees: ReadonlySet<string>;
+}
+
+/**
+ * E-mails to join@ that are never an application: replies in a thread (also our own answers), automatic messages
+ * (out of office, delivery failures, our auto-reply) and e-mails from the company's own accounts. A careers form of
+ * the website may send from an address of our domain that is no one's account, so the domain alone is not enough.
+ */
+export function skippedMail(m: MailFacts): string | null {
+  const from = (m.from ?? '').toLowerCase();
+  if (/^(re|odp|aw|sv|vs|antw)\s*:/i.test((m.subject ?? '').trim())) return 'reply';
+  if (m.autoSubmitted && m.autoSubmitted !== 'no') return 'automatic';
+  if (/^(mailer-daemon|postmaster|no-?reply|do-not-reply)@/.test(from)) return 'automatic';
+  if (m.employees.has(from)) return 'employee';
+  return null;
+}
+
+/** The file parts of an e-mail worth keeping for a candidate (by name). */
+export function keptAttachment(name: string, encodedSize: number): boolean {
+  return Boolean(fileType(name)) && encodedSize * 0.75 <= MAX_FILE_MB * 1024 * 1024;
+}
+
+// --- the summary by Claude ------------------------------------------------------------------------------------------
+
+/** What Claude reads from an application (structured output, SUMMARY_SCHEMA). */
+export interface ApplicationReading {
+  isApplication: boolean;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  appliedFor: string | null;
+  /** The id of an open position from the list given, or null. */
+  positionId: string | null;
+  futureConsent: boolean;
+  summary: CandidateSummary | null;
+}
+
+const nullable = (type: string) => ({ type: [type, 'null'] });
+
+/** The JSON schema of Claude's answer (structured outputs: every field required, no extra fields). */
+export const SUMMARY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['isApplication', 'fullName', 'email', 'phone', 'appliedFor', 'positionId', 'futureConsent', 'summary', 'education', 'languages', 'location', 'yearsExperience', 'fit'],
+  properties: {
+    isApplication: { type: 'boolean' },
+    fullName: nullable('string'),
+    email: nullable('string'),
+    phone: nullable('string'),
+    appliedFor: nullable('string'),
+    positionId: nullable('string'),
+    futureConsent: { type: 'boolean' },
+    summary: nullable('string'),
+    education: nullable('string'),
+    languages: { type: 'array', items: { type: 'string' } },
+    location: nullable('string'),
+    yearsExperience: nullable('number'),
+    fit: nullable('string'),
+  },
+} as const;
+
+const str = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim().slice(0, max) : null);
+
+/** Claude's answer checked and trimmed; anything odd becomes null (a person reads the CV anyway). */
+export function readApplication(raw: unknown, positionIds: readonly string[]): ApplicationReading {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const email = str(r.email, 254)?.toLowerCase() ?? null;
+  const phone = str(r.phone, 40);
+  const summary = str(r.summary, 1200);
+  const years = typeof r.yearsExperience === 'number' && Number.isFinite(r.yearsExperience) && r.yearsExperience >= 0 && r.yearsExperience < 60 ? Math.round(r.yearsExperience * 10) / 10 : null;
+  return {
+    isApplication: r.isApplication !== false,
+    fullName: str(r.fullName, 120),
+    email: email && EMAIL.test(email) ? email : null,
+    phone: phone && /\d{6,}/.test(phone.replace(/\D/g, '')) ? phone : null,
+    appliedFor: str(r.appliedFor, 200),
+    positionId: typeof r.positionId === 'string' && positionIds.includes(r.positionId) ? r.positionId : null,
+    futureConsent: r.futureConsent === true,
+    summary: summary
+      ? {
+          summary,
+          education: str(r.education, 300),
+          languages: Array.isArray(r.languages) ? r.languages.map((l) => str(l, 40)).filter((l): l is string => Boolean(l)).slice(0, 8) : [],
+          location: str(r.location, 120),
+          yearsExperience: years,
+          fit: str(r.fit, 600),
+        }
+      : null,
+  };
+}
+
+/** The first sentence of a summary, for the list. */
+export function headline(summary: CandidateSummary | null): string | null {
+  if (!summary) return null;
+  const first = summary.summary.match(/^.*?[.!?](\s|$)/)?.[0] ?? summary.summary;
+  return first.trim().slice(0, 200);
+}
+
+/** The text of a DOCX's word/document.xml: paragraphs as lines, without the XML. */
+export function docxText(xml: string): string {
+  return xml
+    .replace(/<w:tab\/>/g, '\t')
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// --- the list -------------------------------------------------------------------------------------------------------
+
+/** Whether a candidate matches the search words (name, e-mail, phone, position, summary). */
+export function matchesSearch(c: Pick<CandidateListItem, 'fullName' | 'email' | 'phone' | 'positionTitle' | 'appliedFor' | 'headline'>, q: string): boolean {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [c.fullName, c.email, c.phone, c.positionTitle, c.appliedFor, c.headline].filter(Boolean).join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/** A candidate's name for people: the name, the e-mail, or "Unknown candidate". */
+export const candidateName = (c: Pick<CandidateListItem, 'fullName' | 'email'>) => c.fullName || c.email || 'Unknown candidate';

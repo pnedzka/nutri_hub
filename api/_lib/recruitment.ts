@@ -1,0 +1,879 @@
+// Recruitment (/recruitment, owner's decision of 12.12.2026; README "Rekrutacja"): candidates from join@ and added by
+// hand, their CVs, a summary by Claude Haiku, statuses, notes, ratings and positions; data deleted on time (GDPR).
+// Served by api/people.ts with ?resource=recruitment (the Hobby plan's 12 functions are used).
+//
+//   GET  ?resource=recruitment&view=setup                           → RecruitmentSetup
+//   GET  ?resource=recruitment&view=list[&kind=other]               → { items: CandidateListItem[] }
+//   GET  ?resource=recruitment&view=candidate&id=<id>               → { candidate: Candidate }
+//   GET  ?resource=recruitment&view=file&id=<file id>               → { url }   (5 minutes; noted in the history)
+//   POST ?resource=recruitment  body { action, … }                  → see recruitmentPost
+//
+// Reading join@: POST /api/recruitment-fetch (rewritten to /api/sso?job=recruitment), called by n8n every 2 hours on
+// working days with "Authorization: Bearer $RECRUITMENT_FETCH_SECRET". It reads every e-mail after the last one read
+// (the IMAP UID), so Monday morning picks up the whole weekend. Settings (Vercel, Production only, so dev keeps no
+// real CVs): RECRUITMENT_IMAP_PASSWORD (join@'s password), RECRUITMENT_MAILBOX (default join@nutripartners.co),
+// MAIL_IMAP_HOST / MAIL_IMAP_PORT (as for the mailboxes), ANTHROPIC_API_KEY, RECRUITMENT_MODEL (default Haiku 5.5).
+//
+// Candidates' data is personal: errors are logged by code only, never with names, e-mails or text.
+
+import { randomUUID } from 'node:crypto';
+import Anthropic from '@anthropic-ai/sdk';
+import { unzipSync, strFromU8 } from 'fflate';
+import { ImapFlow } from 'imapflow';
+import { canUse, isAvailable, toApps } from '../../shared/access.js';
+import { attachmentNodes, htmlToText, pickBodyPart, type BodyNode } from '../../shared/mailboxApi.js';
+import { isUuid } from '../../shared/profile.js';
+import {
+  MAX_FILES,
+  RecruitmentError,
+  SUMMARY_SCHEMA,
+  WARN_DAYS,
+  canManageRecruitment,
+  candidateName,
+  cleanCandidate,
+  cleanNote,
+  cleanPositionTitle,
+  cleanRating,
+  cleanSettings,
+  cleanUpload,
+  daysLeft,
+  deleteAfter,
+  docxText,
+  fileType,
+  headline,
+  isClosedStatus,
+  isStatus,
+  keptAttachment,
+  readApplication,
+  readSettings,
+  safeFileName,
+  skippedMail,
+  type Candidate,
+  type CandidateEvent,
+  type CandidateKind,
+  type CandidateListItem,
+  type CandidateStatus,
+  type CandidateSummary,
+  type EventAction,
+  type FetchResult,
+  type MailboxState,
+  type Position,
+  type RecruitmentSettings,
+  type RecruitmentSetup,
+  type SummaryState,
+} from '../../shared/recruitment.js';
+import { requireUser, type Profile } from './auth.js';
+import { HttpError, appUrl, handle, json, readJson } from './http.js';
+import { logError } from './monitoring.js';
+import { notify, type Recipient } from './notifications.js';
+import { db } from './supabase.js';
+
+export const isRecruitmentRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'recruitment';
+
+const BUCKET = 'recruitment';
+const env = (name: string) => process.env[name]?.trim() || undefined;
+const available = () => isAvailable('recruitment', process.env.VITE_HUB_MODULES);
+
+/** The signed-in person with Recruitment (or an administrator); 404 where the module is still off. */
+async function requireRecruitment(request: Request): Promise<Profile & { manager: boolean }> {
+  if (!available()) throw new HttpError(404, 'Recruitment is not available yet.');
+  const person = await requireUser(request);
+  if (!canUse(person, 'recruitment') && !canManageRecruitment(person)) throw new HttpError(403, "You don't have access to Recruitment. Ask your administrator.");
+  return { ...person, manager: canManageRecruitment(person) };
+}
+
+function requireManager(person: { manager: boolean }) {
+  if (!person.manager) throw new HttpError(403, 'Only administrators and Recruitment administration can do this.');
+}
+
+/** A failed database or storage call, logged by its code only (Postgres details may quote the row). */
+function failed(where: string, error: { code?: string; message?: string } | null | undefined): HttpError {
+  logError(where, new Error(`${where} failed (${error?.code ?? 'unknown'})`), { code: error?.code });
+  return new HttpError(500, 'The recruitment data could not be read or saved. Try again in a moment.');
+}
+
+async function run<T>(where: string, query: PromiseLike<{ data: T; error: { code?: string } | null }>): Promise<T> {
+  const { data, error } = await query;
+  if (error) throw failed(where, error);
+  return data;
+}
+
+const input = <T>(fn: () => T): T => {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof RecruitmentError) throw new HttpError(400, error.message);
+    throw error;
+  }
+};
+
+// --- state ----------------------------------------------------------------------------------------------------------
+
+async function readState(key: 'settings' | 'mailbox'): Promise<Record<string, unknown>> {
+  const row = await run('recruitment.state', db().from('recruitment_state').select('value').eq('key', key).maybeSingle());
+  return ((row as { value?: Record<string, unknown> } | null)?.value ?? {}) as Record<string, unknown>;
+}
+
+async function writeState(key: 'settings' | 'mailbox', value: Record<string, unknown>): Promise<void> {
+  await run('recruitment.state.save', db().from('recruitment_state').upsert({ key, value, updated_at: new Date().toISOString() }));
+}
+
+const settings = async (): Promise<RecruitmentSettings> => readSettings(await readState('settings'));
+
+function mailboxState(value: Record<string, unknown>): MailboxState {
+  return {
+    configured: Boolean(env('RECRUITMENT_IMAP_PASSWORD') && env('MAIL_IMAP_HOST')),
+    lastRunAt: typeof value.lastRunAt === 'string' ? value.lastRunAt : null,
+    lastError: typeof value.lastError === 'string' ? value.lastError : null,
+    lastImported: typeof value.lastImported === 'number' ? value.lastImported : 0,
+  };
+}
+
+// --- reading --------------------------------------------------------------------------------------------------------
+
+const CANDIDATE_COLUMNS =
+  'id, kind, source, full_name, email, phone, position_id, applied_for, status, rating, future_consent, received_at, closed_at, summary, summary_state, mail_from, mail_subject, message, warned_at';
+
+type Row = Record<string, unknown>;
+
+async function positions(): Promise<Position[]> {
+  const rows = (await run('recruitment.positions', db().from('recruitment_positions').select('id, title, closed_at, created_at').order('created_at', { ascending: false }))) as Row[];
+  const counts = (await run('recruitment.positions.count', db().from('recruitment_candidates').select('position_id').eq('kind', 'application').not('position_id', 'is', null))) as Row[];
+  const by = new Map<string, number>();
+  for (const c of counts) by.set(String(c.position_id), (by.get(String(c.position_id)) ?? 0) + 1);
+  return rows
+    .map((p) => ({ id: String(p.id), title: String(p.title), open: !p.closed_at, createdAt: String(p.created_at), closedAt: (p.closed_at as string | null) ?? null, candidates: by.get(String(p.id)) ?? 0 }))
+    .sort((a, b) => Number(b.open) - Number(a.open) || a.title.localeCompare(b.title, 'pl'));
+}
+
+const toSummary = (value: unknown): CandidateSummary | null => {
+  const s = value as CandidateSummary | null;
+  return s && typeof s.summary === 'string' ? s : null;
+};
+
+function listItem(row: Row, byId: Map<string, Position>, fileCount: number, config: RecruitmentSettings): CandidateListItem {
+  const position = row.position_id ? byId.get(String(row.position_id)) : undefined;
+  const summary = toSummary(row.summary);
+  return {
+    id: String(row.id),
+    kind: row.kind as CandidateKind,
+    source: row.source as 'join' | 'manual',
+    fullName: (row.full_name as string | null) ?? null,
+    email: (row.email as string | null) ?? null,
+    phone: (row.phone as string | null) ?? null,
+    positionId: position?.id ?? null,
+    positionTitle: position?.title ?? null,
+    appliedFor: (row.applied_for as string | null) ?? null,
+    status: row.status as CandidateStatus,
+    rating: (row.rating as number | null) ?? null,
+    receivedAt: String(row.received_at),
+    headline: headline(summary),
+    summaryState: row.summary_state as SummaryState,
+    fileCount,
+    deleteAfter: deleteAfter(
+      {
+        kind: row.kind as CandidateKind,
+        receivedAt: String(row.received_at),
+        closedAt: (row.closed_at as string | null) ?? null,
+        futureConsent: Boolean(row.future_consent),
+        positionId: position?.id ?? null,
+        positionClosedAt: position?.closedAt ?? null,
+      },
+      config,
+    ),
+  };
+}
+
+async function fileCounts(ids: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (!ids.length) return counts;
+  for (let i = 0; i < ids.length; i += 200) {
+    const rows = (await run('recruitment.files.count', db().from('recruitment_files').select('candidate_id').in('candidate_id', ids.slice(i, i + 200)))) as Row[];
+    for (const r of rows) counts.set(String(r.candidate_id), (counts.get(String(r.candidate_id)) ?? 0) + 1);
+  }
+  return counts;
+}
+
+async function list(kind: CandidateKind): Promise<CandidateListItem[]> {
+  const [rows, all, config] = await Promise.all([
+    run('recruitment.list', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('kind', kind).order('received_at', { ascending: false }).limit(2000)) as Promise<Row[]>,
+    positions(),
+    settings(),
+  ]);
+  const byId = new Map(all.map((p) => [p.id, p]));
+  const counts = await fileCounts(rows.map((r) => String(r.id)));
+  return rows.map((r) => listItem(r, byId, counts.get(String(r.id)) ?? 0, config));
+}
+
+async function names(ids: (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (!wanted.length) return new Map();
+  const rows = (await run('recruitment.names', db().from('profiles').select('id, email, full_name').in('id', wanted))) as Row[];
+  return new Map(rows.map((r) => [String(r.id), (r.full_name as string | null)?.trim() || String(r.email)]));
+}
+
+async function candidate(id: string): Promise<Candidate> {
+  const row = (await run('recruitment.candidate', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('id', id).maybeSingle())) as Row | null;
+  if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
+  const [files, notes, events, all, config] = await Promise.all([
+    run('recruitment.files', db().from('recruitment_files').select('id, name, mime, size, created_at').eq('candidate_id', id).order('created_at')) as Promise<Row[]>,
+    run('recruitment.notes', db().from('recruitment_notes').select('id, author_id, body, created_at').eq('candidate_id', id).order('created_at')) as Promise<Row[]>,
+    run('recruitment.events', db().from('recruitment_events').select('id, actor_id, action, details, created_at').eq('candidate_id', id).order('created_at', { ascending: false }).limit(200)) as Promise<Row[]>,
+    positions(),
+    settings(),
+  ]);
+  const who = await names([...notes.map((n) => n.author_id as string | null), ...events.map((e) => e.actor_id as string | null)]);
+  const base = listItem(row, new Map(all.map((p) => [p.id, p])), files.length, config);
+  return {
+    ...base,
+    mailFrom: (row.mail_from as string | null) ?? null,
+    mailSubject: (row.mail_subject as string | null) ?? null,
+    message: (row.message as string | null) ?? null,
+    summary: toSummary(row.summary),
+    futureConsent: Boolean(row.future_consent),
+    closedAt: (row.closed_at as string | null) ?? null,
+    files: files.map((f) => ({ id: String(f.id), name: String(f.name), mime: String(f.mime), size: Number(f.size), createdAt: String(f.created_at) })),
+    notes: notes.map((n) => ({ id: String(n.id), author: n.author_id ? (who.get(String(n.author_id)) ?? null) : null, body: String(n.body), createdAt: String(n.created_at) })),
+    events: events.map(
+      (e): CandidateEvent => ({
+        id: String(e.id),
+        action: e.action as EventAction,
+        details: (e.details ?? {}) as Record<string, unknown>,
+        actor: e.actor_id ? (who.get(String(e.actor_id)) ?? null) : null,
+        createdAt: String(e.created_at),
+      }),
+    ),
+  };
+}
+
+async function logEvent(candidateId: string, actorId: string | null, action: EventAction, details: Record<string, unknown> = {}): Promise<void> {
+  const { error } = await db().from('recruitment_events').insert({ candidate_id: candidateId, actor_id: actorId, action, details });
+  if (error) logError('recruitment.event', new Error(`event failed (${error.code ?? 'unknown'})`), { code: error.code });
+}
+
+async function openFile(fileId: string, person: Profile): Promise<string> {
+  const file = (await run('recruitment.file', db().from('recruitment_files').select('candidate_id, name, path').eq('id', fileId).maybeSingle())) as Row | null;
+  if (!file) throw new HttpError(404, 'This file was not found.');
+  const { data, error } = await db().storage.from(BUCKET).createSignedUrl(String(file.path), 300, { download: false });
+  if (error || !data) throw failed('recruitment.file.sign', error);
+  await logEvent(String(file.candidate_id), person.id, 'file_opened', { file: String(file.name) });
+  return data.signedUrl;
+}
+
+// --- the people of the module ---------------------------------------------------------------------------------------
+
+/** Everyone with Recruitment and the administrators (active accounts); `managersOnly` = administration only. */
+async function modulePeople(managersOnly = false): Promise<Recipient[]> {
+  const rows = (await run('recruitment.people', db().from('profiles').select('id, email, full_name, role, apps').is('deactivated_at', null))) as Row[];
+  return rows
+    .filter((r) => {
+      const person = { role: r.role === 'admin' ? ('admin' as const) : ('user' as const), apps: toApps(r.apps) };
+      return managersOnly ? canManageRecruitment(person) : canUse(person, 'recruitment') || canManageRecruitment(person);
+    })
+    .map((r) => ({ id: String(r.id), email: String(r.email), name: (r.full_name as string | null)?.trim() || String(r.email) }));
+}
+
+// --- the summary by Claude ------------------------------------------------------------------------------------------
+
+const DEFAULT_MODEL = 'claude-haiku-5-5';
+const model = () => env('RECRUITMENT_MODEL') ?? DEFAULT_MODEL;
+let client: Anthropic | null = null;
+
+function claude(): Anthropic {
+  if (!env('ANTHROPIC_API_KEY')) throw new HttpError(503, 'Summaries need ANTHROPIC_API_KEY in the project variables. Tell your administrator.');
+  const workspaceId = env('ANTHROPIC_WORKSPACE_ID');
+  client ??= new Anthropic({ maxRetries: 1, timeout: 120_000, ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {}) });
+  return client;
+}
+
+const SYSTEM = `Czytasz zgłoszenia kandydatów do pracy w Nutri Partners: polskiej firmie handlowej B2B (składniki żywności,
+suplementów i pasz; handel, zakupy, logistyka, administracja). Dostajesz e-mail ze skrzynki join@ (formularz kariery na
+stronie albo zwykły e-mail) i załączniki (CV, listy motywacyjne).
+
+Zasady:
+- isApplication = false tylko wtedy, gdy to wyraźnie nie jest zgłoszenie do pracy (oferta usług, reklama, newsletter,
+  faktura, spam). W razie wątpliwości true.
+- fullName, email, phone kandydata (nie firmy ani formularza). Z e-maila albo z CV. Brak = null. Nie zgaduj.
+- appliedFor: na jakie stanowisko się zgłasza, tak jak napisał (np. "Junior Trader"). Brak = null.
+- positionId: id stanowiska z listy otwartych stanowisk, jeśli zgłoszenie wyraźnie do niego pasuje; inaczej null.
+- futureConsent = true tylko, gdy kandydat wprost zgadza się na przetwarzanie danych w PRZYSZŁYCH rekrutacjach
+  (klauzula w e-mailu lub CV). Zwykła zgoda na bieżącą rekrutację to false.
+- summary: 3–4 zdania po polsku o doświadczeniu zawodowym (firmy, role, branże, lata). education: najwyższe
+  wykształcenie (uczelnia, kierunek). languages: języki z poziomem, np. "angielski C1". location: miasto/kraj.
+  yearsExperience: lata doświadczenia zawodowego (liczba) albo null. fit: 1–2 zdania, jak pasuje do stanowiska (albo jakiej
+  pracy szuka, gdy brak stanowiska), z mocnymi stronami i brakami.
+- Bez CV i bez treści o doświadczeniu: summary = null (i pozostałe pola streszczenia null / pusta lista).
+- Opisuj fakty z dokumentów. Nie oceniaj wieku, płci, pochodzenia, zdrowia ani wyglądu i nie wspominaj o nich.
+  Nie podejmujesz decyzji o kandydacie: decyduje człowiek.`;
+
+type Block = Anthropic.Beta.BetaContentBlockParam;
+/** At most this much of files goes to Claude in one request (the API takes 32 MB). */
+const SUMMARY_FILES_MAX = 18 * 1024 * 1024;
+
+async function fileBlocks(candidateId: string): Promise<Block[]> {
+  const files = (await run('recruitment.summary.files', db().from('recruitment_files').select('name, mime, size, path').eq('candidate_id', candidateId).order('created_at'))) as Row[];
+  const blocks: Block[] = [];
+  let total = 0;
+  for (const f of files) {
+    const mime = String(f.mime);
+    const size = Number(f.size);
+    if (total + size > SUMMARY_FILES_MAX) continue;
+    const readable = mime === 'application/pdf' || mime.startsWith('image/') || mime === 'text/plain' || mime.includes('wordprocessingml') || mime.includes('opendocument');
+    if (!readable) continue;
+    const { data, error } = await db().storage.from(BUCKET).download(String(f.path));
+    if (error || !data) {
+      logError('recruitment.summary.download', new Error(`download failed (${(error as { statusCode?: string } | null)?.statusCode ?? 'unknown'})`));
+      continue;
+    }
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    total += bytes.length;
+    const title = `Plik: ${String(f.name)}`;
+    if (mime === 'application/pdf') {
+      blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: Buffer.from(bytes).toString('base64') }, title });
+    } else if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') {
+      blocks.push({ type: 'text', text: title });
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: mime, data: Buffer.from(bytes).toString('base64') } });
+    } else {
+      let text = '';
+      try {
+        if (mime === 'text/plain') text = strFromU8(bytes);
+        else {
+          const zip = unzipSync(bytes, { filter: (file) => file.name === 'word/document.xml' || file.name === 'content.xml' });
+          const xml = zip['word/document.xml'] ?? zip['content.xml'];
+          if (xml) {
+            text = docxText(strFromU8(xml).replace(/<\/text:p>/g, '</w:p>'));
+          }
+        }
+      } catch {
+        text = '';
+      }
+      if (text.trim()) blocks.push({ type: 'text', text: `${title}\n\n${text.slice(0, 60_000)}` });
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Claude reads the e-mail and files of a candidate and writes the summary; empty contact fields, the position and
+ * the consent (unless a person set it) are filled in from what it found. Never throws for one candidate: the state
+ * becomes 'failed' and a person can run it again.
+ */
+async function summarise(candidateId: string, actorId: string | null): Promise<SummaryState> {
+  const row = (await run('recruitment.summary.row', db().from('recruitment_candidates').select('full_name, email, phone, position_id, applied_for, mail_from, mail_subject, message, consent_by_person, kind').eq('id', candidateId).maybeSingle())) as Row | null;
+  if (!row) return 'none';
+  const open = (await positions()).filter((p) => p.open);
+  let state: SummaryState;
+  const patch: Record<string, unknown> = {};
+  try {
+    const files = await fileBlocks(candidateId);
+    const mail = [
+      row.mail_from ? `Od: ${String(row.mail_from)}` : null,
+      row.mail_subject ? `Temat: ${String(row.mail_subject)}` : null,
+      row.message ? `Treść:\n${String(row.message).slice(0, 15_000)}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (!files.length && !mail.trim()) {
+      state = 'none';
+    } else {
+      const message = await claude().beta.messages.create({
+        model: model(),
+        max_tokens: 8000,
+        output_config: { format: { type: 'json_schema', schema: SUMMARY_SCHEMA as unknown as Record<string, unknown> } },
+        system: SYSTEM,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              ...files,
+              {
+                type: 'text',
+                text: `Otwarte stanowiska (id: nazwa):\n${open.map((p) => `${p.id}: ${p.title}`).join('\n') || '(brak)'}\n\nE-mail na join@ albo notatka osoby, która dodała kandydata:\n${mail || '(brak)'}`,
+              },
+            ],
+          },
+        ],
+      });
+      const answer = message.content
+        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+        .map((b) => b.text)
+        .join('');
+      const reading = readApplication(JSON.parse(answer), open.map((p) => p.id));
+      if (!row.full_name && reading.fullName) patch.full_name = reading.fullName;
+      if (!row.email && reading.email) patch.email = reading.email;
+      if (!row.phone && reading.phone) patch.phone = reading.phone;
+      if (!row.applied_for && reading.appliedFor) patch.applied_for = reading.appliedFor;
+      if (!row.position_id && reading.positionId) patch.position_id = reading.positionId;
+      if (!row.consent_by_person) patch.future_consent = reading.futureConsent;
+      // Only an e-mail from join@ can turn out not to be an application; a person's choice stays.
+      if (row.kind === 'application' && !reading.isApplication && row.mail_from) patch.kind = 'other';
+      patch.summary = reading.summary;
+      state = reading.summary ? 'done' : 'none';
+    }
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 503) throw error;
+    logError('recruitment.summary', error instanceof Anthropic.APIError ? new Error(`Claude API ${error.status ?? 'error'}`) : new Error('Summary failed'));
+    state = 'failed';
+  }
+  await run('recruitment.summary.save', db().from('recruitment_candidates').update({ ...patch, summary_state: state, updated_at: new Date().toISOString() }).eq('id', candidateId));
+  await logEvent(candidateId, actorId, 'summary', { state });
+  return state;
+}
+
+/** The candidates still waiting for a summary, oldest first, until `deadline`. */
+async function summarisePending(deadline: number): Promise<number> {
+  const rows = (await run('recruitment.summary.pending', db().from('recruitment_candidates').select('id').eq('summary_state', 'pending').order('received_at').limit(30))) as Row[];
+  let done = 0;
+  for (const r of rows) {
+    if (Date.now() > deadline) break;
+    await summarise(String(r.id), null);
+    done++;
+  }
+  return done;
+}
+
+// --- reading join@ --------------------------------------------------------------------------------------------------
+
+/** One run reads for at most this long (the function may run 300 s; summaries take a few seconds each). */
+const FETCH_BUDGET_MS = 150_000;
+const SUMMARY_BUDGET_MS = 240_000;
+/** The first run imports the e-mails of the last 2 months still in the mailbox (owner, 12.12.2026); a large backlog continues in the next runs. */
+const FIRST_RUN_DAYS = 61;
+
+async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+  return Buffer.concat(chunks);
+}
+
+function mailboxConfig() {
+  const host = env('MAIL_IMAP_HOST');
+  const password = env('RECRUITMENT_IMAP_PASSWORD');
+  if (!host || !password) throw new HttpError(503, 'Reading join@ is not configured yet (RECRUITMENT_IMAP_PASSWORD or MAIL_IMAP_HOST is missing). Tell your administrator.');
+  const port = Number.parseInt(env('MAIL_IMAP_PORT') ?? '993', 10) || 993;
+  return { host, port, secure: port === 993, user: env('RECRUITMENT_MAILBOX') ?? 'join@nutripartners.co', password };
+}
+
+async function employeeEmails(): Promise<Set<string>> {
+  const rows = (await run('recruitment.employees', db().from('profiles').select('email'))) as Row[];
+  return new Set(rows.map((r) => String(r.email ?? '').toLowerCase()).filter(Boolean));
+}
+
+interface Address {
+  name?: string;
+  address?: string;
+}
+
+/** Saves one e-mail as a candidate with its files; false when it was saved before (the same Message-ID). */
+async function saveMail(
+  imap: ImapFlow,
+  uid: number,
+  m: { envelope?: { messageId?: string; subject?: string; date?: Date | string; from?: Address[]; replyTo?: Address[] }; internalDate?: Date | string; bodyStructure?: BodyNode },
+): Promise<boolean> {
+  const e = m.envelope ?? {};
+  const date = e.date && !Number.isNaN(new Date(e.date).getTime()) ? new Date(e.date) : m.internalDate ? new Date(m.internalDate) : new Date();
+  const messageId = (e.messageId || `join:${uid}:${date.toISOString()}`).slice(0, 998);
+  const exists = (await run('recruitment.fetch.exists', db().from('recruitment_candidates').select('id').eq('message_id', messageId).maybeSingle())) as Row | null;
+  if (exists) return false;
+
+  let text = '';
+  const chosen = pickBodyPart(m.bodyStructure);
+  if (chosen) {
+    try {
+      const { content } = await imap.download(String(uid), chosen.part, { uid: true, maxBytes: 256 * 1024 });
+      if (content) {
+        const raw = (await readStream(content)).toString('utf8');
+        text = chosen.html ? htmlToText(raw) : raw;
+      }
+    } catch {
+      text = '';
+    }
+  }
+  // A form of the website often sends from its own address with the candidate in Reply-To.
+  const from = e.from?.[0];
+  const replyTo = e.replyTo?.[0];
+  const person = replyTo?.address && replyTo.address.toLowerCase() !== from?.address?.toLowerCase() ? replyTo : from;
+  const id = randomUUID();
+  await run(
+    'recruitment.fetch.insert',
+    db().from('recruitment_candidates').insert({
+      id,
+      source: 'join',
+      message_id: messageId,
+      full_name: person?.name?.trim().slice(0, 120) || null,
+      email: person?.address?.toLowerCase().slice(0, 254) || null,
+      mail_from: [from?.name, from?.address && `<${from.address}>`].filter(Boolean).join(' ').slice(0, 320) || null,
+      mail_subject: e.subject?.slice(0, 500) || null,
+      message: text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20_000) || null,
+      received_at: date.toISOString(),
+      summary_state: 'pending',
+    }),
+  );
+  await logEvent(id, null, 'created', { source: 'join' });
+
+  const files = attachmentNodes(m.bodyStructure).filter((a) => keptAttachment(a.name, a.encodedSize)).slice(0, MAX_FILES);
+  for (const a of files) {
+    try {
+      const { content } = await imap.download(String(uid), a.part, { uid: true, maxBytes: 16 * 1024 * 1024 });
+      if (!content) continue;
+      const bytes = await readStream(content);
+      if (!bytes.length) continue;
+      const mime = fileType(a.name)!;
+      const path = `candidates/${id}/${randomUUID().slice(0, 8)}-${safeFileName(a.name)}`;
+      const { error } = await db().storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+      if (error) throw failed('recruitment.fetch.upload', error as { code?: string });
+      await run('recruitment.fetch.file', db().from('recruitment_files').insert({ candidate_id: id, name: a.name.slice(0, 200), mime, size: bytes.length, path }));
+    } catch (error) {
+      if (!(error instanceof HttpError)) logError('recruitment.fetch.attachment', new Error('An attachment could not be saved'));
+    }
+  }
+  return true;
+}
+
+/**
+ * Reads the e-mails of join@ after the last one read (IMAP UID; read-only, nothing is marked as read), saves each
+ * application as a candidate with its files, then writes the summaries of the waiting candidates and tells the people
+ * of the module about the new ones.
+ */
+export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
+  if (!available()) throw new HttpError(404, 'Recruitment is not available yet.');
+  const started = Date.now();
+  const config = mailboxConfig();
+  const state = await readState('mailbox');
+  const result: FetchResult = { imported: 0, skipped: 0, summarised: 0, more: false };
+  const imap = new ImapFlow({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    auth: { user: config.user, pass: config.password },
+    logger: false,
+    disableAutoIdle: true,
+    connectionTimeout: 10_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 30_000,
+  });
+  imap.on('error', () => undefined);
+  let lastUid = typeof state.lastUid === 'number' ? state.lastUid : 0;
+  let uidValidity = typeof state.uidValidity === 'string' ? state.uidValidity : null;
+  try {
+    try {
+      await imap.connect();
+    } catch (error) {
+      const message = (error as { authenticationFailed?: boolean }).authenticationFailed ? 'The mail server did not accept the password of join@.' : 'The mail server did not answer.';
+      await writeState('mailbox', { ...state, lastRunAt: new Date().toISOString(), lastError: message, lastImported: 0 });
+      logError('recruitment.fetch.imap', new Error(message));
+      throw new HttpError(502, message);
+    }
+    const lock = await imap.getMailboxLock('INBOX', { readOnly: true });
+    try {
+      const validity = String((imap.mailbox as { uidValidity?: bigint | number } | false) ? (imap.mailbox as { uidValidity?: bigint | number }).uidValidity ?? '' : '');
+      // A new UIDVALIDITY means the server renumbered the mailbox: read again by date (Message-IDs stop duplicates).
+      const fresh = !uidValidity || uidValidity !== validity;
+      const found = fresh
+        ? await imap.search({ since: new Date(Date.now() - FIRST_RUN_DAYS * 86_400_000) }, { uid: true })
+        : await imap.search({ uid: `${lastUid + 1}:*` }, { uid: true });
+      if (fresh) lastUid = 0;
+      uidValidity = validity;
+      const uids = (found || []).filter((uid) => uid > lastUid).sort((a, b) => a - b);
+      const employees = await employeeEmails();
+      for (let i = 0; i < uids.length; i += 10) {
+        if (Date.now() - started > FETCH_BUDGET_MS) {
+          result.more = true;
+          break;
+        }
+        const batch = uids.slice(i, i + 10);
+        const messages = [];
+        for await (const m of imap.fetch(batch, { uid: true, envelope: true, bodyStructure: true, internalDate: true, headers: ['auto-submitted'] }, { uid: true })) messages.push(m);
+        for (const m of messages.sort((a, b) => a.uid - b.uid)) {
+          const header = m.headers ? m.headers.toString('utf8').replace(/^auto-submitted:\s*/i, '').trim().toLowerCase() : '';
+          const skip = skippedMail({ subject: m.envelope?.subject ?? null, from: m.envelope?.from?.[0]?.address ?? null, autoSubmitted: header || null, employees });
+          if (skip) result.skipped++;
+          else if (await saveMail(imap, m.uid, m as never)) result.imported++;
+          lastUid = m.uid;
+          await writeState('mailbox', { ...state, uidValidity, lastUid, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
+        }
+      }
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await imap.logout().catch(() => imap.close());
+  }
+  await writeState('mailbox', { ...state, uidValidity, lastUid, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
+  result.summarised = await summarisePending(started + SUMMARY_BUDGET_MS);
+  if (result.imported > 0) {
+    await notify(baseUrl, {
+      module: 'recruitment',
+      kind: 'recruitment.new',
+      to: await modulePeople(),
+      title: result.imported === 1 ? 'New job application' : `${result.imported} new job applications`,
+      body: 'From join@nutripartners.co. Open Recruitment to see the CVs and summaries.',
+      link: '/recruitment',
+    });
+  }
+  return result;
+}
+
+/** POST /api/recruitment-fetch: only n8n (or someone with the secret) may start it. */
+export function checkFetchSecret(request: Request): void {
+  const secrets = [env('RECRUITMENT_FETCH_SECRET'), env('CRON_SECRET')].filter((s): s is string => Boolean(s));
+  const given = request.headers.get('authorization');
+  if (!secrets.some((s) => given === `Bearer ${s}`)) throw new HttpError(401, 'Not allowed.');
+}
+
+// --- deleting -------------------------------------------------------------------------------------------------------
+
+async function removeCandidate(id: string, reason: 'retention' | 'request' | 'manual' | 'other_mail', actorId: string | null): Promise<void> {
+  const row = (await run('recruitment.delete.row', db().from('recruitment_candidates').select('kind, received_at').eq('id', id).maybeSingle())) as Row | null;
+  if (!row) return;
+  const files = (await run('recruitment.delete.files', db().from('recruitment_files').select('path').eq('candidate_id', id))) as Row[];
+  if (files.length) {
+    const { error } = await db().storage.from(BUCKET).remove(files.map((f) => String(f.path)));
+    if (error) throw failed('recruitment.delete.storage', error as { code?: string });
+  }
+  await run('recruitment.delete', db().from('recruitment_candidates').delete().eq('id', id));
+  await run('recruitment.delete.log', db().from('recruitment_deletions').insert({ reason, kind: row.kind, received_at: row.received_at, actor_id: actorId }));
+}
+
+/**
+ * The daily run (api/_lib/daily.ts): deletes the candidates whose time is up, and tells Recruitment administration
+ * (and administrators) once, WARN_DAYS before, which candidates go. Returns how many were deleted and announced.
+ */
+export async function recruitmentRetention(baseUrl: string, now = new Date()): Promise<{ deleted: number; warned: number }> {
+  if (!available()) return { deleted: 0, warned: 0 };
+  const config = await settings();
+  const [rows, all] = await Promise.all([
+    run('recruitment.retention', db().from('recruitment_candidates').select('id, kind, received_at, closed_at, future_consent, position_id, warned_at, full_name, email')) as Promise<Row[]>,
+    positions(),
+  ]);
+  const byId = new Map(all.map((p) => [p.id, p]));
+  let deleted = 0;
+  const warn: Row[] = [];
+  for (const r of rows) {
+    const position = r.position_id ? byId.get(String(r.position_id)) : undefined;
+    const on = deleteAfter(
+      { kind: r.kind as CandidateKind, receivedAt: String(r.received_at), closedAt: (r.closed_at as string | null) ?? null, futureConsent: Boolean(r.future_consent), positionId: position?.id ?? null, positionClosedAt: position?.closedAt ?? null },
+      config,
+    );
+    if (!on) continue;
+    const left = daysLeft(on, now);
+    if (left <= 0) {
+      try {
+        await removeCandidate(String(r.id), r.kind === 'other' ? 'other_mail' : 'retention', null);
+        deleted++;
+      } catch (error) {
+        logError('recruitment.retention.delete', error instanceof HttpError ? new Error(error.message) : new Error('Delete failed'));
+      }
+    } else if (left <= WARN_DAYS && !r.warned_at && r.kind === 'application') warn.push(r);
+  }
+  if (warn.length) {
+    await notify(baseUrl, {
+      module: 'recruitment',
+      kind: 'recruitment.retention',
+      to: await modulePeople(true),
+      title: warn.length === 1 ? `1 candidate will be deleted in ${WARN_DAYS} days` : `${warn.length} candidates will be deleted in ${WARN_DAYS} days`,
+      body: `${warn
+        .slice(0, 5)
+        .map((r) => candidateName({ fullName: (r.full_name as string | null) ?? null, email: (r.email as string | null) ?? null }))
+        .join(', ')}${warn.length > 5 ? '…' : ''}. The time to keep their data (GDPR) ends. Mark the consent to future recruitments if they gave it.`,
+      link: '/recruitment',
+    });
+    await run('recruitment.retention.warned', db().from('recruitment_candidates').update({ warned_at: now.toISOString() }).in('id', warn.map((r) => String(r.id))));
+  }
+  return { deleted, warned: warn.length };
+}
+
+// --- changes --------------------------------------------------------------------------------------------------------
+
+async function update(id: string, patch: Record<string, unknown>): Promise<Row> {
+  const row = (await run('recruitment.update', db().from('recruitment_candidates').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id).select('id').maybeSingle())) as Row | null;
+  if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
+  return row;
+}
+
+function candidateId(value: unknown): string {
+  if (!isUuid(value)) throw new HttpError(400, 'Candidate ID is invalid.');
+  return value;
+}
+
+async function positionOrNull(value: unknown): Promise<string | null> {
+  if (value === null || value === undefined || value === '') return null;
+  if (!isUuid(value)) throw new HttpError(400, 'Position ID is invalid.');
+  const row = await run('recruitment.position', db().from('recruitment_positions').select('id').eq('id', value).maybeSingle());
+  if (!row) throw new HttpError(400, 'This position was not found.');
+  return value;
+}
+
+async function uploadUrl(id: string, body: unknown): Promise<{ path: string; signedUrl: string }> {
+  const file = input(() => cleanUpload(body));
+  const count = (await run('recruitment.upload.count', db().from('recruitment_files').select('id').eq('candidate_id', id))) as Row[];
+  if (count.length >= MAX_FILES) throw new HttpError(400, `A candidate can have at most ${MAX_FILES} files.`);
+  const path = `candidates/${id}/${randomUUID().slice(0, 8)}-${safeFileName(file.name)}`;
+  const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error || !data) throw failed('recruitment.upload.sign', error as { code?: string });
+  return { path, signedUrl: data.signedUrl };
+}
+
+async function addFile(id: string, body: Record<string, unknown>, person: Profile): Promise<void> {
+  const file = input(() => cleanUpload(body));
+  const path = typeof body.path === 'string' ? body.path : '';
+  if (!path.startsWith(`candidates/${id}/`) || path.includes('..') || path.length > 300) throw new HttpError(400, 'The file path is not valid.');
+  // The file must really be in storage (the browser uploaded it with the one-time link).
+  const folder = path.slice(0, path.lastIndexOf('/'));
+  const { data, error } = await db().storage.from(BUCKET).list(folder, { search: path.slice(folder.length + 1) });
+  if (error) throw failed('recruitment.file.check', error as { code?: string });
+  const stored = (data ?? []).find((f) => `${folder}/${f.name}` === path);
+  if (!stored) throw new HttpError(400, 'The file was not uploaded. Try again.');
+  const size = Number((stored.metadata as { size?: number } | null)?.size ?? file.size);
+  await run('recruitment.file.add', db().from('recruitment_files').insert({ candidate_id: id, name: file.name.slice(0, 200), mime: file.mime, size, path, created_by: person.id }));
+  await logEvent(id, person.id, 'file_added', { file: file.name });
+}
+
+export function recruitmentGet(request: Request): Promise<Response> {
+  return handle(async () => {
+    const person = await requireRecruitment(request);
+    const url = new URL(request.url);
+    const view = url.searchParams.get('view');
+    if (view === 'setup') {
+      const [all, config, mailbox, other] = await Promise.all([
+        positions(),
+        settings(),
+        readState('mailbox'),
+        run('recruitment.other.count', db().from('recruitment_candidates').select('id').eq('kind', 'other')) as Promise<Row[]>,
+      ]);
+      return json({ me: { isAdmin: person.manager }, positions: all, settings: config, mailbox: mailboxState(mailbox), otherCount: other.length } satisfies RecruitmentSetup);
+    }
+    if (view === 'list') return json({ items: await list(url.searchParams.get('kind') === 'other' ? 'other' : 'application') });
+    if (view === 'candidate') return json({ candidate: await candidate(candidateId(url.searchParams.get('id'))) });
+    if (view === 'file') {
+      const id = url.searchParams.get('id');
+      if (!isUuid(id)) throw new HttpError(400, 'File ID is invalid.');
+      return json({ url: await openFile(id, person) });
+    }
+    throw new HttpError(400, 'Unknown view.');
+  });
+}
+
+/**
+ * POST actions:
+ *   create { fullName, email?, phone?, positionId?, note? }        → { id }   (then uploadUrl/addFile, then summarise)
+ *   uploadUrl { id, fileName, size } → { path, signedUrl };  addFile { id, path, fileName, size }
+ *   summarise { id } → { state };  status { id, status };  position { id, positionId };  rating { id, rating }
+ *   consent { id, value };  edit { id, fullName, email?, phone? };  kind { id, kind };  note { id, body }
+ *   delete { id, reason: 'request' | 'manual' }                                    (Recruitment administration)
+ *   position.save { id?, title, open? } → { positions };  settings { … } → { settings }  (Recruitment administration)
+ *   fetch → FetchResult  (read join@ now; Recruitment administration)
+ */
+export function recruitmentPost(request: Request): Promise<Response> {
+  return handle(async () => {
+    const person = await requireRecruitment(request);
+    const body = await readJson<Record<string, unknown>>(request);
+    switch (body.action) {
+      case 'create': {
+        const data = input(() => cleanCandidate(body));
+        const positionId = await positionOrNull(body.positionId);
+        const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 20_000) : null;
+        const id = randomUUID();
+        await run(
+          'recruitment.create',
+          db().from('recruitment_candidates').insert({ id, source: 'manual', full_name: data.fullName, email: data.email, phone: data.phone, position_id: positionId, message: note, created_by: person.id, summary_state: 'pending' }),
+        );
+        await logEvent(id, person.id, 'created', { source: 'manual' });
+        return json({ id }, 201);
+      }
+      case 'uploadUrl':
+        return json(await uploadUrl(candidateId(body.id), body));
+      case 'addFile': {
+        const id = candidateId(body.id);
+        await addFile(id, body, person);
+        return json({ ok: true });
+      }
+      case 'summarise': {
+        const id = candidateId(body.id);
+        return json({ state: await summarise(id, person.id) });
+      }
+      case 'status': {
+        const id = candidateId(body.id);
+        if (!isStatus(body.status)) throw new HttpError(400, 'Choose a status.');
+        await update(id, { status: body.status, closed_at: isClosedStatus(body.status) ? new Date().toISOString() : null, warned_at: null });
+        await logEvent(id, person.id, 'status', { to: body.status });
+        return json({ ok: true });
+      }
+      case 'position': {
+        const id = candidateId(body.id);
+        const positionId = await positionOrNull(body.positionId);
+        await update(id, { position_id: positionId, warned_at: null });
+        await logEvent(id, person.id, 'position', { positionId });
+        return json({ ok: true });
+      }
+      case 'rating': {
+        const id = candidateId(body.id);
+        const rating = input(() => cleanRating(body.rating));
+        await update(id, { rating });
+        await logEvent(id, person.id, 'rating', { rating });
+        return json({ ok: true });
+      }
+      case 'consent': {
+        const id = candidateId(body.id);
+        if (typeof body.value !== 'boolean') throw new HttpError(400, 'The consent is yes or no.');
+        await update(id, { future_consent: body.value, consent_by_person: true, warned_at: null });
+        await logEvent(id, person.id, 'consent', { value: body.value });
+        return json({ ok: true });
+      }
+      case 'edit': {
+        const id = candidateId(body.id);
+        const data = input(() => cleanCandidate(body));
+        await update(id, { full_name: data.fullName, email: data.email, phone: data.phone });
+        await logEvent(id, person.id, 'edited');
+        return json({ ok: true });
+      }
+      case 'kind': {
+        const id = candidateId(body.id);
+        if (body.kind !== 'application' && body.kind !== 'other') throw new HttpError(400, 'Choose application or other e-mail.');
+        await update(id, { kind: body.kind, warned_at: null });
+        await logEvent(id, person.id, 'edited', { kind: body.kind });
+        return json({ ok: true });
+      }
+      case 'note': {
+        const id = candidateId(body.id);
+        const text = input(() => cleanNote(body.body));
+        await update(id, {});
+        await run('recruitment.note', db().from('recruitment_notes').insert({ candidate_id: id, author_id: person.id, body: text }));
+        await logEvent(id, person.id, 'note');
+        return json({ ok: true });
+      }
+      case 'delete': {
+        requireManager(person);
+        const id = candidateId(body.id);
+        await removeCandidate(id, body.reason === 'request' ? 'request' : 'manual', person.id);
+        return json({ ok: true });
+      }
+      case 'position.save': {
+        requireManager(person);
+        const title = input(() => cleanPositionTitle(body.title));
+        if (body.id === undefined) {
+          await run('recruitment.position.add', db().from('recruitment_positions').insert({ title, created_by: person.id }));
+        } else {
+          if (!isUuid(body.id)) throw new HttpError(400, 'Position ID is invalid.');
+          const patch: Record<string, unknown> = { title };
+          if (typeof body.open === 'boolean') patch.closed_at = body.open ? null : new Date().toISOString();
+          await run('recruitment.position.update', db().from('recruitment_positions').update(patch).eq('id', body.id));
+        }
+        return json({ positions: await positions() });
+      }
+      case 'settings': {
+        requireManager(person);
+        const config = input(() => cleanSettings(body));
+        await writeState('settings', { ...config });
+        return json({ settings: config });
+      }
+      case 'fetch': {
+        requireManager(person);
+        return json(await fetchApplications(appUrl(request)));
+      }
+      default:
+        throw new HttpError(400, 'Unknown action.');
+    }
+  });
+}
+

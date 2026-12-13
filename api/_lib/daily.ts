@@ -19,6 +19,7 @@ import { notify } from './notifications.js';
 import { appPeople } from './people.js';
 import { db } from './supabase.js';
 import { salesAvailable } from './sales.js';
+import { recruitmentRetention } from './recruitment.js';
 import { generateMonth, listReports } from './salesReports.js';
 import { monthNameEn, previousMonth } from '../../shared/salesReports.js';
 
@@ -157,7 +158,7 @@ export async function monthlySalesReports(baseUrl: string, today: string): Promi
   return written;
 }
 
-export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number }> {
+export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number; recruitmentDeleted: number }> {
   // The monthly sales reports take a few minutes: they run beside the rest.
   const salesReports = monthlySalesReports(baseUrl, todayInPoland()).catch((error) => (logError('daily.salesReports', error), 0));
   // C4 every day (a contest can end on a Friday): results of contests that ended recently, once each.
@@ -165,8 +166,12 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     .then((ended) => finishContests(baseUrl, ended))
     .catch((error) => (logError('daily.contests', error), 0));
   const calendar = await resyncCalendar(baseUrl).catch((error) => (logError('daily.calendar', error), 0));
+  // Recruitment (GDPR, every day): candidates whose time to keep the data ended are deleted, a week before a warning.
+  const recruitmentDeleted = await recruitmentRetention(baseUrl)
+    .then((r) => r.deleted)
+    .catch((error) => (logError('daily.recruitment', error), 0));
   const today = todayInPoland();
-  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports };
+  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));
   const [people, settings, trips] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers()]);
   const byId = new Map(people.map((p) => [p.id, p]));
@@ -210,5 +215,5 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     const notice = teamAwayNext(byId.get(managerId)!, away, next);
     if (notice) await notify(baseUrl, notice);
   }
-  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports };
+  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports, recruitmentDeleted };
 }
