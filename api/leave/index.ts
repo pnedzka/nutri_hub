@@ -176,7 +176,7 @@ export function POST(request: Request): Promise<Response> {
     for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${row.id}` });
     // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts) and the out-of-office reply.
     if (row.status === 'approved') {
-      await syncToCalendar([calendarLeave(row, owner.name)], appUrl(request));
+      await syncToCalendar([calendarLeave(row, owner.name, delegate?.name ?? null)], appUrl(request));
       if (row.auto_reply) await reconcileAwayMail([owner]);
     }
 
@@ -278,7 +278,8 @@ export function PATCH(request: Request): Promise<Response> {
       for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${String(row.id)}` });
     }
     // Approved: into the shared Google Calendar; cancelled (also after approval): out of it. A rejected request was never there.
-    if (status !== 'rejected') await syncToCalendar([calendarLeave(updated, owner?.name ?? 'Pracownik')], appUrl(request));
+    const delegateName = updated.delegate_id ? people.find((p) => p.id === String(updated.delegate_id))?.name ?? null : null;
+    if (status !== 'rejected') await syncToCalendar([calendarLeave(updated, owner?.name ?? 'Pracownik', delegateName)], appUrl(request));
     // The out-of-office reply follows the approved leave (api/_lib/awayMail.ts).
     let result = updated;
     if (owner && updated.auto_reply && status !== 'rejected') {

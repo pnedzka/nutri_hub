@@ -50,7 +50,10 @@ begin
     left(j->>'delegate_name', 200), (j->>'start_date')::date, (j->>'end_date')::date
   from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) j
   where coalesce(j->>'delegate_email', '') <> ''
-  on conflict (request_id) do nothing;
+  -- Ten sam wniosek pod innym adresem (zmiana adresu logowania w User management) przechodzi na nową skrzynkę.
+  on conflict (request_id) do update set mailbox = excluded.mailbox, owner_name = excluded.owner_name,
+    delegate_email = excluded.delegate_email, delegate_name = excluded.delegate_name,
+    start_date = excluded.start_date, end_date = excluded.end_date, updated_at = now();
   get diagnostics v_count = row_count;
   -- Podłączona w Intranecie (core.mailbox_connections) albo dodana ręcznie w n8n (tylko w core.mailbox_owners).
   return jsonb_build_object('written', v_count, 'connected',

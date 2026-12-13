@@ -193,3 +193,31 @@ test('@phone two date fields side by side stay in their columns and inside the c
     expect([own, wrapper]).toEqual(['0px', '0px']);
   }
 });
+
+test.describe('on an iPad (13.12.2026)', () => {
+  // Touch screens wider than a phone: buttons and fields at least 44 px high, fields with 16 px text (iPad Safari zooms in
+  // on smaller text). Before, `sm:min-h-0` and `text-sm` made them 34–38 px and 14 px from 640 px up.
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test('buttons and fields of Recruitment, Leave and two-step verification are touch-sized', async ({ page }) => {
+    const backend = await startBackend(page);
+    await moduleStubs(page);
+    const sizes = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('main button, main select, main input, main textarea, form button'))
+          .filter((el) => el.getBoundingClientRect().height > 0 && !['checkbox', 'radio', 'file'].includes((el as HTMLInputElement).type))
+          .filter((el) => el.getBoundingClientRect().height < 44 || (el.matches('input, select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16))
+          .map((el) => `${el.tagName} "${((el as HTMLElement).innerText || el.id).trim().slice(0, 30)}"`),
+      );
+    await backend.as(EVERYTHING);
+    for (const path of ['/recruitment', '/recruitment/new', '/leave']) {
+      await page.goto(path);
+      await expect(page.locator('main').getByRole('heading').first()).toBeVisible();
+      expect(await sizes(), path).toEqual([]);
+    }
+    await backend.as(BOARD, 'aal1');
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Set up two-step verification' })).toBeVisible();
+    expect(await sizes(), 'two-step verification').toEqual([]);
+  });
+});

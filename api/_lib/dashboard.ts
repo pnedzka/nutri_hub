@@ -94,14 +94,14 @@ const leaveOn = () => isAvailable('leave', process.env.VITE_HUB_MODULES);
  */
 async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; allTypes: boolean }, from: string, to: string): Promise<CalendarItem[]> {
   const [{ data, error }, settings, trips] = await Promise.all([
-    db().from('leave_requests').select('id, user_id, type, start_date, end_date, half_day').eq('status', 'approved').lte('start_date', to).gte('end_date', from),
+    db().from('leave_requests').select('id, user_id, type, start_date, end_date, half_day, delegate_id').eq('status', 'approved').lte('start_date', to).gte('end_date', from),
     allSettings(),
     tripApprovers(),
   ]);
   if (error) throw error;
   const rows = data ?? [];
   if (!rows.length) return [];
-  const ids = [...new Set(rows.map((r) => String(r.user_id)))];
+  const ids = [...new Set(rows.flatMap((r) => [String(r.user_id), ...(r.delegate_id ? [String(r.delegate_id)] : [])]))];
   const { data: people, error: peopleError } = await db().from('profiles').select('id, full_name, email').in('id', ids);
   if (peopleError) throw peopleError;
   const names = new Map((people ?? []).map((p) => [String(p.id), (p.full_name as string | null)?.trim() || String(p.email ?? 'Former user')]));
@@ -115,7 +115,8 @@ async function absences(viewer: { id: string; isAdmin: boolean; apps: AppId[]; a
       id: `leave-${r.id}`,
       kind: remote ? ('remote' as const) : ('absence' as const),
       title: names.get(owner) ?? 'Former user',
-      detail: r.half_day ? `${what} (half day)` : what,
+      // Who covers the e-mails (13.12.2026, owner's request): everyone sees it, it is who to ask.
+      detail: `${r.half_day ? `${what} (half day)` : what}${r.delegate_id && names.has(String(r.delegate_id)) ? ` · Covered by ${names.get(String(r.delegate_id))}` : ''}`,
       start: String(r.start_date),
       end: shiftDay(String(r.end_date), 1),
       allDay: true,

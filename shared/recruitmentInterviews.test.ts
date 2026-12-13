@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { fillTemplate, unfilledFields } from './recruitment';
+import { fillTemplate, mailHtml, missingBeforeSending, unfilledFields } from './recruitment';
 import {
   averageScore,
+  cleanAnswer,
+  isInviteToken,
   cleanInterview,
   cleanScore,
   conflictText,
@@ -33,6 +35,9 @@ describe('cleanInterview', () => {
     expect(() => cleanInterview({ ...base, mode: 'online', meetingUrl: 'http://x.test' }, NOW)).toThrow(/https/);
     expect(() => cleanInterview({ ...base, mode: 'online', people: [] }, NOW)).toThrow('Choose who takes part in the interview.');
     expect(() => cleanInterview({ ...base, mode: 'online', date: '2026-12-01' }, NOW)).toThrow('The interview cannot start in the past.');
+    // An interview that has begun can still be changed (people, link) while its time stays.
+    expect(cleanInterview({ ...base, mode: 'online', date: '2026-12-01', time: '10:00' }, NOW, '2026-12-01T09:00:00.000Z').startsAt).toBe('2026-12-01T09:00:00.000Z');
+    expect(() => cleanInterview({ ...base, mode: 'online', date: '2026-12-01', time: '11:00' }, NOW, '2026-12-01T09:00:00.000Z')).toThrow('The interview cannot start in the past.');
     expect(() => cleanInterview({ ...base, mode: 'online', duration: 5 }, NOW)).toThrow(/15 minutes/);
     expect(() => cleanInterview({ ...base, mode: 'phone' }, NOW)).toThrow('Choose online or on site.');
   });
@@ -81,5 +86,34 @@ describe('rules', () => {
   it('describes a clash', () => {
     expect(conflictText({ userId: PERSON, name: 'Anna', kind: 'event', title: 'Board', start: '2026-12-17T09:00:00Z', end: '2026-12-17T10:00:00Z', allDay: false })).toBe('Anna: Board, 10:00–11:00');
     expect(conflictText({ userId: null, name: null, kind: 'company', title: 'Christmas party', start: '', end: '', allDay: true })).toBe('Everyone: Christmas party, all day');
+  });
+});
+
+describe('the candidate confirms the interview (stage 3b)', () => {
+
+  it('accepts only the two answers and a short note', () => {
+    expect(cleanAnswer({ answer: 'confirmed' })).toEqual({ answer: 'confirmed', note: null });
+    expect(cleanAnswer({ answer: 'reschedule', note: '  Monday after 14:00  ' })).toEqual({ answer: 'reschedule', note: 'Monday after 14:00' });
+    expect(() => cleanAnswer({ answer: 'maybe' })).toThrow('Choose an answer.');
+    expect(() => cleanAnswer({ answer: 'reschedule', note: 'x'.repeat(1001) })).toThrow('1000');
+  });
+
+  it('knows a token by its shape', () => {
+    expect(isInviteToken('a'.repeat(64))).toBe(true);
+    expect(isInviteToken('A'.repeat(64))).toBe(false);
+    expect(isInviteToken('a'.repeat(63))).toBe(false);
+    expect(isInviteToken(null)).toBe(false);
+  });
+
+  it('fills the link and lets the server add it', () => {
+    const facts = { fullName: 'Jan Test', position: null, sender: 'Rita', interview: { date: '15.12.2026', time: '10:00–11:00', place: 'online', link: 'https://example.com/interview/abc' } };
+    expect(fillTemplate('Confirm here:\n{interview_confirm_link}', facts)).toBe('Confirm here:\nhttps://example.com/interview/abc');
+    expect(unfilledFields('{interview_confirm_link} {interview_date}')).toEqual(['{interview_confirm_link}', '{interview_date}']);
+    expect(missingBeforeSending('{interview_confirm_link} {interview_date}')).toEqual(['{interview_date}']);
+  });
+
+  it('turns links into buttons in the e-mail', () => {
+    const html = mailHtml('Confirm here: https://example.com/interview/abc.', 'https://example.com/logo.png');
+    expect(html).toContain('<a href="https://example.com/interview/abc" style="color:#cc1f1f;font-weight:bold">https://example.com/interview/abc</a>.');
   });
 });

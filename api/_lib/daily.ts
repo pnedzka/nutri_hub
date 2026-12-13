@@ -70,7 +70,7 @@ export async function resyncCalendar(baseUrl: string): Promise<number> {
   if (!calendarConfig()) return 0;
   const today = todayInPoland();
   const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
-  const columns = 'id, user_id, type, start_date, end_date, half_day, status';
+  const columns = 'id, user_id, type, start_date, end_date, half_day, status, delegate_id';
   const [{ data: approved, error }, { data: cancelled, error: cancelledError }, people] = await Promise.all([
     db().from('leave_requests').select(columns).eq('status', 'approved').gte('end_date', today),
     db().from('leave_requests').select(columns).eq('status', 'cancelled').gte('decided_at', weekAgo),
@@ -80,7 +80,7 @@ export async function resyncCalendar(baseUrl: string): Promise<number> {
   if (cancelledError) throw cancelledError;
   const names = new Map(people.map((p) => [p.id, p.name]));
   const rows = [...(approved ?? []), ...(cancelled ?? [])];
-  const { synced } = await syncToCalendar(rows.map((row) => calendarLeave(row, names.get(String(row.user_id)) ?? 'Pracownik')), baseUrl);
+  const { synced } = await syncToCalendar(rows.map((row) => calendarLeave(row, names.get(String(row.user_id)) ?? 'Pracownik', row.delegate_id ? names.get(String(row.delegate_id)) ?? null : null)), baseUrl);
   return synced;
 }
 

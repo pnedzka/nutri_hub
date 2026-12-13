@@ -54,6 +54,36 @@ export interface Interview {
   /** The event is in the company Google calendar. */
   inCalendar: boolean;
   people: InterviewPerson[];
+  /** The candidate's answer from the link in the e-mail (stage 3b); cleared when the time changes. */
+  candidateAnswer: CandidateAnswer | null;
+  candidateNote: string | null;
+  candidateAnsweredAt: string | null;
+}
+
+export type CandidateAnswer = 'confirmed' | 'reschedule';
+
+/** The public page /interview/<token>: only the time and place (no name, no other data of the candidate). */
+export interface InterviewInvite {
+  date: string;
+  time: string;
+  mode: InterviewMode;
+  place: string | null;
+  meetingUrl: string | null;
+  state: 'scheduled' | 'cancelled' | 'over';
+  answer: CandidateAnswer | null;
+  note: string | null;
+}
+
+/** The candidate's token in the link: 64 hexadecimal characters. */
+export const isInviteToken = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
+/** The candidate's answer: { answer: 'confirmed' | 'reschedule', note? } (a note is asked for with another time). */
+export function cleanAnswer(input: unknown): { answer: CandidateAnswer; note: string | null } {
+  const b = (input ?? {}) as Record<string, unknown>;
+  if (b.answer !== 'confirmed' && b.answer !== 'reschedule') throw new RecruitmentError('Choose an answer.');
+  const note = typeof b.note === 'string' ? b.note.trim() : '';
+  if (note.length > 1000) throw new RecruitmentError('The message can have up to 1000 characters.');
+  return { answer: b.answer, note: note || null };
 }
 
 export interface CleanInterview {
@@ -93,8 +123,12 @@ const isHttps = (url: string) => {
 
 const isTime = (value: unknown): value is string => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
-/** The form: { date, time, duration, mode, officeId?, meetingUrl?, people }. Throws RecruitmentError for the person. */
-export function cleanInterview(input: unknown, now = new Date()): CleanInterview {
+/**
+ * The form: { date, time, duration, mode, officeId?, meetingUrl?, people }. Throws RecruitmentError for the person.
+ * `savedStart`: the start of the interview being changed; an interview that has begun keeps it (to fix the people or the
+ * link), only a new time must be in the future.
+ */
+export function cleanInterview(input: unknown, now = new Date(), savedStart: string | null = null): CleanInterview {
   const b = (input ?? {}) as Record<string, unknown>;
   if (!isDay(b.date)) throw new RecruitmentError('Choose the date of the interview.');
   if (!isTime(b.time)) throw new RecruitmentError('Choose the time of the interview.');
@@ -103,7 +137,8 @@ export function cleanInterview(input: unknown, now = new Date()): CleanInterview
   if (!INTERVIEW_MODES.includes(b.mode as InterviewMode)) throw new RecruitmentError('Choose online or on site.');
   const mode = b.mode as InterviewMode;
   const startsAt = warsawTime(b.date, b.time);
-  if (new Date(startsAt).getTime() < now.getTime() - 5 * 60_000) throw new RecruitmentError('The interview cannot start in the past.');
+  const sameStart = savedStart !== null && new Date(savedStart).getTime() === new Date(startsAt).getTime();
+  if (!sameStart && new Date(startsAt).getTime() < now.getTime() - 5 * 60_000) throw new RecruitmentError('The interview cannot start in the past.');
   const endsAt = new Date(new Date(startsAt).getTime() + duration * 60_000).toISOString();
   let officeId: string | null = null;
   let meetingUrl: string | null = null;

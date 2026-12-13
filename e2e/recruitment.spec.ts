@@ -192,6 +192,7 @@ test('a recruiter schedules an interview at an office, sees the clashes and send
   await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Interview$/ })).toBeVisible();
   expect(backend.recruitment.sent).toHaveLength(1);
   expect(backend.recruitment.sent[0].body).toContain('Time: 10:00–11:00');
+  expect(backend.recruitment.sent[0].body).toMatch(/here:\nhttp:\/\/[^/]+\/interview\/[0-9a-f]{64}\n/);
   const saved = backend.recruitment.posts.find((p) => p.action === 'interview.save')!;
   expect(saved).toMatchObject({ date: day, time: '10:00', duration: 60, mode: 'onsite', people: expect.arrayContaining(['00000000-0000-4000-8000-00000000a001']) });
   await expect(section(page, 'History')).toContainText('Interview scheduled');
@@ -211,8 +212,8 @@ test('participants rate an interview that has started; a later one can be moved 
   const me = '00000000-0000-4000-8000-' + Buffer.from(RECRUITER.email).toString('hex').slice(0, 12);
   const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
   c.interviews = [
-    { id: '00000000-0000-4000-8000-0000000a0002', startsAt: at(48), endsAt: at(49), mode: 'online', officeId: null, place: null, meetingUrl: 'https://meet.example.com/abc', status: 'scheduled', createdBy: me, inCalendar: false, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }] },
-    { id: '00000000-0000-4000-8000-0000000a0001', startsAt: at(-2), endsAt: at(-1), mode: 'online', officeId: null, place: null, meetingUrl: null, status: 'scheduled', createdBy: me, inCalendar: false, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }, { id: '00000000-0000-4000-8000-00000000a001', name: 'Lena Lublin', response: null, rating: 3, note: 'Shy but solid.', ratedAt: at(-1) }] },
+    { id: '00000000-0000-4000-8000-0000000a0002', startsAt: at(48), endsAt: at(49), mode: 'online', officeId: null, place: null, meetingUrl: 'https://meet.example.com/abc', status: 'scheduled', createdBy: me, inCalendar: false, candidateAnswer: null, candidateNote: null, candidateAnsweredAt: null, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }] },
+    { id: '00000000-0000-4000-8000-0000000a0001', startsAt: at(-2), endsAt: at(-1), mode: 'online', officeId: null, place: null, meetingUrl: null, status: 'scheduled', createdBy: me, inCalendar: false, candidateAnswer: null, candidateNote: null, candidateAnsweredAt: null, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }, { id: '00000000-0000-4000-8000-00000000a001', name: 'Lena Lublin', response: null, rating: 3, note: 'Shy but solid.', ratedAt: at(-1) }] },
   ];
   await backend.as(RECRUITER);
   await page.goto(`/recruitment/${c.id}`);
@@ -237,4 +238,35 @@ test('participants rate an interview that has started; a later one can be moved 
   await section(page, /^Interviews/).getByRole('article').first().getByRole('button', { name: 'Cancel interview' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel interview' }).click();
   await expect(section(page, /^Interviews/).getByRole('article').first()).toContainText('Cancelled');
+});
+
+// Stage 3b (13.12.2026): the candidate confirms or asks for another time from the link in the e-mail, without signing in.
+test('the candidate answers from the link and the answer shows on the card', async ({ page }) => {
+  const c = backend.recruitment.candidates[0];
+  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const id = '00000000-0000-4000-8000-0000000a0003';
+  c.interviews = [{ id, startsAt: at(72), endsAt: at(73), mode: 'online', officeId: null, place: null, meetingUrl: 'https://meet.example.com/xyz', status: 'scheduled', createdBy: null, inCalendar: false, candidateAnswer: null, candidateNote: null, candidateAnsweredAt: null, people: [] }];
+  const token = id.replace(/-/g, '').repeat(2);
+
+  await page.goto(`/interview/${token}`);
+  await expect(page.getByRole('heading', { name: /Interview at Nutri Partners/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'https://meet.example.com/xyz' })).toBeVisible();
+  await page.getByRole('button', { name: /I need another time/ }).click();
+  await page.getByLabel(/When suits you/).fill('Any day after 14:00.');
+  await page.getByRole('button', { name: /Send/ }).click();
+  await expect(page.getByRole('status')).toContainText('we will propose another time');
+  expect(c.interviews[0]).toMatchObject({ candidateAnswer: 'reschedule', candidateNote: 'Any day after 14:00.' });
+
+  await page.getByRole('button', { name: /I will attend/ }).click();
+  await expect(page.getByRole('status')).toContainText('your attendance is confirmed');
+  await expect(page.getByRole('button', { name: /I will attend/ })).toBeDisabled();
+
+  // A wrong link says so.
+  await page.goto(`/interview/${'0'.repeat(64)}`);
+  await expect(page.getByRole('alert')).toContainText('This link is not valid.');
+
+  await backend.as(RECRUITER);
+  await page.goto(`/recruitment/${c.id}`);
+  await expect(section(page, /^Interviews/).getByRole('article')).toContainText('The candidate confirmed');
+  await expect(section(page, 'History')).toContainText('The candidate confirmed the interview');
 });

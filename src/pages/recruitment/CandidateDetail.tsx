@@ -75,6 +75,8 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
       return `Interview changed${d.at ? ` to ${dateTime(String(d.at))}` : ''}`;
     case 'interview_cancelled':
       return 'Interview cancelled';
+    case 'candidate_answer':
+      return d.answer === 'confirmed' ? 'The candidate confirmed the interview (link in the e-mail)' : 'The candidate asked for another interview time (link in the e-mail)';
     case 'interview_rated':
       return `Interview rated${d.rating ? ` ${String(d.rating)} of 5` : ''}`;
   }

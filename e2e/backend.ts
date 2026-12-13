@@ -32,7 +32,7 @@ import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
-import { recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
+import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -148,6 +148,8 @@ export interface Backend {
   posts: Record<string, unknown>[];
   /** Every PATCH body sent to User management (/api/admin/users) and to profiles of others (/api/people), in order. */
   accountChanges: { url: string; body: Record<string, unknown> }[];
+  /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
+  mailboxDomains: string[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
@@ -227,6 +229,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const posts: Record<string, unknown>[] = [];
   const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
+  const mailboxDomains: string[] = [];
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
@@ -358,6 +361,10 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.searchParams.get('resource') === 'interview-answer') {
+      const answer = interviewAnswer(recruitment, request, url);
+      return json(route, answer.body, answer.status);
+    }
     if (url.searchParams.get('resource') === 'dashboard') {
       // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
       if (url.searchParams.get('widget') === 'labels') {
@@ -485,6 +492,7 @@ export async function startBackend(page: Page): Promise<Backend> {
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
             documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, mfa: mfa.accounts.has(p.email),
           })),
+          mailboxDomains,
         });
       }
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -493,6 +501,11 @@ export async function startBackend(page: Page): Promise<Backend> {
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
       if (person && body.resetMfa) mfa.accounts.delete(person.email);
+      // Add user: a new account, with a company mailbox when asked (the password made "by dhosting").
+      if (request.method() === 'POST') {
+        const box = body.mailbox as { phone?: string } | undefined;
+        return json(route, { user: { id: 'new-user' }, invited: body.invite !== false, mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null }, 201);
+      }
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
@@ -853,6 +866,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     drafts,
     posts,
     accountChanges,
+    mailboxDomains,
     sharedHistory,
     files,
     mfa,

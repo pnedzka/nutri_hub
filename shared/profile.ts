@@ -134,6 +134,7 @@ export const EVENT_LABELS: Record<string, string> = {
   manager: 'Manager changed',
   ict_level: 'Position changed',
   mfa_reset: 'Two-step verification reset',
+  mailbox: 'Company mailbox',
 };
 
 export interface ProfileEvent {
