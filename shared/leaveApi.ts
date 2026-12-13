@@ -1,4 +1,5 @@
 // The leave API's responses (api/leave/*), shared by the server and the browser.
+import type { AwayState } from './awayMail';
 import type { Balance, LeaveSettings, LeaveStatus, LeaveType } from './leave';
 
 export interface Person {
@@ -23,6 +24,13 @@ export interface LeaveRequestView {
   decidedBy: Person | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  /** Takes over the person's e-mails during the leave (shared/awayMail.ts). */
+  delegate: Person | null;
+  /** An out-of-office reply is set in the company mail once the leave is approved. */
+  autoReply: boolean;
+  autoReplyText: string | null;
+  /** Where the reply stands in the mailbox; null: not yet (waiting for approval, or not set up). */
+  autoReplyState: AwayState | null;
 }
 
 /** GET /api/leave */
@@ -42,6 +50,10 @@ export interface LeaveOverview {
   noApproval: boolean;
   /** Those who manage leave: everyone with access to Leave, to enter leave for them. */
   people: Person[];
+  /** Everyone with an account, to choose who takes over the e-mails during leave. */
+  colleagues: Person[];
+  /** The out-of-office reply can be set in the company mail here (dhosting API, production). */
+  autoReplyAvailable: boolean;
 }
 
 /** POST /api/leave */
@@ -53,6 +65,11 @@ export interface NewLeaveRequest {
   note?: string;
   /** Administrators only: enter (already approved) leave for this person. */
   userId?: string;
+  /** Takes over the e-mails during the leave. */
+  delegateId?: string;
+  /** Set this out-of-office reply in the company mail once the leave is approved. */
+  autoReply?: boolean;
+  autoReplyText?: string;
 }
 
 /** POST /api/leave/decision */

@@ -363,3 +363,45 @@ export function forLeaveAdministration(r: LeaveFacts, event: HrEvent, owner: Rec
     : `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. By ${actor.name}.`;
   return [{ module: 'leave', kind: `leave.hr_${event}`, to, actorId: actor.id, title, body, link: '/leave/calendar' }];
 }
+
+/**
+ * L13 (13.12.2026): approved leave of someone who chose this colleague to take over their e-mails (shared/awayMail.ts).
+ * Bell and e-mail to the colleague; cancelling approved leave tells them too (`cancelled`).
+ */
+export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipient, actorId: string, opts: { autoReply: boolean; cancelled?: boolean }): Notice[] {
+  const cancelled = opts.cancelled === true;
+  if (delegate.id === owner.id) return [];
+  if (cancelled) {
+    return [
+      {
+        module: 'leave',
+        kind: 'leave.delegate_cancelled',
+        to: [delegate],
+        actorId,
+        title: `${owner.name}'s leave was cancelled: no need to take over their e-mails (${range(r)})`,
+        link: '/leave/calendar',
+      },
+    ];
+  }
+  return [
+    {
+      module: 'leave',
+      kind: 'leave.delegate',
+      to: [delegate],
+      actorId,
+      title: `You take over ${owner.name}'s e-mails: ${range(r)}`,
+      body: `${owner.name} is away and chose you for anything urgent.${opts.autoReply ? ' Their out-of-office reply gives your address.' : ''}`,
+      link: '/leave/calendar',
+      email: {
+        module: 'Urlopy',
+        title: 'Przejmujesz sprawy na czas urlopu',
+        lead: `${owner.name} będzie nieobecny(-a) w terminie ${plRange(r.start, r.end, r.halfDay)} i wybrał(a) Ciebie do pilnych spraw w tym czasie.`,
+        todo: opts.autoReply
+          ? `Osoby, które napiszą do ${owner.name}, dostaną automatyczną odpowiedź z Twoim adresem. Zajmij się pilnymi sprawami.`
+          : 'Zajmij się pilnymi sprawami w tym czasie.',
+        details: [['Pracownik', owner.name], ['Adres', owner.email], ['Termin', plRange(r.start, r.end, r.halfDay)]],
+        button: 'Otwórz kalendarz urlopów',
+      },
+    },
+  ];
+}
