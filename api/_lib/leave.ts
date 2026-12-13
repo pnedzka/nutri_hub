@@ -11,6 +11,7 @@ import {
   type LeaveStatus,
   type LeaveType,
 } from '../../shared/leave.js';
+import type { AwayState } from '../../shared/awayMail.js';
 import type { LeaveRequestView } from '../../shared/leaveApi.js';
 import type { AppUser } from './auth.js';
 import { personOf, type PersonRow } from './people.js';
@@ -108,7 +109,7 @@ export async function balances(userIds: string[], year: number, settingsById: Ma
 }
 
 export const REQUEST_COLUMNS =
-  'id, user_id, type, start_date, end_date, half_day, days, status, note, created_at, created_by, decided_by, decided_at, decision_note';
+  'id, user_id, type, start_date, end_date, half_day, days, status, note, created_at, created_by, decided_by, decided_at, decision_note, delegate_id, auto_reply, auto_reply_text, auto_reply_state';
 
 export type RequestRow = Record<string, unknown>;
 
@@ -131,6 +132,10 @@ export function toRequestView(row: RequestRow, people: Map<string, PersonRow>): 
     decidedBy: person(row.decided_by),
     decidedAt: (row.decided_at as string | null) ?? null,
     decisionNote: (row.decision_note as string | null) ?? null,
+    delegate: person(row.delegate_id),
+    autoReply: Boolean(row.auto_reply),
+    autoReplyText: (row.auto_reply_text as string | null) ?? null,
+    autoReplyState: (row.auto_reply_state as AwayState | null) ?? null,
   };
 }
 
