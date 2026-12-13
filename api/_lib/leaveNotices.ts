@@ -368,7 +368,7 @@ export function forLeaveAdministration(r: LeaveFacts, event: HrEvent, owner: Rec
  * L13 (13.12.2026): approved leave of someone who chose this colleague to take over their e-mails (shared/awayMail.ts).
  * Bell and e-mail to the colleague; cancelling approved leave tells them too (`cancelled`).
  */
-export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipient, actorId: string, opts: { autoReply: boolean; cancelled?: boolean }): Notice[] {
+export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipient, actorId: string, opts: { autoReply: boolean; forwarding?: boolean; cancelled?: boolean }): Notice[] {
   const cancelled = opts.cancelled === true;
   if (delegate.id === owner.id) return [];
   if (cancelled) {
@@ -390,15 +390,17 @@ export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipi
       to: [delegate],
       actorId,
       title: `You take over ${owner.name}'s e-mails: ${range(r)}`,
-      body: `${owner.name} is away and chose you for anything urgent.${opts.autoReply ? ' Their out-of-office reply gives your address.' : ''}`,
+      body: `${owner.name} is away and chose you for anything urgent.${opts.forwarding ? ' You get a copy of every new e-mail to them from apex@.' : ''}${opts.autoReply ? ' Their out-of-office reply gives your address.' : ''}`,
       link: '/leave/calendar',
       email: {
         module: 'Urlopy',
         title: 'Przejmujesz sprawy na czas urlopu',
         lead: `${owner.name} będzie nieobecny(-a) w terminie ${plRange(r.start, r.end, r.halfDay)} i wybrał(a) Ciebie do pilnych spraw w tym czasie.`,
-        todo: opts.autoReply
-          ? `Osoby, które napiszą do ${owner.name}, dostaną automatyczną odpowiedź z Twoim adresem. Zajmij się pilnymi sprawami.`
-          : 'Zajmij się pilnymi sprawami w tym czasie.',
+        todo: [
+          opts.forwarding ? `Kopie nowych maili do ${owner.name} przyjdą do Ciebie z apex@nutripartners.co. Odpowiedz bezpośrednio nadawcy (przycisk Odpowiedz trafi do niego).` : null,
+          opts.autoReply ? `Osoby, które napiszą do ${owner.name}, dostaną automatyczną odpowiedź z Twoim adresem.` : null,
+          'Zajmij się pilnymi sprawami w tym czasie.',
+        ].filter(Boolean).join(' '),
         details: [['Pracownik', owner.name], ['Adres', owner.email], ['Termin', plRange(r.start, r.end, r.halfDay)]],
         button: 'Otwórz kalendarz urlopów',
       },

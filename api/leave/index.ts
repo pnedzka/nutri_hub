@@ -18,7 +18,7 @@ import type { LeaveDecision, LeaveOverview, NewLeaveRequest } from '../../shared
 import { requireApp } from '../_lib/auth.js';
 import { appUrl, handle, HttpError, json, readJson } from '../_lib/http.js';
 import { calendarLeave, syncToCalendar } from '../_lib/googleCalendar.js';
-import { awayMailConfigured, reconcileAwayMail } from '../_lib/awayMail.js';
+import { awayMailConfigured, reconcileAwayMail, syncForwards } from '../_lib/awayMail.js';
 import { allSettings, approvedOnEntry, approversOf, balances, canDecide, mailedApprovers, managesLeave, noApprovalPeople, REQUEST_COLUMNS, todayInPoland, toRequestView, tripApprovers } from '../_lib/leave.js';
 import { appPeople, toPerson, type PersonRow } from '../_lib/people.js';
 import { delegateChosen, enteredRequestDecided, forLeaveAdministration, leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
@@ -170,7 +170,9 @@ export function POST(request: Request): Promise<Response> {
     const actorRow = byId.get(viewer.id) ?? { id: viewer.id, email: viewer.email, name: viewer.email };
     const hrEvent = approvedNow && !forSomeoneElse ? 'self_approved' : approvedNow && type === 'sick' ? 'sick' : null;
     if (hrEvent) notices.push(...forLeaveAdministration(facts, hrEvent, owner, actorRow, leaveAdministration(people)));
-    if (approvedNow && delegate) notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply }));
+    // Forwarding (n8n, nutri-central-db) first, so the colleague's e-mail says whether copies will come.
+    const forwarding = approvedNow && row.delegate_id ? await syncForwards([owner]) : new Map<string, boolean>();
+    if (approvedNow && delegate) notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply, forwarding: forwarding.get(owner.id) === true }));
     for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${row.id}` });
     // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts) and the out-of-office reply.
     if (row.status === 'approved') {
@@ -263,8 +265,10 @@ export function PATCH(request: Request): Promise<Response> {
       if (status !== 'cancelled') notices.push(...enteredRequestDecided(facts, status, owner, actor, enteredBy));
       // L13: the colleague who takes over the e-mails hears when the leave is approved, and when approved leave is cancelled.
       const delegate = row.delegate_id ? byId.get(String(row.delegate_id)) : null;
+      // Forwarding (n8n, nutri-central-db) first, so the colleague's e-mail says whether copies will come.
+      const forwarding = row.delegate_id && status !== 'rejected' ? await syncForwards([owner]) : new Map<string, boolean>();
       if (delegate && (status === 'approved' || (status === 'cancelled' && row.status === 'approved'))) {
-        notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply: Boolean(row.auto_reply), cancelled: status === 'cancelled' }));
+        notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply: Boolean(row.auto_reply), forwarding: forwarding.get(owner.id) === true, cancelled: status === 'cancelled' }));
       }
       if (status === 'cancelled' && row.status === 'approved' && ownerId !== viewer.id) {
         notices.push(...forLeaveAdministration(facts, 'cancelled', owner, actor, leaveAdministration(people)));

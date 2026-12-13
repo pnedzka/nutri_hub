@@ -5,7 +5,7 @@
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
-import { reconcileAllAwayMail } from './awayMail.js';
+import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
 import { finishContests } from './contestNotices.js';
 import { remindContracts } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
@@ -169,6 +169,8 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
   const calendar = await resyncCalendar(baseUrl).catch((error) => (logError('daily.calendar', error), 0));
   // Out-of-office replies (awayMail.ts), every day: the next leave once the one before has ended, and failed calls again.
   await reconcileAllAwayMail().catch((error) => logError('daily.awayMail', error));
+  // Forwarding to the colleague (n8n reads core.leave_mail_forwards in nutri-central-db): repairs a failed write.
+  await syncAllForwards().catch((error) => logError('daily.forwards', error));
   // Recruitment (GDPR, every day): candidates whose time to keep the data ended are deleted, a week before a warning.
   const recruitmentDeleted = await recruitmentRetention(baseUrl)
     .then((r) => r.deleted)

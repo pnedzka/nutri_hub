@@ -103,3 +103,31 @@ describe('L13: the colleague who takes over the e-mails', () => {
     expect(notice.email).toBeUndefined();
   });
 });
+
+import { forwardRows, writesForwards } from './awayMail';
+
+describe('forwarding to the colleague (n8n, nutri-central-db)', () => {
+  const people = new Map([['d', { name: 'Dan Delegate', email: 'd@nutripartners.co' }]]);
+  it('only approved leave with a colleague that has not ended', () => {
+    const rows = forwardRows({ name: 'Olga' }, [
+      { id: '1', status: 'approved', start: '2026-12-20', end: '2026-12-23', delegateId: 'd' },
+      { id: '2', status: 'pending', start: '2026-12-27', end: '2026-12-28', delegateId: 'd' },
+      { id: '3', status: 'approved', start: '2026-12-01', end: '2026-12-02', delegateId: 'd' },
+      { id: '4', status: 'approved', start: '2026-12-29', end: '2026-12-30', delegateId: null },
+      { id: '5', status: 'cancelled', start: '2026-12-29', end: '2026-12-30', delegateId: 'd' },
+    ], people, '2026-12-13');
+    expect(rows).toEqual([{ request_id: '1', owner_name: 'Olga', delegate_email: 'd@nutripartners.co', delegate_name: 'Dan Delegate', start_date: '2026-12-20', end_date: '2026-12-23' }]);
+  });
+  it('writes only in production (the central database is shared with dev)', () => {
+    const db = { CENTRAL_DB_URL: 'u', CENTRAL_DB_SECRET_KEY: 'k' };
+    expect(writesForwards({ ...db, VERCEL_ENV: 'preview' })).toBe(false);
+    expect(writesForwards({ ...db, VERCEL_ENV: 'production' })).toBe(true);
+  });
+  it('the colleague hears about the copies only when they will come', () => {
+    const owner = { id: 'o', email: 'o@nutripartners.co', name: 'Olga' };
+    const d = { id: 'd', email: 'd@nutripartners.co', name: 'Dan' };
+    const facts = { type: 'vacation' as const, start: '2026-12-20', end: '2026-12-23', halfDay: false, days: 2 };
+    expect(delegateChosen(facts, owner, d, 'm', { autoReply: false, forwarding: true })[0].email?.todo).toContain('Kopie nowych maili');
+    expect(delegateChosen(facts, owner, d, 'm', { autoReply: false, forwarding: false })[0].email?.todo).not.toContain('Kopie');
+  });
+});
