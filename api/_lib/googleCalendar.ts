@@ -30,10 +30,12 @@ export interface CalendarLeave {
   halfDay: boolean;
   status: string;
   personName: string;
+  /** Who takes over the e-mails (13.12.2026): in the event description. */
+  delegateName?: string | null;
 }
 
 /** A leave_requests row as the calendar copy needs it. */
-export const calendarLeave = (row: Record<string, unknown>, personName: string): CalendarLeave => ({
+export const calendarLeave = (row: Record<string, unknown>, personName: string, delegateName: string | null = null): CalendarLeave => ({
   id: String(row.id),
   type: row.type as LeaveType,
   start: String(row.start_date),
@@ -41,6 +43,7 @@ export const calendarLeave = (row: Record<string, unknown>, personName: string):
   halfDay: Boolean(row.half_day),
   status: String(row.status),
   personName,
+  delegateName,
 });
 
 interface Config {
@@ -81,7 +84,7 @@ export function toEvent(leave: CalendarLeave, hubUrl: string) {
   return {
     id: eventId(leave.id),
     summary: eventTitle(leave),
-    description: `Z Intranetu Nutri Partners (Leave). Zmiany tylko w Intranecie: ${hubUrl}/leave`,
+    description: `${leave.delegateName ? `Zastępuje (maile): ${leave.delegateName}\n\n` : ''}Z Intranetu Nutri Partners (Leave). Zmiany tylko w Intranecie: ${hubUrl}/leave`,
     start: { date: leave.start },
     end: { date: toIso(after) },
     transparency: 'transparent',

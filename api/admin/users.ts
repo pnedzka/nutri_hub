@@ -13,7 +13,8 @@
 //
 //   GET   /api/admin/users              → { users: (Profile & { created_at, documents, status, last_sign_in_at, profile })[] }
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
-//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId? } → { user, invited }
+//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, mailbox?: { phone? } }
+//                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null }
 //   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, resetMfa? } → { user, sent? }
 //
 // `resetMfa: true` removes the person's authenticators (two-step verification, shared/mfa.ts), e.g. after a lost phone:
@@ -32,6 +33,7 @@
 
 import type { User } from '@supabase/supabase-js';
 import { newAccountProblem, toApps } from '../../shared/access.js';
+import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
 import { createInvitedUser, issueAccountLink } from '../_lib/accountLinks.js';
@@ -124,6 +126,8 @@ export function GET(request: Request): Promise<Response> {
           profile: toTeamMember(u, avatars),
         };
       }),
+      // Add user can create a company mailbox in these domains (production with the dhosting API account).
+      mailboxDomains: mailboxDomains(),
     });
   });
 }
@@ -156,7 +160,7 @@ export function POST(request: Request): Promise<Response> {
   if (isSalesRequest(request)) return salesPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -173,6 +177,12 @@ export function POST(request: Request): Promise<Response> {
     if (existingError) throw existingError;
     if (existing) throw new HttpError(400, 'A user with this address already exists.');
 
+    // A company mailbox on dhosting (administrators only), made first: when dhosting refuses, nothing is created yet.
+    const wantsMailbox = body.mailbox !== undefined && body.mailbox !== null && body.mailbox !== false;
+    if (wantsMailbox && creator.role !== 'admin') throw new HttpError(403, 'Only administrators create company mailboxes.');
+    const phone = wantsMailbox && typeof (body.mailbox as { phone?: unknown }).phone === 'string' ? String((body.mailbox as { phone: string }).phone) : '';
+    const mailbox = wantsMailbox ? await createCompanyMailbox({ email, fullName, phone }) : null;
+
     const created = invite
       ? await createInvitedUser(email, fullName)
       : await db().auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } }).then(({ data, error }) => ({ user: data.user, error }));
@@ -187,6 +197,7 @@ export function POST(request: Request): Promise<Response> {
     if (profileError) throw profileError;
     await logProfileEvent(profile.id, creator.id, 'created', { role: profile.role, apps: profile.apps });
     if (managerId) await logProfileEvent(profile.id, creator.id, 'manager', { to: await managerName(managerId) });
+    if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
     if (invite) {
       try {
         const url = await issueAccountLink('invite', created.user.id, appUrl(request));
@@ -202,10 +213,11 @@ export function POST(request: Request): Promise<Response> {
       } catch (error) {
         const reason = error instanceof HttpError ? error.message : 'sending failed.';
         const again = creator.role === 'admin' ? 'Send it again from the account list ("⋯" → Resend invitation).' : 'Ask an administrator to send it again.';
-        throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}`);
+        const box = mailbox?.status === 'created' ? ` The company mailbox was created; its password: ${mailbox.password}` : '';
+        throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}`);
       }
     }
-    return json({ user: profile, invited: invite }, 201);
+    return json({ user: profile, invited: invite, mailbox }, 201);
   });
 }
 

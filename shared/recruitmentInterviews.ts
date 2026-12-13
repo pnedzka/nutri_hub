@@ -123,8 +123,12 @@ const isHttps = (url: string) => {
 
 const isTime = (value: unknown): value is string => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
-/** The form: { date, time, duration, mode, officeId?, meetingUrl?, people }. Throws RecruitmentError for the person. */
-export function cleanInterview(input: unknown, now = new Date()): CleanInterview {
+/**
+ * The form: { date, time, duration, mode, officeId?, meetingUrl?, people }. Throws RecruitmentError for the person.
+ * `savedStart`: the start of the interview being changed; an interview that has begun keeps it (to fix the people or the
+ * link), only a new time must be in the future.
+ */
+export function cleanInterview(input: unknown, now = new Date(), savedStart: string | null = null): CleanInterview {
   const b = (input ?? {}) as Record<string, unknown>;
   if (!isDay(b.date)) throw new RecruitmentError('Choose the date of the interview.');
   if (!isTime(b.time)) throw new RecruitmentError('Choose the time of the interview.');
@@ -133,7 +137,8 @@ export function cleanInterview(input: unknown, now = new Date()): CleanInterview
   if (!INTERVIEW_MODES.includes(b.mode as InterviewMode)) throw new RecruitmentError('Choose online or on site.');
   const mode = b.mode as InterviewMode;
   const startsAt = warsawTime(b.date, b.time);
-  if (new Date(startsAt).getTime() < now.getTime() - 5 * 60_000) throw new RecruitmentError('The interview cannot start in the past.');
+  const sameStart = savedStart !== null && new Date(savedStart).getTime() === new Date(startsAt).getTime();
+  if (!sameStart && new Date(startsAt).getTime() < now.getTime() - 5 * 60_000) throw new RecruitmentError('The interview cannot start in the past.');
   const endsAt = new Date(new Date(startsAt).getTime() + duration * 60_000).toISOString();
   let officeId: string | null = null;
   let meetingUrl: string | null = null;

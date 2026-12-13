@@ -51,6 +51,7 @@ import {
   lastApplied,
   mailHtml,
   mergePatch,
+  mergedMessage,
   personKey,
   positionForLetter,
   sameName,
@@ -423,7 +424,7 @@ async function fileBlocks(candidateId: string): Promise<Block[]> {
  * becomes 'failed' and a person can run it again.
  */
 async function summarise(candidateId: string, actorId: string | null): Promise<SummaryState> {
-  const row = (await run('recruitment.summary.row', db().from('recruitment_candidates').select('full_name, email, phone, position_id, applied_for, mail_from, mail_subject, message, consent_by_person, kind').eq('id', candidateId).maybeSingle())) as Row | null;
+  const row = (await run('recruitment.summary.row', db().from('recruitment_candidates').select('full_name, email, phone, position_id, applied_for, mail_from, mail_subject, message, consent_by_person, future_consent, kind').eq('id', candidateId).maybeSingle())) as Row | null;
   if (!row) return 'none';
   const open = (await positions()).filter((p) => p.open);
   let state: SummaryState;
@@ -468,7 +469,8 @@ async function summarise(candidateId: string, actorId: string | null): Promise<S
       if (!row.phone && reading.phone) patch.phone = reading.phone;
       if (!row.applied_for && reading.appliedFor) patch.applied_for = reading.appliedFor;
       if (!row.position_id && reading.positionId) patch.position_id = reading.positionId;
-      if (!row.consent_by_person) patch.future_consent = reading.futureConsent;
+      // A consent found before (or kept from a merged card) is never taken back by a new reading.
+      if (!row.consent_by_person && !row.future_consent) patch.future_consent = reading.futureConsent;
       // Only an e-mail from join@ can turn out not to be an application; a person's choice stays.
       if (row.kind === 'application' && !reading.isApplication && row.mail_from) patch.kind = 'other';
       patch.summary = reading.summary;
@@ -558,9 +560,10 @@ async function saveMail(
   const replyTo = e.replyTo?.[0];
   const person = replyTo?.address && replyTo.address.toLowerCase() !== from?.address?.toLowerCase() ? replyTo : from;
   const id = randomUUID();
-  await run(
+  // Two reads at the same time (the button and n8n) may meet the same e-mail: the second one skips it.
+  const saved = await run(
     'recruitment.fetch.insert',
-    db().from('recruitment_candidates').insert({
+    db().from('recruitment_candidates').upsert({
       id,
       source: 'join',
       message_id: messageId,
@@ -571,8 +574,9 @@ async function saveMail(
       message: text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20_000) || null,
       received_at: date.toISOString(),
       summary_state: 'pending',
-    }),
+    }, { onConflict: 'message_id', ignoreDuplicates: true }).select('id'),
   );
+  if (!(saved as Row[] | null)?.length) return false;
   await logEvent(id, null, 'created', { source: 'join' });
 
   const files = attachmentNodes(m.bodyStructure).filter((a) => keptAttachment(a.name, a.encodedSize)).slice(0, MAX_FILES);
@@ -619,6 +623,9 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
   imap.on('error', () => undefined);
   let lastUid = typeof state.lastUid === 'number' ? state.lastUid : 0;
   let uidValidity = typeof state.uidValidity === 'string' ? state.uidValidity : null;
+  // The newest e-mail already read: after the server renumbers join@, older e-mails are not taken again (a candidate
+  // deleted under the GDPR or a merged card would come back otherwise).
+  let lastMailAt = typeof state.lastMailAt === 'string' ? state.lastMailAt : null;
   try {
     try {
       await imap.connect();
@@ -633,6 +640,7 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
       const validity = String((imap.mailbox as { uidValidity?: bigint | number } | false) ? (imap.mailbox as { uidValidity?: bigint | number }).uidValidity ?? '' : '');
       // A new UIDVALIDITY means the server renumbered the mailbox: read again by date (Message-IDs stop duplicates).
       const fresh = !uidValidity || uidValidity !== validity;
+      const readBefore = fresh && lastMailAt ? Date.parse(lastMailAt) : null;
       const found = fresh
         ? await imap.search({ since: new Date(Date.now() - FIRST_RUN_DAYS * 86_400_000) }, { uid: true })
         : await imap.search({ uid: `${lastUid + 1}:*` }, { uid: true });
@@ -651,10 +659,13 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
         for (const m of messages.sort((a, b) => a.uid - b.uid)) {
           const header = m.headers ? m.headers.toString('utf8').replace(/^auto-submitted:\s*/i, '').trim().toLowerCase() : '';
           const skip = skippedMail({ subject: m.envelope?.subject ?? null, from: m.envelope?.from?.[0]?.address ?? null, autoSubmitted: header || null, employees });
-          if (skip) result.skipped++;
+          const at = m.internalDate ? new Date(m.internalDate).getTime() : NaN;
+          if (readBefore !== null && Number.isFinite(at) && at <= readBefore) result.skipped++;
+          else if (skip) result.skipped++;
           else if (await saveMail(imap, m.uid, m as never)) result.imported++;
           lastUid = m.uid;
-          await writeState('mailbox', { ...state, uidValidity, lastUid, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
+          if (Number.isFinite(at) && (!lastMailAt || at > Date.parse(lastMailAt))) lastMailAt = new Date(at).toISOString();
+          await writeState('mailbox', { ...state, uidValidity, lastUid, lastMailAt, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
         }
       }
     } finally {
@@ -663,13 +674,12 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
   } finally {
     await imap.logout().catch(() => imap.close());
   }
-  await writeState('mailbox', { ...state, uidValidity, lastUid, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
+  await writeState('mailbox', { ...state, uidValidity, lastUid, lastMailAt, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
   try {
     result.merged = await mergeDuplicates();
   } catch (error) {
     logError('recruitment.merge', error instanceof HttpError ? new Error(error.message) : new Error('Merging failed'));
   }
-  result.summarised = await summarisePending(started + SUMMARY_BUDGET_MS);
   if (result.imported > 0) {
     await notify(baseUrl, {
       module: 'recruitment',
@@ -679,6 +689,13 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
       body: 'From join@nutripartners.co. Open Recruitment to see the CVs and summaries.',
       link: '/recruitment',
     });
+  }
+  // The summaries come last: without the Claude key (503) the e-mails are saved and the people are told anyway.
+  try {
+    result.summarised = await summarisePending(started + SUMMARY_BUDGET_MS);
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 503)) throw error;
+    logError('recruitment.summary.unavailable', new Error(error.message));
   }
   return result;
 }
@@ -755,7 +772,7 @@ export async function recruitmentRetention(baseUrl: string, now = new Date()): P
 
 // --- one card per person -------------------------------------------------------------------------------------------
 
-const MERGE_COLUMNS = 'id, kind, received_at, last_received_at, applications, full_name, email, phone, applied_for, position_id, rating, future_consent, consent_by_person, status, closed_at, mail_subject';
+const MERGE_COLUMNS = 'id, kind, received_at, last_received_at, applications, full_name, email, phone, applied_for, position_id, rating, future_consent, consent_by_person, status, closed_at, mail_subject, mail_from, message';
 
 const mergeFacts = (r: Row): MergeFacts => ({
   receivedAt: String(r.received_at),
@@ -790,6 +807,12 @@ async function mergeCandidates(keptId: string, sourceId: string, actorId: string
   await run('recruitment.merge.messages', db().from('recruitment_messages').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
   await run('recruitment.merge.interviews', db().from('recruitment_interviews').update({ candidate_id: keptId }).eq('candidate_id', sourceId));
   const patch = mergePatch(mergeFacts(kept), mergeFacts(source), files.length > 0);
+  // The other e-mail's text stays on the kept card (it may hold the consent or the cover letter).
+  const message = mergedMessage(
+    (kept.message as string | null) ?? null,
+    { receivedAt: String(source.received_at), from: (source.mail_from as string | null) ?? null, subject: (source.mail_subject as string | null) ?? null, message: (source.message as string | null) ?? null },
+  );
+  if (message !== ((kept.message as string | null) ?? null)) patch.message = message;
   await update(keptId, patch);
   await run('recruitment.merge.delete', db().from('recruitment_candidates').delete().eq('id', sourceId));
   await logEvent(keptId, actorId, 'merged', { receivedAt: String(source.received_at), subject: (source.mail_subject as string | null) ?? null, files: files.length });
@@ -915,6 +938,8 @@ async function positionOrNull(value: unknown): Promise<string | null> {
 
 async function uploadUrl(id: string, body: unknown): Promise<{ path: string; signedUrl: string }> {
   const file = input(() => cleanUpload(body));
+  const candidate = await run('recruitment.upload.candidate', db().from('recruitment_candidates').select('id').eq('id', id).maybeSingle());
+  if (!candidate) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
   const count = (await run('recruitment.upload.count', db().from('recruitment_files').select('id').eq('candidate_id', id))) as Row[];
   if (count.length >= MAX_FILES) throw new HttpError(400, `A candidate can have at most ${MAX_FILES} files.`);
   const path = `candidates/${id}/${randomUUID().slice(0, 8)}-${safeFileName(file.name)}`;
@@ -934,6 +959,13 @@ async function addFile(id: string, body: Record<string, unknown>, person: Profil
   const stored = (data ?? []).find((f) => `${folder}/${f.name}` === path);
   if (!stored) throw new HttpError(400, 'The file was not uploaded. Try again.');
   const size = Number((stored.metadata as { size?: number } | null)?.size ?? file.size);
+  // Checked again here: several links taken at once all saw room for one more file.
+  const count = (await run('recruitment.file.count', db().from('recruitment_files').select('path').eq('candidate_id', id))) as Row[];
+  if (count.some((f) => f.path === path)) return;
+  if (count.length >= MAX_FILES) {
+    await db().storage.from(BUCKET).remove([path]);
+    throw new HttpError(400, `A candidate can have at most ${MAX_FILES} files.`);
+  }
   await run('recruitment.file.add', db().from('recruitment_files').insert({ candidate_id: id, name: file.name.slice(0, 200), mime: file.mime, size, path, created_by: person.id }));
   await logEvent(id, person.id, 'file_added', { file: file.name });
 }

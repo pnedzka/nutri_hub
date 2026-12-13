@@ -28,6 +28,11 @@ describe('Google Calendar copy of leave', () => {
     expect(JSON.stringify(event)).not.toContain('note');
   });
 
+  it('names the colleague who covers the e-mails in the description', () => {
+    expect(toEvent({ ...leave, delegateName: 'Jan Nowak' }, 'https://hub.example').description).toMatch(/^Zastępuje \(maile\): Jan Nowak\n\n/);
+    expect(toEvent(leave, 'https://hub.example').description).not.toContain('Zastępuje');
+  });
+
   it('is off without both settings or with a broken key', () => {
     expect(calendarConfig({})).toBeNull();
     expect(calendarConfig({ GOOGLE_CALENDAR_ID: 'x@group.calendar.google.com', GOOGLE_SERVICE_ACCOUNT: 'not json' })).toBeNull();

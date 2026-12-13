@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { CheckCircle2, KeyRound, Mail, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
+import { CheckCircle2, Inbox, KeyRound, Mail, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { inCompanyDomain } from '../../shared/companyMailbox.ts';
 import { canManageDoorCodes } from '../../shared/doorCodes.ts';
 import { canEditProfiles, DEFAULT_APPS, grantableApps, type AppId, type Role } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
@@ -16,6 +17,8 @@ import { randomPassword } from '../lib/password';
 import { useToast } from '../lib/toast';
 import type { UserRow } from './UsersPage';
 import { PageHeader } from '../components/PageHeader';
+
+type MailboxAnswer = { status: 'created'; password: string; sms: boolean } | { status: 'exists' } | null;
 
 /** A choice shown as a card with a title and a line of explanation (a radio button). */
 function Choice({ name, checked, onSelect, title, children }: { name: string; checked: boolean; onSelect: () => void; title: string; children: ReactNode }) {
@@ -65,10 +68,14 @@ export function NewUserPage() {
     invite: true,
     managerId: '',
     ictLevel: '',
+    // A company mailbox on dhosting (administrators, production): on by default for a company address.
+    mailbox: true,
+    phone: '',
   });
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<{ id: string | null; email: string; password: string | null } | null>(null);
+  const [created, setCreated] = useState<{ id: string | null; email: string; password: string | null; mailbox: MailboxAnswer } | null>(null);
+  const [mailboxDomains, setMailboxDomains] = useState<string[]>([]);
   // Right after creating the account: their personal door PINs (User management → Edit → Door codes).
   const setsDoorCodes = !!me && canManageDoorCodes(me) && canEditProfiles(me);
   const [people, setPeople] = useState<UserRow[]>([]);
@@ -78,8 +85,11 @@ export function NewUserPage() {
   // The manager is chosen from the existing accounts (administrators only; others cannot list accounts).
   useEffect(() => {
     if (!isAdmin) return;
-    void api<{ users: UserRow[] }>('/api/admin/users')
-      .then(({ users }) => setPeople(users))
+    void api<{ users: UserRow[]; mailboxDomains?: string[] }>('/api/admin/users')
+      .then(({ users, mailboxDomains }) => {
+        setPeople(users);
+        setMailboxDomains(mailboxDomains ?? []);
+      })
       .catch(() => setPeople([]));
   }, [isAdmin]);
 
@@ -87,9 +97,14 @@ export function NewUserPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const { ictLevel, ...fields } = form;
-      const body = { ...fields, password: form.invite ? undefined : form.password, managerId: isAdmin ? form.managerId || null : undefined };
-      const answer = await api<{ user?: { id?: string } }>('/api/admin/users', { method: 'POST', body });
+      const { ictLevel, mailbox, phone, ...fields } = form;
+      const body = {
+        ...fields,
+        password: form.invite ? undefined : form.password,
+        managerId: isAdmin ? form.managerId || null : undefined,
+        mailbox: offersMailbox && mailbox ? { phone: phone.trim() || undefined } : undefined,
+      };
+      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer }>('/api/admin/users', { method: 'POST', body });
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
       // The position lives in the sales reports (central database), saved right after the account exists.
       if (setsLevel && ictLevel && answer?.user?.id) {
@@ -99,7 +114,7 @@ export function NewUserPage() {
           toast.error('The account was created, but the position was not saved', `${(levelError as Error).message} Set it under Edit.`);
         }
       }
-      setCreated({ id: answer?.user?.id ?? null, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password });
+      setCreated({ id: answer?.user?.id ?? null, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null });
       setForm(emptyForm());
     } catch (err) {
       toast.error('Could not create the account', (err as Error).message);
@@ -107,6 +122,8 @@ export function NewUserPage() {
       setBusy(false);
     }
   };
+
+  const offersMailbox = isAdmin && inCompanyDomain(form.email, mailboxDomains);
 
   const back = isAdmin ? { to: '/users', label: 'Users' } : { to: '/', label: 'Home' };
 
@@ -141,6 +158,14 @@ export function NewUserPage() {
                     </p>
                   </>
                 )}
+                {created.mailbox?.status === 'created' && (
+                  <div className="mt-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
+                    <p className="font-semibold text-gray-900">Company mailbox created</p>
+                    <p className="mt-1">Password to the e-mail (shown only now{created.mailbox.sms ? ', also sent by text message' : ''}):</p>
+                    <p className="font-mono break-all" data-testid="mailbox-password">{created.mailbox.password}</p>
+                  </div>
+                )}
+                {created.mailbox?.status === 'exists' && <p className="mt-3">The company mailbox already existed, so it was left as it is.</p>}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -179,6 +204,32 @@ export function NewUserPage() {
                 <Choice name="role" checked={form.role === 'admin'} onSelect={() => setForm({ ...form, role: 'admin' })} title="Administrator">
                   Manages users and can use every app.
                 </Choice>
+              </div>
+            </Section>
+          )}
+
+          {offersMailbox && (
+            <Section icon={<Inbox size={16} />} title="Company mailbox">
+              <div className="space-y-3">
+                <label className="flex cursor-pointer items-start gap-3 min-h-11">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={form.mailbox} onChange={(e) => setForm({ ...form, mailbox: e.target.checked })} />
+                  <span>
+                    <span className="block text-sm font-medium text-gray-900">Create the mailbox on dhosting</span>
+                    <span className="block text-xs text-gray-500">
+                      Made before the account, with a generated password shown once after saving. If it already exists, it is left as it is.
+                    </span>
+                  </span>
+                </label>
+                {form.mailbox && (
+                  <Input
+                    label="Mobile for the password text message (optional)"
+                    type="tel"
+                    autoComplete="off"
+                    placeholder="+48 600 100 200"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                )}
               </div>
             </Section>
           )}

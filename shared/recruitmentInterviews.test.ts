@@ -35,6 +35,9 @@ describe('cleanInterview', () => {
     expect(() => cleanInterview({ ...base, mode: 'online', meetingUrl: 'http://x.test' }, NOW)).toThrow(/https/);
     expect(() => cleanInterview({ ...base, mode: 'online', people: [] }, NOW)).toThrow('Choose who takes part in the interview.');
     expect(() => cleanInterview({ ...base, mode: 'online', date: '2026-12-01' }, NOW)).toThrow('The interview cannot start in the past.');
+    // An interview that has begun can still be changed (people, link) while its time stays.
+    expect(cleanInterview({ ...base, mode: 'online', date: '2026-12-01', time: '10:00' }, NOW, '2026-12-01T09:00:00.000Z').startsAt).toBe('2026-12-01T09:00:00.000Z');
+    expect(() => cleanInterview({ ...base, mode: 'online', date: '2026-12-01', time: '11:00' }, NOW, '2026-12-01T09:00:00.000Z')).toThrow('The interview cannot start in the past.');
     expect(() => cleanInterview({ ...base, mode: 'online', duration: 5 }, NOW)).toThrow(/15 minutes/);
     expect(() => cleanInterview({ ...base, mode: 'phone' }, NOW)).toThrow('Choose online or on site.');
   });

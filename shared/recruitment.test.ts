@@ -11,6 +11,8 @@ import {
   lastApplied,
   mailHtml,
   mergePatch,
+  mergedMessage,
+  MESSAGE_MAX,
   personKey,
   positionForLetter,
   sameName,
@@ -213,5 +215,19 @@ describe('answers from templates (stage 2)', () => {
     expect(html).toContain('<p style="margin:0 0 14px">Hi &lt;Jan&gt;,</p>');
     expect(html).toContain('Line one<br>line two');
     expect(html).toContain('https://nutripartners.co/privacy-policy');
+  });
+});
+
+describe('mergedMessage', () => {
+  const source = { receivedAt: '2026-12-12T10:00:00Z', from: 'jan@example.com', subject: 'CV', message: 'I agree to future recruitments.' };
+  it('keeps the other e-mail under a line with its date, sender and subject', () => {
+    expect(mergedMessage('First e-mail.', source)).toBe('First e-mail.\n\n--- E-mail of 2026-12-12 from jan@example.com (CV) ---\nI agree to future recruitments.');
+  });
+  it('keeps the card as it was when the other e-mail had no text', () => {
+    expect(mergedMessage('First e-mail.', { ...source, message: '  ' })).toBe('First e-mail.');
+    expect(mergedMessage(null, { ...source, message: null })).toBeNull();
+  });
+  it('fits the column', () => {
+    expect(mergedMessage('x'.repeat(MESSAGE_MAX), source)!.length).toBe(MESSAGE_MAX);
   });
 });
