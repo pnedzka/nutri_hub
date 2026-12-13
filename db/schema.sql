@@ -68,6 +68,17 @@ alter table public.leave_requests enable row level security;
 alter table public.leave_requests drop constraint if exists leave_requests_type_check,
   add constraint leave_requests_type_check check (type in ('vacation', 'on_demand', 'occasional', 'childcare', 'unpaid', 'sick', 'business_trip', 'remote_work'));
 
+-- Leave: out of office (13.12.2026, owner's request, shared/awayMail.ts): the colleague who takes over the person's
+-- e-mails and the automatic reply set in the company mail (dhosting API) once the leave is approved. Migration
+-- hub_leave_away_mail.
+alter table public.leave_requests
+  add column if not exists delegate_id uuid references public.profiles (id) on delete set null,
+  add column if not exists auto_reply boolean not null default false,
+  add column if not exists auto_reply_text text check (char_length(auto_reply_text) <= 2000),
+  add column if not exists auto_reply_state text check (auto_reply_state in ('set', 'failed', 'off')),
+  add column if not exists auto_reply_error text;
+create index if not exists leave_requests_auto_reply on public.leave_requests (user_id) where auto_reply;
+
 -- Leave: people who approve everyone's business trips besides the manager and the administrators (24.11.2026, e.g.
 -- the sales director), chosen by administrators in Leave → Employees.
 create table if not exists public.leave_trip_approvers (
