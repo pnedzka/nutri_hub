@@ -155,3 +155,86 @@ test('Recruitment administration keeps the e-mail templates (stage 2)', async ({
   await expect(templates).toContainText('sets Offer');
   expect(backend.recruitment.templates.find((t) => t.name === 'Offer (EN)')).toMatchObject({ subject: 'Our offer', setsStatus: 'offer' });
 });
+
+// Stage 3 (13.12.2026): one time chosen by us, the participants, online or at an office, clashes as a warning.
+const inDays = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' }).format(new Date(Date.now() + days * 86_400_000));
+
+test('a recruiter schedules an interview at an office, sees the clashes and sends the details', async ({ page }) => {
+  await backend.as(RECRUITER);
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
+  const interviews = section(page, /^Interviews/);
+  await expect(interviews).toContainText('No interviews yet.');
+  await interviews.getByRole('button', { name: 'Schedule interview' }).click();
+
+  const day = inDays(10);
+  await page.getByLabel('Date', { exact: true }).fill(day);
+  await page.getByLabel('Time (Polish time)').fill('10:00');
+  await page.getByLabel('On site').check();
+  await page.getByLabel('Office').selectOption({ label: 'Lublin · Example Street 1, Lublin, Poland' });
+
+  // A colleague on leave: a warning, and a note that he does not see the CV.
+  await page.getByLabel('Marek Sales').check();
+  await expect(page.getByRole('alert')).toContainText('Marek Sales: Absent, all day');
+  await expect(interviews).toContainText('Marek Sales does not see the candidate');
+  await page.getByLabel('Marek Sales').uncheck();
+  await page.getByLabel('Lena Lublin').check();
+  await expect(page.getByRole('status').filter({ hasText: 'No clashes found.' })).toBeVisible();
+
+  // The e-mail to the candidate is filled in from the template.
+  await expect(page.getByLabel('Send the details to the candidate (jan.testowy@example.com)')).toBeChecked();
+  const [y, m, d] = day.split('-');
+  await expect(page.getByLabel('E-mail with the details')).toHaveValue(new RegExp(`Date: ${d}\\.${m}\\.${y}\\nTime: 10:00–11:00\\nPlace: Nutri Partners, Example Street 1, Lublin, Poland`));
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Schedule' }).click();
+
+  await expect(interviews.getByRole('article')).toContainText('Nutri Partners, Example Street 1, Lublin, Poland');
+  await expect(interviews.getByRole('article')).toContainText('Lena Lublin');
+  await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Interview$/ })).toBeVisible();
+  expect(backend.recruitment.sent).toHaveLength(1);
+  expect(backend.recruitment.sent[0].body).toContain('Time: 10:00–11:00');
+  const saved = backend.recruitment.posts.find((p) => p.action === 'interview.save')!;
+  expect(saved).toMatchObject({ date: day, time: '10:00', duration: 60, mode: 'onsite', people: expect.arrayContaining(['00000000-0000-4000-8000-00000000a001']) });
+  await expect(section(page, 'History')).toContainText('Interview scheduled');
+
+  // Another interview of the same people at the same time is a clash.
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c002');
+  await section(page, /^Interviews/).getByRole('button', { name: 'Schedule interview' }).click();
+  await page.getByLabel('Date', { exact: true }).fill(day);
+  await page.getByLabel('Time (Polish time)').fill('10:30');
+  await page.getByLabel('Lena Lublin').check();
+  await expect(page.getByRole('alert')).toContainText('Lena Lublin: Another interview, 10:00–11:00');
+  await expect(page.getByRole('alert')).toContainText('You can still schedule it.');
+});
+
+test('participants rate an interview that has started; a later one can be moved or cancelled', async ({ page }) => {
+  const c = backend.recruitment.candidates[0];
+  const me = '00000000-0000-4000-8000-' + Buffer.from(RECRUITER.email).toString('hex').slice(0, 12);
+  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  c.interviews = [
+    { id: '00000000-0000-4000-8000-0000000a0002', startsAt: at(48), endsAt: at(49), mode: 'online', officeId: null, place: null, meetingUrl: 'https://meet.example.com/abc', status: 'scheduled', createdBy: me, inCalendar: false, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }] },
+    { id: '00000000-0000-4000-8000-0000000a0001', startsAt: at(-2), endsAt: at(-1), mode: 'online', officeId: null, place: null, meetingUrl: null, status: 'scheduled', createdBy: me, inCalendar: false, people: [{ id: me, name: 'Rita Recruiter', response: null, rating: null, note: null, ratedAt: null }, { id: '00000000-0000-4000-8000-00000000a001', name: 'Lena Lublin', response: null, rating: 3, note: 'Shy but solid.', ratedAt: at(-1) }] },
+  ];
+  await backend.as(RECRUITER);
+  await page.goto(`/recruitment/${c.id}`);
+  const later = section(page, /^Interviews/).getByRole('article').nth(0);
+  const done = section(page, /^Interviews/).getByRole('article').nth(1);
+
+  await expect(done).toContainText('Done');
+  await done.getByRole('button', { name: '5 stars' }).click();
+  await done.getByLabel('Your note on the interview').fill('Great questions.');
+  await done.getByRole('button', { name: 'Save rating' }).click();
+  await expect(done).toContainText('Average 4 of 5');
+  await expect(done).toContainText('Great questions.');
+  await expect(section(page, 'History')).toContainText('Interview rated 5 of 5');
+
+  // The later one: no rating yet; moved by half an hour, then cancelled.
+  await expect(later.getByRole('button', { name: 'Save rating' })).toHaveCount(0);
+  await later.getByRole('button', { name: 'Change' }).click();
+  await page.getByLabel('Time (Polish time)').fill(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Warsaw' }).format(new Date(Date.now() + 48.5 * 3_600_000)).replace(/\d$/, '0'));
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(section(page, 'History')).toContainText('Interview changed');
+  await section(page, /^Interviews/).getByRole('article').first().getByRole('button', { name: 'Cancel interview' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel interview' }).click();
+  await expect(section(page, /^Interviews/).getByRole('article').first()).toContainText('Cancelled');
+});
