@@ -671,3 +671,62 @@ revoke all on public.recruitment_positions, public.recruitment_candidates, publi
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('recruitment', 'recruitment', false, 15728640)
 on conflict (id) do nothing;
+
+-- Recruitment stage 2 (owner's decision of 13.12.2026): one card per person and answers from templates.
+-- Migration hub_recruitment_stage2: nutri-dev with the PR, production with the release.
+-- Duplicates: the applications of one e-mail address become one card (the oldest); its files, notes and history move
+-- there, `applications` counts the e-mails and `last_received_at` is the latest one (a spontaneous application is kept
+-- from that day).
+alter table public.recruitment_candidates add column if not exists applications smallint not null default 1 check (applications >= 1);
+alter table public.recruitment_candidates add column if not exists last_received_at timestamptz;
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent'));
+
+-- Answers to candidates, sent from join@ (Recruitment administration keeps the templates).
+create table if not exists public.recruitment_templates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 80),
+  subject text not null check (char_length(btrim(subject)) between 1 and 200),
+  body text not null check (char_length(btrim(body)) between 1 and 6000),
+  -- The status the candidate gets when the e-mail is sent (e.g. Rejected), or null.
+  sets_status text check (sets_status in ('screening', 'interview', 'offer', 'hired', 'rejected')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- The e-mails sent to a candidate (deleted with the candidate).
+create table if not exists public.recruitment_messages (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  template_id uuid references public.recruitment_templates (id) on delete set null,
+  to_email text not null check (char_length(to_email) <= 254),
+  subject text not null check (char_length(subject) <= 200),
+  body text not null check (char_length(body) <= 6000),
+  sent_by uuid references public.profiles (id) on delete set null,
+  sent_at timestamptz not null default now()
+);
+create index if not exists recruitment_messages_candidate on public.recruitment_messages (candidate_id, sent_at);
+
+alter table public.recruitment_templates enable row level security;
+alter table public.recruitment_messages enable row level security;
+revoke all on public.recruitment_templates, public.recruitment_messages from anon, authenticated;
+
+-- The first templates (Recruitment administration changes them in Settings). {first_name}, {position}, {sender}.
+insert into public.recruitment_templates (name, subject, body, sets_status)
+select * from (values
+  ('Interview invitation (EN)', 'Your application to Nutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to meet you for a short interview.\n\nPlease reply to this e-mail with two or three times that suit you in the coming week, and let us know whether you prefer to meet online or at our office.\n\nBest regards,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Rejection (EN)', 'Your application to Nutri Partners',
+   E'Hi {first_name},\n\nThank you for your interest in Nutri Partners and for the time you spent on your application for {position}.\n\nAfter careful consideration, we have decided not to move forward with your application this time. We wish you every success in your search.\n\nBest regards,\n{sender}\nNutri Partners',
+   'rejected'),
+  ('Zaproszenie na rozmowę (PL)', 'Twoja aplikacja do Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Chcielibyśmy zaprosić Panią/Pana na krótką rozmowę.\n\nProsimy o odpowiedź na tego e-maila z dwoma lub trzema terminami w najbliższym tygodniu i informacją, czy woli Pani/Pan spotkanie online, czy w naszym biurze.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Odmowa (PL)', 'Twoja aplikacja do Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za zainteresowanie pracą w Nutri Partners i czas poświęcony na aplikację na stanowisko {position}.\n\nPo analizie zgłoszeń zdecydowaliśmy, że tym razem nie będziemy kontynuować rekrutacji z Pani/Pana udziałem. Życzymy powodzenia w dalszych poszukiwaniach.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'rejected')
+) as t(name, subject, body, sets_status)
+where not exists (select 1 from public.recruitment_templates);

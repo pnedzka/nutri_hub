@@ -4,16 +4,21 @@ import {
   RecruitmentError,
   canManageRecruitment,
   cleanCandidate,
+  cleanMail,
+  cleanTemplate,
   cleanNote,
   cleanRating,
   cleanSettings,
   cleanUpload,
   deleteAfter,
+  fillTemplate,
+  unfilledFields,
   headline,
   isClosedStatus,
   isStatus,
   type Candidate,
   type CandidateEvent,
+  type MailTemplate,
   type Position,
   type RecruitmentSetup,
 } from '../shared/recruitment.ts';
@@ -27,6 +32,9 @@ export interface RecruitmentFake {
   /** Every POST body, in order. */
   posts: Record<string, unknown>[];
   deletions: { reason: string }[];
+  templates: MailTemplate[];
+  /** E-mails "sent" to candidates: to, subject, body. */
+  sent: { to: string; subject: string; body: string }[];
 }
 
 export function recruitmentFake(): RecruitmentFake {
@@ -57,9 +65,28 @@ export function recruitmentFake(): RecruitmentFake {
     files: [{ id: '00000000-0000-4000-8000-00000000d001', name: 'CV_Jan_Testowy.pdf', mime: 'application/pdf', size: 120_000, createdAt: '2026-12-11T08:30:00Z' }],
     notes: [],
     events: [{ id: '1', action: 'created', details: { source: 'join' }, actor: null, createdAt: '2026-12-11T08:30:00Z' }],
+    messages: [],
+    duplicates: [],
+    applications: 1,
+    lastReceivedAt: null,
   };
   candidate.headline = headline(candidate.summary);
-  return { positions, candidates: [candidate], posts: [], deletions: [] };
+  // The same person from another e-mail address (a hint to merge).
+  const namesake: Candidate = {
+    ...candidate,
+    id: '00000000-0000-4000-8000-00000000c002',
+    email: 'jan.t@example.org',
+    positionId: null,
+    positionTitle: null,
+    receivedAt: '2026-12-12T10:00:00Z',
+    files: [{ id: '00000000-0000-4000-8000-00000000d002', name: 'CV_2026.pdf', mime: 'application/pdf', size: 90_000, createdAt: '2026-12-12T10:00:00Z' }],
+    events: [{ id: '1', action: 'created', details: { source: 'join' }, actor: null, createdAt: '2026-12-12T10:00:00Z' }],
+  };
+  const templates: MailTemplate[] = [
+    { id: '00000000-0000-4000-8000-00000000e001', name: 'Interview invitation (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We would like to meet you.\n\nBest regards,\n{sender}\nNutri Partners', setsStatus: 'interview' },
+    { id: '00000000-0000-4000-8000-00000000e002', name: 'Rejection (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We will not continue this time.\n\nBest regards,\n{sender}', setsStatus: 'rejected' },
+  ];
+  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], templates, sent: [] };
 }
 
 interface Me {
@@ -75,6 +102,9 @@ function refresh(fake: RecruitmentFake, c: Candidate): Candidate {
   const position = fake.positions.find((p) => p.id === c.positionId);
   c.positionTitle = position?.title ?? null;
   c.fileCount = c.files.length;
+  c.duplicates = fake.candidates
+    .filter((x) => x !== c && x.kind === 'application' && x.fullName && x.fullName.toLowerCase() === c.fullName?.toLowerCase())
+    .map((x) => ({ id: x.id, fullName: x.fullName, email: x.email, receivedAt: x.receivedAt }));
   c.deleteAfter = deleteAfter({ kind: c.kind, receivedAt: c.receivedAt, closedAt: c.closedAt, futureConsent: c.futureConsent, positionId: c.positionId, positionClosedAt: position?.closedAt ?? null }, DEFAULT_SETTINGS);
   return c;
 }
@@ -87,7 +117,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
   if (request.method() === 'GET') {
     const view = url.searchParams.get('view');
     if (view === 'setup') {
-      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length } satisfies RecruitmentSetup };
+      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length, templates: fake.templates, canSend: true } satisfies RecruitmentSetup };
     }
     if (view === 'list') {
       const kind = url.searchParams.get('kind') === 'other' ? 'other' : 'application';
@@ -118,6 +148,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
           kind: 'application', source: 'manual', ...data, positionId: (body.positionId as string | null) ?? null, positionTitle: null, appliedFor: null, status: 'new', rating: null,
           receivedAt: new Date().toISOString(), headline: null, summaryState: 'pending', fileCount: 0, deleteAfter: null, mailFrom: null, mailSubject: null,
           message: (body.note as string) || null, summary: null, futureConsent: false, closedAt: null, files: [], notes: [], events: [],
+          messages: [], duplicates: [], applications: 1, lastReceivedAt: null,
         };
         event(created, 'created', { source: 'manual' });
         fake.candidates.unshift(created);
@@ -135,6 +166,18 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         } else fake.positions.push({ id: `00000000-0000-4000-8000-00000000f00${fake.positions.length + 1}`, title: String(body.title), open: true, createdAt: new Date().toISOString(), closedAt: null, candidates: 0 });
         return { body: { positions: fake.positions } };
       }
+      case 'template.save': {
+        if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
+        const t = cleanTemplate(body);
+        const existing = fake.templates.find((x) => x.id === body.id);
+        if (existing) Object.assign(existing, t);
+        else fake.templates.push({ id: `00000000-0000-4000-8000-00000000e0${String(fake.templates.length + 10)}`, ...t });
+        return { body: { templates: fake.templates } };
+      }
+      case 'template.delete':
+        if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
+        fake.templates = fake.templates.filter((x) => x.id !== body.id);
+        return { body: { templates: fake.templates } };
       case 'settings':
         if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
         return { body: { settings: cleanSettings(body) } };
@@ -173,6 +216,35 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         c.kind = body.kind === 'other' ? 'other' : 'application';
         event(c, 'edited', { kind: c.kind });
         break;
+      case 'merge': {
+        const source = fake.candidates.find((x) => x.id === body.sourceId);
+        if (!source || source === c) return { body: { error: 'This candidate was not found.' }, status: 404 };
+        c.files.push(...source.files);
+        c.notes.push(...source.notes);
+        c.applications += source.applications;
+        c.lastReceivedAt = source.receivedAt > c.receivedAt ? source.receivedAt : c.lastReceivedAt;
+        c.positionId ??= source.positionId;
+        fake.candidates = fake.candidates.filter((x) => x !== source);
+        event(c, 'merged', { receivedAt: source.receivedAt, files: source.files.length });
+        break;
+      }
+      case 'send': {
+        const mail = cleanMail(body);
+        const facts = { fullName: c.fullName, position: c.positionTitle, sender: me.name };
+        const subject = fillTemplate(mail.subject, facts);
+        const text = fillTemplate(mail.body, facts);
+        const missing = unfilledFields(`${subject}\n${text}`);
+        if (missing.length) return { body: { error: `Fill in ${missing.join(', ')} before sending.` }, status: 400 };
+        fake.sent.push({ to: c.email!, subject, body: text });
+        c.messages.unshift({ id: String(c.messages.length + 1), to: c.email!, subject, body: text, sentBy: me.name, sentAt: new Date().toISOString() });
+        event(c, 'mail_sent', { subject });
+        if (isStatus(body.setStatus)) {
+          c.status = body.setStatus;
+          c.closedAt = isClosedStatus(body.setStatus) ? new Date().toISOString() : null;
+          event(c, 'status', { to: body.setStatus });
+        }
+        break;
+      }
       case 'delete':
         if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
         fake.candidates = fake.candidates.filter((x) => x !== c);
