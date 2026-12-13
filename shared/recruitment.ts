@@ -557,6 +557,22 @@ export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles:
   return patch;
 }
 
+/** Most characters of `message` a card keeps (the column's check). */
+export const MESSAGE_MAX = 20_000;
+
+/**
+ * The text of the kept card after a merge: its own e-mail, then the other card's e-mail under a line with its date,
+ * sender and subject, so nothing the person wrote (a consent, a cover letter) is lost. Cut to MESSAGE_MAX.
+ */
+export function mergedMessage(kept: string | null, source: { receivedAt: string; from: string | null; subject: string | null; message: string | null }): string | null {
+  const text = source.message?.trim();
+  if (!text) return kept;
+  const date = Number.isNaN(Date.parse(source.receivedAt)) ? source.receivedAt : new Date(source.receivedAt).toISOString().slice(0, 10);
+  const head = ['--- E-mail of', date, source.from ? `from ${source.from}` : null, source.subject ? `(${source.subject})` : null].filter(Boolean).join(' ') + ' ---';
+  const joined = kept?.trim() ? `${kept.trim()}\n\n${head}\n${text}` : `${head}\n${text}`;
+  return joined.slice(0, MESSAGE_MAX);
+}
+
 /** The key of one person among the applications: the e-mail address, lower case (null: cannot be matched). */
 export const personKey = (email: string | null | undefined) => (email && email.trim() ? email.trim().toLowerCase() : null);
 
