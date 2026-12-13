@@ -25,7 +25,7 @@ async function moduleStubs(page: Page) {
     if (url.pathname === '/api/leave') {
       return json(route, {
         year: 2026, today: '2026-11-26', balance, requests: [request(1, 'pending'), request(2, 'approved', 'on_demand')],
-        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, noApproval: false, people,
+        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, noApproval: false, people, colleagues: people, autoReplyAvailable: false,
       });
     }
     if (url.pathname === '/api/leave/calendar') {
