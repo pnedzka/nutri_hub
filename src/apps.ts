@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
@@ -161,6 +161,15 @@ export const APPS: AppTile[] = [
     description: 'Import T-Mobile invoices and see who called how much, month by month.',
     url: '/calls',
     icon: PhoneCall,
+    audience: 'app',
+  },
+  {
+    // Recruitment (12.12.2026): candidates' applications from join@ with the CV and an AI summary.
+    id: 'recruitment',
+    name: 'Recruitment',
+    description: "Job applications from join@: candidates' CVs, AI summaries, statuses and notes.",
+    url: '/recruitment',
+    icon: UserRoundSearch,
     audience: 'app',
   },
   {

@@ -32,6 +32,7 @@ import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -165,6 +166,8 @@ export interface Backend {
   clientTransferPosts: Record<string, unknown>[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
+  /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
+  recruitment: RecruitmentFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
@@ -239,6 +242,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     return { email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin), manages: backend.people.filter((p) => myId && p.managerId === myId).map((p) => p.email) };
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
+  const recruitment = recruitmentFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -455,6 +459,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     }
     if (url.searchParams.get('resource') === 'door-codes') {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'recruitment') {
+      const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
@@ -834,6 +842,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     },
     contracts,
     doorCodes,
+    recruitment,
     clientOwners,
     regulatory,
     transfers,
