@@ -164,13 +164,16 @@ test('Add user creates the company mailbox and shows its password once', async (
   await page.getByLabel('Full name').fill('New Person');
   await expect(page.getByRole('heading', { name: 'Company mailbox' })).toBeVisible();
   await expect(page.getByLabel('Create the mailbox on dhosting')).toBeChecked();
+  await expect(page.getByLabel('Mailbox size')).toHaveValue('5');
+  await page.getByLabel('Mailbox description').fill('Sales – New Person');
+  await page.getByLabel('Mailbox size').selectOption('10');
   await page.getByLabel(/Mobile for the password text message/).fill('600 100 200');
   await page.getByRole('button', { name: 'Send invitation' }).click();
 
   await expect(page.getByText('Company mailbox created')).toBeVisible();
   await expect(page.getByTestId('mailbox-password')).toHaveText('Mbx-Test-Pass-42');
   await expect(page.getByText(/also sent by text message/)).toBeVisible();
-  expect(backend.accountChanges.find((c) => c.body.email === 'new.person@example.com')?.body.mailbox).toEqual({ phone: '600 100 200' });
+  expect(backend.accountChanges.find((c) => c.body.email === 'new.person@example.com')?.body.mailbox).toEqual({ phone: '600 100 200', description: 'Sales – New Person', size: '10' });
 });
 
 test('Add user without the mailbox box ticked sends no mailbox request', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dhostingPhone, inCompanyDomain, mailboxErrorText } from './companyMailbox';
+import { dhostingPhone, inCompanyDomain, mailboxErrorText, mailboxSize } from './companyMailbox';
 
 describe('company mailbox', () => {
   it('knows the company domains', () => {
@@ -17,6 +17,13 @@ describe('company mailbox', () => {
     expect(dhostingPhone('')).toBeNull();
     expect(dhostingPhone('12345')).toBeNull();
     expect(dhostingPhone('600100')).toBeNull();
+  });
+
+  it('takes a known size or 5 GB', () => {
+    expect(mailboxSize('10')).toBe('10');
+    expect(mailboxSize('unlimited')).toBe('unlimited');
+    expect(mailboxSize('999')).toBe('5');
+    expect(mailboxSize(undefined)).toBe('5');
   });
 
   it('explains dhosting errors', () => {

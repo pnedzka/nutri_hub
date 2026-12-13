@@ -30,6 +30,16 @@ export function dhostingPhone(value: string): string | null {
   return null;
 }
 
+/** Mailbox sizes offered in Add user, in GB ("unlimited" = no limit within the plan); 5 GB by default (owner, 13.12.2026). */
+export const MAILBOX_SIZES = ['1', '2', '5', '10', '20', 'unlimited'] as const;
+export type MailboxSize = (typeof MAILBOX_SIZES)[number];
+
+export const DEFAULT_MAILBOX_SIZE = '5';
+
+/** The size from a request: a known choice, or the default 5 GB. */
+export const mailboxSize = (value: unknown): MailboxSize =>
+  (MAILBOX_SIZES as readonly string[]).includes(String(value)) ? (String(value) as MailboxSize) : DEFAULT_MAILBOX_SIZE;
+
 /** Why dhosting refused, in words for the administrator (error codes from the API documentation). */
 export function mailboxErrorText(code: string | null): string {
   switch (code) {

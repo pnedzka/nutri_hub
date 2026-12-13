@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CheckCircle2, Inbox, KeyRound, Mail, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { inCompanyDomain } from '../../shared/companyMailbox.ts';
+import { DEFAULT_MAILBOX_SIZE, inCompanyDomain, MAILBOX_SIZES, type MailboxSize } from '../../shared/companyMailbox.ts';
 import { canManageDoorCodes } from '../../shared/doorCodes.ts';
 import { canEditProfiles, DEFAULT_APPS, grantableApps, type AppId, type Role } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
@@ -71,6 +71,8 @@ export function NewUserPage() {
     // A company mailbox on dhosting (administrators, production): on by default for a company address.
     mailbox: true,
     phone: '',
+    mailboxDescription: '',
+    mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
   });
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
@@ -97,12 +99,12 @@ export function NewUserPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const { ictLevel, mailbox, phone, ...fields } = form;
+      const { ictLevel, mailbox, phone, mailboxDescription, mailboxSize, ...fields } = form;
       const body = {
         ...fields,
         password: form.invite ? undefined : form.password,
         managerId: isAdmin ? form.managerId || null : undefined,
-        mailbox: offersMailbox && mailbox ? { phone: phone.trim() || undefined } : undefined,
+        mailbox: offersMailbox && mailbox ? { phone: phone.trim() || undefined, description: mailboxDescription.trim() || undefined, size: mailboxSize } : undefined,
       };
       const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer }>('/api/admin/users', { method: 'POST', body });
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
@@ -221,14 +223,41 @@ export function NewUserPage() {
                   </span>
                 </label>
                 {form.mailbox && (
-                  <Input
-                    label="Mobile for the password text message (optional)"
-                    type="tel"
-                    autoComplete="off"
-                    placeholder="+48 600 100 200"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Mailbox description"
+                      autoComplete="off"
+                      maxLength={100}
+                      placeholder={form.fullName.trim() || 'Full name'}
+                      value={form.mailboxDescription}
+                      onChange={(e) => setForm({ ...form, mailboxDescription: e.target.value })}
+                    />
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="mailbox-size" className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                        Mailbox size
+                      </label>
+                      <select
+                        id="mailbox-size"
+                        className="w-full min-h-11 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#CC1F1F]"
+                        value={form.mailboxSize}
+                        onChange={(e) => setForm({ ...form, mailboxSize: e.target.value as MailboxSize })}
+                      >
+                        {MAILBOX_SIZES.map((size) => (
+                          <option key={size} value={size}>
+                            {size === 'unlimited' ? 'Unlimited (within the plan)' : `${size} GB`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <Input
+                      label="Mobile for the password text message (optional)"
+                      type="tel"
+                      autoComplete="off"
+                      placeholder="+48 600 100 200"
+                      value={form.phone}
+                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    />
+                  </div>
                 )}
               </div>
             </Section>
