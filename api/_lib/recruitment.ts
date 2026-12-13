@@ -84,10 +84,31 @@ import { requireUser, type Profile } from './auth.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, type Recipient } from './notifications.js';
-import { cancelInterview, conflictsFor, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
+import { answerInvite, cancelInterview, conflictsFor, publicInvite, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
 import { db } from './supabase.js';
 
 export const isRecruitmentRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'recruitment';
+
+/**
+ * The candidate's answer to an interview (stage 3b): GET ?resource=interview-answer&token=… → InterviewInvite, POST
+ * { token, answer, note? } → InterviewInvite. Public (no sign-in): the token in the e-mail is the key, and the answer
+ * shows only the time and place.
+ */
+export const isInterviewAnswerRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'interview-answer';
+
+export function interviewAnswerGet(request: Request): Promise<Response> {
+  return handle(async () => {
+    if (!available()) throw new HttpError(404, 'Not found.');
+    return json(await publicInvite(new URL(request.url).searchParams.get('token')));
+  });
+}
+
+export function interviewAnswerPost(request: Request): Promise<Response> {
+  return handle(async () => {
+    if (!available()) throw new HttpError(404, 'Not found.');
+    return json(await answerInvite(await readJson<Record<string, unknown>>(request), appUrl(request)));
+  });
+}
 
 const BUCKET = 'recruitment';
 const env = (name: string) => process.env[name]?.trim() || undefined;
@@ -834,7 +855,7 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   if (!to) throw new HttpError(400, 'The candidate has no e-mail address. Add it in the contact details.');
   const mail = input(() => cleanMail(body));
   const position = row.position_id ? (await positions()).find((p) => p.id === row.position_id) : undefined;
-  const facts = { fullName: (row.full_name as string | null) ?? null, position: positionForLetter(position?.title ?? null), sender: person.full_name?.trim() || person.email, interview: await nextInterviewFacts(id) };
+  const facts = { fullName: (row.full_name as string | null) ?? null, position: positionForLetter(position?.title ?? null), sender: person.full_name?.trim() || person.email, interview: await nextInterviewFacts(id, baseUrl) };
   const subject = fillTemplate(mail.subject, facts);
   const content = fillTemplate(mail.body, facts);
   const missing = unfilledFields(`${subject}\n${content}`);

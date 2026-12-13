@@ -92,7 +92,7 @@ export interface CandidateNote {
   createdAt: string;
 }
 
-export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent', 'interview', 'interview_changed', 'interview_cancelled', 'interview_rated'] as const;
+export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent', 'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer'] as const;
 export type EventAction = (typeof EVENT_ACTIONS)[number];
 
 export interface CandidateEvent {
@@ -585,7 +585,7 @@ export const positionForLetter = (title: string | null) => (title ? title.replac
  */
 export function fillTemplate(
   text: string,
-  facts: { fullName: string | null; position: string | null; sender: string; interview?: { date: string; time: string; place: string } | null },
+  facts: { fullName: string | null; position: string | null; sender: string; interview?: { date: string; time: string; place: string; link?: string | null } | null },
 ): string {
   const name = firstName(facts.fullName);
   let out = text.replace(/Hi \{first_name\},/g, name ? `Hi ${name},` : 'Hello,').replace(/\{first_name\}/g, name);
@@ -596,12 +596,20 @@ export function fillTemplate(
       .replace(/\{interview_date\}/g, facts.interview.date)
       .replace(/\{interview_time\}/g, facts.interview.time)
       .replace(/\{interview_place\}/g, facts.interview.place);
+    // The link for the candidate to confirm or ask for another time (stage 3b): only the server knows it.
+    if (facts.interview.link) out = out.replace(/\{interview_confirm_link\}/g, facts.interview.link);
   }
   return out.replace(/\{sender\}/g, facts.sender);
 }
 
 /** The template fields still in a text (to be filled in before sending). */
-export const unfilledFields = (text: string) => [...new Set(text.match(/\{(first_name|position|sender|interview_date|interview_time|interview_place)\}/g) ?? [])];
+export const unfilledFields = (text: string) => [...new Set(text.match(/\{(first_name|position|sender|interview_date|interview_time|interview_place|interview_confirm_link)\}/g) ?? [])];
+
+/** Filled in by the server when the e-mail goes out (the browser does not know the link). */
+export const SERVER_FIELDS: readonly string[] = ['{interview_confirm_link}'];
+
+/** The fields the person must still fill in before sending (the server fills SERVER_FIELDS). */
+export const missingBeforeSending = (text: string) => unfilledFields(text).filter((f) => !SERVER_FIELDS.includes(f));
 
 /** A template as typed in Settings. */
 export function cleanTemplate(body: unknown): Omit<MailTemplate, 'id'> {
@@ -628,10 +636,13 @@ export function cleanMail(body: unknown): { subject: string; body: string } {
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The HTML of an e-mail to a candidate: the text in paragraphs, the logo above, the privacy note below. */
+/** Web addresses in (already escaped) text become links: the candidate's confirmation link must be clickable. */
+const linkify = (html: string) => html.replace(/https:\/\/[^\s<]+[^\s<.,;:!?)]/g, (url) => `<a href="${url}" style="color:#cc1f1f;font-weight:bold">${url}</a>`);
+
 export function mailHtml(content: string, logoUrl: string): string {
   const paragraphs = content
     .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .map((p) => `<p style="margin:0 0 14px">${linkify(escapeHtml(p)).replace(/\n/g, '<br>')}</p>`)
     .join('');
   return `<!doctype html><html><body style="margin:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #eeeeee;border-radius:8px"><tr><td style="padding:24px 32px 8px"><img src="${escapeHtml(logoUrl)}" width="150" height="29" alt="Nutri Partners" style="display:block;border:0"></td></tr><tr><td style="padding:16px 32px 8px;font-size:15px;line-height:1.55">${paragraphs}</td></tr><tr><td style="padding:12px 32px 24px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.5;color:#777777">Nutri Partners · <a href="https://nutripartners.co" style="color:#cc1f1f;text-decoration:none">nutripartners.co</a> · <a href="https://nutripartners.co/privacy-policy" style="color:#cc1f1f;text-decoration:none">Privacy Policy</a></td></tr></table></td></tr></table></body></html>`;
 }

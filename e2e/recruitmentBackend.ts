@@ -22,7 +22,7 @@ import {
   type Position,
   type RecruitmentSetup,
 } from '../shared/recruitment.ts';
-import { cleanInterview, cleanScore, interviewFacts, nextInterview, officePlace, overlaps, type Interview, type InterviewConflict, type InterviewOffice, type TeamMember } from '../shared/recruitmentInterviews.ts';
+import { cleanAnswer, cleanInterview, cleanScore, interviewFacts, type InterviewInvite, nextInterview, officePlace, overlaps, type Interview, type InterviewConflict, type InterviewOffice, type TeamMember } from '../shared/recruitmentInterviews.ts';
 import type { Role } from '../shared/access.ts';
 
 // The Recruitment API (api/_lib/recruitment.ts) in memory, with the same rules (shared/recruitment.ts). Made-up people.
@@ -94,7 +94,7 @@ export function recruitmentFake(): RecruitmentFake {
   };
   const templates: MailTemplate[] = [
     { id: '00000000-0000-4000-8000-00000000e001', name: 'Interview invitation (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We would like to meet you.\n\nBest regards,\n{sender}\nNutri Partners', setsStatus: 'interview' },
-    { id: '00000000-0000-4000-8000-00000000e003', name: 'Interview details (EN)', subject: 'Interview at Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time}\nPlace: {interview_place}\n\nBest regards,\n{sender}', setsStatus: 'interview' },
+    { id: '00000000-0000-4000-8000-00000000e003', name: 'Interview details (EN)', subject: 'Interview at Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time}\nPlace: {interview_place}\n\nPlease confirm your attendance, or ask for another time, here:\n{interview_confirm_link}\n\nBest regards,\n{sender}', setsStatus: 'interview' },
     { id: '00000000-0000-4000-8000-00000000e002', name: 'Rejection (EN)', subject: 'Your application to Nutri Partners', body: 'Hi {first_name},\n\nThank you for applying for {position}. We will not continue this time.\n\nBest regards,\n{sender}', setsStatus: 'rejected' },
   ];
   const team: TeamMember[] = [
@@ -226,7 +226,11 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
           id: existing?.id ?? `00000000-0000-4000-8000-0000000a${String(target.interviews.length + 1).padStart(4, '0')}`,
           startsAt: clean.startsAt, endsAt: clean.endsAt, mode: clean.mode, officeId: clean.officeId, place: office ? officePlace(office) : null,
           meetingUrl: clean.meetingUrl, status: 'scheduled', createdBy: me.id, inCalendar: false, people,
+          candidateAnswer: null, candidateNote: null, candidateAnsweredAt: null,
         };
+        if (existing && existing.startsAt === saved.startsAt && existing.endsAt === saved.endsAt && existing.mode === saved.mode && existing.place === saved.place && existing.meetingUrl === saved.meetingUrl) {
+          Object.assign(saved, { candidateAnswer: existing.candidateAnswer, candidateNote: existing.candidateNote, candidateAnsweredAt: existing.candidateAnsweredAt });
+        }
         if (existing) {
           Object.assign(existing, saved);
           event(target, 'interview_changed', { at: saved.startsAt });
@@ -311,7 +315,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
       case 'send': {
         const mail = cleanMail(body);
         const next = nextInterview(c.interviews);
-        const facts = { fullName: c.fullName, position: c.positionTitle, sender: me.name, interview: next ? interviewFacts(next) : null };
+        const facts = { fullName: c.fullName, position: c.positionTitle, sender: me.name, interview: next ? { ...interviewFacts(next), link: `${url.origin}/interview/${inviteToken(next.id)}` } : null };
         const subject = fillTemplate(mail.subject, facts);
         const text = fillTemplate(mail.body, facts);
         const missing = unfilledFields(`${subject}\n${text}`);
@@ -339,4 +343,30 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
     if (error instanceof RecruitmentError) return { body: { error: error.message }, status: 400 };
     throw error;
   }
+}
+
+/** The candidate's token in the fake: the interview's id without dashes, twice (64 hexadecimal characters). */
+export const inviteToken = (interviewId: string) => interviewId.replace(/-/g, '').repeat(2);
+
+/** The public page of the candidate (/api/people?resource=interview-answer), without signing in, as the server. */
+export function interviewAnswer(fake: RecruitmentFake, request: Request, url: URL): Answer {
+  const body = request.method() === 'GET' ? {} : ((request.postDataJSON() ?? {}) as Record<string, unknown>);
+  const token = request.method() === 'GET' ? url.searchParams.get('token') : body.token;
+  const owner = fake.candidates.find((c) => c.interviews.some((i) => inviteToken(i.id) === token));
+  const i = owner?.interviews.find((x) => inviteToken(x.id) === token);
+  if (!owner || !i) return { body: { error: 'This link is not valid. / Ten link jest nieprawidłowy.' }, status: 404 };
+  const view = (): InterviewInvite => {
+    const f = interviewFacts(i);
+    return { date: f.date, time: f.time, mode: i.mode, place: i.place, meetingUrl: i.meetingUrl, state: i.status === 'cancelled' ? 'cancelled' : new Date(i.endsAt).getTime() <= Date.now() ? 'over' : 'scheduled', answer: i.candidateAnswer, note: i.candidateNote };
+  };
+  if (request.method() === 'GET') return { body: view() };
+  if (view().state !== 'scheduled') return { body: { error: 'This interview is over. / Ta rozmowa już się odbyła.' }, status: 400 };
+  try {
+    const a = cleanAnswer(body);
+    Object.assign(i, { candidateAnswer: a.answer, candidateNote: a.note, candidateAnsweredAt: new Date().toISOString() });
+    owner.events.unshift({ id: String(owner.events.length + 1), action: 'candidate_answer', details: { answer: a.answer }, actor: null, createdAt: new Date().toISOString() });
+  } catch (error) {
+    return { body: { error: (error as Error).message }, status: 400 };
+  }
+  return { body: view() };
 }

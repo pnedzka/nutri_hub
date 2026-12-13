@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarPlus, CheckCircle2, MapPin, Video } from 'lucide-react';
 import { warsawTime } from '../../../shared/dashboard.ts';
-import { fillTemplate, positionForLetter, unfilledFields, type Candidate } from '../../../shared/recruitment.ts';
+import { fillTemplate, missingBeforeSending, positionForLetter, type Candidate } from '../../../shared/recruitment.ts';
 import {
   DURATIONS,
   MODE_LABELS,
@@ -160,6 +160,13 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
           </li>
         ))}
       </ul>
+      {!cancelled && i.candidateAnswer && (
+        <div className={`mt-2 rounded-lg px-3 py-2 text-xs ${i.candidateAnswer === 'confirmed' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>
+          {i.candidateAnswer === 'confirmed' ? 'The candidate confirmed' : 'The candidate asks for another time'}
+          {i.candidateAnsweredAt ? ` · ${dateTime(i.candidateAnsweredAt)}` : ''}
+          {i.candidateNote && <span className="mt-1 block whitespace-pre-wrap break-words">{i.candidateNote}</span>}
+        </div>
+      )}
       {!cancelled && !i.inCalendar && calendar && <p className="mt-2 text-xs text-amber-700">Not in the company calendar (Google did not answer). Save it again to retry.</p>}
       {!cancelled && mine && started && (
         <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
@@ -238,7 +245,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
   const letterFacts = { fullName: c.fullName, position: positionForLetter(c.positionTitle), sender: me?.name || me?.email || '', interview: facts };
   const subject = edited?.subject ?? (template ? fillTemplate(template.subject, letterFacts) : '');
   const body = edited?.body ?? (template ? fillTemplate(template.body, letterFacts) : '');
-  const missing = mail ? unfilledFields(`${subject}\n${body}`) : [];
+  const missing = mail ? missingBeforeSending(`${subject}\n${body}`) : [];
 
   const shown = setup.team.filter((t) => !filter.trim() || t.name.toLowerCase().includes(filter.trim().toLowerCase()) || form.people.includes(t.id));
   const noAccess = setup.team.filter((t) => form.people.includes(t.id) && !t.recruitment);
@@ -367,7 +374,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
                 ))}
               </Select>
               <Input id="interview-subject" label="Subject" value={subject} onChange={(e) => setEdited({ subject: e.target.value, body })} className="text-base sm:text-sm" />
-              <Textarea id="interview-mail" label="E-mail with the details" rows={10} value={body} onChange={(e) => setEdited({ subject, body: e.target.value })} className="text-base sm:text-sm" hint="From join@nutripartners.co. Replies come to join@." />
+              <Textarea id="interview-mail" label="E-mail with the details" rows={10} value={body} onChange={(e) => setEdited({ subject, body: e.target.value })} className="text-base sm:text-sm" hint="From join@nutripartners.co. Replies come to join@. The link to confirm or ask for another time is added when the e-mail is sent." />
               {missing.length > 0 && <p className="text-sm text-amber-700">Fill in {missing.join(', ')} before sending.</p>}
             </>
           )}

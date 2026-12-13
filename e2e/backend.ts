@@ -32,7 +32,7 @@ import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
-import { recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
+import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -358,6 +358,10 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.searchParams.get('resource') === 'interview-answer') {
+      const answer = interviewAnswer(recruitment, request, url);
+      return json(route, answer.body, answer.status);
+    }
     if (url.searchParams.get('resource') === 'dashboard') {
       // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
       if (url.searchParams.get('widget') === 'labels') {

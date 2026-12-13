@@ -787,3 +787,29 @@ select t.name, t.subject, t.body, t.sets_status from (values
    'interview')
 ) as t(name, subject, body, sets_status)
 where not exists (select 1 from public.recruitment_templates r where r.name = t.name);
+
+-- Recruitment, stage 3b (13.12.2026, owner's decision): the candidate confirms the interview or asks for another time
+-- with a link in the e-mail ({interview_confirm_link}, a public page /interview/<token>, no sign-in; it shows only the
+-- time and place). Replying to the e-mail still works. A new time clears the answer. Migration hub_recruitment_confirm.
+alter table public.recruitment_interviews add column if not exists candidate_token text not null
+  default (replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''));
+create unique index if not exists recruitment_interviews_token on public.recruitment_interviews (candidate_token);
+alter table public.recruitment_interviews add column if not exists candidate_answer text check (candidate_answer in ('confirmed', 'reschedule'));
+alter table public.recruitment_interviews add column if not exists candidate_note text check (char_length(candidate_note) <= 1000);
+alter table public.recruitment_interviews add column if not exists candidate_answered_at timestamptz;
+
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
+                    'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer'));
+
+update public.recruitment_templates
+set body = replace(body, E'Please confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.',
+                   E'Please confirm your attendance, or ask for another time, here:\n{interview_confirm_link}\n\nYou can also simply reply to this e-mail.'),
+    updated_at = now()
+where name = 'Interview details (EN)' and body not like '%{interview_confirm_link}%';
+update public.recruitment_templates
+set body = replace(body, E'Prosimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.',
+                   E'Prosimy o potwierdzenie udziału albo prośbę o inny termin tutaj:\n{interview_confirm_link}\n\nMożna też po prostu odpowiedzieć na tego e-maila.'),
+    updated_at = now()
+where name = 'Szczegóły rozmowy (PL)' and body not like '%{interview_confirm_link}%';
