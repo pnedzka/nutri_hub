@@ -234,8 +234,15 @@ export async function checkConflicts(clean: Pick<CleanInterview, 'startsAt' | 'e
   return { conflicts, calendarChecked };
 }
 
+async function savedStart(interviewId: unknown): Promise<string | null> {
+  if (!isUuid(interviewId)) return null;
+  const row = (await run('recruitment.interview.saved', db().from('recruitment_interviews').select('starts_at').eq('id', interviewId).maybeSingle())) as Row | null;
+  return row ? String(row.starts_at) : null;
+}
+
 export async function conflictsFor(body: Record<string, unknown>): Promise<ConflictCheck> {
-  const clean = input(() => cleanInterview(body));
+  const start = await savedStart(body.interviewId);
+  const clean = input(() => cleanInterview(body, new Date(), start));
   return checkConflicts(clean, isUuid(body.interviewId) ? body.interviewId : null);
 }
 
@@ -249,10 +256,10 @@ interface CandidateFacts {
   position: string | null;
 }
 
-async function candidateFacts(id: string): Promise<CandidateFacts> {
+async function candidateFacts(id: string, anyKind = false): Promise<CandidateFacts> {
   const row = (await run('recruitment.interview.candidate', db().from('recruitment_candidates').select('id, full_name, email, status, position_id, kind').eq('id', id).maybeSingle())) as Row | null;
   if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
-  if (row.kind !== 'application') throw new HttpError(400, 'Interviews are for applications only.');
+  if (!anyKind && row.kind !== 'application') throw new HttpError(400, 'Interviews are for applications only.');
   let position: string | null = null;
   if (row.position_id) {
     const p = (await run('recruitment.interview.position', db().from('recruitment_positions').select('title').eq('id', row.position_id).maybeSingle())) as Row | null;
@@ -344,7 +351,8 @@ async function writeEvent(eventId: string | null, event: CleanCalendarEvent, aut
  */
 export async function saveInterview(body: Record<string, unknown>, person: Person, baseUrl: string): Promise<{ id: string; status: CandidateStatus | null }> {
   if (!isUuid(body.candidateId)) throw new HttpError(400, 'Candidate ID is invalid.');
-  const clean = input(() => cleanInterview(body));
+  const start = await savedStart(body.interviewId);
+  const clean = input(() => cleanInterview(body, new Date(), start));
   const c = await candidateFacts(body.candidateId);
   const actor = { id: person.id, name: personName(person) };
 
@@ -428,9 +436,10 @@ export async function cancelInterview(id: unknown, person: Person, baseUrl: stri
   const row = (await run('recruitment.interview.cancel.row', db().from('recruitment_interviews').select(INTERVIEW_COLUMNS).eq('id', id).maybeSingle())) as Row | null;
   if (!row) throw new HttpError(404, 'This interview was not found.');
   if (row.status !== 'scheduled') return;
+  // The candidate first (any kind: the card may have become "Other e-mail"), so a failure changes nothing.
+  const c = await candidateFacts(String(row.candidate_id), true);
   await run('recruitment.interview.cancel', db().from('recruitment_interviews').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', id));
   await dropEvent((row.event_id as string | null) ?? null);
-  const c = await candidateFacts(String(row.candidate_id));
   const people = ((await run('recruitment.interview.cancel.people', db().from('recruitment_interview_people').select('user_id').eq('interview_id', id))) as Row[]).map((r) => String(r.user_id));
   await logEvent(c.id, person.id, 'interview_cancelled', { at: String(row.starts_at) });
   const i = { startsAt: String(row.starts_at), endsAt: String(row.ends_at), mode: row.mode as InterviewMode, place: (row.place as string | null) ?? null, meetingUrl: (row.meeting_url as string | null) ?? null };
