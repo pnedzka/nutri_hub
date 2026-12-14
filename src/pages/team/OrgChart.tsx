@@ -590,7 +590,7 @@ function PersonPanel({ person, office, tree, byId, me, onSelect, onClose }: Pane
       <aside
         ref={panel}
         aria-label={`About ${label(person)}`}
-        className="org-panel fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl safe-bottom md:absolute md:inset-x-auto md:bottom-auto md:right-3 md:top-3 md:z-10 md:max-h-[calc(100%-1.5rem)] md:w-80 md:rounded-xl md:border md:border-gray-100 md:shadow-xl"
+        className="org-panel fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl md:pb-5 md:absolute md:inset-x-auto md:bottom-auto md:right-3 md:top-3 md:z-10 md:max-h-[calc(100%-1.5rem)] md:w-80 md:rounded-xl md:border md:border-gray-100 md:shadow-xl"
       >
         <div className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-gray-200 md:hidden" />
         <button

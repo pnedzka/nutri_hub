@@ -676,7 +676,7 @@ export function NewUserPage() {
                 )}
               </div>
 
-              <div className="sticky bottom-0 -mx-5 sm:-mx-6 mt-6 flex items-center justify-between gap-2 border-t border-gray-100 bg-white px-5 sm:px-6 pt-4 pb-1 safe-bottom">
+              <div className="sticky bottom-0 -mx-5 sm:-mx-6 mt-6 flex items-center justify-between gap-2 border-t border-gray-100 bg-white px-5 sm:px-6 pt-4 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
                 {discarding ? (
                   <span className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
                     Discard this new user?

@@ -59,7 +59,7 @@ function Lightbox({ images, index, onIndex, onClose }: { images: ShownImage[]; i
           <button type="button" aria-label="Next photo" className={`${control} right-3 top-1/2 -translate-y-1/2`} onClick={(e) => (e.stopPropagation(), go(1))}>
             <ChevronRight size={22} />
           </button>
-          <p className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-sm text-white safe-bottom">
+          <p className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-sm text-white">
             {index + 1} / {images.length}
           </p>
         </>
