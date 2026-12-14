@@ -86,7 +86,7 @@ async function departmentOf(id: string): Promise<string | null> {
   return (data?.department as string | null) ?? null;
 }
 
-const leaveOn = () => isAvailable('leave', process.env.VITE_HUB_MODULES);
+export const leaveOn = () => isAvailable('leave', process.env.VITE_HUB_MODULES);
 
 /**
  * Approved leave in the days, as the widget shows it: the type to administrators and "Full calendar" (seesFullCalendar) and
@@ -312,7 +312,7 @@ export function dashboardDelete(request: Request): Promise<Response> {
  * The calendar widget: holidays, who is away (people with Leave) and the company calendar: every event for
  * administrators and "Full calendar" (seesFullCalendar), else only those marked "Visible to everyone".
  */
-async function calendarWeek(viewer: Viewer & { id: string }, from: string, days = CALENDAR_DAYS): Promise<CalendarWeek> {
+export async function calendarWeek(viewer: Viewer & { id: string }, from: string, days = CALENDAR_DAYS): Promise<CalendarWeek> {
   const to = shiftDay(from, days - 1);
   const holidays: CalendarItem[] = eachDate(from, to).flatMap((day) => {
     const name = holidayName(day);

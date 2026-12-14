@@ -64,6 +64,15 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
   if (p.startsWith('/regulatory')) {
     return [s('May cordyceps extract be sold in Poland (novel food)?'), s('Is NMN allowed in food supplements in the EU?'), s('Which of my clients bought products with a novel food warning?')];
   }
+  if (p.startsWith('/leave')) {
+    return [s('How many days of leave do I have left this year?'), s('Who is away this week and next week?'), s('What is the status of my leave requests?')];
+  }
+  if (p.startsWith('/calendar')) {
+    return [s('What is in the company calendar this week?'), s('Who is away or working remotely tomorrow?'), s('Which public holidays are in the next two months?')];
+  }
+  if (p === '/') {
+    return [s('Who is away this week?'), s('Which of my clients have not bought anything for more than 90 days?'), s('What are the newest BID SELL offers from Apex?')];
+  }
   if (p.startsWith('/apex')) {
     return [s('Which of my clients have not bought anything for more than 90 days?'), s('What are the newest BID SELL offers from Apex?'), s('Summarise my e-mails from today.')];
   }
@@ -136,6 +145,8 @@ export const TOOL_LABELS: Record<string, string> = {
   product_buyers: 'Buyers of a product',
   my_mail: 'My mailbox',
   my_signals: 'Proposals and alerts',
+  my_leave: 'My leave',
+  company_calendar: 'Company calendar',
   product_regulatory: 'Regulatory status',
 };
 
