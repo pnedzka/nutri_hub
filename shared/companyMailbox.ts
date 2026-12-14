@@ -58,3 +58,118 @@ export function mailboxErrorText(code: string | null): string {
       return 'dhosting could not create the mailbox.';
   }
 }
+
+// --- How full the mailbox is (14.12.2026, owner: a warning for the person and for Administration) ---
+
+/** What dhosting says about a mailbox (/email/getMailboxInformation), in MB; null where it did not say. */
+export interface MailboxUsage {
+  usedMb: number | null;
+  /** null with `unlimited` (no own limit within the plan) or when dhosting did not say. */
+  quotaMb: number | null;
+  unlimited: boolean;
+  /** email_status, e.g. "Active", "Blocked by Admin". */
+  status: string | null;
+}
+
+/** From this share of the size on the person and Administration are warned; from FULL_PERCENT again, more urgently. */
+export const WARN_PERCENT = 85;
+export const FULL_PERCENT = 95;
+
+/** How much of the size is used (0–100+, rounded), or null without both numbers. */
+export const usedPercent = (usage: MailboxUsage | null): number | null =>
+  usage && usage.usedMb !== null && usage.quotaMb ? Math.round((usage.usedMb / usage.quotaMb) * 100) : null;
+
+export type UsageLevel = 'ok' | 'warning' | 'full';
+
+/** The warning level: "full" from FULL_PERCENT, "warning" from WARN_PERCENT; null when the share is unknown. */
+export function usageLevel(usage: MailboxUsage | null): UsageLevel | null {
+  const percent = usedPercent(usage);
+  if (percent === null) return null;
+  return percent >= FULL_PERCENT ? 'full' : percent >= WARN_PERCENT ? 'warning' : 'ok';
+}
+
+/** "740 MB", "4.6 GB". */
+export function formatMb(mb: number): string {
+  if (mb < 1024) return `${Math.round(mb)} MB`;
+  const gb = mb / 1024;
+  return `${gb < 10 ? Math.round(gb * 10) / 10 : Math.round(gb)} GB`;
+}
+
+/** The size choice that matches a quota (to preselect it), or null. */
+export function sizeOfQuota(usage: MailboxUsage | null): MailboxSize | null {
+  if (!usage) return null;
+  if (usage.unlimited) return 'unlimited';
+  if (!usage.quotaMb) return null;
+  const gb = String(Math.round((usage.quotaMb / 1024) * 10) / 10);
+  return (MAILBOX_SIZES as readonly string[]).includes(gb) ? (gb as MailboxSize) : null;
+}
+
+const UNITS: Record<string, number> = { b: 1 / 1048576, kb: 1 / 1024, kib: 1 / 1024, mb: 1, mib: 1, gb: 1024, gib: 1024, tb: 1048576 };
+
+/**
+ * A size in MB from what dhosting wrote: "4.5 GB", "740MB", a number. The documentation has no example of the answer,
+ * so a bare number is read by its key ("…_bytes", "…_mb", "…_gb") and else by its size: above a million bytes, above
+ * 200 MB, else GB (the unit of Quota when it is set).
+ */
+export function readSize(value: unknown, key = ''): number | null {
+  if (typeof value === 'string') {
+    const match = value.trim().replace(',', '.').match(/^(-?\d+(?:\.\d+)?)\s*([a-z]*)$/i);
+    if (!match) return null;
+    const unit = match[2].toLowerCase();
+    if (unit) return unit in UNITS ? Number(match[1]) * UNITS[unit] : null;
+    return readSize(Number(match[1]), key);
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  const k = key.toLowerCase();
+  if (/byte/.test(k)) return value / 1048576;
+  if (/kb$/.test(k)) return value / 1024;
+  if (/mb$/.test(k)) return value;
+  if (/gb$/.test(k)) return value * 1024;
+  if (value > 1_000_000) return value / 1048576;
+  if (value > 200) return value;
+  return value * 1024;
+}
+
+/** Every key and value of an answer, also in nested objects ("data", "result"…), keys in lower case. */
+function flatten(value: unknown, into: [string, unknown][] = []): [string, unknown][] {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [key, inner] of Object.entries(value)) {
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) flatten(inner, into);
+      else into.push([key.toLowerCase(), inner]);
+    }
+  }
+  return into;
+}
+
+/**
+ * The usage from /email/getMailboxInformation. Its fields are not in the documentation (only "information about the
+ * quota", email_status and the ports), so the names are matched loosely: used = "used"/"usage"/"size" and quota =
+ * "quota"/"limit"; -1 or "unlimited" as the quota = no own limit. Null when nothing about the size is there.
+ */
+export function parseMailboxInfo(text: string): MailboxUsage | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const fields = flatten(data);
+  const find = (test: (key: string) => boolean) => fields.find(([key, value]) => test(key) && value !== null && value !== '');
+  const statusField = find((k) => k === 'email_status');
+  const status = typeof statusField?.[1] === 'string' ? statusField[1] : null;
+  const percentField = find((k) => /percent|procent/.test(k));
+  const usedField = find((k) => /used|usage|uzyt|zajet|current_size|^size$|mailbox_size/.test(k) && !/percent|procent/.test(k));
+  const quotaField = find((k) => /quota|limit/.test(k) && !/used|usage|percent|procent|unlimited/.test(k));
+  const unlimitedFlag = find((k) => /unlimited/.test(k));
+  const quotaRaw = quotaField?.[1];
+  const unlimited = unlimitedFlag?.[1] === true || unlimitedFlag?.[1] === 1 || unlimitedFlag?.[1] === 'true' || quotaRaw === -1 || quotaRaw === '-1' || (typeof quotaRaw === 'string' && /unlimit|bez limitu|nielimit/i.test(quotaRaw));
+  let quotaMb = !unlimited && quotaField ? readSize(quotaRaw, quotaField[0]) : null;
+  let usedMb = usedField ? readSize(usedField[1], usedField[0]) : null;
+  // Two bare numbers without a unit in their names: the used size is in the unit of the quota.
+  const bare = (field: [string, unknown] | undefined) => typeof field?.[1] === 'number' && !/byte|kb$|mb$|gb$/.test(field[0]);
+  if (bare(usedField) && bare(quotaField) && quotaMb !== null && Number(quotaRaw) > 0) usedMb = Number(usedField![1]) * (quotaMb / Number(quotaRaw));
+  // Only a share and the used size: the quota follows from them.
+  if (quotaMb === null && !unlimited && usedMb !== null && percentField && Number(percentField[1]) > 0) quotaMb = (usedMb * 100) / Number(percentField[1]);
+  if (usedMb === null && quotaMb === null && !unlimited) return status ? { usedMb: null, quotaMb: null, unlimited: false, status } : null;
+  return { usedMb, quotaMb, unlimited, status };
+}

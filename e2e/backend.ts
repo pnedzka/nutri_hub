@@ -150,6 +150,10 @@ export interface Backend {
   accountChanges: { url: string; body: Record<string, unknown> }[];
   /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
   mailboxDomains: string[];
+  /** Company mailboxes on dhosting by e-mail (My profile / Edit: how full, size); a missing one = no company mailbox. */
+  companyMailboxes: Map<string, { usedMb: number; quotaMb: number | null; unlimited: boolean }>;
+  /** Every PUT body of a new mailbox size, in order. */
+  mailboxSizeChanges: Record<string, unknown>[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
@@ -230,6 +234,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
   const mailboxDomains: string[] = [];
+  const companyMailboxes: Backend['companyMailboxes'] = new Map();
+  const mailboxSizeChanges: Backend['mailboxSizeChanges'] = [];
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
@@ -518,6 +524,23 @@ export async function startBackend(page: Page): Promise<Backend> {
         }, 201);
       }
       return json(route, { user: { id: body.id } });
+    }
+    // Company mailbox on dhosting: one's own, or (admins, "Edit user profiles") anyone's; the size only administrators.
+    if (url.searchParams.get('resource') === 'company-mailbox') {
+      const body = request.method() === 'PUT' ? (request.postDataJSON() as { user?: string; size?: string }) : null;
+      const userId = body ? body.user : url.searchParams.get('user');
+      const email = userId ? backend.people.find((p) => p.id === userId)?.email : me.email;
+      const answer = () => {
+        const box = email ? companyMailboxes.get(email) : undefined;
+        return { available: Boolean(box), email: email ?? '', usage: box ? { ...box, status: 'Active' } : null, canChange: Boolean(box) && me.role === 'admin' };
+      };
+      if (body) {
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators change mailbox sizes.' }, 403);
+        mailboxSizeChanges.push(body);
+        const box = email ? companyMailboxes.get(email) : undefined;
+        if (box) Object.assign(box, body.size === 'unlimited' ? { quotaMb: null, unlimited: true } : { quotaMb: Number(body.size) * 1024, unlimited: false });
+      }
+      return json(route, answer());
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
     // the history of a shared one, in two parts (as the server does when its time runs out), with the password "secret".
@@ -878,6 +901,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     posts,
     accountChanges,
     mailboxDomains,
+    companyMailboxes,
+    mailboxSizeChanges,
     sharedHistory,
     files,
     mfa,

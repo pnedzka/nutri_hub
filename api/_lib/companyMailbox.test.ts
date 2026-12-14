@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createCompanyMailbox, createMailboxBody, dhostingErrorCode, listHasMailbox, mailboxDomains, mailboxPassword } from './companyMailbox';
+import { changeMailboxQuota, createCompanyMailbox, createMailboxBody, dhostingErrorCode, listHasMailbox, mailboxDomains, mailboxPassword, mailboxUsage, quotaBody, usageNotice } from './companyMailbox';
 
 vi.mock('./monitoring.js', () => ({ logError: vi.fn() }));
 
@@ -78,5 +78,42 @@ describe('company mailbox on dhosting', () => {
     await expect(createCompanyMailbox({ email: 'a@gmail.com', fullName: null, phone: '' }, fetcher as unknown as typeof fetch)).rejects.toThrow(/nutripartners.co/);
     await expect(createCompanyMailbox({ email: 'a@nutripartners.co', fullName: null, phone: '123' }, fetcher as unknown as typeof fetch)).rejects.toThrow(/country code/);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('mailbox size and warnings', () => {
+  beforeEach(() => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('DHOSTING_API_USER', 'api_x');
+    vi.stubEnv('DHOSTING_API_PASSWORD', 'p');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('sends the quota in GB, -1 for unlimited', () => {
+    expect(quotaBody('a@nutripartners.co', '10')).toEqual({ MailboxName: 'a@nutripartners.co', Quota: 10 });
+    expect(quotaBody('a@nutripartners.co', 'unlimited')).toEqual({ MailboxName: 'a@nutripartners.co', Quota: -1 });
+  });
+
+  it('reads the usage from getMailboxInformation', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: { quota: '5 GB', quota_used: '4.5 GB' } }), { status: 200 }));
+    expect(await mailboxUsage('a@nutripartners.co', fetcher)).toMatchObject({ usedMb: 4608, quotaMb: 5120 });
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toMatch(/\/email\/getMailboxInformation$/);
+    expect(JSON.parse(init.body)).toEqual({ MailboxName: 'a@nutripartners.co' });
+  });
+
+  it('explains a refused size', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ status: 'error', code: 120460 }), { status: 400 }));
+    await expect(changeMailboxQuota('a@nutripartners.co', '20', fetcher)).rejects.toThrow(/over what the mail plan has left/);
+  });
+
+  it('words the warning for the person and for Administration', () => {
+    const usage = { usedMb: 4966, quotaMb: 5120, unlimited: false, status: 'Active' };
+    const own = usageNotice('full', usage, { name: 'Anna Nowak', email: 'a@nutripartners.co' }, true);
+    expect(own.title).toBe('Your mailbox is almost full: 97%');
+    expect(own.email.title).toBe('Twoja skrzynka jest prawie pełna');
+    const office = usageNotice('warning', usage, { name: 'Anna Nowak', email: 'a@nutripartners.co' }, false);
+    expect(office.title).toBe('Filling up: mailbox of Anna Nowak (97%)');
+    expect(office.email.details).toContainEqual(['Zajęte', '4.8 GB z 5 GB (97%)']);
   });
 });

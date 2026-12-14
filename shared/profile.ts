@@ -135,6 +135,7 @@ export const EVENT_LABELS: Record<string, string> = {
   ict_level: 'Position changed',
   mfa_reset: 'Two-step verification reset',
   mailbox: 'Company mailbox',
+  'mailbox-size': 'Mailbox size',
 };
 
 export interface ProfileEvent {
