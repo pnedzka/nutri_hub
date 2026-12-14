@@ -8,6 +8,7 @@ import { accessChanges } from '../../shared/accessGroups.ts';
 import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { DOOR_CODES_URL, DoorCodesForm } from '../components/DoorCodesForm';
+import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
 import { MailboxCard } from '../components/MailboxCard';
 import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
 import { IctLevelSelect } from '../components/IctLevelSelect';
@@ -39,6 +40,7 @@ function eventDetails(event: ProfileEvent): string | null {
   if (event.action === 'link') return d.kind === 'invite' ? 'invitation' : 'password reset';
   if (event.action === 'manager') return typeof d.to === 'string' ? d.to : 'none';
   if (event.action === 'ict_level') return typeof d.to === 'string' ? d.to : 'none';
+  if (event.action === 'mailbox-size' || event.action === 'mailbox-size-request' || event.action === 'mailbox-size-rejected') return d.size === 'unlimited' ? 'unlimited' : typeof d.size === 'string' ? `${d.size} GB` : null;
   if (event.action === 'mailbox') return d.status === 'exists' ? 'already existed' : d.sms ? 'created, password sent by text message' : 'created';
   return null;
 }
@@ -431,6 +433,7 @@ export function UserEditPage() {
         />
       )}
       {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
+      {user && user.status !== 'deactivated' && <CompanyMailboxCard key={`company-mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && isAdmin && user.status !== 'deactivated' && <MailboxCard key={`mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && (
         <Card>

@@ -8,6 +8,7 @@
 //
 // `?resource=contracts` is the Contract generator (api/_lib/contracts.ts, shared/contractsApi.ts).
 // `?resource=complaints` is Complaints (api/_lib/complaints.ts, shared/complaintsApi.ts).
+// `?resource=company-mailbox` is how full the company mailbox on dhosting is and its size (api/_lib/companyMailbox.ts).
 // `?resource=mailbox` is "Mailbox in the knowledge base" on My profile (api/_lib/mailbox.ts, shared/mailboxApi.ts).
 // `?resource=dashboard` is the data of the home page's sales widgets (api/_lib/dashboard.ts, shared/dashboard.ts).
 // `?resource=door-codes` is Office door codes on the home page (api/_lib/doorCodes.ts, shared/doorCodes.ts).
@@ -25,6 +26,7 @@ import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
 import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
 import { clientTransfersGet, clientTransfersPost, isClientTransfersRequest } from './_lib/clientTransfers.js';
+import { companyMailboxGet, companyMailboxPut, isCompanyMailboxRequest } from './_lib/companyMailbox.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from './_lib/doorCodes.js';
@@ -55,6 +57,7 @@ export function GET(request: Request): Promise<Response> {
   if (isClientTransfersRequest(request)) return clientTransfersGet(request);
   if (isComplaintsRequest(request)) return complaintsGet(request);
   if (isMailboxRequest(request)) return mailboxGet(request);
+  if (isCompanyMailboxRequest(request)) return companyMailboxGet(request);
   if (isDashboardRequest(request)) return dashboardGet(request);
   if (isQuotesRequest(request)) return quotesGet();
   if (isDoorCodesRequest(request)) return doorCodesGet(request);
@@ -118,6 +121,7 @@ const officeInput = (body: { name?: unknown; address?: unknown }) => {
 
 export function PUT(request: Request): Promise<Response> {
   if (isDoorCodesRequest(request)) return doorCodesPut(request);
+  if (isCompanyMailboxRequest(request)) return companyMailboxPut(request);
   return handle(async () => {
     await requireAdmin(request);
     const body = await readJson<{ id?: unknown; name?: unknown; address?: unknown }>(request);
