@@ -446,7 +446,7 @@ export function PackingListPage() {
             {list.status === 'signature' && can.includes('sign') && (
               <p className="text-sm text-gray-700">Check the goods, weights and transport. Your signature from Settings goes into the PDF and the trader gets an e-mail.</p>
             )}
-            {list.status === 'signature' && !can.includes('sign') && <p className="text-sm text-gray-700">Waiting for a signature (Marcin Niećko or the board).</p>}
+            {list.status === 'signature' && !can.includes('sign') && <p className="text-sm text-gray-700">Waiting for a signature (Marcin Niećko, the board or Sign packing lists).</p>}
             {editing && issuedOrSigning && (
               <p className="text-sm text-amber-800">Saving a correction takes the packing list back to a draft: it has to be sent and signed again.</p>
             )}

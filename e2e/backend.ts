@@ -59,6 +59,8 @@ export const ADMINISTRATION: TestPerson = {
 };
 /** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
 export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
+/** Administration who signs packing lists but not contracts (Sign packing lists, 14.12.2026: Jadwiga Woźny). */
+export const PACKING_SIGNER: TestPerson = { email: 'pat.packing@example.com', name: 'Pat Packing', role: 'user', apps: ['contracts', 'contracts-packing-sign'] };
 /** Logistics looking at contracts read only (View contracts, 9.12.2026: Marek Wilk). */
 export const VIEWER: TestPerson = { email: 'vic.viewer@example.com', name: 'Vic Viewer', role: 'user', apps: ['contracts-view'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
@@ -265,7 +267,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const google: GoogleEdits = { edits: new Map(), deleted: new Set() };
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
-  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
+  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -275,7 +277,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
   } as ContractSetup);
 
   // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
