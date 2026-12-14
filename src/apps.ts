@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
@@ -170,6 +170,16 @@ export const APPS: AppTile[] = [
     description: "Job applications from join@: candidates' CVs, AI summaries, statuses and notes.",
     url: '/recruitment',
     icon: UserRoundSearch,
+    audience: 'app',
+  },
+  {
+    // Your personal Nutri APEX (14.12.2026): chat about the data the person may see in the Intranet; the assistant
+    // button is on every screen, this tile opens the history of conversations.
+    id: 'apex-chat',
+    name: 'Your personal Nutri APEX',
+    description: 'Ask about your clients, contracts, supplier offers and BIDs in plain language.',
+    url: '/apex',
+    icon: Sparkles,
     audience: 'app',
   },
   {

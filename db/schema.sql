@@ -840,3 +840,35 @@ create table if not exists public.mailbox_size_requests (
 );
 create unique index if not exists mailbox_size_requests_open on public.mailbox_size_requests (user_id) where status = 'pending';
 alter table public.mailbox_size_requests enable row level security;
+
+-- Your personal Nutri APEX (14.12.2026, Paweł): the chat assistant's conversations (api/_lib/apexChat.ts). Each
+-- person sees only their own; answers keep their sources, tokens and cost (daily limit per person). Conversations
+-- older than 90 days are deleted by /api/daily. Only the hub's server reads and writes them. Migration hub_apex_chat.
+create table if not exists public.apex_conversations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  title text not null,
+  -- An administrator testing a trader's view ("Ask as"): the trader's e-mail; null = the person's own view.
+  as_email text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists apex_conversations_user on public.apex_conversations (user_id, updated_at desc);
+create table if not exists public.apex_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.apex_conversations (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  role text not null check (role in ('user', 'assistant')),
+  text text not null,
+  sources jsonb not null default '[]'::jsonb,
+  model text,
+  input_tokens integer not null default 0,
+  output_tokens integer not null default 0,
+  cost_usd numeric(10, 6) not null default 0,
+  rating smallint not null default 0 check (rating in (-1, 0, 1)),
+  created_at timestamptz not null default now()
+);
+create index if not exists apex_messages_conversation on public.apex_messages (conversation_id, created_at);
+create index if not exists apex_messages_user_day on public.apex_messages (user_id, created_at);
+alter table public.apex_conversations enable row level security;
+alter table public.apex_messages enable row level security;

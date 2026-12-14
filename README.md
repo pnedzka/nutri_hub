@@ -287,6 +287,16 @@ Zgłoszenia kandydatów z **join@nutripartners.co** (formularz kariery na stroni
 - **Zmienne (tylko Production, żeby dev nie trzymał prawdziwych CV):** `RECRUITMENT_IMAP_PASSWORD` (hasło join@), opcjonalnie `RECRUITMENT_MAILBOX` (domyślnie join@nutripartners.co), `RECRUITMENT_FETCH_SECRET` (ten sam w nagłówku workflow n8n), do tego istniejące `MAIL_IMAP_HOST`, `ANTHROPIC_API_KEY`.
 - Repo publiczne: żadnych prawdziwych kandydatów w kodzie, testach i logach (błędy tylko z kodem).
 
+## Your personal Nutri APEX (czat, prototyp od 14.12.2026, tylko dev)
+
+Asystent na każdym ekranie Intranetu (decyzje Pawła 14.12.2026, plan w Claude Doc „Plan: „Your personal Nutri APEX””): przycisk **Ask APEX** w prawym dolnym rogu podpowiada pytania do bieżącego ekranu (stałe szablony, `suggestionsFor` w `shared/apexChat.ts`, bez AI i bez kosztu); klik w podpowiedź otwiera czat z gotowym pytaniem do wysłania albo zmiany. Strona `/apex` ma historię rozmów (90 dni). Przycisk można ukryć do końca dnia; nie ma go na `/apex` i w User management (przyklejone przyciski Save). Na telefonie czat otwiera się na cały ekran. Strona kontraktu podaje klienta i produkt (`ApexContextOf`).
+
+- **Uprawnienie** `apex-chat` (nadawane ręcznie, moduł w `DEV_MODULES`; etap 0: Paweł, potem pilot 2–3 traderów).
+- **Wiedza = funkcje tylko do odczytu** w `nutri-central-db`, schemat `apex_chat_api` (`db/central/apex_chat_api.sql`, uruchamia właściciel w SQL Editorze + Data API → Exposed schemas). Filtr portfela jest w bazie: serwer podaje e-mail pytającego i `p_all` tylko dla adminów. Trader widzi swoich klientów (`core.companies.owner_employee_id`), u cudzego klienta tylko nazwę i opiekuna (albo kontrakty, które sam zawarł); poczta tylko z własnej skrzynki; wspólne: oferty dostawców (ceny zakupu), BID-y z Apex, produkty, status regulacyjny. Brak zestawień ponad portfelami.
+- **Serwer**: `api/_lib/apexChat.ts` przez `api/people.ts?resource=apex`; pętla narzędzi Messages API, model `APEX_CHAT_MODEL` (domyślnie `claude-haiku-5-5`, effort low, cache promptu), `ANTHROPIC_API_KEY` (+ `ANTHROPIC_WORKSPACE_ID`). Limit kosztów na osobę na 24 h: `APEX_CHAT_DAILY_LIMIT_USD` (domyślnie 0,50 USD). Admin może zapytać „jako” trader (bez skrzynki), żeby sprawdzić jego zakres.
+- **Rozmowy**: tabele `apex_conversations`, `apex_messages` w bazie Intranetu (tokeny, koszt, ocena 👍/👎; migracja `hub_apex_chat`: dev 14.12.2026), usuwane po 90 dniach przez `/api/daily`.
+- Odpowiedzi to prosty Markdown renderowany jako elementy React (`shared/apexMarkdown.ts`), nigdy HTML.
+
 ## Reklamacje (moduł „Complaints”, etap 1, na produkcji od 25.11.2026)
 
 Moduł `/complaints` zastępuje reklamacje ze starego intranetu (analiza i plan: Claude Doc „Moduł Complaints: analiza starego intranetu i plan”, decyzje właściciela z 25.11.2026). Działa tylko tam, gdzie `VITE_HUB_MODULES` zawiera `complaints` (w `DEV_MODULES`).
