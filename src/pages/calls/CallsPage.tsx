@@ -637,7 +637,7 @@ function Report({ report, onPeriod }: { report: CallsReport; onPeriod: (id: stri
   );
 }
 
-/** Phone calls analyser (administrators): T-Mobile invoices in, KPIs of the employees' phone calls out. */
+/** Phone calls analyser (administrators and "Phone calls analyser", phone-calls): T-Mobile invoices in, KPIs of the employees' phone calls out. */
 export function CallsPage() {
   const [periodId, setPeriodId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);

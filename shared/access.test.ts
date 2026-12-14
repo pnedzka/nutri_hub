@@ -48,10 +48,10 @@ describe('DEFAULT_APPS', () => {
 
 describe('creating accounts', () => {
   const creator = { role: 'user' as const, apps: ['create-users', 'signatures', 'neutralizer'] };
-  const invite = (apps: ('signatures' | 'neutralizer' | 'purchase' | 'create-users')[], role: 'user' | 'admin' = 'user') => ({ role, apps, invite: true });
+  const invite = (apps: ('signatures' | 'neutralizer' | 'purchase' | 'create-users')[], role: 'user' | 'admin' = 'user') => ({ role, apps });
 
   it('lets administrators create any account', () => {
-    expect(newAccountProblem({ role: 'admin', apps: [] }, { role: 'admin', apps: [], invite: false })).toBeNull();
+    expect(newAccountProblem({ role: 'admin', apps: [] }, { role: 'admin', apps: [] })).toBeNull();
     expect(grantableApps({ role: 'admin', apps: [] })).toContain('purchase');
   });
 
@@ -60,10 +60,10 @@ describe('creating accounts', () => {
     expect(grantableApps(creator)).toEqual(['neutralizer', 'signatures', 'create-users']);
   });
 
-  it('refuses everyone else, administrator accounts, start passwords and apps the creator does not have', () => {
+  it('refuses everyone else, administrator accounts and apps the creator does not have', () => {
     expect(newAccountProblem({ role: 'user', apps: ['signatures'] }, invite(['signatures']))).toMatch(/Only administrators/);
     expect(newAccountProblem(creator, invite([], 'admin'))).toMatch(/administrator accounts/);
-    expect(newAccountProblem(creator, { role: 'user', apps: [], invite: false })).toMatch(/start password/);
+    expect(newAccountProblem(creator, { role: 'user', apps: [] })).toBeNull();
     expect(newAccountProblem(creator, invite(['signatures', 'purchase']))).toMatch(/not: Purchase Manager/);
   });
 });
@@ -73,7 +73,7 @@ describe('edit-users', () => {
     expect(DEFAULT_APPS).not.toContain('edit-users');
     const creator = { role: 'user' as const, apps: ['create-users', 'edit-users', 'signatures'] };
     expect(grantableApps(creator)).toEqual(['signatures', 'create-users']);
-    expect(newAccountProblem(creator, { role: 'user', apps: ['edit-users'], invite: true })).toMatch(/Edit user profiles/);
+    expect(newAccountProblem(creator, { role: 'user', apps: ['edit-users'] })).toMatch(/Edit user profiles/);
     expect(grantableApps({ role: 'admin', apps: [] })).toContain('edit-users');
   });
 

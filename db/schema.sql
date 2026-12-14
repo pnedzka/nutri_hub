@@ -68,6 +68,17 @@ alter table public.leave_requests enable row level security;
 alter table public.leave_requests drop constraint if exists leave_requests_type_check,
   add constraint leave_requests_type_check check (type in ('vacation', 'on_demand', 'occasional', 'childcare', 'unpaid', 'sick', 'business_trip', 'remote_work'));
 
+-- Leave: out of office (13.12.2026, owner's request, shared/awayMail.ts): the colleague who takes over the person's
+-- e-mails and the automatic reply set in the company mail (dhosting API) once the leave is approved. Migration
+-- hub_leave_away_mail.
+alter table public.leave_requests
+  add column if not exists delegate_id uuid references public.profiles (id) on delete set null,
+  add column if not exists auto_reply boolean not null default false,
+  add column if not exists auto_reply_text text check (char_length(auto_reply_text) <= 2000),
+  add column if not exists auto_reply_state text check (auto_reply_state in ('set', 'failed', 'off')),
+  add column if not exists auto_reply_error text;
+create index if not exists leave_requests_auto_reply on public.leave_requests (user_id) where auto_reply;
+
 -- Leave: people who approve everyone's business trips besides the manager and the administrators (24.11.2026, e.g.
 -- the sales director), chosen by administrators in Leave → Employees.
 create table if not exists public.leave_trip_approvers (
@@ -558,3 +569,258 @@ create table if not exists public.calendar_invites (
 create index if not exists calendar_invites_user on public.calendar_invites (user_id);
 alter table public.calendar_invites enable row level security;
 revoke all on public.calendar_invites from anon, authenticated;
+
+-- Recruitment (/recruitment, owner's decision of 12.12.2026; README "Rekrutacja"): candidates' applications from
+-- join@nutripartners.co (the careers form of the website) and added by hand, with the CV in the private bucket
+-- "recruitment", a summary by Claude Haiku, statuses, notes, ratings and positions. Personal data (GDPR): an
+-- application is deleted 6 months after its recruitment ended (12 with the consent to future recruitments, settings in
+-- recruitment_state), an e-mail that is not an application after 30 days (api/_lib/recruitment.ts, the daily run).
+-- RLS on and no policies: only the hub's server (secret key) reads and writes these tables and the bucket.
+-- Migration hub_recruitment: nutri-dev with the PR, production with the release.
+create table if not exists public.recruitment_positions (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  closed_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.recruitment_candidates (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null default 'application' check (kind in ('application', 'other')),
+  source text not null check (source in ('join', 'manual')),
+  -- The Message-ID of the e-mail to join@ (each e-mail becomes one candidate once).
+  message_id text unique check (char_length(message_id) <= 998),
+  full_name text check (char_length(full_name) <= 120),
+  email text check (char_length(email) <= 254),
+  phone text check (char_length(phone) <= 40),
+  position_id uuid references public.recruitment_positions (id) on delete set null,
+  applied_for text check (char_length(applied_for) <= 200),
+  status text not null default 'new' check (status in ('new', 'screening', 'interview', 'offer', 'hired', 'rejected')),
+  rating smallint check (rating between 1 and 5),
+  future_consent boolean not null default false,
+  -- A person set the consent by hand: Claude's reading of the e-mail no longer changes it.
+  consent_by_person boolean not null default false,
+  mail_from text check (char_length(mail_from) <= 320),
+  mail_subject text check (char_length(mail_subject) <= 500),
+  message text check (char_length(message) <= 20000),
+  summary jsonb,
+  summary_state text not null default 'pending' check (summary_state in ('pending', 'done', 'failed', 'none')),
+  received_at timestamptz not null default now(),
+  -- Hired or Rejected: the time to keep the data starts.
+  closed_at timestamptz,
+  -- The people of the module were told the data is deleted soon.
+  warned_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists recruitment_candidates_received on public.recruitment_candidates (received_at desc);
+create index if not exists recruitment_candidates_position on public.recruitment_candidates (position_id);
+
+create table if not exists public.recruitment_files (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 200),
+  mime text not null check (char_length(mime) <= 120),
+  size integer not null check (size >= 0),
+  -- candidates/<candidate id>/<random>-<name> in the bucket "recruitment".
+  path text not null unique check (char_length(path) <= 300),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_files_candidate on public.recruitment_files (candidate_id);
+
+create table if not exists public.recruitment_notes (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  author_id uuid references public.profiles (id) on delete set null,
+  body text not null check (char_length(btrim(body)) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_notes_candidate on public.recruitment_notes (candidate_id, created_at);
+
+-- The history of a candidate, also who opened their files (GDPR: who had access).
+create table if not exists public.recruitment_events (
+  id bigint generated always as identity primary key,
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  actor_id uuid references public.profiles (id) on delete set null,
+  action text not null check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note')),
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists recruitment_events_candidate on public.recruitment_events (candidate_id, created_at);
+
+-- Deleted candidates, without their data: when, why and by whom (the proof that the data was deleted on time).
+create table if not exists public.recruitment_deletions (
+  id bigint generated always as identity primary key,
+  reason text not null check (reason in ('retention', 'request', 'manual', 'other_mail')),
+  kind text not null check (kind in ('application', 'other')),
+  received_at timestamptz,
+  actor_id uuid references public.profiles (id) on delete set null,
+  deleted_at timestamptz not null default now()
+);
+
+-- The module's settings ('settings') and where reading join@ stopped ('mailbox': the IMAP UID of the last e-mail).
+create table if not exists public.recruitment_state (
+  key text primary key check (key in ('settings', 'mailbox')),
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.recruitment_positions enable row level security;
+alter table public.recruitment_candidates enable row level security;
+alter table public.recruitment_files enable row level security;
+alter table public.recruitment_notes enable row level security;
+alter table public.recruitment_events enable row level security;
+alter table public.recruitment_deletions enable row level security;
+alter table public.recruitment_state enable row level security;
+revoke all on public.recruitment_positions, public.recruitment_candidates, public.recruitment_files, public.recruitment_notes,
+  public.recruitment_events, public.recruitment_deletions, public.recruitment_state from anon, authenticated;
+
+-- The private bucket of the CVs (only the server, with short signed links to open a file).
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('recruitment', 'recruitment', false, 15728640)
+on conflict (id) do nothing;
+
+-- Recruitment stage 2 (owner's decision of 13.12.2026): one card per person and answers from templates.
+-- Migration hub_recruitment_stage2: nutri-dev with the PR, production with the release.
+-- Duplicates: the applications of one e-mail address become one card (the oldest); its files, notes and history move
+-- there, `applications` counts the e-mails and `last_received_at` is the latest one (a spontaneous application is kept
+-- from that day).
+alter table public.recruitment_candidates add column if not exists applications smallint not null default 1 check (applications >= 1);
+alter table public.recruitment_candidates add column if not exists last_received_at timestamptz;
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent'));
+
+-- Answers to candidates, sent from join@ (Recruitment administration keeps the templates).
+create table if not exists public.recruitment_templates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 80),
+  subject text not null check (char_length(btrim(subject)) between 1 and 200),
+  body text not null check (char_length(btrim(body)) between 1 and 6000),
+  -- The status the candidate gets when the e-mail is sent (e.g. Rejected), or null.
+  sets_status text check (sets_status in ('screening', 'interview', 'offer', 'hired', 'rejected')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- The e-mails sent to a candidate (deleted with the candidate).
+create table if not exists public.recruitment_messages (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  template_id uuid references public.recruitment_templates (id) on delete set null,
+  to_email text not null check (char_length(to_email) <= 254),
+  subject text not null check (char_length(subject) <= 200),
+  body text not null check (char_length(body) <= 6000),
+  sent_by uuid references public.profiles (id) on delete set null,
+  sent_at timestamptz not null default now()
+);
+create index if not exists recruitment_messages_candidate on public.recruitment_messages (candidate_id, sent_at);
+
+alter table public.recruitment_templates enable row level security;
+alter table public.recruitment_messages enable row level security;
+revoke all on public.recruitment_templates, public.recruitment_messages from anon, authenticated;
+
+-- The first templates (Recruitment administration changes them in Settings). {first_name}, {position}, {sender}.
+insert into public.recruitment_templates (name, subject, body, sets_status)
+select * from (values
+  ('Interview invitation (EN)', 'Your application to Nutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to meet you for a short interview.\n\nPlease reply to this e-mail with two or three times that suit you in the coming week, and let us know whether you prefer to meet online or at our office.\n\nBest regards,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Rejection (EN)', 'Your application to Nutri Partners',
+   E'Hi {first_name},\n\nThank you for your interest in Nutri Partners and for the time you spent on your application for {position}.\n\nAfter careful consideration, we have decided not to move forward with your application this time. We wish you every success in your search.\n\nBest regards,\n{sender}\nNutri Partners',
+   'rejected'),
+  ('Zaproszenie na rozmowę (PL)', 'Twoja aplikacja do Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Chcielibyśmy zaprosić Panią/Pana na krótką rozmowę.\n\nProsimy o odpowiedź na tego e-maila z dwoma lub trzema terminami w najbliższym tygodniu i informacją, czy woli Pani/Pan spotkanie online, czy w naszym biurze.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Odmowa (PL)', 'Twoja aplikacja do Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za zainteresowanie pracą w Nutri Partners i czas poświęcony na aplikację na stanowisko {position}.\n\nPo analizie zgłoszeń zdecydowaliśmy, że tym razem nie będziemy kontynuować rekrutacji z Pani/Pana udziałem. Życzymy powodzenia w dalszych poszukiwaniach.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'rejected')
+) as t(name, subject, body, sets_status)
+where not exists (select 1 from public.recruitment_templates);
+
+-- Recruitment, stage 3 (13.12.2026, owner's decision): interviews. One time chosen by us (not a choice of times for
+-- the candidate); the team members who take part; online (a link) or at an office (Rzeszów or Lublin). The event goes
+-- to the company Google calendar (production only) with the participants in calendar_invites; a clash with their
+-- other events, leave or interviews is shown as a warning, never a block. Each participant rates the interview (1–5)
+-- and adds a note. Deleted with the candidate. Migration hub_recruitment_interviews.
+create table if not exists public.recruitment_interviews (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references public.recruitment_candidates (id) on delete cascade,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  mode text not null check (mode in ('online', 'onsite')),
+  office_id uuid references public.offices (id) on delete set null,
+  -- The office's address when it was saved (on site), for the e-mails.
+  place text check (char_length(place) <= 300),
+  meeting_url text check (char_length(meeting_url) <= 500),
+  -- The event in the company Google calendar (null outside production).
+  event_id text,
+  status text not null default 'scheduled' check (status in ('scheduled', 'cancelled')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create index if not exists recruitment_interviews_candidate on public.recruitment_interviews (candidate_id, starts_at);
+create index if not exists recruitment_interviews_time on public.recruitment_interviews (starts_at) where status = 'scheduled';
+
+create table if not exists public.recruitment_interview_people (
+  interview_id uuid not null references public.recruitment_interviews (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  rating smallint check (rating between 1 and 5),
+  note text check (char_length(note) <= 2000),
+  rated_at timestamptz,
+  primary key (interview_id, user_id)
+);
+create index if not exists recruitment_interview_people_user on public.recruitment_interview_people (user_id);
+
+alter table public.recruitment_interviews enable row level security;
+alter table public.recruitment_interview_people enable row level security;
+revoke all on public.recruitment_interviews, public.recruitment_interview_people from anon, authenticated;
+
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
+                    'interview', 'interview_changed', 'interview_cancelled', 'interview_rated'));
+
+-- Templates with the interview's details: {interview_date}, {interview_time}, {interview_place}.
+insert into public.recruitment_templates (name, subject, body, sets_status)
+select t.name, t.subject, t.body, t.sets_status from (values
+  ('Interview details (EN)', 'Interview at Nutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,\n{sender}\nNutri Partners',
+   'interview'),
+  ('Szczegóły rozmowy (PL)', 'Rozmowa rekrutacyjna w Nutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Z zainteresowaniem zapoznaliśmy się z Pani/Pana zgłoszeniem i chcielibyśmy zaprosić Panią/Pana na rozmowę rekrutacyjną:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   'interview')
+) as t(name, subject, body, sets_status)
+where not exists (select 1 from public.recruitment_templates r where r.name = t.name);
+
+-- Recruitment, stage 3b (13.12.2026, owner's decision): the candidate confirms the interview or asks for another time
+-- with a link in the e-mail ({interview_confirm_link}, a public page /interview/<token>, no sign-in; it shows only the
+-- time and place). Replying to the e-mail still works. A new time clears the answer. Migration hub_recruitment_confirm.
+alter table public.recruitment_interviews add column if not exists candidate_token text not null
+  default (replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''));
+create unique index if not exists recruitment_interviews_token on public.recruitment_interviews (candidate_token);
+alter table public.recruitment_interviews add column if not exists candidate_answer text check (candidate_answer in ('confirmed', 'reschedule'));
+alter table public.recruitment_interviews add column if not exists candidate_note text check (char_length(candidate_note) <= 1000);
+alter table public.recruitment_interviews add column if not exists candidate_answered_at timestamptz;
+
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
+                    'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer'));
+
+update public.recruitment_templates
+set body = replace(body, E'Please confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.',
+                   E'Please confirm your attendance, or ask for another time, here:\n{interview_confirm_link}\n\nYou can also simply reply to this e-mail.'),
+    updated_at = now()
+where name = 'Interview details (EN)' and body not like '%{interview_confirm_link}%';
+update public.recruitment_templates
+set body = replace(body, E'Prosimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.',
+                   E'Prosimy o potwierdzenie udziału albo prośbę o inny termin tutaj:\n{interview_confirm_link}\n\nMożna też po prostu odpowiedzieć na tego e-maila.'),
+    updated_at = now()
+where name = 'Szczegóły rozmowy (PL)' and body not like '%{interview_confirm_link}%';

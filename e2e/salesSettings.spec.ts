@@ -150,8 +150,13 @@ test('a new account gets its position right after it is created', async ({ page 
   );
   await page.goto('/users/new');
   await page.getByLabel('E-mail', { exact: true }).fill('new.trader@example.com');
+  await page.getByLabel('Repeat e-mail').fill('new.trader@example.com');
+  await page.getByLabel('Full name').fill('New Trader');
+  await page.getByRole('button', { name: /^Next/ }).click();
   await page.getByLabel('Position', { exact: true }).selectOption('Junior ICT');
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: /^Next/ }).click();
   await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
   await expect.poll(() => saved.at(-1)?.section).toBe('level');
   expect((saved.at(-1)?.data as { level: string }).level).toBe('Junior ICT');
 });

@@ -27,13 +27,14 @@ export function GET(request: Request): Promise<Response> {
       tripApprovers(),
       db()
         .from('leave_requests')
-        .select('user_id, type, start_date, end_date, half_day, status')
+        .select('user_id, type, start_date, end_date, half_day, status, delegate_id')
         .in('status', ['approved', 'pending'])
         .lte('start_date', last)
         .gte('end_date', first),
     ]);
     if (error) throw error;
 
+    const names = new Map(people.map((p) => [p.id, toPerson(p).name]));
     const entries: CalendarEntry[] = [];
     for (const row of data ?? []) {
       const ownerId = String(row.user_id);
@@ -47,6 +48,7 @@ export function GET(request: Request): Promise<Response> {
         halfDay: Boolean(row.half_day),
         status: row.status as CalendarEntry['status'],
         type: shown ? (row.type as LeaveType) : null,
+        delegate: row.delegate_id ? names.get(String(row.delegate_id)) ?? null : null,
       });
     }
 

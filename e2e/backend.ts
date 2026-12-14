@@ -32,6 +32,7 @@ import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -147,6 +148,8 @@ export interface Backend {
   posts: Record<string, unknown>[];
   /** Every PATCH body sent to User management (/api/admin/users) and to profiles of others (/api/people), in order. */
   accountChanges: { url: string; body: Record<string, unknown> }[];
+  /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
+  mailboxDomains: string[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
@@ -165,6 +168,8 @@ export interface Backend {
   clientTransferPosts: Record<string, unknown>[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
+  /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
+  recruitment: RecruitmentFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
@@ -224,6 +229,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const posts: Record<string, unknown>[] = [];
   const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
+  const mailboxDomains: string[] = [];
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
@@ -239,6 +245,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     return { email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin), manages: backend.people.filter((p) => myId && p.managerId === myId).map((p) => p.email) };
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
+  const recruitment = recruitmentFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -354,6 +361,10 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.searchParams.get('resource') === 'interview-answer') {
+      const answer = interviewAnswer(recruitment, request, url);
+      return json(route, answer.body, answer.status);
+    }
     if (url.searchParams.get('resource') === 'dashboard') {
       // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
       if (url.searchParams.get('widget') === 'labels') {
@@ -457,6 +468,10 @@ export async function startBackend(page: Page): Promise<Backend> {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
       return json(route, answer.body, answer.status ?? 200);
     }
+    if (url.searchParams.get('resource') === 'recruitment') {
+      const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
+      return json(route, answer.body, answer.status ?? 200);
+    }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
     if (url.pathname === '/api/news') {
       return json(route, {
@@ -465,7 +480,12 @@ export async function startBackend(page: Page): Promise<Backend> {
       });
     }
     if (url.pathname === '/api/people' && !url.searchParams.has('resource') && request.method() === 'GET') {
-      return json(route, { people: backend.people, offices: [], me: userId(me) });
+      return json(route, { people: backend.people, offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
+    }
+    // Add user: what the wizard may offer (administrators and "Create user accounts").
+    if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
+      if (me.role !== 'admin' && !me.apps.includes('create-users')) return json(route, { error: 'Only administrators and people allowed to create user accounts can do this.' }, 403);
+      return json(route, { mailboxDomains, knowledgeBase: true });
     }
     // User management: everyone in Team as accounts; an administrator (Pia, Bo) is shown as one.
     if (url.pathname === '/api/admin/users' && !url.searchParams.has('resource')) {
@@ -477,6 +497,7 @@ export async function startBackend(page: Page): Promise<Backend> {
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
             documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, mfa: mfa.accounts.has(p.email),
           })),
+          mailboxDomains,
         });
       }
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -485,6 +506,17 @@ export async function startBackend(page: Page): Promise<Backend> {
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
       if (person && body.resetMfa) mfa.accounts.delete(person.email);
+      // Add user: a new account, with a company mailbox when asked (the password made "by dhosting").
+      if (request.method() === 'POST') {
+        const box = body.mailbox as { phone?: string; knowledgeBase?: boolean } | undefined;
+        if (backend.people.some((p) => p.email === body.email)) return json(route, { error: 'A user with this address already exists.' }, 400);
+        return json(route, {
+          user: { id: '00000000-0000-4000-8000-00000000e001' },
+          invited: body.invite !== false,
+          mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
+          knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
+        }, 201);
+      }
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
@@ -834,6 +866,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     },
     contracts,
     doorCodes,
+    recruitment,
     clientOwners,
     regulatory,
     transfers,
@@ -844,6 +877,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     drafts,
     posts,
     accountChanges,
+    mailboxDomains,
     sharedHistory,
     files,
     mfa,

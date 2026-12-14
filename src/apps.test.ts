@@ -50,6 +50,13 @@ describe('sectionsFor', () => {
     expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team']]]);
   });
 
+  it('shows Phone calls analyser to a user with the permission, where the module is on (12.12.2026)', () => {
+    expect(ids({ role: 'user', apps: ['phone-calls'] })).toEqual([['Your apps', ['team', 'phone-calls']]]);
+    expect(ids({ role: 'user', apps: ['phone-calls'] }, 'news')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'admin', apps: ['phone-calls'] })[0][1]).not.toContain('phone-calls');
+    expect(APPS.find((a) => a.id === 'phone-calls')?.url).toBe('/calls');
+  });
+
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
       ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'team']],
@@ -61,7 +68,7 @@ describe('sectionsFor', () => {
 describe('APPS', () => {
   it('has a tile for every app id', () => {
     // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget.
-    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin');
+    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'recruitment-admin');
     expect(APPS.filter((a) => a.audience === 'app').map((a) => a.id)).toEqual(withTiles);
     expect(APPS.find((a) => a.id === 'create-users')?.url).toBe('/users/new');
   });

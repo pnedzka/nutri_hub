@@ -9,6 +9,8 @@ import { available, seesCalendar } from './apps';
 import { useAuth } from './lib/auth';
 import { CalendarPage } from './pages/calendar/CalendarPage';
 import { RegulatoryPage } from './pages/regulatory/RegulatoryPage';
+import { RecruitmentPage } from './pages/recruitment/RecruitmentPage';
+import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
@@ -89,6 +91,9 @@ export default function App() {
   useEffect(() => init(), [init]);
 
   let content: ReactNode;
+  // A candidate's answer to an interview (Recruitment, 13.12.2026): a public page from the e-mail, without signing in.
+  const answerToken = available('recruitment') ? /^\/interview\/([0-9a-f]{64})\/?$/.exec(window.location.pathname)?.[1] : undefined;
+  if (answerToken) return <InterviewAnswerPage token={answerToken} />;
   if (status === 'loading') content = <Spinner />;
   else if (status === 'unconfigured') content = <SetupPage />;
   else if (status !== 'signedIn') content = <LoginPage />;
@@ -106,6 +111,7 @@ export default function App() {
           {available('complaints') && <Route path="/complaints/*" element={<AppOnly app="complaints"><ComplaintsPage /></AppOnly>} />}
           {available('purchase') && <Route path="/purchase/*" element={<AppOnly app="purchase"><PurchasePage /></AppOnly>} />}
           {available('regulatory') && <Route path="/regulatory/*" element={<RegulatoryOnly><RegulatoryPage /></RegulatoryOnly>} />}
+          {available('recruitment') && <Route path="/recruitment/*" element={<AppOnly app="recruitment"><RecruitmentPage /></AppOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/profile" element={<ProfilePage />} />
@@ -115,7 +121,7 @@ export default function App() {
           <Route path="/users/new" element={<CreatorsOnly><NewUserPage /></CreatorsOnly>} />
           <Route path="/users/:id" element={<ProfileEditorsOnly><UserEditPage /></ProfileEditorsOnly>} />
           <Route path="/contests" element={<AdminOnly><ContestsPage /></AdminOnly>} />
-          {available('calls') && <Route path="/calls" element={<AdminOnly><CallsPage /></AdminOnly>} />}
+          {available('calls') && <Route path="/calls" element={<AppOnly app="phone-calls"><CallsPage /></AppOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -5,6 +5,7 @@
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
+import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
 import { finishContests } from './contestNotices.js';
 import { remindContracts } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
@@ -19,6 +20,7 @@ import { notify } from './notifications.js';
 import { appPeople } from './people.js';
 import { db } from './supabase.js';
 import { salesAvailable } from './sales.js';
+import { recruitmentRetention } from './recruitment.js';
 import { generateMonth, listReports } from './salesReports.js';
 import { monthNameEn, previousMonth } from '../../shared/salesReports.js';
 
@@ -68,7 +70,7 @@ export async function resyncCalendar(baseUrl: string): Promise<number> {
   if (!calendarConfig()) return 0;
   const today = todayInPoland();
   const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
-  const columns = 'id, user_id, type, start_date, end_date, half_day, status';
+  const columns = 'id, user_id, type, start_date, end_date, half_day, status, delegate_id';
   const [{ data: approved, error }, { data: cancelled, error: cancelledError }, people] = await Promise.all([
     db().from('leave_requests').select(columns).eq('status', 'approved').gte('end_date', today),
     db().from('leave_requests').select(columns).eq('status', 'cancelled').gte('decided_at', weekAgo),
@@ -78,7 +80,7 @@ export async function resyncCalendar(baseUrl: string): Promise<number> {
   if (cancelledError) throw cancelledError;
   const names = new Map(people.map((p) => [p.id, p.name]));
   const rows = [...(approved ?? []), ...(cancelled ?? [])];
-  const { synced } = await syncToCalendar(rows.map((row) => calendarLeave(row, names.get(String(row.user_id)) ?? 'Pracownik')), baseUrl);
+  const { synced } = await syncToCalendar(rows.map((row) => calendarLeave(row, names.get(String(row.user_id)) ?? 'Pracownik', row.delegate_id ? names.get(String(row.delegate_id)) ?? null : null)), baseUrl);
   return synced;
 }
 
@@ -157,7 +159,7 @@ export async function monthlySalesReports(baseUrl: string, today: string): Promi
   return written;
 }
 
-export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number }> {
+export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number; recruitmentDeleted: number }> {
   // The monthly sales reports take a few minutes: they run beside the rest.
   const salesReports = monthlySalesReports(baseUrl, todayInPoland()).catch((error) => (logError('daily.salesReports', error), 0));
   // C4 every day (a contest can end on a Friday): results of contests that ended recently, once each.
@@ -165,8 +167,16 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     .then((ended) => finishContests(baseUrl, ended))
     .catch((error) => (logError('daily.contests', error), 0));
   const calendar = await resyncCalendar(baseUrl).catch((error) => (logError('daily.calendar', error), 0));
+  // Out-of-office replies (awayMail.ts), every day: the next leave once the one before has ended, and failed calls again.
+  await reconcileAllAwayMail().catch((error) => logError('daily.awayMail', error));
+  // Forwarding to the colleague (n8n reads core.leave_mail_forwards in nutri-central-db): repairs a failed write.
+  await syncAllForwards().catch((error) => logError('daily.forwards', error));
+  // Recruitment (GDPR, every day): candidates whose time to keep the data ended are deleted, a week before a warning.
+  const recruitmentDeleted = await recruitmentRetention(baseUrl)
+    .then((r) => r.deleted)
+    .catch((error) => (logError('daily.recruitment', error), 0));
   const today = todayInPoland();
-  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports };
+  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));
   const [people, settings, trips] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers()]);
   const byId = new Map(people.map((p) => [p.id, p]));
@@ -210,5 +220,5 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     const notice = teamAwayNext(byId.get(managerId)!, away, next);
     if (notice) await notify(baseUrl, notice);
   }
-  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports };
+  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports, recruitmentDeleted };
 }

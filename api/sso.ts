@@ -1,6 +1,8 @@
 //   POST /api/sso   body { app } → { tokenHash }
 //   GET  /api/health (rewritten to GET /api/sso) → { ok, checks }: for the uptime monitor, see GET below
 //   GET  /api/daily (rewritten to GET /api/sso?job=daily) → { reminders, teamAway }: Vercel Cron, api/_lib/daily.ts
+//   POST /api/recruitment-fetch (rewritten to POST /api/sso?job=recruitment) → FetchResult: n8n every 2 hours on
+//        working days reads join@ into Recruitment (api/_lib/recruitment.ts)
 //
 // One sign-in for all our apps. The hub (signed in) asks for a one-time Supabase token for an app the person may
 // use and passes it to the app in the address (#sso=…, see src/lib/sso.ts); the app turns it into its own session
@@ -10,12 +12,19 @@ import { APP_NAMES, canUse, isAppId, isAvailable, type AppId } from '../shared/a
 import { requireUser } from './_lib/auth.js';
 import { appUrl, HttpError, handle, json, readJson } from './_lib/http.js';
 import { checkCron, runDaily } from './_lib/daily.js';
+import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
-const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
+const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
 
 export function POST(request: Request): Promise<Response> {
+  if (new URL(request.url).searchParams.get('job') === 'recruitment') {
+    return handle(async () => {
+      checkFetchSecret(request);
+      return json(await fetchApplications(appUrl(request)));
+    });
+  }
   return handle(async () => {
     const profile = await requireUser(request);
     const body = await readJson<{ app?: unknown }>(request);

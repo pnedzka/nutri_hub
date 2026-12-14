@@ -12,14 +12,16 @@
 // person's own pending request, or any pending or approved leave by an administrator. Every step notifies the people
 // concerned (bell and e-mail, api/_lib/leaveNotices.ts).
 
+import { AWAY_MESSAGE_MAX, awayAllowed, awayProblem } from '../../shared/awayMail.js';
 import { ADMIN_ONLY, datesProblem, isLeaveType, LEAVE_TYPE_NAMES, limitProblem, overlaps, workingDays, type LeaveType } from '../../shared/leave.js';
 import type { LeaveDecision, LeaveOverview, NewLeaveRequest } from '../../shared/leaveApi.js';
 import { requireApp } from '../_lib/auth.js';
 import { appUrl, handle, HttpError, json, readJson } from '../_lib/http.js';
 import { calendarLeave, syncToCalendar } from '../_lib/googleCalendar.js';
+import { awayMailConfigured, reconcileAwayMail, syncForwards } from '../_lib/awayMail.js';
 import { allSettings, approvedOnEntry, approversOf, balances, canDecide, mailedApprovers, managesLeave, noApprovalPeople, REQUEST_COLUMNS, todayInPoland, toRequestView, tripApprovers } from '../_lib/leave.js';
 import { appPeople, toPerson, type PersonRow } from '../_lib/people.js';
-import { enteredRequestDecided, forLeaveAdministration, leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
+import { delegateChosen, enteredRequestDecided, forLeaveAdministration, leaveCancelled, leaveEntered, leaveSelfApproved, requestDecided, requestSubmitted, requestWithdrawn, type LeaveFacts } from '../_lib/leaveNotices.js';
 import { notify, resolveTodos } from '../_lib/notifications.js';
 import { db } from '../_lib/supabase.js';
 
@@ -69,6 +71,8 @@ export function GET(request: Request): Promise<Response> {
       managesLeave: managesLeave(viewer),
       noApproval: noApproval.has(viewer.id),
       people: managesLeave(viewer) ? people.map(toPerson) : [],
+      colleagues: people.map(toPerson),
+      autoReplyAvailable: awayMailConfigured(),
     };
     return json(overview);
   });
@@ -87,6 +91,12 @@ export function POST(request: Request): Promise<Response> {
 
     const userId = typeof body.userId === 'string' && body.userId ? body.userId : viewer.id;
     const forSomeoneElse = userId !== viewer.id;
+    // Out of office (shared/awayMail.ts): who takes over the e-mails and the automatic reply.
+    const delegateId = typeof body.delegateId === 'string' && body.delegateId ? body.delegateId : null;
+    const autoReply = body.autoReply === true;
+    const autoReplyText = autoReply && typeof body.autoReplyText === 'string' ? body.autoReplyText.trim().slice(0, AWAY_MESSAGE_MAX + 1) : null;
+    const awayIssue = awayProblem({ type, autoReply, message: autoReplyText, delegateId, ownerId: userId });
+    if (awayIssue) throw new HttpError(400, awayIssue);
     if ((forSomeoneElse || ADMIN_ONLY.includes(type)) && !managesLeave(viewer)) {
       throw new HttpError(403, forSomeoneElse ? 'Only administrators and Leave administration can enter leave for someone else.' : `${LEAVE_TYPE_NAMES[type]} is entered by an administrator.`);
     }
@@ -98,6 +108,8 @@ export function POST(request: Request): Promise<Response> {
     const [people, settings, noApproval] = await Promise.all([appPeople('leave'), allSettings(), noApprovalPeople()]);
     const owner = people.find((p) => p.id === userId);
     if (!owner) throw new HttpError(404, 'This person has no access to Leave.');
+    const delegate = delegateId ? people.find((p) => p.id === delegateId) : null;
+    if (delegateId && !delegate) throw new HttpError(400, 'Choose a colleague who has an account.');
 
     const { data: active, error: activeError } = await db()
       .from('leave_requests')
@@ -120,7 +132,7 @@ export function POST(request: Request): Promise<Response> {
     // own request of someone with "Leave without approval" (approvedOnEntry).
     const approvedNow = approvedOnEntry({ forSomeoneElse, viewerIsAdmin: viewer.isAdmin, type, ownerNeedsNoApproval: noApproval.has(userId) });
     const now = new Date().toISOString();
-    const { data: row, error } = await db()
+    const { data: inserted, error } = await db()
       .from('leave_requests')
       .insert({
         user_id: userId,
@@ -130,6 +142,9 @@ export function POST(request: Request): Promise<Response> {
         half_day: halfDay,
         days,
         note,
+        delegate_id: awayAllowed(type) ? delegateId : null,
+        auto_reply: awayAllowed(type) && autoReply,
+        auto_reply_text: awayAllowed(type) && autoReply ? autoReplyText : null,
         status: approvedNow ? 'approved' : 'pending',
         created_by: viewer.id,
         ...(approvedNow ? { decided_by: viewer.id, decided_at: now } : {}),
@@ -137,6 +152,7 @@ export function POST(request: Request): Promise<Response> {
       .select(REQUEST_COLUMNS)
       .single();
     if (error) throw error;
+    let row = inserted;
 
     // Notifications: README "Powiadomienia" (L1, L2, L8).
     const facts: LeaveFacts = { type, start, end, halfDay, days, note };
@@ -154,10 +170,20 @@ export function POST(request: Request): Promise<Response> {
     const actorRow = byId.get(viewer.id) ?? { id: viewer.id, email: viewer.email, name: viewer.email };
     const hrEvent = approvedNow && !forSomeoneElse ? 'self_approved' : approvedNow && type === 'sick' ? 'sick' : null;
     if (hrEvent) notices.push(...forLeaveAdministration(facts, hrEvent, owner, actorRow, leaveAdministration(people)));
+    // Forwarding (n8n, nutri-central-db) first, so the colleague's e-mail says whether copies will come.
+    const forwarding = approvedNow && row.delegate_id ? await syncForwards([owner]) : new Map<string, boolean>();
+    if (approvedNow && delegate) notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply, forwarding: forwarding.get(owner.id) === true }));
     for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${row.id}` });
-    // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts).
-    if (row.status === 'approved') await syncToCalendar([calendarLeave(row, owner.name)], appUrl(request));
+    // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts) and the out-of-office reply.
+    if (row.status === 'approved') {
+      await syncToCalendar([calendarLeave(row, owner.name, delegate?.name ?? null)], appUrl(request));
+      if (row.auto_reply) await reconcileAwayMail([owner]);
+    }
 
+    if (row.auto_reply && row.status === 'approved') {
+      const { data: fresh } = await db().from('leave_requests').select(REQUEST_COLUMNS).eq('id', row.id).maybeSingle();
+      if (fresh) row = fresh;
+    }
     return json({ request: toRequestView(row, new Map(people.map((p) => [p.id, p]))) }, 201);
   });
 }
@@ -237,6 +263,13 @@ export function PATCH(request: Request): Promise<Response> {
           : requestDecided(facts, status, owner, actor, approvers.filter((p) => p.id !== viewer.id), note);
       const enteredBy = row.created_by && String(row.created_by) !== ownerId ? byId.get(String(row.created_by)) ?? null : null;
       if (status !== 'cancelled') notices.push(...enteredRequestDecided(facts, status, owner, actor, enteredBy));
+      // L13: the colleague who takes over the e-mails hears when the leave is approved, and when approved leave is cancelled.
+      const delegate = row.delegate_id ? byId.get(String(row.delegate_id)) : null;
+      // Forwarding (n8n, nutri-central-db) first, so the colleague's e-mail says whether copies will come.
+      const forwarding = row.delegate_id && status !== 'rejected' ? await syncForwards([owner]) : new Map<string, boolean>();
+      if (delegate && (status === 'approved' || (status === 'cancelled' && row.status === 'approved'))) {
+        notices.push(...delegateChosen(facts, owner, delegate, viewer.id, { autoReply: Boolean(row.auto_reply), forwarding: forwarding.get(owner.id) === true, cancelled: status === 'cancelled' }));
+      }
       if (status === 'cancelled' && row.status === 'approved' && ownerId !== viewer.id) {
         notices.push(...forLeaveAdministration(facts, 'cancelled', owner, actor, leaveAdministration(people)));
       }
@@ -245,8 +278,16 @@ export function PATCH(request: Request): Promise<Response> {
       for (const notice of notices) await notify(appUrl(request), { ...notice, subject: `leave:${String(row.id)}` });
     }
     // Approved: into the shared Google Calendar; cancelled (also after approval): out of it. A rejected request was never there.
-    if (status !== 'rejected') await syncToCalendar([calendarLeave(updated, owner?.name ?? 'Pracownik')], appUrl(request));
+    const delegateName = updated.delegate_id ? people.find((p) => p.id === String(updated.delegate_id))?.name ?? null : null;
+    if (status !== 'rejected') await syncToCalendar([calendarLeave(updated, owner?.name ?? 'Pracownik', delegateName)], appUrl(request));
+    // The out-of-office reply follows the approved leave (api/_lib/awayMail.ts).
+    let result = updated;
+    if (owner && updated.auto_reply && status !== 'rejected') {
+      await reconcileAwayMail([owner]);
+      const { data: fresh } = await db().from('leave_requests').select(REQUEST_COLUMNS).eq('id', updated.id).maybeSingle();
+      if (fresh) result = fresh;
+    }
 
-    return json({ request: toRequestView(updated, byId) });
+    return json({ request: toRequestView(result, byId) });
   });
 }

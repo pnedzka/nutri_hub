@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
@@ -155,6 +155,24 @@ export const APPS: AppTile[] = [
     audience: 'app',
   },
   {
+    // "Phone calls analyser" for someone who is not an administrator (12.12.2026); administrators use the tile below.
+    id: 'phone-calls',
+    name: 'Phone calls analyser',
+    description: 'Import T-Mobile invoices and see who called how much, month by month.',
+    url: '/calls',
+    icon: PhoneCall,
+    audience: 'app',
+  },
+  {
+    // Recruitment (12.12.2026): candidates' applications from join@ with the CV and an AI summary.
+    id: 'recruitment',
+    name: 'Recruitment',
+    description: "Job applications from join@: candidates' CVs, AI summaries, statuses and notes.",
+    url: '/recruitment',
+    icon: UserRoundSearch,
+    audience: 'app',
+  },
+  {
     id: 'users',
     name: 'User management',
     description: 'Invite people, choose their apps, reset passwords and assign roles.',
@@ -214,6 +232,8 @@ export function sectionsFor(
           // Administrators create accounts in User management (Administration).
           (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) && !(a.id === 'create-users' && user.role === 'admin') &&
             !(a.id === 'edit-users' && user.role === 'admin') &&
+            // Administrators open Phone calls analyser from Administration.
+            !(a.id === 'phone-calls' && user.role === 'admin') &&
             // With "Edit user profiles", "Add user" is on the User profiles page.
             !(a.id === 'create-users' && user.apps.includes('edit-users'))),
       ),
@@ -243,7 +263,7 @@ export function navSectionsFor(
   enabledModules: string | undefined = env.VITE_HUB_MODULES,
 ): AppSection[] {
   const visible = sectionsFor(user, apps, enabledModules).flatMap((s) => s.apps);
-  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users';
+  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users' || a.id === 'phone-calls';
   const sections: AppSection[] = [
     { title: 'Work', apps: visible.filter((a) => !isAdminTool(a) && a.url.startsWith('/')) },
     { title: 'Tools', apps: visible.filter((a) => !isAdminTool(a) && !a.url.startsWith('/')) },

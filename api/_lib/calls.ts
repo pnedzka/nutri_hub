@@ -1,4 +1,4 @@
-// Phone calls analyser (/calls, administrators only): importing T-Mobile invoices and the KPI report. Served by
+// Phone calls analyser (/calls, administrators and the permission "Phone calls analyser", 'phone-calls'): importing T-Mobile invoices and the KPI report. Served by
 // api/admin/users.ts with ?resource=calls, because the Hobby plan allows 12 functions and all are used.
 //
 //   GET  ?resource=calls[&period=<invoice id>]  → CallsReport (shared/callsApi.ts)
@@ -9,23 +9,28 @@
 // the person written into each row at import. Phone usage is personal data: nothing of it goes to the logs or
 // Sentry, only error codes.
 
-import { isAvailable } from '../../shared/access.js';
+import { canUse, isAvailable } from '../../shared/access.js';
 import { CallsError, departmentOf, leaveDaysIn, matchNumbers, personCalls, validateInvoice, type KpiRow, type NumberOwner } from '../../shared/calls.js';
 import type { CallsImportResult, CallsPeriod, CallsPreview, CallsReport, PersonCalls } from '../../shared/callsApi.js';
 import { workingDays } from '../../shared/leave.js';
 import { isUuid } from '../../shared/profile.js';
 import type { ParsedInvoice, UsageKind } from '../../shared/tmobile.js';
-import { requireAdmin } from './auth.js';
+import { requireUser } from './auth.js';
 import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { db } from './supabase.js';
 
 export const isCallsRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'calls';
 
-/** The signed-in administrator; 404 where the module is still off (production until released, VITE_HUB_MODULES). */
+/**
+ * The signed-in administrator or holder of "Phone calls analyser" (Klaudia Adamek imports the invoices, 12.12.2026);
+ * 404 where the module is still off (VITE_HUB_MODULES).
+ */
 async function requireCalls(request: Request) {
   if (!isAvailable('calls', process.env.VITE_HUB_MODULES)) throw new HttpError(404, 'Phone calls analyser is not available yet.');
-  return requireAdmin(request);
+  const person = await requireUser(request);
+  if (!canUse(person, 'phone-calls')) throw new HttpError(403, "You don't have access to Phone calls analyser. Ask your administrator.");
+  return person;
 }
 
 /** A failed database call, logged by its code only: Postgres error details can quote the row (numbers, usage). */

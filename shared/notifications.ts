@@ -2,7 +2,7 @@
 // (api/_lib/notifications.ts); the browser reads its own rows straight from Supabase (RLS) and marks them as read.
 // The full plan of notifications per module: README, "Powiadomienia".
 
-export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices'] as const;
+export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment'] as const;
 export type NotificationModule = (typeof NOTIFICATION_MODULES)[number];
 
 export const MODULE_NAMES: Record<NotificationModule, string> = {
@@ -17,6 +17,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   calendar: 'Calendar',
   complaints: 'Complaints',
   offices: 'Offices',
+  recruitment: 'Recruitment',
 };
 
 export const isNotificationModule = (value: unknown): value is NotificationModule =>
@@ -54,6 +55,8 @@ export const ACTION_KINDS: readonly string[] = [
   'contracts.transfer_requested',
   'contracts.packing.submit',
   'contracts.packing.return',
+  // The candidate asks for another interview time (Recruitment, 13.12.2026): someone has to propose one.
+  'recruitment.candidate_reschedule',
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */

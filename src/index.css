@@ -38,6 +38,22 @@ html {
   }
 }
 
+/* Touch screens, phones and tablets alike (13.12.2026): every button and field is at least 44 px high and fields have
+   16 px text, so iPad Safari does not zoom in either. Unlayered, so it wins over `sm:min-h-0` and `text-sm`. A control
+   inside a dense grid (a calendar day) opts out with `touch-compact`. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  button:not(.touch-compact),
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']) {
+    min-height: 44px;
+  }
+}
+
 /* Date and time fields (Leave, Contracts, Calendar, Packing lists…). Safari on iPad and iPhone gives them a wide
    minimum size of their own, so two of them side by side overlapped and the second ran out of the card (1.12.2026).
    They may shrink to their column like any other field; on iOS they also drop the native look (which ignores the
@@ -164,4 +180,10 @@ select:disabled {
   .org-fade {
     animation: none;
   }
+}
+
+/* Add user wizard: each step slides in a little (wizard-in in NewUserPage.tsx; off with reduced motion). */
+@keyframes wizard-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
 }

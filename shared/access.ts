@@ -27,6 +27,9 @@ export const APP_IDS = [
   'calendar-all',
   'calendar-labels',
   'door-codes-admin',
+  'phone-calls',
+  'recruitment',
+  'recruitment-admin',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
 
@@ -53,6 +56,9 @@ export const APP_NAMES: Record<AppId, string> = {
   'calendar-all': 'Full calendar',
   'calendar-labels': 'Manage calendar labels',
   'door-codes-admin': 'Manage door codes',
+  'phone-calls': 'Phone calls analyser',
+  recruitment: 'Recruitment',
+  'recruitment-admin': 'Recruitment administration',
 };
 
 /**
@@ -70,8 +76,12 @@ export const APP_NAMES: Record<AppId, string> = {
  * "View contracts (read only)" (Paweł, 9.12.2026: logistics, e.g. Marek Wilk) shows every contract without files.
  * "Intranet contract archive (all contracts)" (Paweł, 11.12.2026: Jadwiga Woźny, Klaudia Adamek) shows every old
  * contract in Contracts → Archive (intranet); without it a trader sees only their own.
+ * "Phone calls analyser" (Paweł, 12.12.2026: Klaudia Adamek of administration imports the T-Mobile invoices) opens
+ * /calls without the administrator's role; administrators have it anyway.
+ * "Recruitment" and "Recruitment administration" (Paweł, 12.12.2026: candidates' CVs from join@, personal data) are
+ * ticked by hand; at the start only administrators use the module.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -91,11 +101,11 @@ export function toApps(value: unknown): AppId[] {
  * management are hidden and their API answers 404. Releasing a module: add it to VITE_HUB_MODULES in Production,
  * or remove it from this list.
  */
-export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory'];
+export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment'];
 
 /**
- * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser and
- * Sales performance (/sales, from 3.12.2026: the board's view of the sales team, phase 1 of the sales reports plan).
+ * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser (its
+ * permission for others is 'phone-calls', from 12.12.2026) and Sales performance (/sales, from 3.12.2026: the board's view of the sales team, phase 1 of the sales reports plan).
  */
 export type ModuleId = AppId | 'calls' | 'sales' | 'regulatory';
 
@@ -110,7 +120,7 @@ export const seesRegulatory = (person: { role: Role; apps: readonly string[] }) 
 /** Whether an app is switched on; `enabledModules` is the value of VITE_HUB_MODULES (module ids, comma-separated). */
 export function isAvailable(app: ModuleId, enabledModules: string | undefined): boolean {
   // The permissions of a module (Contract generator, Leave) are on wherever the module is.
-  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app;
+  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app === 'phone-calls' ? 'calls' : app === 'recruitment-admin' ? 'recruitment' : app;
   if (!DEV_MODULES.includes(module)) return true;
   return (enabledModules ?? '').split(',').map((id) => id.trim()).includes(module);
 }
@@ -138,17 +148,17 @@ export function canEditProfiles(person: { role: Role; apps: readonly string[] })
 
 /**
  * Why a person may not create this account, or null when they may. Administrators create any account; a person
- * with "Create user accounts" only sends invitations (no start password they would know) to users (not
- * administrators) with apps they have themselves, so nobody gets more access through an account they set up.
+ * with "Create user accounts" goes through the whole Add user wizard (manager, mailbox, start password; owner's
+ * decision of 13.12.2026), but only for users (not administrators) with apps they have themselves, so nobody gets
+ * more access through an account they set up.
  */
 export function newAccountProblem(
   creator: { role: Role; apps: readonly string[] },
-  account: { role: Role; apps: readonly AppId[]; invite: boolean },
+  account: { role: Role; apps: readonly AppId[] },
 ): string | null {
   if (creator.role === 'admin') return null;
   if (!creator.apps.includes('create-users')) return 'Only administrators and people allowed to create user accounts can do this.';
   if (account.role === 'admin') return 'Only administrators can create administrator accounts.';
-  if (!account.invite) return 'New accounts get an e-mail invitation; only administrators can set a start password.';
   const extra = account.apps.filter((id) => !grantableApps(creator).includes(id));
   if (extra.length) return `You can only give apps you have yourself (not: ${extra.map((id) => APP_NAMES[id]).join(', ')}).`;
   return null;
