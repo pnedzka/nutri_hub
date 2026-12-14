@@ -170,6 +170,44 @@ export interface ApexConversation extends ApexConversationSummary {
   messages: ApexMessage[];
 }
 
+/** Team history (administrators, 14.12.2026): a conversation of anyone, with who asked and what it cost. */
+export interface ApexTeamConversation extends ApexConversationSummary {
+  person: { id: string; name: string };
+  /** "Ask as": the trader whose view an administrator tested. */
+  asEmail: string | null;
+  questions: number;
+  costUsd: number;
+  thumbsUp: number;
+  thumbsDown: number;
+}
+
+export interface ApexTeamList {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: ApexTeamConversation[];
+  /** Everyone who has a conversation, for the filter. */
+  people: { id: string; name: string }[];
+}
+
+/** The page size of the team history. */
+export const TEAM_PAGE_SIZE = 25;
+
+/** Sums the messages of each conversation: questions, cost and ratings. */
+export function teamStats(rows: { conversation_id: string; role: string; rating: number | null; cost_usd: number | string | null }[]) {
+  const stats = new Map<string, { questions: number; costUsd: number; thumbsUp: number; thumbsDown: number }>();
+  for (const r of rows) {
+    const s = stats.get(r.conversation_id) ?? { questions: 0, costUsd: 0, thumbsUp: 0, thumbsDown: 0 };
+    if (r.role === 'user') s.questions += 1;
+    s.costUsd += Number(r.cost_usd ?? 0);
+    if (r.rating === 1) s.thumbsUp += 1;
+    if (r.rating === -1) s.thumbsDown += 1;
+    stats.set(r.conversation_id, s);
+  }
+  for (const s of stats.values()) s.costUsd = Math.round(s.costUsd * 10000) / 10000;
+  return stats;
+}
+
 export interface ApexAskResult {
   conversation: ApexConversationSummary;
   question: ApexMessage;

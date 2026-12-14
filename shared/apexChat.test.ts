@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanQuestion, conversationTitle, dailyLimit, DEFAULT_DAILY_LIMIT_USD, hiddenToday, suggestionsFor, usageCost } from './apexChat';
+import { cleanQuestion, conversationTitle, dailyLimit, DEFAULT_DAILY_LIMIT_USD, hiddenToday, suggestionsFor, teamStats, usageCost } from './apexChat';
 import { parseAnswer } from './apexMarkdown';
 import { APP_IDS, DEFAULT_APPS, isAvailable } from './access';
 import { GROUPS, SHORT_NAMES } from './accessGroups';
@@ -58,5 +58,19 @@ describe('answers as text', () => {
   it('never keeps HTML as markup: it stays text', () => {
     const blocks = parseAnswer('<img src=x onerror=alert(1)>');
     expect(blocks).toEqual([{ type: 'paragraph', lines: [[{ text: '<img src=x onerror=alert(1)>', bold: false }]] }]);
+  });
+});
+
+describe('AI Assistant: team history', () => {
+  it('counts questions, cost and ratings per conversation', () => {
+    const stats = teamStats([
+      { conversation_id: 'a', role: 'user', rating: 0, cost_usd: 0 },
+      { conversation_id: 'a', role: 'assistant', rating: -1, cost_usd: '0.0012' },
+      { conversation_id: 'a', role: 'user', rating: 0, cost_usd: null },
+      { conversation_id: 'a', role: 'assistant', rating: 1, cost_usd: 0.002 },
+      { conversation_id: 'b', role: 'user', rating: 0, cost_usd: 0 },
+    ]);
+    expect(stats.get('a')).toEqual({ questions: 2, costUsd: 0.0032, thumbsUp: 1, thumbsDown: 1 });
+    expect(stats.get('b')).toEqual({ questions: 1, costUsd: 0, thumbsUp: 0, thumbsDown: 0 });
   });
 });

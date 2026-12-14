@@ -20,6 +20,8 @@ import {
   cleanQuestion,
   conversationTitle,
   dailyLimit,
+  TEAM_PAGE_SIZE,
+  teamStats,
   TOOL_LABELS,
   usageCost,
   type ApexAskResult,
@@ -28,6 +30,7 @@ import {
   type ApexConversationSummary,
   type ApexMessage,
   type ApexSource,
+  type ApexTeamList,
   type ApexUsage,
 } from '../../shared/apexChat.js';
 import { isUuid } from '../../shared/profile.js';
@@ -394,10 +397,81 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
 
 // --- endpoints ------------------------------------------------------------------------------------------------------
 
+/**
+ * Team history (Paweł 14.12.2026: "historię rozmów widoczną dla adminów"): every person's conversations, read only,
+ * newest first, 25 per page; filters: person and "only with 👎". A conversation the person deleted is gone here too.
+ */
+async function teamList(params: URLSearchParams): Promise<ApexTeamList> {
+  const page = Math.max(1, Math.min(1000, Number(params.get('page')) || 1));
+  const person = params.get('person');
+  let query = db().from('apex_conversations').select('id, title, as_email, updated_at, user_id, profiles(full_name, email)', { count: 'exact' });
+  if (person) {
+    if (!isUuid(person)) throw new HttpError(400, 'Person ID is invalid.');
+    query = query.eq('user_id', person);
+  }
+  if (params.get('rated') === 'down') {
+    const { data, error } = await db().from('apex_messages').select('conversation_id').eq('rating', -1).limit(5000);
+    if (error) throw error;
+    const ids = [...new Set((data ?? []).map((r) => String(r.conversation_id)))];
+    if (!ids.length) return { total: 0, page, pageSize: TEAM_PAGE_SIZE, items: [], people: await teamPeople() };
+    query = query.in('id', ids);
+  }
+  const from = (page - 1) * TEAM_PAGE_SIZE;
+  const { data, error, count } = await query.order('updated_at', { ascending: false }).range(from, from + TEAM_PAGE_SIZE - 1);
+  if (error) throw error;
+  const rows = data ?? [];
+  let stats: ReturnType<typeof teamStats> = new Map();
+  if (rows.length) {
+    const { data: messages, error: messagesError } = await db().from('apex_messages').select('conversation_id, role, rating, cost_usd').in('conversation_id', rows.map((r) => r.id));
+    if (messagesError) throw messagesError;
+    stats = teamStats((messages ?? []).map((m) => ({ conversation_id: String(m.conversation_id), role: String(m.role), rating: Number(m.rating), cost_usd: m.cost_usd as number | string | null })));
+  }
+  const items = rows.map((r) => {
+    const profile = (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) as { full_name?: string | null; email?: string | null } | null;
+    return {
+      ...toSummary(r),
+      person: { id: String(r.user_id), name: profile?.full_name?.trim() || profile?.email || 'Unknown' },
+      asEmail: (r.as_email as string | null) ?? null,
+      ...(stats.get(String(r.id)) ?? { questions: 0, costUsd: 0, thumbsUp: 0, thumbsDown: 0 }),
+    };
+  });
+  return { total: count ?? items.length, page, pageSize: TEAM_PAGE_SIZE, items, people: await teamPeople() };
+}
+
+/** Everyone who has a conversation, by name. */
+async function teamPeople(): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await db().from('apex_conversations').select('user_id, profiles(full_name, email)').limit(5000);
+  if (error) throw error;
+  const people = new Map<string, string>();
+  for (const r of data ?? []) {
+    const profile = (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) as { full_name?: string | null; email?: string | null } | null;
+    people.set(String(r.user_id), profile?.full_name?.trim() || profile?.email || 'Unknown');
+  }
+  return [...people].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+}
+
 export function apexGet(request: Request): Promise<Response> {
   return handle(async () => {
     const user = await requireApp(request, 'apex-chat');
-    const id = new URL(request.url).searchParams.get('id');
+    const params = new URL(request.url).searchParams;
+    if (params.get('view') === 'team') {
+      if (!user.isAdmin) throw new HttpError(403, 'Only administrators can read the team history.');
+      const teamId = params.get('id');
+      if (!teamId) return json(await teamList(params));
+      if (!isUuid(teamId)) throw new HttpError(400, 'Conversation ID is invalid.');
+      const { data: row, error: rowError } = await db().from('apex_conversations').select('id, title, as_email, updated_at, user_id, profiles(full_name, email)').eq('id', teamId).maybeSingle();
+      if (rowError) throw rowError;
+      if (!row) throw new HttpError(404, 'This conversation does not exist.');
+      const { data, error } = await db().from('apex_messages').select('id, role, text, sources, rating, created_at').eq('conversation_id', row.id).order('created_at');
+      if (error) throw error;
+      const profile = (Array.isArray(row.profiles) ? row.profiles[0] : row.profiles) as { full_name?: string | null; email?: string | null } | null;
+      return json({
+        conversation: { ...toSummary(row), messages: (data ?? []).map(toMessage) },
+        person: { id: String(row.user_id), name: profile?.full_name?.trim() || profile?.email || 'Unknown' },
+        as: (row.as_email as string | null) ?? null,
+      });
+    }
+    const id = params.get('id');
     if (id) {
       const row = await ownConversation(user.id, id);
       const { data, error } = await db().from('apex_messages').select('id, role, text, sources, rating, created_at').eq('conversation_id', row.id).order('created_at');
