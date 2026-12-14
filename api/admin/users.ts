@@ -1,7 +1,7 @@
 // User accounts (administrator only; GET and PATCH of the name and manager also for "Edit user profiles",
 // canEditProfiles in shared/access.ts). There is no public sign-up: an administrator creates every account, or someone
-// with the "Create user accounts" permission (POST only: invitations to users with apps they have themselves,
-// newAccountProblem in shared/access.ts).
+// with the "Create user accounts" permission (POST and `?resource=new-user` only: the whole Add user wizard, but only
+// users with apps they have themselves, newAccountProblem in shared/access.ts; owner's decision of 13.12.2026).
 //
 // By default a new account gets an invitation e-mail with a link to set the password (see _lib/mail.ts). A start
 // password set by the administrator remains as a fallback.
@@ -13,8 +13,15 @@
 //
 //   GET   /api/admin/users              → { users: (Profile & { created_at, documents, status, last_sign_in_at, profile })[] }
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
-//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, mailbox?: { phone? } }
-//                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null }
+//   GET   /api/admin/users?resource=new-user → { mailboxDomains, knowledgeBase }   what the Add user wizard may offer
+//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?,
+//                                   profile?: { jobTitle?, department?, mobile?, officeId? },
+//                                   mailbox?: { phone?, description?, size?, knowledgeBase? } }
+//                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
+//                                knowledgeBase: KnowledgeBaseResult | null }
+//
+// `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
+// Edit → Mailbox in the knowledge base); a failure there does not undo the account.
 //   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, resetMfa? } → { user, sent? }
 //
 // `resetMfa: true` removes the person's authenticators (two-step verification, shared/mfa.ts), e.g. after a lost phone:
@@ -32,7 +39,8 @@
 // (api/_lib/sales.ts, administrators only), here because the Hobby plan's 12 functions are used.
 
 import type { User } from '@supabase/supabase-js';
-import { newAccountProblem, toApps } from '../../shared/access.js';
+import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
+import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
@@ -41,12 +49,14 @@ import { notifyAccessChanged } from '../_lib/accountNotices.js';
 import { sendAccountMail } from '../_lib/mail.js';
 import { db } from '../_lib/supabase.js';
 import { logError } from '../_lib/monitoring.js';
-import { isUuid, type ProfileEvent } from '../../shared/profile.js';
+import { isUuid, profileChanges, ProfileError, type ProfileEvent, type ProfileInput } from '../../shared/profile.js';
 import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../_lib/profiles.js';
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
 import { isSalesRequest, salesGet, salesPost } from '../_lib/sales.js';
+import { connectNewMailbox, type KnowledgeBaseResult } from '../_lib/mailbox.js';
+import { saveProfile } from '../_lib/profiles.js';
 
 const MIN_PASSWORD = 10;
 
@@ -99,6 +109,13 @@ export function GET(request: Request): Promise<Response> {
   if (isContestsRequest(request)) return contestsGet(request);
   if (isSalesRequest(request)) return salesGet(request);
   return handle(async () => {
+    if (new URL(request.url).searchParams.get('resource') === 'new-user') {
+      const creator = await requireUser(request);
+      if (creator.role !== 'admin' && !canUse(creator, 'create-users')) throw new HttpError(403, 'Only administrators and people allowed to create user accounts can do this.');
+      // Domains of company mailboxes made on dhosting (production with its API account) and whether they can be
+      // connected to the knowledge base (the hub's n8n set-up; checked again for the address on saving).
+      return json({ mailboxDomains: mailboxDomains(), knowledgeBase: ['MAIL_IMAP_HOST', 'N8N_API_URL', 'N8N_API_KEY'].every((name) => process.env[name]?.trim()) });
+    }
     await requireProfileEditor(request);
     const historyOf = new URL(request.url).searchParams.get('history');
     if (historyOf !== null) {
@@ -160,16 +177,15 @@ export function POST(request: Request): Promise<Response> {
   if (isSalesRequest(request)) return salesPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown; profile?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
     const password = typeof body.password === 'string' ? body.password : '';
-    const problem = newAccountProblem(creator, { role: role(body.role), apps: toApps(body.apps), invite });
+    const problem = newAccountProblem(creator, { role: role(body.role), apps: toApps(body.apps) });
     if (problem) throw new HttpError(403, problem);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Invalid e-mail address.');
     if (!invite && password.length < MIN_PASSWORD) throw new HttpError(400, `The password must be at least ${MIN_PASSWORD} characters long.`);
-    if (body.managerId && creator.role !== 'admin') throw new HttpError(403, 'Only administrators set the manager.');
     const managerId = (await managerFrom(body.managerId, null)) ?? null;
     // Supabase reuses an account that was invited but never signed in, so without this the profile below would
     // overwrite its role and apps.
@@ -177,11 +193,30 @@ export function POST(request: Request): Promise<Response> {
     if (existingError) throw existingError;
     if (existing) throw new HttpError(400, 'A user with this address already exists.');
 
-    // A company mailbox on dhosting (administrators only), made first: when dhosting refuses, nothing is created yet.
+    // Contact details of the profile, checked before anything is created (the same rules as My profile).
+    const given = (body.profile && typeof body.profile === 'object' ? body.profile : {}) as Record<string, unknown>;
+    const contact: ProfileInput = {};
+    for (const key of ['jobTitle', 'department', 'mobile'] as const) if (typeof given[key] === 'string' && given[key].trim()) contact[key] = given[key] as string;
+    if (typeof given.officeId === 'string' && given.officeId) contact.officeId = given.officeId;
+    try {
+      profileChanges(contact);
+    } catch (error) {
+      if (error instanceof ProfileError) throw new HttpError(400, error.message);
+      throw error;
+    }
+
+    // A company mailbox on dhosting, made first: when dhosting refuses, nothing is created yet.
     const wantsMailbox = body.mailbox !== undefined && body.mailbox !== null && body.mailbox !== false;
-    if (wantsMailbox && creator.role !== 'admin') throw new HttpError(403, 'Only administrators create company mailboxes.');
-    const phone = wantsMailbox && typeof (body.mailbox as { phone?: unknown }).phone === 'string' ? String((body.mailbox as { phone: string }).phone) : '';
-    const mailbox = wantsMailbox ? await createCompanyMailbox({ email, fullName, phone }) : null;
+    const box = (wantsMailbox && typeof body.mailbox === 'object' ? body.mailbox : {}) as { phone?: unknown; description?: unknown; size?: unknown; knowledgeBase?: unknown };
+    const mailbox = wantsMailbox
+      ? await createCompanyMailbox({
+          email,
+          fullName,
+          phone: typeof box.phone === 'string' ? box.phone : '',
+          description: typeof box.description === 'string' ? box.description.slice(0, 100) : '',
+          size: mailboxSize(box.size),
+        })
+      : null;
 
     const created = invite
       ? await createInvitedUser(email, fullName)
@@ -198,6 +233,10 @@ export function POST(request: Request): Promise<Response> {
     await logProfileEvent(profile.id, creator.id, 'created', { role: profile.role, apps: profile.apps });
     if (managerId) await logProfileEvent(profile.id, creator.id, 'manager', { to: await managerName(managerId) });
     if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
+    if (Object.keys(contact).length) await saveProfile(profile.id, contact, creator.id);
+    // The new mailbox in the knowledge base, with the password dhosting just accepted (only a mailbox made now).
+    const knowledgeBase: KnowledgeBaseResult | null =
+      mailbox?.status === 'created' && box.knowledgeBase === true ? await connectNewMailbox(profile, creator, mailbox.password) : null;
     if (invite) {
       try {
         const url = await issueAccountLink('invite', created.user.id, appUrl(request));
@@ -217,7 +256,7 @@ export function POST(request: Request): Promise<Response> {
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}`);
       }
     }
-    return json({ user: profile, invited: invite, mailbox }, 201);
+    return json({ user: profile, invited: invite, mailbox, knowledgeBase }, 201);
   });
 }
 

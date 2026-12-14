@@ -6,7 +6,7 @@
 // number, sent by dhosting in a text message). It is never saved, logged or sent to Sentry.
 
 import { randomInt } from 'node:crypto';
-import { dhostingPhone, inCompanyDomain, mailboxErrorText } from '../../shared/companyMailbox.js';
+import { dhostingPhone, inCompanyDomain, mailboxErrorText, DEFAULT_MAILBOX_SIZE, type MailboxSize } from '../../shared/companyMailbox.js';
 import { dhostingConfig, type DhostingConfig } from './awayMail.js';
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
@@ -34,12 +34,19 @@ export interface CreateMailboxBody {
   mailboxDescription: string;
   PhoneNumber?: string;
   SendSms?: boolean;
+  Quota?: number;
+  mailboxQuotaUnlimited?: boolean;
 }
 
-/** The body of /email/createMailbox: the plan's default size; a text message with the password when there is a phone. */
-export function createMailboxBody(email: string, password: string, description: string, phone: string | null): CreateMailboxBody {
+/**
+ * The body of /email/createMailbox: a text message with the password when there is a phone; the size in GB (Quota,
+ * 1.0 = 1 GB; 5 GB by default) or unlimited within the plan.
+ */
+export function createMailboxBody(email: string, password: string, description: string, phone: string | null, size: MailboxSize = DEFAULT_MAILBOX_SIZE): CreateMailboxBody {
   const body: CreateMailboxBody = { MailboxName: email, Password: password, mailboxDescription: description.slice(0, 100) };
   if (phone) Object.assign(body, { PhoneNumber: phone, SendSms: true });
+  if (size === 'unlimited') body.mailboxQuotaUnlimited = true;
+  else Object.assign(body, { Quota: Number(size), mailboxQuotaUnlimited: false });
   return body;
 }
 
@@ -75,7 +82,7 @@ export type MailboxResult = { status: 'created'; password: string; sms: boolean 
  * dhosting refuses, before the account is made, so the administrator can simply try again.
  */
 export async function createCompanyMailbox(
-  input: { email: string; fullName: string | null; phone: string },
+  input: { email: string; fullName: string | null; phone: string; description?: string; size?: MailboxSize },
   fetcher: typeof fetch = fetch,
 ): Promise<MailboxResult> {
   const config = dhostingConfig();
@@ -97,7 +104,7 @@ export async function createCompanyMailbox(
   if (listHasMailbox(list.text, email)) return { status: 'exists' };
 
   const password = mailboxPassword();
-  const created = await call(config, 'POST', '/email/createMailbox', createMailboxBody(email, password, `Intranet: ${input.fullName ?? email}`, phone), fetcher).catch((e) => {
+  const created = await call(config, 'POST', '/email/createMailbox', createMailboxBody(email, password, input.description?.trim() || input.fullName || email, phone, input.size ?? DEFAULT_MAILBOX_SIZE), fetcher).catch((e) => {
     logError('companyMailbox.create', e);
     throw new HttpError(502, 'dhosting did not answer. Try again in a moment.');
   });

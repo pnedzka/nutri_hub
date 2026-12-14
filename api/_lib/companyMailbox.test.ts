@@ -31,7 +31,11 @@ describe('company mailbox on dhosting', () => {
   });
 
   it('builds the request, with a text message only when there is a phone', () => {
-    expect(createMailboxBody('a@nutripartners.co', 'x', 'Intranet: A', null)).toEqual({ MailboxName: 'a@nutripartners.co', Password: 'x', mailboxDescription: 'Intranet: A' });
+    expect(createMailboxBody('a@nutripartners.co', 'x', 'Anna Nowak', null)).toEqual({ MailboxName: 'a@nutripartners.co', Password: 'x', mailboxDescription: 'Anna Nowak', Quota: 5, mailboxQuotaUnlimited: false });
+    expect(createMailboxBody('a@nutripartners.co', 'x', 'd', null, '10')).toMatchObject({ Quota: 10, mailboxQuotaUnlimited: false });
+    const unlimited = createMailboxBody('a@nutripartners.co', 'x', 'd', null, 'unlimited');
+    expect(unlimited.mailboxQuotaUnlimited).toBe(true);
+    expect(unlimited.Quota).toBeUndefined();
     expect(createMailboxBody('a@nutripartners.co', 'x', 'd', '+48.600100200')).toMatchObject({ PhoneNumber: '+48.600100200', SendSms: true });
   });
 
@@ -45,7 +49,7 @@ describe('company mailbox on dhosting', () => {
 
   it('creates a missing mailbox with the generated password', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(answer(200, { data: ['other@nutripartners.co'] })).mockResolvedValueOnce(answer(200, { status: 'success' }));
-    const result = await createCompanyMailbox({ email: 'New@NutriPartners.co', fullName: 'New Person', phone: '600 100 200' }, fetcher as unknown as typeof fetch);
+    const result = await createCompanyMailbox({ email: 'New@NutriPartners.co', fullName: 'New Person', phone: '600 100 200', description: 'Sales – New Person', size: '2' }, fetcher as unknown as typeof fetch);
     expect(result).toMatchObject({ status: 'created', sms: true });
     const [listUrl, listInit] = fetcher.mock.calls[0];
     expect(listUrl).toBe('https://api.dhosting.pl/email/getMailboxList');
@@ -54,7 +58,7 @@ describe('company mailbox on dhosting', () => {
     expect(url).toBe('https://api.dhosting.pl/email/createMailbox');
     expect(init.method).toBe('POST');
     const body = JSON.parse(init.body);
-    expect(body).toMatchObject({ MailboxName: 'new@nutripartners.co', PhoneNumber: '+48.600100200', SendSms: true, mailboxDescription: 'Intranet: New Person' });
+    expect(body).toMatchObject({ MailboxName: 'new@nutripartners.co', PhoneNumber: '+48.600100200', SendSms: true, mailboxDescription: 'Sales – New Person', Quota: 2 });
     expect(body.Password).toBe(result.status === 'created' ? result.password : '');
   });
 

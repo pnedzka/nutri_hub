@@ -480,7 +480,12 @@ export async function startBackend(page: Page): Promise<Backend> {
       });
     }
     if (url.pathname === '/api/people' && !url.searchParams.has('resource') && request.method() === 'GET') {
-      return json(route, { people: backend.people, offices: [], me: userId(me) });
+      return json(route, { people: backend.people, offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
+    }
+    // Add user: what the wizard may offer (administrators and "Create user accounts").
+    if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
+      if (me.role !== 'admin' && !me.apps.includes('create-users')) return json(route, { error: 'Only administrators and people allowed to create user accounts can do this.' }, 403);
+      return json(route, { mailboxDomains, knowledgeBase: true });
     }
     // User management: everyone in Team as accounts; an administrator (Pia, Bo) is shown as one.
     if (url.pathname === '/api/admin/users' && !url.searchParams.has('resource')) {
@@ -503,8 +508,14 @@ export async function startBackend(page: Page): Promise<Backend> {
       if (person && body.resetMfa) mfa.accounts.delete(person.email);
       // Add user: a new account, with a company mailbox when asked (the password made "by dhosting").
       if (request.method() === 'POST') {
-        const box = body.mailbox as { phone?: string } | undefined;
-        return json(route, { user: { id: 'new-user' }, invited: body.invite !== false, mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null }, 201);
+        const box = body.mailbox as { phone?: string; knowledgeBase?: boolean } | undefined;
+        if (backend.people.some((p) => p.email === body.email)) return json(route, { error: 'A user with this address already exists.' }, 400);
+        return json(route, {
+          user: { id: '00000000-0000-4000-8000-00000000e001' },
+          invited: body.invite !== false,
+          mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
+          knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
+        }, 201);
       }
       return json(route, { user: { id: body.id } });
     }

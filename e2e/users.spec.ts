@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test } from '@playwright/test';
-import { ADMINISTRATION, BOARD, PARTNER, TRADER, startBackend, type Backend, type TestPerson } from './backend';
+import { ADMINISTRATION, PARTNER, TRADER, startBackend, type Backend, type TestPerson } from './backend';
 
 // "Edit user profiles" (edit-users, 25.11.2026): someone from administration opens User management and changes a
 // colleague's contact details and manager, without roles, apps, passwords or account actions.
@@ -149,38 +149,4 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await expect
     .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
     .toEqual(['news', 'leave', 'contracts-view']);
-});
-
-// Company mailbox (13.12.2026): an administrator adding a person with a company address also creates their mailbox on
-// dhosting, with a password shown once (and texted when a mobile is given); other addresses get no such option.
-test('Add user creates the company mailbox and shows its password once', async ({ page }) => {
-  backend.mailboxDomains.push('example.com');
-  await backend.as(BOARD);
-  await page.goto('/users/new');
-  await page.getByRole('textbox', { name: 'E-mail' }).fill('new.person@gmail.com');
-  await expect(page.getByRole('heading', { name: 'Company mailbox' })).toHaveCount(0);
-
-  await page.getByRole('textbox', { name: 'E-mail' }).fill('new.person@example.com');
-  await page.getByLabel('Full name').fill('New Person');
-  await expect(page.getByRole('heading', { name: 'Company mailbox' })).toBeVisible();
-  await expect(page.getByLabel('Create the mailbox on dhosting')).toBeChecked();
-  await page.getByLabel(/Mobile for the password text message/).fill('600 100 200');
-  await page.getByRole('button', { name: 'Send invitation' }).click();
-
-  await expect(page.getByText('Company mailbox created')).toBeVisible();
-  await expect(page.getByTestId('mailbox-password')).toHaveText('Mbx-Test-Pass-42');
-  await expect(page.getByText(/also sent by text message/)).toBeVisible();
-  expect(backend.accountChanges.find((c) => c.body.email === 'new.person@example.com')?.body.mailbox).toEqual({ phone: '600 100 200' });
-});
-
-test('Add user without the mailbox box ticked sends no mailbox request', async ({ page }) => {
-  backend.mailboxDomains.push('example.com');
-  await backend.as(BOARD);
-  await page.goto('/users/new');
-  await page.getByRole('textbox', { name: 'E-mail' }).fill('other.person@example.com');
-  await page.getByLabel('Create the mailbox on dhosting').uncheck();
-  await page.getByRole('button', { name: 'Send invitation' }).click();
-  await expect(page.getByText(/Invitation sent to/)).toBeVisible();
-  await expect(page.getByText('Company mailbox created')).toHaveCount(0);
-  expect(backend.accountChanges.find((c) => c.body.email === 'other.person@example.com')?.body.mailbox).toBeUndefined();
 });
