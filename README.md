@@ -287,7 +287,7 @@ Zgłoszenia kandydatów z **join@nutripartners.co** (formularz kariery na stroni
 - **Zmienne (tylko Production, żeby dev nie trzymał prawdziwych CV):** `RECRUITMENT_IMAP_PASSWORD` (hasło join@), opcjonalnie `RECRUITMENT_MAILBOX` (domyślnie join@nutripartners.co), `RECRUITMENT_FETCH_SECRET` (ten sam w nagłówku workflow n8n), do tego istniejące `MAIL_IMAP_HOST`, `ANTHROPIC_API_KEY`.
 - Repo publiczne: żadnych prawdziwych kandydatów w kodzie, testach i logach (błędy tylko z kodem).
 
-## Your personal Nutri APEX (czat, prototyp od 14.12.2026, tylko dev)
+## AI Assistant (dawniej „Your personal Nutri APEX”, czat, prototyp od 14.12.2026, tylko dev)
 
 Asystent na każdym ekranie Intranetu (decyzje Pawła 14.12.2026, plan w Claude Doc „Plan: „Your personal Nutri APEX””): przycisk **Ask APEX** w prawym dolnym rogu podpowiada pytania do bieżącego ekranu (stałe szablony, `suggestionsFor` w `shared/apexChat.ts`, bez AI i bez kosztu); klik w podpowiedź otwiera czat z gotowym pytaniem do wysłania albo zmiany. Strona `/apex` ma historię rozmów (90 dni). Przycisk można ukryć do końca dnia; nie ma go na `/apex` i w User management (przyklejone przyciski Save). Na telefonie czat otwiera się na cały ekran. Strona kontraktu podaje klienta i produkt (`ApexContextOf`).
 

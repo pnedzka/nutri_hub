@@ -55,7 +55,7 @@ test('a suggestion opens the chat with the question ready; the answer shows its 
   await expect(menu.getByRole('menuitem')).toHaveCount(4);
   await menu.getByRole('menuitem', { name: 'Which of my clients have not bought anything for more than 90 days?' }).click();
 
-  const chat = page.getByRole('dialog', { name: 'Your personal Nutri APEX' });
+  const chat = page.getByRole('dialog', { name: 'AI Assistant' });
   const box = chat.getByLabel('Your question');
   await expect(box).toHaveValue('Which of my clients have not bought anything for more than 90 days?');
   await box.fill('Which of my clients have not bought for more than 120 days?');
@@ -104,7 +104,7 @@ test('@phone on a phone the chat opens full screen', async ({ page, isMobile }) 
   await page.goto('/');
   await page.getByRole('button', { name: /Ask APEX/ }).click();
   await page.getByRole('menuitem', { name: 'Ask your own question…' }).click();
-  const chat = page.getByRole('dialog', { name: 'Your personal Nutri APEX' });
+  const chat = page.getByRole('dialog', { name: 'AI Assistant' });
   const size = await chat.boundingBox();
   const viewport = page.viewportSize()!;
   expect(Math.round(size!.width)).toBe(viewport.width);

@@ -176,7 +176,7 @@ export const APPS: AppTile[] = [
     // Your personal Nutri APEX (14.12.2026): chat about the data the person may see in the Intranet; the assistant
     // button is on every screen, this tile opens the history of conversations.
     id: 'apex-chat',
-    name: 'Your personal Nutri APEX',
+    name: 'AI Assistant',
     description: 'Ask about your clients, contracts, supplier offers and BIDs in plain language.',
     url: '/apex',
     icon: Sparkles,
