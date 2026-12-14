@@ -33,6 +33,7 @@ import {
 import { isUuid } from '../../shared/profile.js';
 import { requireApp, type AppUser } from './auth.js';
 import { centralDb } from './central.js';
+import { INTRANET_TOOLS, intranetPerson, intranetToolAllowed, isIntranetTool, runIntranetTool, type IntranetPerson } from './apexIntranet.js';
 import { handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { db } from './supabase.js';
@@ -169,7 +170,16 @@ export function sourceOf(name: string, input: Record<string, unknown>): ApexSour
   return { label: TOOL_LABELS[name] ?? name, detail };
 }
 
-async function runTool(name: string, input: Record<string, unknown>, scope: Scope): Promise<{ text: string; isError: boolean }> {
+async function runTool(name: string, input: Record<string, unknown>, scope: Scope, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
+  // Leave and the company calendar come from the Intranet's own data, with the rules of those modules.
+  if (isIntranetTool(name)) {
+    try {
+      return await runIntranetTool(name, input, person);
+    } catch (error) {
+      logError(`apexChat.${name}`, error);
+      return { text: 'The Intranet did not answer this query. Say so to the user.', isError: true };
+    }
+  }
   const call = toolCall(name, input, scope);
   if ('error' in call) return { text: call.error, isError: true };
   const { data, error } = await centralDb().schema('apex_chat_api').rpc(call.fn, call.args);
@@ -191,8 +201,11 @@ const SYSTEM = `You are the "AI Assistant" (Nutri APEX) in the Intranet of Nutri
 How to answer:
 - Answer in the language of the question (usually Polish). Be short and concrete: a few sentences or a compact list or
   table. Dates as DD.MM.YYYY, prices with currency and unit (EUR/kg), quantities in kg.
-- Use the tools for every fact about clients, contracts, prices, offers, BIDs and e-mails. Never guess or invent a
+- Use the tools for every fact about clients, contracts, prices, offers, BIDs, e-mails, leave and the company calendar
+  (who is away, holidays, events). Never guess or invent a
   number, a client, a price or a date. If the tools return nothing, say that you found nothing and suggest how to ask.
+- Leave: when the calendar shows someone only as "Absent", do not guess the reason. Do not tell anyone else's leave
+  balance or requests: my_leave is only the asker's own.
 - Product names in the database are in English: translate Polish product names before calling a tool (e.g. "białko
   serwatkowe" → "whey protein", "cytrulina" → "citrulline").
 - The tools show only what this person may see. When a result says a client belongs to another trader (restricted /
@@ -293,7 +306,9 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: question }];
   const sources: ApexSource[] = [];
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
-  const tools = TOOLS.filter((t) => scope.mail || t.name !== 'my_mail').map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
+  // The Intranet tools answer for the asker, or for the person an administrator asks as (their Leave and calendar).
+  const person = await intranetPerson(scope.email);
+  const tools = [...TOOLS.filter((t) => scope.mail || t.name !== 'my_mail'), ...INTRANET_TOOLS.filter((t) => intranetToolAllowed(t.name, person))].map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
   let answer = '';
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let response: Anthropic.Message;
@@ -331,7 +346,7 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const use of uses) {
       const input = (use.input ?? {}) as Record<string, unknown>;
-      const result = await runTool(use.name, input, scope);
+      const result = await runTool(use.name, input, scope, person);
       if (!result.isError) {
         const source = sourceOf(use.name, input);
         if (!sources.some((x) => x.label === source.label && x.detail === source.detail)) sources.push(source);
