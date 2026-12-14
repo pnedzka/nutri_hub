@@ -150,3 +150,18 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
     .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
     .toEqual(['news', 'leave', 'contracts-view']);
 });
+
+test('the Save apps bar keeps its padding at the bottom of the card', async ({ page }) => {
+  // 14.12.2026: .safe-bottom (unlayered) overrode py-3, so the card ended right under the button.
+  await backend.as(PARTNER);
+  await page.goto('/users');
+  await page.getByRole('tab', { name: 'Access' }).click();
+  await page.getByRole('table').getByRole('link', { name: new RegExp(TRADER.name) }).click();
+  const save = page.getByRole('button', { name: 'Save apps' });
+  await save.scrollIntoViewIfNeeded();
+  const bar = save.locator('xpath=ancestor::div[contains(@class,"sticky")][1]');
+  const gap = await bar.evaluate((el, button) => {
+    return el.getBoundingClientRect().bottom - (button as Element).getBoundingClientRect().bottom;
+  }, await save.elementHandle());
+  expect(gap).toBeGreaterThanOrEqual(12);
+});

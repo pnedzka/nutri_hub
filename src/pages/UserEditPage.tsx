@@ -87,7 +87,7 @@ function AccessCard({ user, onSaved }: { user: UserRow; onSaved: (apps: AppId[])
         <AppPicker value={apps} onChange={setApps} admin={admin} disabled={saving} />
         {!admin && (
           // Stays at the bottom of the screen while the list scrolls, with what saving would change.
-          <div className="sticky bottom-0 -mx-6 -mb-4 rounded-b-xl border-t border-gray-100 bg-white/95 px-6 py-3 backdrop-blur safe-bottom space-y-2" aria-live="polite">
+          <div className="sticky bottom-0 -mx-6 -mb-4 rounded-b-xl border-t border-gray-100 bg-white/95 px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur space-y-2" aria-live="polite">
             {changed && <ChangeList before={user.apps} after={apps} />}
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
