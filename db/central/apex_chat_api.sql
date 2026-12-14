@@ -115,6 +115,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     select c.id, c.name, c.country, c.crm_stage
     from core.companies c
     where c.merged_into_id is null and c.owner_employee_id = (select id from owner)
+      -- Clients only: companies that bought from us (prospects without contracts stay out of the list).
+      and exists (select 1 from core.deals d where d.customer_company_id = c.id and d.contract_type = 'S')
   ),
   stats as (
     select m.id,
@@ -132,14 +134,18 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   )
   select jsonb_build_object(
     'trader', (select full_name from core.employees where id = (select id from owner)),
+    'shown', count(*),
     'clients', coalesce(jsonb_agg(jsonb_build_object(
-      'companyId', m.id, 'name', m.name, 'country', m.country, 'crmStage', m.crm_stage,
-      'lastPurchase', s.last_purchase, 'daysSinceLastPurchase', current_date - s.last_purchase,
-      'contracts12m', s.contracts_12m, 'eur12m', s.eur_12m, 'topProducts', s.top_products)
-      order by s.last_purchase asc nulls first), '[]'::jsonb))
-  from (select * from mine) m join stats s using (id)
-  where coalesce(current_date - s.last_purchase, 100000) >= greatest(coalesce(p_min_days_since, 0), 0)
-  limit 1;
+      'companyId', x.id, 'name', x.name, 'country', x.country, 'crmStage', x.crm_stage,
+      'lastPurchase', x.last_purchase, 'daysSinceLastPurchase', current_date - x.last_purchase,
+      'contracts12m', x.contracts_12m, 'eur12m', x.eur_12m, 'topProducts', x.top_products)
+      order by x.last_purchase asc nulls first), '[]'::jsonb))
+  from (
+    select * from (select * from mine) m join stats s using (id)
+    where coalesce(current_date - s.last_purchase, 100000) >= greatest(coalesce(p_min_days_since, 0), 0)
+    order by s.last_purchase asc nulls first
+    limit least(greatest(coalesce(p_limit, 40), 1), 60)
+  ) x;
 $$;
 
 -- 4. Produkty po nazwie (wspólne).
