@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { BOARD, TRADER, startBackend, type TestPerson } from './backend';
+import { ADMINISTRATION, BOARD, TRADER, startBackend, type TestPerson } from './backend';
 
 // Smoke test (W5 of the UI audit, 26.11.2026): every page of the hub opens on a computer and on a phone without an
 // error, without the "Something went wrong" message and without sideways scrolling, and names itself in the browser
@@ -25,7 +25,7 @@ async function moduleStubs(page: Page) {
     if (url.pathname === '/api/leave') {
       return json(route, {
         year: 2026, today: '2026-11-26', balance, requests: [request(1, 'pending'), request(2, 'approved', 'on_demand')],
-        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, people,
+        approvals: [{ request: request(3, 'pending'), balance }], isApprover: true, managesLeave: true, noApproval: false, people, colleagues: people, autoReplyAvailable: false,
       });
     }
     if (url.pathname === '/api/leave/calendar') {
@@ -43,7 +43,7 @@ async function moduleStubs(page: Page) {
         year: 2026,
         employees: people.map((p, i) => ({
           person: p, isAdmin: i === 0, managesLeave: i === 0, configured: i > 0, settings: { managerId: null, annualDays: 26, startYear: 2026, carriedOver: 4 },
-          manager: i ? people[0] : null, balance, approvesTrips: false,
+          manager: i ? people[0] : null, balance, approvesTrips: false, noApproval: i === 0,
         })),
       });
     }
@@ -113,6 +113,23 @@ for (const [path, title] of PAGES.filter(([p]) => ['/', '/news', '/leave', '/con
   });
 }
 
+test('@phone administration with "Phone calls analyser" opens it from the menu; without it /calls goes home (12.12.2026)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const backend = await startBackend(page);
+  await moduleStubs(page);
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news', 'phone-calls'] });
+  await page.goto('/team');
+  await page.getByRole('link', { name: 'Phone calls analyser' }).first().click();
+  await expect(page).toHaveURL(/\/calls$/);
+  await expect(page).toHaveTitle('Phone calls analyser – Nutri Partners');
+  await expect(page.getByRole('alert').filter({ hasText: 'Something went wrong' })).toHaveCount(0);
+
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news'] });
+  await page.goto('/calls');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Phone calls analyser' })).toHaveCount(0);
+});
+
 test('@phone the leave calendar starts at today, also when the month does not fit the screen', async ({ page }) => {
   const backend = await startBackend(page);
   await moduleStubs(page);
@@ -175,4 +192,32 @@ test('@phone two date fields side by side stay in their columns and inside the c
     const [own, wrapper] = await field.evaluate((el) => [getComputedStyle(el).minWidth, getComputedStyle(el.closest('.flex-col')!).minWidth]);
     expect([own, wrapper]).toEqual(['0px', '0px']);
   }
+});
+
+test.describe('on an iPad (13.12.2026)', () => {
+  // Touch screens wider than a phone: buttons and fields at least 44 px high, fields with 16 px text (iPad Safari zooms in
+  // on smaller text). Before, `sm:min-h-0` and `text-sm` made them 34–38 px and 14 px from 640 px up.
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test('buttons and fields of Recruitment, Leave and two-step verification are touch-sized', async ({ page }) => {
+    const backend = await startBackend(page);
+    await moduleStubs(page);
+    const sizes = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('main button, main select, main input, main textarea, form button'))
+          .filter((el) => el.getBoundingClientRect().height > 0 && !['checkbox', 'radio', 'file'].includes((el as HTMLInputElement).type))
+          .filter((el) => el.getBoundingClientRect().height < 44 || (el.matches('input, select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16))
+          .map((el) => `${el.tagName} "${((el as HTMLElement).innerText || el.id).trim().slice(0, 30)}"`),
+      );
+    await backend.as(EVERYTHING);
+    for (const path of ['/recruitment', '/recruitment/new', '/leave']) {
+      await page.goto(path);
+      await expect(page.locator('main').getByRole('heading').first()).toBeVisible();
+      expect(await sizes(), path).toEqual([]);
+    }
+    await backend.as(BOARD, 'aal1');
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Set up two-step verification' })).toBeVisible();
+    expect(await sizes(), 'two-step verification').toEqual([]);
+  });
 });

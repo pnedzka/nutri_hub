@@ -1,0 +1,96 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from '@playwright/test';
+import type { ProductRegulatory } from '../shared/regulatory.ts';
+import { TRADER, startBackend, type Backend } from './backend';
+
+// Regulatory status (novel food, 11.12.2026): the warning and the required reason in a sales contract, and the page
+// "Can I sell this in Poland?" (see e2e/backend.ts).
+
+let backend: Backend;
+
+test.beforeEach(async ({ page }) => {
+  backend = await startBackend(page);
+});
+
+const section = (page: Page, title: string) => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+
+const FORBIDDEN: ProductRegulatory = {
+  productId: 11,
+  product: 'Whey protein concentrate 80%',
+  status: 'forbidden',
+  items: [{ substance: 'Cordyceps militaris', part: 'Mycelium and fruiting body', status: 'forbidden', note: null, source: 'eu_catalogue', confidence: 0.9, reason: null }],
+  note: null,
+  checkedAt: '2026-12-11T15:00:00Z',
+};
+
+async function fillSale(page: Page) {
+  const buyer = section(page, 'Buyer');
+  await buyer.getByLabel('Company name').fill('Acme Foods GmbH');
+  await buyer.getByLabel('VAT ID').fill('DE123456789');
+  await buyer.getByLabel('Street').fill('Hauptstrasse 1');
+  await buyer.getByLabel('Postal code').fill('10115');
+  await buyer.getByLabel('City').fill('Berlin');
+  await buyer.getByLabel('Country').selectOption('DE');
+  await buyer.getByLabel('Contact first name').fill('Anna');
+  await buyer.getByLabel('Contact last name').fill('Schmidt');
+  await buyer.getByLabel('E-mail').fill('anna@example.com');
+  await buyer.getByLabel('Phone').fill('+49 30 123456');
+  // A product from the catalogue: the suggestions load first, then the name picks one (productId).
+  const product = page.getByRole('combobox', { name: 'Product', exact: true });
+  await product.fill('Whey');
+  await expect(page.locator('datalist#products-0 option')).toHaveCount(1);
+  await product.fill('Whey protein concentrate 80%');
+  await page.getByRole('textbox', { name: 'Quantity' }).fill('1000');
+  await page.getByRole('textbox', { name: 'Unit price' }).fill('4,25');
+  await page.getByRole('button', { name: 'Same address as the buyer' }).click();
+  await section(page, 'Delivery').getByLabel('Delivery from').fill('2026-12-01');
+}
+
+test('a product not allowed in the EU: the sales contract warns, needs a reason and keeps it', async ({ page }) => {
+  backend.regulatory.set(11, FORBIDDEN);
+  await backend.as(TRADER);
+  await page.goto('/contracts/new');
+  await fillSale(page);
+  const goods = section(page, 'Goods');
+  await expect(goods.getByText('Not allowed in EU')).toBeVisible();
+  const alert = goods.getByRole('alert');
+  await expect(alert).toContainText('Whey protein concentrate 80% is not allowed in the EU as food');
+  await expect(alert).toContainText('Cordyceps militaris (mycelium and fruiting body) is a novel food not authorised in the EU.');
+
+  // Without a reason nothing is sent.
+  await page.getByRole('button', { name: 'Generate and send to administration' }).click();
+  await expect(alert.getByText('Write the reason before you send the contract.')).toBeVisible();
+  expect(backend.posts.some((p) => p.action === 'create')).toBe(false);
+
+  await alert.getByLabel('Why are you making this contract? (required)').fill('Export to the USA');
+  await page.getByRole('button', { name: 'Generate and send to administration' }).click();
+  await expect(page).toHaveURL(/\/contracts\/\d+-S-TT-2026$/);
+  const sent = backend.posts.find((p) => p.action === 'create') as { contract: { regulatoryReason: string } };
+  expect(sent.contract.regulatoryReason).toBe('Export to the USA');
+  await expect(page.getByRole('note').filter({ hasText: 'not allowed in the EU' })).toContainText('Reason from the trader: Export to the USA');
+});
+
+test('an allowed product shows a green badge and no warning', async ({ page }) => {
+  backend.regulatory.set(11, { ...FORBIDDEN, status: 'allowed', items: [] });
+  await backend.as(TRADER);
+  await page.goto('/contracts/new');
+  await fillSale(page);
+  const goods = section(page, 'Goods');
+  await expect(goods.getByText('Allowed', { exact: true })).toBeVisible();
+  await expect(goods.getByRole('alert')).toHaveCount(0);
+});
+
+test('Regulatory status: search and the reason for each product', async ({ page }) => {
+  backend.regulatory.set(11, FORBIDDEN);
+  backend.regulatory.set(12, { ...FORBIDDEN, productId: 12, product: 'Pea protein isolate', status: 'not_applicable', items: [] });
+  await backend.as(TRADER);
+  await page.goto('/regulatory');
+  await expect(page.getByRole('heading', { name: 'Regulatory status' })).toBeVisible();
+  const rows = page.getByRole('row');
+  await expect(rows.filter({ hasText: 'Whey protein concentrate 80%' })).toContainText('Not allowed in EU');
+  await expect(rows.filter({ hasText: 'Pea protein isolate' })).toContainText('Allowed');
+  await page.getByLabel('Can I sell this in Poland?').fill('pea');
+  await expect(rows.filter({ hasText: 'Whey protein' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Restrictions' }).click();
+  await expect(page.getByText('Yohimbe bark (Pausinystalia yohimbe)')).toBeVisible();
+});

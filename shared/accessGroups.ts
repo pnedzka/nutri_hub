@@ -6,9 +6,10 @@ import { APP_IDS, APP_NAMES, type AppId } from './access.ts';
 
 /** The roles of a module, shown under it; they need the module (unticking it unticks them). */
 export const SUB: Partial<Record<AppId, AppId[]>> = {
-  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing'],
+  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-archive'],
   leave: ['leave-admin'],
   complaints: ['complaints-admin'],
+  recruitment: ['recruitment-admin'],
 };
 
 export const PARENT: Partial<Record<AppId, AppId>> = Object.fromEntries(
@@ -24,8 +25,8 @@ export interface AccessGroup {
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
-  { title: 'Intranet modules', ids: ['contracts', 'complaints', 'leave', 'news', 'purchase'] },
-  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'door-codes-admin'] },
+  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls', 'recruitment'] },
+  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin'] },
 ];
 
 /** Short names for the summary of a collapsed module and the columns of the Access table. */
@@ -38,6 +39,8 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'contracts-sign': 'Sign',
   'contracts-for-others': 'For others',
   'contracts-packing': 'Packing lists',
+  'contracts-view': 'View contracts',
+  'contracts-archive': 'Archive',
   complaints: 'Complaints',
   'complaints-admin': 'Administration',
   leave: 'Leave',
@@ -47,7 +50,12 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'create-users': 'Create accounts',
   'edit-users': 'Edit profiles',
   'calendar-events': 'Calendar events',
+  'calendar-all': 'Full calendar',
+  'calendar-labels': 'Calendar labels',
   'door-codes-admin': 'Door codes',
+  'phone-calls': 'Phone calls',
+  recruitment: 'Recruitment',
+  'recruitment-admin': 'Administration',
 };
 
 /** "Contracts: Accept, Packing lists": a module with the roles the person has, for a collapsed block. */
@@ -78,9 +86,10 @@ export const TEMPLATES: AccessTemplate[] = [
     id: 'administration',
     label: 'Administration',
     description: 'As Trade, plus e-mail signatures, accepting contracts, contracts for others, packing lists, leave administration, calendar events and user accounts.',
-    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'leave-admin', 'calendar-events', 'create-users', 'edit-users'],
+    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
-  { id: 'logistics', label: 'Logistics', description: 'Packing lists of every accepted sales contract, leave and news.', apps: ['contracts', 'contracts-packing', 'leave', 'news'] },
+  // Logistics looks at every contract without files (Paweł, 9.12.2026); packing lists are ticked by hand.
+  { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave and news.', apps: ['contracts-view', 'leave', 'news'] },
   { id: 'basic', label: 'Basic', description: 'Leave and news only (e.g. Finances).', apps: ['leave', 'news'] },
 ];
 

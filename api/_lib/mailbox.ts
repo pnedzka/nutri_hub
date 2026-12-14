@@ -497,6 +497,29 @@ async function disconnect(person: Profile, actor: Profile): Promise<MailboxStatu
   return toStatus(await call<StoredStatus>('disconnect', { p_mailbox: mailbox, p_by: actor.email }), false);
 }
 
+/** The result of connecting a mailbox made in Add user to the knowledge base (shared/companyMailbox.ts). */
+export type KnowledgeBaseResult = { status: 'connected' } | { status: 'failed'; message: string } | { status: 'unavailable' };
+
+/** Whether a mailbox can be connected here: the hub is set up for it and the address is a company one. */
+export const knowledgeBaseReady = (email: string): boolean =>
+  ['MAIL_IMAP_HOST', 'N8N_API_URL', 'N8N_API_KEY'].every((name) => env(name)) && isCompanyMailbox(email.trim().toLowerCase(), domains());
+
+/**
+ * Add user (13.12.2026, owner's decision): the company mailbox just created on dhosting is connected to the knowledge
+ * base with its new password, as if the administrator did it under Edit. Never throws: the account exists already,
+ * so a failure only tells the person to connect it later.
+ */
+export async function connectNewMailbox(person: Profile, actor: Profile, password: string): Promise<KnowledgeBaseResult> {
+  if (!knowledgeBaseReady(person.email)) return { status: 'unavailable' };
+  try {
+    await connect(person, actor, password);
+    return { status: 'connected' };
+  } catch (error) {
+    logError('mailbox.connectNew', error);
+    return { status: 'failed', message: error instanceof HttpError ? error.message : 'The mailbox could not be connected right now.' };
+  }
+}
+
 // --- whose mailbox ------------------------------------------------------------------------------------------------
 
 /** Whose mailbox a request is about (`person`) and who asks (`actor`): oneself, or anyone when an administrator asks. */

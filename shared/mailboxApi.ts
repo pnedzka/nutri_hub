@@ -329,6 +329,15 @@ export function listAttachments(root: BodyNode | undefined): { name: string; typ
     }));
 }
 
+/** Every attachment of a message with its part number (to download it), name, type and encoded size. */
+export function attachmentNodes(root: BodyNode | undefined): { part: string; name: string; type: string; encodedSize: number }[] {
+  if (!root) return [];
+  return leaves(root)
+    .filter(isAttachment)
+    // A message that is not multipart has no part number: the file is part 1.
+    .map((n) => ({ part: n.part ?? '1', name: fileName(n) ?? 'attachment', type: n.type?.toLowerCase() ?? 'application/octet-stream', encodedSize: n.size ?? 0 }));
+}
+
 /** Plain text of an HTML body, the same way the n8n workflow does it. */
 export function htmlToText(html: string): string {
   return html.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');

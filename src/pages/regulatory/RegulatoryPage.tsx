@@ -1,0 +1,210 @@
+import { useEffect, useState } from 'react';
+import { Route, Routes } from 'react-router-dom';
+import { Search, ShieldCheck } from 'lucide-react';
+import { badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
+import { Card } from '../../components/Card';
+import { ModuleTabs } from '../../components/ModuleTabs';
+import { PageHeader } from '../../components/PageHeader';
+import { RegulatoryBadge } from '../../components/Regulatory';
+import { EmptyState, ErrorNote, Loading } from '../../components/States';
+import { useApi } from '../leave/useApi';
+
+// Regulatory status (/regulatory, 11.12.2026): may a product be sold in Poland (EU novel food). The status of each
+// catalogue product is set by the automation (n8n matches products to the EU Novel Food status Catalogue, the Union
+// list and a few restrictions entered by hand); nobody confirms it (Paweł's decision). Tabs: Products, Changes in
+// sources, Restrictions. API: api/_lib/regulatory.ts, rules: shared/regulatory.ts.
+
+const API = '/api/people?resource=regulatory';
+const PAGE = 50;
+
+const FILTERS: { id: 'all' | RegStatus; label: string; tone: string }[] = [
+  { id: 'all', label: 'All', tone: 'border-gray-200 text-gray-700' },
+  { id: 'forbidden', label: 'Not allowed', tone: 'border-red-200 text-red-700' },
+  { id: 'conditional', label: 'Conditional', tone: 'border-amber-200 text-amber-800' },
+  { id: 'allowed', label: 'Allowed', tone: 'border-green-200 text-green-700' },
+  { id: 'pending', label: 'Unclear', tone: 'border-gray-200 text-gray-600' },
+  { id: 'unchecked', label: 'Not checked yet', tone: 'border-gray-200 text-gray-500' },
+];
+
+function count(board: RegulatoryBoard | null, id: 'all' | RegStatus) {
+  if (!board) return null;
+  const c = board.counts;
+  if (id === 'all') return Object.values(c).reduce((a, b) => a + (b ?? 0), 0);
+  if (id === 'allowed') return (c.allowed ?? 0) + (c.not_applicable ?? 0);
+  return c[id] ?? 0;
+}
+
+function Products() {
+  const [typed, setTyped] = useState('');
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'all' | RegStatus>('all');
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(typed.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const { data, error } = useApi<RegulatoryBoard>(`${API}&view=board&status=${status}&limit=${limit}${q.length >= 2 ? `&q=${encodeURIComponent(q)}` : ''}`);
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-4 sm:p-5 space-y-3">
+        <label htmlFor="reg-search" className="block text-sm font-semibold text-gray-900">Can I sell this in Poland?</label>
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
+          <input id="reg-search" type="search" value={typed} onChange={(e) => { setTyped(e.target.value); setLimit(PAGE); }}
+            placeholder="Search a product, e.g. cordyceps"
+            className="w-full min-h-11 rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F]/30" />
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+          {FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => { setStatus(f.id); setLimit(PAGE); }}
+              className={`min-h-11 sm:min-h-8 rounded-full border px-3 text-sm font-medium ${status === f.id ? 'border-[#CC1F1F] bg-red-50 text-[#CC1F1F]' : `bg-white ${f.tone} hover:bg-gray-50`}`}>
+              {f.label}
+              {count(data, f.id) !== null && <span className="ml-1.5 text-xs opacity-70">{count(data, f.id)}</span>}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">
+          The status comes from the EU Novel Food status Catalogue, the Union list of novel foods and EU restrictions, matched to our products
+          automatically. It says whether a product may be sold as food in the EU; feed, cosmetics and export outside the EU follow other rules.
+          {data?.updatedAt && ` EU data from ${day(data.updatedAt)}.`}
+        </p>
+      </Card>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!data && !error && <Loading />}
+      {data && data.items.length === 0 && <EmptyState card>No products found.</EmptyState>}
+      {data && data.items.length > 0 && (
+        <Card className="overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="hidden sm:table-header-group bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+              <tr>
+                <th className="px-4 py-2">Product</th>
+                <th className="px-4 py-2">Status in PL</th>
+                <th className="px-4 py-2">Why</th>
+                <th className="px-4 py-2 text-right whitespace-nowrap">Sold in 12 months</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {data.items.map((r) => {
+                const why = reasons(r);
+                return (
+                  <tr key={r.productId} className="grid grid-cols-1 gap-1 px-4 py-3 sm:table-row sm:p-0">
+                    <td className="sm:px-4 sm:py-3 align-top">
+                      <p className="font-medium text-gray-900 [overflow-wrap:anywhere]">{r.product}</p>
+                      {r.category && <p className="text-xs text-gray-500">{r.category}</p>}
+                    </td>
+                    <td className="sm:px-4 sm:py-3 align-top"><RegulatoryBadge status={r} /></td>
+                    <td className="sm:px-4 sm:py-3 align-top text-gray-700">
+                      {why.length > 0 && r.note && <p className="text-xs text-gray-500">{r.note}</p>}
+                      {why.length > 0 ? why.slice(0, 2).map((w) => <p key={w}>{w}</p>) : (
+                        <p className="text-gray-500">{r.status === 'unchecked' ? 'Waiting for the automatic check.' : r.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : r.note ?? '—'}</p>
+                      )}
+                      {r.status !== 'unchecked' && <p className="text-xs text-gray-400">{sourceLine(r)}</p>}
+                    </td>
+                    <td className="sm:px-4 sm:py-3 align-top sm:text-right text-gray-700">
+                      <span className="sm:hidden text-xs text-gray-500">Sold in 12 months: </span>
+                      {r.sold12m > 0 ? `${r.sold12m} ${r.sold12m === 1 ? 'contract' : 'contracts'}` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {data.total > data.items.length && (
+            <div className="border-t border-gray-100 p-3 text-center">
+              <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="min-h-11 px-3 text-sm font-medium text-[#CC1F1F] hover:underline">
+                Show more ({data.total - data.items.length} left)
+              </button>
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const CHANGE_NAMES: Record<RegulatoryChange['change'], string> = { added: 'Added', changed: 'Changed', removed: 'Removed' };
+
+function partsText(parts: unknown): string {
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .map((p) => {
+      const r = (p ?? {}) as Record<string, unknown>;
+      const status = typeof r.status === 'string' ? badge({ status: statusOfSource(r.status), items: [] }).label : '';
+      return [typeof r.part === 'string' && r.part ? r.part : '', status].filter(Boolean).join(': ');
+    })
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function statusOfSource(code: string): RegStatus {
+  if (code === 'NOT_YET_AUTHORISED_NOVEL_FOOD') return 'forbidden';
+  if (code === 'NOT_NOVEL_IN_FOOD_SUPPLEMENTS' || code === 'AUTHORISED_NOVEL_FOOD') return 'conditional';
+  if (code === 'SUBJECT_TO_A_CONSULTATION_REQUEST') return 'pending';
+  return 'allowed';
+}
+
+function Changes() {
+  const { data, error } = useApi<{ changes: RegulatoryChange[] }>(`${API}&view=changes`);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  if (!data.changes.length) return <EmptyState card>No changes in the EU sources since the first import. They are checked every Monday morning.</EmptyState>;
+  return (
+    <Card className="divide-y divide-gray-100">
+      {data.changes.map((c) => (
+        <div key={c.id} className="p-4 text-sm">
+          <p className="font-medium text-gray-900">
+            {CHANGE_NAMES[c.change]}: {c.name ?? c.code}
+            <span className="ml-2 text-xs font-normal text-gray-500">{c.source === 'catalogue' ? 'Novel Food status Catalogue' : 'Union list'} · {day(c.detectedAt)}</span>
+          </p>
+          {c.change === 'changed' && <p className="text-gray-600">Before: {partsText(c.oldParts) || '—'}</p>}
+          {c.change !== 'removed' && partsText(c.newParts) && <p className="text-gray-600">{c.change === 'changed' ? 'Now: ' : ''}{partsText(c.newParts)}</p>}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function Restrictions() {
+  const { data, error } = useApi<{ restrictions: RegulatoryRestriction[] }>(`${API}&view=restrictions`);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  if (!data.restrictions.length) return <EmptyState card>No restrictions entered.</EmptyState>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-gray-600">Bans and limits from EU regulations that the Novel Food catalogue does not cover.</p>
+      <Card className="divide-y divide-gray-100">
+        {data.restrictions.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 p-4 text-sm">
+            <div className="min-w-0">
+              <p className="font-medium text-gray-900">{r.substance}</p>
+              {r.note && <p className="text-gray-600">{r.note}</p>}
+              {r.legalBasis && <p className="text-xs text-gray-500">{r.legalBasis}</p>}
+            </div>
+            <RegulatoryBadge status={{ status: r.status === 'forbidden' ? 'forbidden' : r.status === 'conditional' ? 'conditional' : 'allowed', items: [] }} />
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+export function RegulatoryPage() {
+  const tabs = [
+    { to: '/regulatory', label: 'Products' },
+    { to: '/regulatory/changes', label: 'Changes in sources' },
+    { to: '/regulatory/restrictions', label: 'Restrictions' },
+  ];
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Regulatory status" icon={ShieldCheck}>May a product be sold as food in Poland and the EU (novel food).</PageHeader>
+      <ModuleTabs label="Regulatory status" tabs={tabs} />
+      <Routes>
+        <Route index element={<Products />} />
+        <Route path="changes" element={<Changes />} />
+        <Route path="restrictions" element={<Restrictions />} />
+      </Routes>
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import type { RegulatoryNote } from './regulatory.js';
 // The API of the Contract generator (/contracts, people with the `contracts` app), shared by the server and the browser.
 // Served by api/people.ts with ?resource=contracts (the Hobby plan allows 12 functions, all used). The data lives in
 // the central database (Supabase nutri-central-db, schemas contracts and contracts_api, db/central/contracts_api.sql).
@@ -135,6 +136,8 @@ export interface ContractInput {
   documents: RequiredDocument[];
   /** Why the trader makes a sales contract for a client of another trader (required then, see otherTradersClient). */
   clientOwnerReason?: string;
+  /** Why the trader sells a product that is not allowed in the EU (required then, see shared/regulatory.ts). */
+  regulatoryReason?: string;
 }
 
 /** The HubSpot owner of the contract's company (contracts_api.client_owner, the main company after merging duplicates). */
@@ -226,6 +229,8 @@ export function transferActions(
 export type ContractData = Pick<ContractInput, 'party' | 'products' | 'delivery' | 'payment' | 'documents'> & {
   /** Set when the company is a client of another trader (otherTradersClient). */
   clientOwner?: ClientOwnerNote | null;
+  /** Set when a sales contract has products not allowed in the EU (novel food, 11.12.2026): which, and why. */
+  regulatory?: RegulatoryNote | null;
 };
 
 export const STATUSES = ['admin_review', 'signature', 'board', 'signed', 'client_signed', 'returned', 'cancelled'] as const;
@@ -421,7 +426,16 @@ export interface ContractSetup {
   /** The number the contract would get now (the database gives the final one when it is saved). */
   numberPreview: string;
   owners: OwnerOption[];
-  me: { email: string; isContractAdmin: boolean; canSign: boolean; preparesPacking?: boolean };
+  me: {
+    email: string;
+    isContractAdmin: boolean;
+    canSign: boolean;
+    preparesPacking?: boolean;
+    /** View contracts (read only, 9.12.2026): sees every contract. */
+    viewsAll?: boolean;
+    /** Has only View contracts: no steps, no files, no new contracts. */
+    readOnly?: boolean;
+  };
 }
 
 /** A file of the module's settings: the terms (OWS, OWZ) and the signatures of the people who sign. */
@@ -454,7 +468,8 @@ export type ContractRequest =
   | { action: 'client_scan'; id: string; path: string; fileName: string }
   | { action: 'settingsUploadUrl'; key: string }
   | { action: 'transfer_request'; id: string }
-  | { action: 'transfer_decide'; id: string; transferId: string; approve: boolean; comment?: string };
+  | { action: 'transfer_decide'; id: string; transferId: string; approve: boolean; comment?: string }
+  | { action: 'shipping'; id: string; shipping: ShippingInput };
 
 export class ContractInputError extends Error {}
 
@@ -550,13 +565,21 @@ const anyOf = (names: string[], fallback: string) => {
  * client's signed scan. Empty for cancelled contracts.
  */
 export function approvalPath(
-  contract: Pick<Contract, 'status' | 'ownerName' | 'boardRequired' | 'acceptedBy' | 'approvedBy' | 'signedBy' | 'clientScan'>,
+  contract: Pick<Contract, 'status' | 'ownerName' | 'boardRequired' | 'acceptedBy' | 'approvedBy' | 'signedBy' | 'clientScan'> &
+    Partial<Pick<Contract, 'ownerEmail' | 'events'>>,
   people: ApprovalPeople,
 ): PathStep[] {
   if (contract.status === 'cancelled') return [];
   const returned = contract.status === 'returned';
+  // Administration often creates contracts for traders (contracts-for-others): the first step names whoever last sent
+  // the contract to administration (created, corrected or edited), not always the trader.
+  const sent = [...(contract.events ?? [])].reverse().find((e) => e.toStatus === 'admin_review');
+  const forOther = sent && sent.actorName && sent.actorEmail.toLowerCase() !== (contract.ownerEmail ?? '').toLowerCase();
+  const sendLabel = returned ? 'Corrects and sends again' : 'Sends the contract';
   const steps: Omit<PathStep, 'state'>[] = [
-    { key: 'trader', label: returned ? 'Corrects and sends again' : 'Sends the contract', who: contract.ownerName },
+    forOther
+      ? { key: 'trader', label: `${sendLabel} for ${contract.ownerName}`, who: sent.actorName, by: sent.actorName, at: sent.at }
+      : { key: 'trader', label: sendLabel, who: contract.ownerName, at: sent?.at },
     { key: 'accept', label: 'Accepts (order in enova)', who: anyOf(people.administration, 'Administration'), by: contract.acceptedBy?.name, at: contract.acceptedBy?.at },
     ...(contract.boardRequired
       ? [
@@ -757,6 +780,7 @@ export function cleanContract(raw: unknown, today = new Date().toISOString().sli
     payment,
     documents,
     clientOwnerReason: text(r.clientOwnerReason, 500),
+    regulatoryReason: text(r.regulatoryReason, 500),
   };
   return { contract, problems };
 }
@@ -794,6 +818,29 @@ export const emptyDelivery = (): Delivery => ({
 const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 /** The intranet wrote "-" or "x" when there was nothing to say. */
 const real = (value: unknown) => (['-', 'x', 'X', 'n/a'].includes(str(value)) ? '' : str(value));
+
+/**
+ * "Create similar" (Paweł, 9.12.2026): a new contract filled in from an existing one. It copies the type, client,
+ * currency, goods (with quantities, prices, CN codes and notes), delivery terms and address, payment and documents.
+ * It does not copy the number, the dates (today's contract date, delivery dates to fill in), the reason for selling
+ * to another trader's client, the enova order number, acceptances, signatures, scans, packing lists or history.
+ * The owner stays when the person may pick them (`owners`), otherwise it is `fallbackOwner`.
+ */
+export function similarContract(c: Contract, owners: readonly { email: string }[], fallbackOwner: string, today: string): ContractInput {
+  const { party, products, delivery, payment, documents } = c.data;
+  return {
+    type: c.type,
+    submissionDate: today,
+    ownerEmail: owners.some((o) => o.email === c.ownerEmail) ? c.ownerEmail : fallbackOwner,
+    companyId: c.companyId,
+    party: { ...emptyParty(), ...party },
+    currency: c.currency,
+    products: products.map((l) => ({ ...l, cnCode: l.cnCode ?? '', notes: l.notes ?? '' })),
+    delivery: { ...emptyDelivery(), ...delivery, dateFrom: '', dateTo: '' },
+    payment: { ...payment, notes: payment.notes ?? '' },
+    documents: [...documents],
+  };
+}
 
 /**
  * The party and delivery address for a company picked in the form: from its latest contract in this module, else
@@ -841,7 +888,23 @@ export function money(amount: number, currency: string): string {
 
 /** Whether this person may open the Contract generator at all. */
 export function usesContracts(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
-  return person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign'].some((app) => person.apps.includes(app));
+  return person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view'].some((app) => person.apps.includes(app));
+}
+
+/** The permissions of Contracts that let a person do something (create, accept, sign, prepare packing lists). */
+const ACTIVE_CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing'];
+
+/**
+ * View contracts (read only), Paweł 9.12.2026: logistics (Marek Wilk) sees every contract and its shipments, without
+ * the files (contract PDFs, terms, the client's scan, packing list PDFs), and changes nothing.
+ */
+export function viewsAllContracts(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role === 'admin' || person.apps.includes('contracts-view');
+}
+
+/** Whether the person only looks at contracts (contracts-view and no other permission of Contracts). */
+export function contractsReadOnly(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role !== 'admin' && person.apps.includes('contracts-view') && !ACTIVE_CONTRACT_APPS.some((app) => person.apps.includes(app));
 }
 
 /** "21069098" → "2106 90 98" (CN codes are written in pairs after the first four digits). */
@@ -905,5 +968,52 @@ export function contractChanges(before: Partial<Contract['data']> | null | undef
   for (const [key, label] of PAYMENT_FIELDS) add(label, before.payment?.[key], after.payment?.[key]);
   add('Documents', (before.documents ?? []).join(', '), (after.documents ?? []).join(', '));
   add('Reason (client of another trader)', before.clientOwner?.reason, after.clientOwner?.reason);
+  add('Reason (product not allowed in the EU)', before.regulatory?.reason, after.regulatory?.reason);
   return changes;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shipping details (Paweł 9.12.2026): tracking number, tracking link and notes about the shipment and delivery.
+// Optional, kept apart from the contract's content, so changing them never restarts the approval
+// (db/central/contracts_shipping.sql). Everyone who sees the contract sees them.
+
+export interface ShippingInput {
+  trackingNumber: string;
+  trackingLink: string;
+  notes: string;
+}
+
+export interface ShippingInfo extends ShippingInput {
+  updatedBy: { email: string; name: string } | null;
+  updatedAt: string | null;
+}
+
+export const SHIPPING_LIMITS = { trackingNumber: 120, trackingLink: 500, notes: 2000 } as const;
+
+/** The fields trimmed; a problem when the link is not an http(s) address. */
+export function cleanShipping(input: unknown): { shipping: ShippingInput; problem: string | null } {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const text = (key: keyof ShippingInput) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, SHIPPING_LIMITS[key]) : '');
+  const link = text('trackingLink');
+  const shipping = { trackingNumber: text('trackingNumber'), trackingLink: /^www\./i.test(link) ? `https://${link}` : link, notes: text('notes') };
+  const problem = shipping.trackingLink && !/^https?:\/\/\S+$/i.test(shipping.trackingLink) ? 'Enter the tracking link as a web address (https://…).' : null;
+  return { shipping, problem };
+}
+
+/**
+ * Who fills in the shipping details (Paweł 9.12.2026): logistics (View contracts), contract administration, people who
+ * prepare packing lists, admins and the author of the contract (its trader or who made it); not on a cancelled contract.
+ */
+export function editsShipping(
+  person: { role: 'admin' | 'user'; apps: readonly string[]; email?: string },
+  contract: Pick<Contract, 'status' | 'ownerEmail'> & { createdByEmail?: string | null },
+): boolean {
+  if (contract.status === 'cancelled') return false;
+  if (person.role === 'admin' || ['contracts-view', 'contracts-admin', 'contracts-packing'].some((app) => person.apps.includes(app))) return true;
+  const email = (person.email ?? '').toLowerCase();
+  return email !== '' && [contract.ownerEmail, contract.createdByEmail ?? ''].some((e) => e.toLowerCase() === email);
+}
+
+/** Whether the tracking (number or link) changed, which the trader is told about by e-mail; notes alone only ring. */
+export const trackingChanged = (before: ShippingInput | null, after: ShippingInput) =>
+  (before?.trackingNumber ?? '') !== after.trackingNumber || (before?.trackingLink ?? '') !== after.trackingLink;

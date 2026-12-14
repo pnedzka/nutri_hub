@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { addsCalendarEvents, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesCompanyCalendar, shiftDay, type CalendarItem, isMonth, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
+import { addsCalendarEvents, seesDeliveries, calendarDays, eventDescription, canSeeWidget, dayOf, isDay, seesFullCalendar, shiftDay, type CalendarItem, isMonth, monthGrid, monthLabel, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow, type LeaderboardPerson } from './dashboard';
 
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
 describe('canSeeWidget', () => {
+  it('shows deliveries to the people who see Contracts → Deliveries, when Contracts is on', () => {
+    expect(canSeeWidget(viewer('admin', null), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-admin']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-sign']), 'deliveries')).toBe(true);
+    // Traders see their own contracts' deliveries (10.12.2026); packing alone does not open Deliveries.
+    expect(canSeeWidget(viewer('user', 'Trade', ['contracts']), 'deliveries')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['contracts-packing']), 'deliveries')).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries', false)).toBe(false);
+    expect(seesDeliveries({ role: 'user', apps: [] })).toBe(false);
+  });
+
   it('shows the company contracts to administrators, Board and Administration only', () => {
     expect(canSeeWidget(viewer('admin', null), 'contracts')).toBe(true);
     expect(canSeeWidget(viewer('user', 'Board'), 'contracts')).toBe(true);
@@ -30,22 +42,23 @@ describe('canSeeWidget', () => {
     expect(canSeeWidget(viewer('user', 'Trade', ['leave']), 'calendar')).toBe(true);
     expect(canSeeWidget(viewer('user', 'Trade', ['leave']), 'calendar', false)).toBe(false);
     expect(canSeeWidget(viewer('user', 'Trade'), 'calendar')).toBe(false);
-    expect(canSeeWidget(viewer('user', 'Administration'), 'calendar', false)).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Administration'), 'calendar', false)).toBe(false);
     expect(canSeeWidget(viewer('admin', null), 'calendar', false)).toBe(true);
   });
 
-  it('keeps the company Google Calendar (private entries too) to administrators, Board and Administration', () => {
-    expect(seesCompanyCalendar(viewer('admin', null))).toBe(true);
-    expect(seesCompanyCalendar(viewer('user', 'Board'))).toBe(true);
-    expect(seesCompanyCalendar(viewer('user', 'administration'))).toBe(true);
-    expect(seesCompanyCalendar(viewer('user', 'Trade', ['leave']))).toBe(false);
+  it('keeps the whole company calendar (private entries, types of leave) to administrators and "Full calendar"', () => {
+    expect(seesFullCalendar(viewer('admin', null))).toBe(true);
+    expect(seesFullCalendar(viewer('user', 'Trade', ['calendar-all']))).toBe(true);
+    expect(seesFullCalendar(viewer('user', 'Board'))).toBe(false);
+    expect(seesFullCalendar(viewer('user', 'Administration', ['leave']))).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Trade', ['calendar-all']), 'calendar', false)).toBe(true);
   });
 
   it('lets people with "Add calendar events" add events, without showing them the company calendar', () => {
     expect(addsCalendarEvents(viewer('admin', null))).toBe(true);
     expect(addsCalendarEvents(viewer('user', 'Board'))).toBe(false);
     expect(addsCalendarEvents(viewer('user', 'Trade', ['calendar-events']))).toBe(true);
-    expect(seesCompanyCalendar(viewer('user', 'Trade', ['calendar-events']))).toBe(false);
+    expect(seesFullCalendar(viewer('user', 'Trade', ['calendar-events']))).toBe(false);
     expect(canSeeWidget(viewer('user', 'Trade', ['calendar-events']), 'calendar', false)).toBe(true);
   });
 });
@@ -198,8 +211,9 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
   it('turns a timed event into ISO times in Polish time (winter and summer)', async () => {
     const { cleanEvent } = await import('./dashboard');
     expect(cleanEvent({ title: ' Board meeting ', date: '2026-12-01', allDay: false, startTime: '09:30', endTime: '11:00', location: 'Rzeszów' })).toEqual({
-      title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: 'Rzeszów', description: null,
+      title: 'Board meeting', allDay: false, start: '2026-12-01T08:30:00.000Z', end: '2026-12-01T10:00:00.000Z', location: 'Rzeszów', description: null, everyone: false, label: null,
     });
+    expect(cleanEvent({ title: 'Party', date: '2026-12-18', allDay: true, everyone: true }).everyone).toBe(true);
     expect(cleanEvent({ title: 'Trip', date: '2027-06-01', allDay: false, startTime: '08:00', endTime: '09:00' }).start).toBe('2027-06-01T06:00:00.000Z');
   });
 
@@ -237,7 +251,7 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
     const timed = cleanEvent({ title: 'Stand-up', date: '2026-12-01', allDay: false, startTime: '09:00', endTime: '09:15', repeat: 'weekdays', repeatUntil: '2027-01-31', location: 'Office', description: 'Daily' });
     expect(eventForm({ ...timed, description: 'Daily\n\nDodane w centrum aplikacji Nutri Partners przez A: https://hub.example' })).toEqual({
       title: 'Stand-up', allDay: false, date: '2026-12-01', endDate: '2026-12-01', startTime: '09:00', endTime: '09:15',
-      location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false,
+      location: 'Office', description: 'Daily', repeat: 'weekdays', repeatUntil: '2027-01-31', repeatsOther: false, everyone: false, label: '', guests: [],
     });
     // Events added after the rename to Intranet (1.12.2026) carry the new line; it is cut off too.
     expect(eventForm({ ...timed, description: 'Daily\n\nDodane w Intranecie Nutri Partners przez A: https://hub.example' }).description).toBe('Daily');
@@ -247,6 +261,17 @@ describe('cleanEvent (Add event, 30.11.2026)', () => {
     const allDay = eventForm({ title: 'Fair', allDay: true, start: '2026-12-01', end: '2026-12-04', location: null, description: null, recurrence: ['RRULE:FREQ=YEARLY;UNTIL=20301201'] });
     expect([allDay.date, allDay.endDate, allDay.repeat, allDay.repeatUntil]).toEqual(['2026-12-01', '2026-12-03', 'yearly', '2030-12-01']);
     expect(eventForm({ ...allDay, start: '2026-12-01', end: '2026-12-02', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU,TH'] }).repeatsOther).toBe(true);
+  });
+
+  it('checks a label: a name and one of Google\'s colours (9.12.2026)', async () => {
+    const { cleanLabel, cleanEvent } = await import('./dashboard');
+    expect(cleanLabel({ name: '  Trade   fair ', color: '7' })).toEqual({ name: 'Trade fair', color: '7' });
+    expect(() => cleanLabel({ name: ' ', color: '7' })).toThrow('Give the label a name.');
+    expect(() => cleanLabel({ name: 'X'.repeat(41), color: '7' })).toThrow('up to 40');
+    expect(() => cleanLabel({ name: 'X', color: '12' })).toThrow('Choose the colour');
+    expect(cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, label: 'a1b2c3d4-0000-4000-8000-000000000001' }).label).toBe('a1b2c3d4-0000-4000-8000-000000000001');
+    expect(cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, label: '' }).label).toBeNull();
+    expect(() => cleanEvent({ title: 'X', date: '2026-12-01', allDay: true, label: 'drop table' })).toThrow('The label is invalid.');
   });
 
   it('links a place to Google Maps', async () => {
@@ -270,5 +295,18 @@ describe('eventDescription (the details window, 1.12.2026)', () => {
     expect(eventDescription('See: Dodane w Intranecie Nutri Partners przez X: https://a').addedBy).toBeNull();
     expect(eventDescription(null)).toEqual({ text: null, addedBy: null });
     expect(eventDescription('a'.repeat(3000)).text).toHaveLength(2001);
+  });
+});
+
+describe('monthGrid (the month view of the Calendar module)', () => {
+  it('starts on the Monday before the 1st and ends on the Sunday after the last day', () => {
+    // December 2026: Tuesday 1st … Thursday 31st.
+    expect(monthGrid('2026-12')).toEqual({ from: '2026-11-30', days: 35 });
+    // March 2027: Monday 1st … Wednesday 31st.
+    expect(monthGrid('2027-03')).toEqual({ from: '2027-03-01', days: 35 });
+    // February 2027: Monday 1st … Sunday 28th, exactly four weeks.
+    expect(monthGrid('2027-02')).toEqual({ from: '2027-02-01', days: 28 });
+    // August 2027: Sunday 1st … Tuesday 31st, six weeks.
+    expect(monthGrid('2027-08')).toEqual({ from: '2027-07-26', days: 42 });
   });
 });

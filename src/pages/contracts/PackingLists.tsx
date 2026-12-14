@@ -410,7 +410,7 @@ export function PackingListPage() {
         </p>
       )}
 
-      {list && list.status !== 'cancelled' && (
+      {list && list.status !== 'cancelled' && !view.viewOnly && (
         <Section title="Your step">
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">

@@ -2,7 +2,7 @@
 // plan who gets what (tested in leaveNotices.test.ts); api/leave/* passes the result to notify().
 // The bell is in English like the hub; the e-mails are in Polish like every Nutri APEX e-mail.
 
-import { DEDUCTED, formatRange, type LeaveType } from '../../shared/leave.js';
+import { DEDUCTED, formatRange, isWorkingType, type LeaveType } from '../../shared/leave.js';
 import type { Notice, Recipient } from './notifications.js';
 
 export const LEAVE_TYPE_PL: Record<LeaveType, string> = {
@@ -13,6 +13,7 @@ export const LEAVE_TYPE_PL: Record<LeaveType, string> = {
   unpaid: 'urlop bezpłatny',
   sick: 'zwolnienie lekarskie (L4)',
   business_trip: 'delegacja',
+  remote_work: 'praca zdalna',
 };
 
 const PL_DATE = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -52,6 +53,11 @@ const details = (r: LeaveFacts, owner?: Recipient): [string, string][] => [
 
 const range = (r: LeaveFacts) => formatRange(r.start, r.end, r.halfDay);
 
+/** The thing asked for in the bell (English): "remote work" is not leave (9.12.2026). */
+const thing = (type: LeaveType) => (type === 'remote_work' ? 'remote work' : 'leave');
+/** "is away" or, for remote work, "works remotely". */
+const awayWords = (type: LeaveType) => (isWorkingType(type) ? 'works remotely' : 'is away');
+
 /**
  * Words that depend on the type (25.11.2026): a business trip or sick leave is not "urlop", and only annual leave
  * comes back to the balance when cancelled.
@@ -59,18 +65,19 @@ const range = (r: LeaveFacts) => formatRange(r.start, r.end, r.halfDay);
 export function wordsFor(type: LeaveType) {
   const trip = type === 'business_trip';
   const sick = type === 'sick';
+  const remote = type === 'remote_work';
   return {
-    /** "o urlop", "o delegację" */
-    askFor: trip ? 'o delegację' : 'o urlop',
+    /** "o urlop", "o delegację", "o pracę zdalną" */
+    askFor: trip ? 'o delegację' : remote ? 'o pracę zdalną' : 'o urlop',
     /** subject of an approved one */
-    approved: trip ? 'Twoja delegacja jest zatwierdzona' : sick ? 'Twoje zwolnienie jest zatwierdzone' : 'Twój urlop jest zatwierdzony',
-    request: trip ? 'wniosek o delegację' : 'wniosek urlopowy',
-    approvedThing: trip ? 'Twoją zatwierdzoną delegację' : sick ? 'Twoje zatwierdzone zwolnienie' : 'Twój zatwierdzony urlop',
-    cancelledTitle: trip ? 'Twoja delegacja została anulowana' : sick ? 'Twoje zwolnienie zostało anulowane' : 'Twój urlop został anulowany',
+    approved: trip ? 'Twoja delegacja jest zatwierdzona' : sick ? 'Twoje zwolnienie jest zatwierdzone' : remote ? 'Twoja praca zdalna jest zatwierdzona' : 'Twój urlop jest zatwierdzony',
+    request: trip ? 'wniosek o delegację' : remote ? 'wniosek o pracę zdalną' : 'wniosek urlopowy',
+    approvedThing: trip ? 'Twoją zatwierdzoną delegację' : sick ? 'Twoje zatwierdzone zwolnienie' : remote ? 'Twoją zatwierdzoną pracę zdalną' : 'Twój zatwierdzony urlop',
+    cancelledTitle: trip ? 'Twoja delegacja została anulowana' : sick ? 'Twoje zwolnienie zostało anulowane' : remote ? 'Twoja praca zdalna została anulowana' : 'Twój urlop został anulowany',
     wish: trip ? ' Udanego wyjazdu!' : type === 'vacation' || type === 'on_demand' || type === 'occasional' ? ' Udanego wypoczynku!' : '',
     backToBalance: DEDUCTED.includes(type) ? ' Dni wróciły do salda.' : '',
     decider: trip ? 'Decyzja przełożonego lub zatwierdzającego delegacje' : 'Decyzja przełożonego',
-    done: trip ? 'Delegacja zatwierdzona' : 'Urlop zatwierdzony',
+    done: trip ? 'Delegacja zatwierdzona' : remote ? 'Praca zdalna zatwierdzona' : 'Urlop zatwierdzony',
     balanceNote: DEDUCTED.includes(type) ? ' Wniosek widzi też saldo urlopu pracownika.' : '',
   };
 }
@@ -91,7 +98,7 @@ export function requestSubmitted(r: LeaveFacts, owner: Recipient, approvers: Rec
       kind: 'leave.submitted',
       to: approvers,
       actorId: owner.id,
-      title: `${owner.name} asked for leave: ${range(r)}`,
+      title: `${owner.name} asked for ${thing(r.type)}: ${range(r)}`,
       body: `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. Approve or reject the request.`,
       link: '/leave/approvals',
       emailTo,
@@ -109,7 +116,7 @@ export function requestSubmitted(r: LeaveFacts, owner: Recipient, approvers: Rec
       module: 'leave',
       kind: 'leave.sent',
       to: [owner],
-      title: `Your leave request was sent: ${range(r)}`,
+      title: `Your ${thing(r.type)} request was sent: ${range(r)}`,
       body: approvers.length ? `Waiting for ${approvers.length === 1 ? approvers[0].name : 'your manager or an administrator'}.` : 'Waiting for a decision.',
       link: '/leave',
     },
@@ -125,7 +132,7 @@ export function requestDecided(r: LeaveFacts, decision: 'approved' | 'rejected',
       kind: `leave.${decision}`,
       to: [owner],
       actorId: decider.id,
-      title: `Your leave was ${decision}: ${range(r)}`,
+      title: `Your ${thing(r.type)} was ${decision}: ${range(r)}`,
       body: comment ? `${decider.name}: “${comment}”` : `By ${decider.name}.`,
       link: '/leave',
       email: {
@@ -146,7 +153,7 @@ export function requestDecided(r: LeaveFacts, decision: 'approved' | 'rejected',
       kind: 'leave.decided_by_other',
       to: otherApprovers.filter((p) => p.id !== owner.id),
       actorId: decider.id,
-      title: `${decider.name} ${decision} ${owner.name}'s leave: ${range(r)}`,
+      title: `${decider.name} ${decision} ${owner.name}'s ${thing(r.type)}: ${range(r)}`,
       body: 'Nothing to do: the request is closed.',
       link: '/leave/approvals',
     },
@@ -161,7 +168,7 @@ export function requestWithdrawn(r: LeaveFacts, owner: Recipient, approvers: Rec
       kind: 'leave.withdrawn',
       to: approvers,
       actorId: owner.id,
-      title: `${owner.name} withdrew a leave request: ${range(r)}`,
+      title: `${owner.name} withdrew a ${thing(r.type)} request: ${range(r)}`,
       body: 'Nothing to decide any more.',
       link: '/leave/approvals',
       emailTo,
@@ -186,7 +193,7 @@ export function leaveCancelled(r: LeaveFacts, wasApproved: boolean, owner: Recip
       kind: 'leave.cancelled',
       to: [owner],
       actorId: admin.id,
-      title: `Your ${wasApproved ? 'approved leave' : 'leave request'} was cancelled: ${range(r)}`,
+      title: `Your ${wasApproved ? `approved ${thing(r.type)}` : `${thing(r.type)} request`} was cancelled: ${range(r)}`,
       body: comment ? `${admin.name}: “${comment}”` : `By ${admin.name}.`,
       link: '/leave',
       email: {
@@ -205,7 +212,7 @@ export function leaveCancelled(r: LeaveFacts, wasApproved: boolean, owner: Recip
             kind: 'leave.cancelled_team',
             to: [manager].filter((m) => m.id !== owner.id),
             actorId: admin.id,
-            title: `${admin.name} cancelled ${owner.name}'s leave: ${range(r)}`,
+            title: `${admin.name} cancelled ${owner.name}'s ${thing(r.type)}: ${range(r)}`,
             link: '/leave/calendar',
           },
         ]
@@ -221,12 +228,12 @@ export function leaveEntered(r: LeaveFacts, owner: Recipient, admin: Recipient, 
       kind: 'leave.entered',
       to: [owner],
       actorId: admin.id,
-      title: `${admin.name} entered your leave: ${range(r)}`,
+      title: `${admin.name} entered your ${thing(r.type)}: ${range(r)}`,
       body: `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}.`,
       link: '/leave',
       email: {
         module: 'Urlopy',
-        title: r.type === 'sick' ? 'Wpisano Twoje zwolnienie lekarskie' : r.type === 'business_trip' ? 'Wpisano Twoją delegację' : 'Wpisano Twój urlop',
+        title: r.type === 'sick' ? 'Wpisano Twoje zwolnienie lekarskie' : r.type === 'business_trip' ? 'Wpisano Twoją delegację' : r.type === 'remote_work' ? 'Wpisano Twoją pracę zdalną' : 'Wpisano Twój urlop',
         lead: `${admin.name} wpisał(a) za Ciebie: ${LEAVE_TYPE_PL[r.type]}, ${plRange(r.start, r.end, r.halfDay)}. Wpis jest już zatwierdzony${DEDUCTED.includes(r.type) ? '' : ' i nie zmniejsza salda urlopu'}.`,
         details: details(r),
         button: 'Otwórz moje urlopy',
@@ -239,12 +246,31 @@ export function leaveEntered(r: LeaveFacts, owner: Recipient, admin: Recipient, 
             kind: 'leave.entered_team',
             to: [manager].filter((m) => m.id !== owner.id),
             actorId: admin.id,
-            title: `${owner.name} is away: ${range(r)}`,
+            title: `${owner.name} ${awayWords(r.type)}: ${range(r)}`,
             body: `Entered by ${admin.name}.`,
             link: '/leave/calendar',
           },
         ]
       : []),
+  ];
+}
+
+/**
+ * L12: someone with "Leave without approval" (e.g. the CEO, 9.12.2026) saved their own leave, approved at once. Nobody
+ * has to decide, so no e-mail: only the manager, if the person has one, gets the bell.
+ */
+export function leaveSelfApproved(r: LeaveFacts, owner: Recipient, manager: Recipient | null): Notice[] {
+  if (!manager || manager.id === owner.id) return [];
+  return [
+    {
+      module: 'leave',
+      kind: 'leave.self_approved',
+      to: [manager],
+      actorId: owner.id,
+      title: `${owner.name} ${awayWords(r.type)}: ${range(r)}`,
+      body: `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. Approved without a request (leave without approval).`,
+      link: '/leave/calendar',
+    },
   ];
 }
 
@@ -270,7 +296,7 @@ export function requestWaiting(r: LeaveFacts, owner: Recipient, approvers: Recip
     module: 'leave',
     kind: 'leave.reminder',
     to: approvers,
-    title: `Still waiting: ${owner.name}'s leave request (${range(r)})`,
+    title: `Still waiting: ${owner.name}'s ${thing(r.type)} request (${range(r)})`,
     body: 'Sent 2 working days ago. Approve or reject it.',
     link: '/leave/approvals',
     emailTo,
@@ -297,4 +323,87 @@ export function teamAwayNext(manager: Recipient, away: { name: string; range: st
     body: away.map((a) => `${a.name}: ${a.range}`).join('; ').slice(0, 1000),
     link: '/leave/calendar',
   };
+}
+
+/**
+ * U1 (9.12.2026): Leave administration entered a request for someone and the manager decided: the person who entered
+ * it hears the decision (bell only). Nothing when they decided it themselves or entered their own request.
+ */
+export function enteredRequestDecided(r: LeaveFacts, decision: 'approved' | 'rejected', owner: Recipient, decider: Recipient, enteredBy: Recipient | null): Notice[] {
+  if (!enteredBy || enteredBy.id === owner.id || enteredBy.id === decider.id) return [];
+  return [
+    {
+      module: 'leave',
+      kind: `leave.entered_${decision}`,
+      to: [enteredBy],
+      actorId: decider.id,
+      title: `${decider.name} ${decision} ${owner.name}'s ${thing(r.type)}: ${range(r)}`,
+      body: 'You entered this request.',
+      link: '/leave/approvals',
+    },
+  ];
+}
+
+/** What Leave administration (the HR side, leave-admin) is told about: U2, 9.12.2026. */
+export type HrEvent = 'sick' | 'cancelled' | 'self_approved';
+
+/**
+ * U2 (9.12.2026): Leave administration hears, as a bell, about sick leave entered by an administrator, cancelled
+ * approved leave and leave saved without approval: things that change the records but never reached them.
+ */
+export function forLeaveAdministration(r: LeaveFacts, event: HrEvent, owner: Recipient, actor: Recipient, hr: Recipient[]): Notice[] {
+  const to = hr.filter((p) => p.id !== owner.id);
+  if (!to.length) return [];
+  const title =
+    event === 'sick' ? `Sick leave entered for ${owner.name}: ${range(r)}`
+    : event === 'cancelled' ? `${owner.name}'s approved ${thing(r.type)} was cancelled: ${range(r)}`
+    : `${owner.name} ${awayWords(r.type)}: ${range(r)}`;
+  const body =
+    event === 'self_approved' ? `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. Approved without a request (leave without approval).`
+    : `${cap(LEAVE_TYPE_PL[r.type])}, ${plDays(r.days)}. By ${actor.name}.`;
+  return [{ module: 'leave', kind: `leave.hr_${event}`, to, actorId: actor.id, title, body, link: '/leave/calendar' }];
+}
+
+/**
+ * L13 (13.12.2026): approved leave of someone who chose this colleague to take over their e-mails (shared/awayMail.ts).
+ * Bell and e-mail to the colleague; cancelling approved leave tells them too (`cancelled`).
+ */
+export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipient, actorId: string, opts: { autoReply: boolean; forwarding?: boolean; cancelled?: boolean }): Notice[] {
+  const cancelled = opts.cancelled === true;
+  if (delegate.id === owner.id) return [];
+  if (cancelled) {
+    return [
+      {
+        module: 'leave',
+        kind: 'leave.delegate_cancelled',
+        to: [delegate],
+        actorId,
+        title: `${owner.name}'s leave was cancelled: no need to take over their e-mails (${range(r)})`,
+        link: '/leave/calendar',
+      },
+    ];
+  }
+  return [
+    {
+      module: 'leave',
+      kind: 'leave.delegate',
+      to: [delegate],
+      actorId,
+      title: `You take over ${owner.name}'s e-mails: ${range(r)}`,
+      body: `${owner.name} is away and chose you for anything urgent.${opts.forwarding ? ' You get a copy of every new e-mail to them from apex@.' : ''}${opts.autoReply ? ' Their out-of-office reply gives your address.' : ''}`,
+      link: '/leave/calendar',
+      email: {
+        module: 'Urlopy',
+        title: 'Przejmujesz sprawy na czas urlopu',
+        lead: `${owner.name} będzie nieobecny(-a) w terminie ${plRange(r.start, r.end, r.halfDay)} i wybrał(a) Ciebie do pilnych spraw w tym czasie.`,
+        todo: [
+          opts.forwarding ? `Kopie nowych maili do ${owner.name} przyjdą do Ciebie z apex@nutripartners.co. Odpowiedz bezpośrednio nadawcy (przycisk Odpowiedz trafi do niego).` : null,
+          opts.autoReply ? `Osoby, które napiszą do ${owner.name}, dostaną automatyczną odpowiedź z Twoim adresem.` : null,
+          'Zajmij się pilnymi sprawami w tym czasie.',
+        ].filter(Boolean).join(' '),
+        details: [['Pracownik', owner.name], ['Adres', owner.email], ['Termin', plRange(r.start, r.end, r.halfDay)]],
+        button: 'Otwórz kalendarz urlopów',
+      },
+    },
+  ];
 }

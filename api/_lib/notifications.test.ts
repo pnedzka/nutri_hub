@@ -4,7 +4,7 @@ import { accessChanges } from './accountNotices';
 import { renderApexMail } from './apexMail';
 import { contestAnnounced, contestFinished } from './contestNotices';
 import { dayInPoland, nextWorkingDay, workingDaysBefore } from './daily';
-import { leaveCancelled, leaveEntered, plDays, plRange, requestDecided, requestSubmitted, requestWaiting, requestWithdrawn, settingsChanged, teamAwayNext, type LeaveFacts } from './leaveNotices';
+import { leaveCancelled, leaveEntered, leaveSelfApproved, plDays, plRange, requestDecided, requestSubmitted, requestWaiting, requestWithdrawn, settingsChanged, teamAwayNext, type LeaveFacts } from './leaveNotices';
 import { recipientsOf } from './notifications';
 
 const anna = { id: 'a', email: 'anna@np.co', name: 'Anna Kowalska' };
@@ -179,5 +179,66 @@ describe('leave e-mails by type (25.11.2026)', () => {
     expect(requestSubmitted(vacation, owner, [boss])[0].email?.title).toBe('Anna prosi o urlop');
     expect(requestDecided(vacation, 'approved', owner, boss, [], null)[0].email?.lead).toContain('Udanego wypoczynku!');
     expect(leaveCancelled(vacation, true, owner, boss, null, null)[0].email?.lead).toContain('Dni wróciły do salda.');
+  });
+});
+
+describe('leave without approval (L12, 9.12.2026)', () => {
+  it('tells only the manager, in the bell, and nobody when there is no manager', () => {
+    const [notice, ...rest] = leaveSelfApproved(leave, anna, boss);
+    expect(rest).toEqual([]);
+    expect(notice.to).toEqual([boss]);
+    expect(notice.email).toBeUndefined();
+    expect(notice.title).toContain('Anna Kowalska is away');
+    expect(leaveSelfApproved(leave, anna, null)).toEqual([]);
+  });
+});
+
+describe('remote work (9.12.2026)', () => {
+  const remote: LeaveFacts = { type: 'remote_work', start: '2026-12-14', end: '2026-12-15', halfDay: false, days: 2 };
+
+  it('is asked for and approved like leave, in its own words', () => {
+    const [submitted, sent] = requestSubmitted(remote, anna, [boss, admin], ['b']);
+    expect(submitted.title).toBe('Anna Kowalska asked for remote work: 14 Dec 2026 – 15 Dec 2026');
+    expect(submitted.emailTo).toEqual(['b']);
+    expect(submitted.email?.title).toBe('Anna Kowalska prosi o pracę zdalną');
+    expect(submitted.email?.lead).toContain('praca zdalna');
+    expect(submitted.email?.todo).not.toContain('saldo');
+    expect(sent.title).toBe('Your remote work request was sent: 14 Dec 2026 – 15 Dec 2026');
+    const [decided] = requestDecided(remote, 'approved', anna, boss, [], null);
+    expect(decided.email?.title).toBe('Twoja praca zdalna jest zatwierdzona');
+    expect(decided.email?.steps?.[2].label).toBe('Praca zdalna zatwierdzona');
+    expect(requestDecided(remote, 'rejected', anna, boss, [], null)[0].email?.title).toBe('Twój wniosek o pracę zdalną został odrzucony');
+    expect(requestWithdrawn(remote, anna, [boss])[0].email?.title).toBe('Anna Kowalska wycofał(a) wniosek o pracę zdalną');
+    expect(requestWaiting(remote, anna, [boss]).title).toBe("Still waiting: Anna Kowalska's remote work request (14 Dec 2026 – 15 Dec 2026)");
+  });
+
+  it('is not an absence and uses no days of leave', () => {
+    expect(leaveSelfApproved(remote, anna, boss)[0].title).toBe('Anna Kowalska works remotely: 14 Dec 2026 – 15 Dec 2026');
+    const [entered, team] = leaveEntered(remote, anna, admin, boss);
+    expect(entered.email?.title).toBe('Wpisano Twoją pracę zdalną');
+    expect(entered.email?.lead).toContain('nie zmniejsza salda');
+    expect(team.title).toContain('works remotely');
+    expect(leaveCancelled(remote, true, anna, admin, null, null)[0].email?.lead).not.toContain('salda');
+  });
+});
+
+describe('Leave administration (U1, U2)', () => {
+  it('U1: whoever entered the request hears the decision', async () => {
+    const { enteredRequestDecided } = await import('./leaveNotices');
+    const hr = { id: 'h', email: 'hr@np.co', name: 'Klaudia' };
+    const [n] = enteredRequestDecided(leave, 'approved', anna, boss, hr);
+    expect(n.to).toEqual([hr]);
+    expect(n.title).toMatch(/approved Anna Kowalska/);
+    expect(enteredRequestDecided(leave, 'approved', anna, boss, null)).toEqual([]);
+    expect(enteredRequestDecided(leave, 'approved', anna, hr, hr)).toEqual([]);
+  });
+
+  it('U2: sick leave, cancelled leave and leave without approval reach Leave administration', async () => {
+    const { forLeaveAdministration } = await import('./leaveNotices');
+    const hr = { id: 'h', email: 'hr@np.co', name: 'Klaudia' };
+    expect(forLeaveAdministration({ ...leave, type: 'sick' }, 'sick', anna, admin, [hr])[0].title).toMatch(/^Sick leave entered for Anna/);
+    expect(forLeaveAdministration(leave, 'cancelled', anna, admin, [hr])[0].kind).toBe('leave.hr_cancelled');
+    expect(forLeaveAdministration(leave, 'self_approved', anna, anna, [hr])[0].body).toMatch(/without approval/);
+    expect(forLeaveAdministration(leave, 'self_approved', hr, hr, [hr])).toEqual([]);
   });
 });

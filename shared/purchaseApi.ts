@@ -1,3 +1,4 @@
+import type { ProductRegulatory } from './regulatory.js';
 // The API of Purchase Manager (/api/admin/users?resource=purchase, people with the `purchase` app), shared by the
 // server and the browser. The data lives in the central database (Supabase nutri-central-db, schema purchase_api,
 // see db/central/purchase_api.sql); the hub's server is the only one that talks to it.
@@ -381,6 +382,8 @@ export interface Proposal {
   /** How many purchase contract lines the product has in all. */
   purchasesTotal?: number;
   rejected: RejectedOffer[];
+  /** May the product be sold in Poland (novel food, shared/regulatory.ts); null when not known or the module is off. */
+  regulatory?: ProductRegulatory | null;
 }
 
 /** An offer found by the search on a BID BUY card, anywhere in the database (not only the card's product). */

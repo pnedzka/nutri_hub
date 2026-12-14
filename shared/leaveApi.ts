@@ -1,4 +1,5 @@
 // The leave API's responses (api/leave/*), shared by the server and the browser.
+import type { AwayState } from './awayMail';
 import type { Balance, LeaveSettings, LeaveStatus, LeaveType } from './leave';
 
 export interface Person {
@@ -23,6 +24,13 @@ export interface LeaveRequestView {
   decidedBy: Person | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  /** Takes over the person's e-mails during the leave (shared/awayMail.ts). */
+  delegate: Person | null;
+  /** An out-of-office reply is set in the company mail once the leave is approved. */
+  autoReply: boolean;
+  autoReplyText: string | null;
+  /** Where the reply stands in the mailbox; null: not yet (waiting for approval, or not set up). */
+  autoReplyState: AwayState | null;
 }
 
 /** GET /api/leave */
@@ -38,8 +46,14 @@ export interface LeaveOverview {
   isApprover: boolean;
   /** An administrator or Leave administration (leave-admin): leave for others, sick leave, Employees. */
   managesLeave: boolean;
+  /** The signed-in person's own requests are approved at once ("Leave without approval", Leave → Employees). */
+  noApproval: boolean;
   /** Those who manage leave: everyone with access to Leave, to enter leave for them. */
   people: Person[];
+  /** Everyone with an account, to choose who takes over the e-mails during leave. */
+  colleagues: Person[];
+  /** The out-of-office reply can be set in the company mail here (dhosting API, production). */
+  autoReplyAvailable: boolean;
 }
 
 /** POST /api/leave */
@@ -51,6 +65,11 @@ export interface NewLeaveRequest {
   note?: string;
   /** Administrators only: enter (already approved) leave for this person. */
   userId?: string;
+  /** Takes over the e-mails during the leave. */
+  delegateId?: string;
+  /** Set this out-of-office reply in the company mail once the leave is approved. */
+  autoReply?: boolean;
+  autoReplyText?: string;
 }
 
 /** POST /api/leave/decision */
@@ -69,6 +88,8 @@ export interface CalendarEntry {
   status: 'approved' | 'pending';
   /** Only for the person, their manager and administrators; others see "Absent". */
   type: LeaveType | null;
+  /** The colleague who takes over the e-mails (13.12.2026, owner's request); everyone sees it, it is who to ask. */
+  delegate?: string | null;
 }
 
 export interface CalendarResponse {
@@ -92,6 +113,8 @@ export interface EmployeeRow {
   balance: Balance;
   /** Approves everyone's business trips (table leave_trip_approvers); administrators always can. */
   approvesTrips: boolean;
+  /** Own requests are approved at once, without a manager's decision (table leave_no_approval, e.g. the CEO). */
+  noApproval: boolean;
 }
 
 export interface EmployeesResponse {
@@ -107,4 +130,6 @@ export interface EmployeeSettingsUpdate extends Omit<LeaveSettings, 'managerId'>
   allowance: number;
   /** Approves everyone's business trips; left out = unchanged. */
   approvesTrips?: boolean;
+  /** Leave without approval; administrators only; left out = unchanged. */
+  noApproval?: boolean;
 }

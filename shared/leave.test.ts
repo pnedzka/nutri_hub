@@ -107,6 +107,9 @@ describe('limitProblem', () => {
     expect(limitProblem('childcare', 0.5, balance)).toBeNull();
     expect(limitProblem('vacation', 3, balance)).toMatch('Not enough annual leave: 2 days available');
     expect(limitProblem('unpaid', 30, balance)).toBeNull();
+    // Remote work (9.12.2026): no limit and no days of leave used.
+    expect(limitProblem('remote_work', 30, balance)).toBeNull();
+    expect(leaveBalance(2026, settings, {}, [{ type: 'remote_work', start: '2026-03-02', days: 5, status: 'approved' }]).used).toBe(0);
   });
 });
 

@@ -18,6 +18,7 @@ import {
   reviewFilters,
   type BidRefresh,
   type NbpRates,
+  type ProposalPage,
   type PurchaseAction,
   type ReviewSummary,
 } from '../../shared/purchaseApi.js';
@@ -25,6 +26,7 @@ import { requireApp } from './auth.js';
 import { centralDb } from './central.js';
 import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
+import { productStatuses } from './regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
 
 export const isPurchaseRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'purchase';
@@ -102,14 +104,16 @@ export function purchaseGet(request: Request): Promise<Response> {
         // The search over all cards (db/central/bid_search_cards.sql); sent only when there is one, so the list keeps
         // working on a database without that file.
         const q = params.get('q')?.trim().replace(/\s+/g, ' ').slice(0, 100) ?? '';
-        return json(
-          await call('bid_proposal_list', {
-            p_status: status === 'all' ? null : (proposalStatus(status) ?? 'pending_review'),
-            p_limit: PROPOSALS_PAGE_SIZE,
-            p_offset: (page - 1) * PROPOSALS_PAGE_SIZE,
-            ...(q ? { p_q: q } : {}),
-          }),
-        );
+        const list = await call<ProposalPage>('bid_proposal_list', {
+          p_status: status === 'all' ? null : (proposalStatus(status) ?? 'pending_review'),
+          p_limit: PROPOSALS_PAGE_SIZE,
+          p_offset: (page - 1) * PROPOSALS_PAGE_SIZE,
+          ...(q ? { p_q: q } : {}),
+        });
+        // Regulatory status of each card's product (novel food, 11.12.2026): a badge and a warning on the card.
+        const statuses = await productStatuses((list?.items ?? []).map((p) => p.productId));
+        const byId = new Map(statuses.map((s) => [s.productId, s]));
+        return json({ ...list, items: (list?.items ?? []).map((p) => ({ ...p, regulatory: byId.get(p.productId) ?? null })) });
       }
       default:
         throw new HttpError(400, 'Unknown view.');

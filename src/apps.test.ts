@@ -24,17 +24,25 @@ describe('sectionsFor', () => {
   });
 
   it('shows News, Leave and Purchase Manager, modules of the hub, as paths inside it', () => {
-    expect(ids({ role: 'user', apps: ['leave', 'news'] })).toEqual([['Your apps', ['news', 'leave', 'team']]]);
+    expect(ids({ role: 'user', apps: ['leave', 'news'] })).toEqual([['Your apps', ['news', 'leave', 'calendar', 'team']]]);
     expect(ids({ role: 'user', apps: ['purchase'] })).toEqual([['Your apps', ['purchase', 'team']]]);
     expect(APPS.filter((a) => ['news', 'leave', 'purchase'].includes(a.id)).map((a) => a.url)).toEqual(['/news', '/leave', '/purchase']);
   });
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'purchase', 'team']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'calendar', 'purchase', 'team']],
       ['Administration', ['users', 'contests']],
     ]);
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
+  });
+
+  it('shows the Calendar module to the people who see the calendar widget (9.12.2026)', () => {
+    expect(ids({ role: 'user', apps: ['calendar-all'] })).toEqual([['Your apps', ['calendar', 'team']]]);
+    expect(ids({ role: 'user', apps: ['calendar-events'] })).toEqual([['Your apps', ['calendar', 'team']]]);
+    expect(ids({ role: 'user', apps: ['calendar-labels'] })).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'user', apps: ['leave'] }, '')).toEqual([['Your apps', ['team']]]);
+    expect(APPS.find((a) => a.id === 'calendar')?.url).toBe('/calendar');
   });
 
   it('shows Sales performance to admins only where VITE_HUB_MODULES lists it', () => {
@@ -42,9 +50,16 @@ describe('sectionsFor', () => {
     expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team']]]);
   });
 
+  it('shows Phone calls analyser to a user with the permission, where the module is on (12.12.2026)', () => {
+    expect(ids({ role: 'user', apps: ['phone-calls'] })).toEqual([['Your apps', ['team', 'phone-calls']]]);
+    expect(ids({ role: 'user', apps: ['phone-calls'] }, 'news')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'admin', apps: ['phone-calls'] })[0][1]).not.toContain('phone-calls');
+    expect(APPS.find((a) => a.id === 'phone-calls')?.url).toBe('/calls');
+  });
+
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'purchase', 'team']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'team']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
@@ -52,8 +67,8 @@ describe('sectionsFor', () => {
 
 describe('APPS', () => {
   it('has a tile for every app id', () => {
-    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events" works in the Calendar widget, "Manage door codes" in the Office door codes widget.
-    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'door-codes-admin');
+    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget.
+    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'recruitment-admin');
     expect(APPS.filter((a) => a.audience === 'app').map((a) => a.id)).toEqual(withTiles);
     expect(APPS.find((a) => a.id === 'create-users')?.url).toBe('/users/new');
   });

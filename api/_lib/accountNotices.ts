@@ -21,11 +21,13 @@ export function accessChanges(before: Pick<Account, 'role' | 'apps'>, after: Pic
   const changes: string[] = [];
   if (before.role !== after.role) changes.push(after.role === 'admin' ? 'You are now an administrator (all apps)' : 'You are no longer an administrator');
   if (after.role !== 'admin') {
-    const added = after.apps.filter((a) => !before.apps.includes(a) && a !== 'create-users' && a !== 'edit-users' && a !== 'calendar-events' && isAvailable(a, modules));
+    const added = after.apps.filter((a) => !before.apps.includes(a) && a !== 'create-users' && a !== 'edit-users' && a !== 'calendar-events' && a !== 'calendar-all' && a !== 'calendar-labels' && isAvailable(a, modules));
     if (added.length) changes.push(`New: ${added.map((a) => APP_NAMES[a]).join(', ')}`);
     if (after.apps.includes('create-users') && !before.apps.includes('create-users')) changes.push('You can invite new people');
     if (after.apps.includes('edit-users') && !before.apps.includes('edit-users')) changes.push('You can edit user profiles');
     if (after.apps.includes('calendar-events') && !before.apps.includes('calendar-events')) changes.push('You can add events to the company calendar');
+    if (after.apps.includes('calendar-all') && !before.apps.includes('calendar-all')) changes.push('You can see the whole company calendar');
+    if (after.apps.includes('calendar-labels') && !before.apps.includes('calendar-labels')) changes.push('You can manage the labels of calendar events');
   }
   return changes;
 }

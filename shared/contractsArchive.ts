@@ -109,7 +109,15 @@ export function archiveLineTotal(line: ArchiveProduct): number | null {
   return Math.round(quantity * price * factor * 100) / 100;
 }
 
+/**
+ * Who sees every old contract: administrators and people with "Intranet contract archive (all contracts)"
+ * (contracts-archive, Paweł 11.12.2026). Accepting or signing contracts no longer opens the whole archive by itself.
+ */
+export function seesWholeArchive(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role === 'admin' || person.apps.includes('contracts-archive');
+}
+
 /** Who sees which old contracts: a trader only their own (by name, the intranet has no e-mails); null = all. */
-export function archiveViewerName(viewer: { name: string; isContractAdmin: boolean; canSign: boolean }): string | null {
-  return viewer.isContractAdmin || viewer.canSign ? null : viewer.name;
+export function archiveViewerName(person: { name: string; role: 'admin' | 'user'; apps: readonly string[] }): string | null {
+  return seesWholeArchive(person) ? null : person.name;
 }

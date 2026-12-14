@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cleanShipping,
+  editsShipping,
+  trackingChanged,
   searchNorm,
+  similarContract,
+  type Contract,
   searchSnippet,
   searchWords,
   transferActions,
@@ -307,6 +312,22 @@ describe('approvalPath', () => {
     expect(path.slice(1).every((s) => s.state === 'next')).toBe(true);
   });
 
+  it('created by administration for a trader: the first step names who sent it', () => {
+    const event = (actorEmail: string, actorName: string, action: string, at: string) =>
+      ({ at, actorEmail, actorName, action, fromStatus: null, toStatus: 'admin_review' as const, comment: null });
+    const created = event('jadwiga@x.pl', 'Jadwiga Woźny', 'created', '2026-12-11T11:06:04Z');
+    const path = approvalPath({ ...base, ownerEmail: 'tom@x.pl', status: 'signature', acceptedBy: stamp('Jadwiga Woźny'), events: [created] }, people);
+    expect(path[0]).toMatchObject({ state: 'done', who: 'Jadwiga Woźny', by: 'Jadwiga Woźny', label: 'Sends the contract for Tom Trader', at: created.at });
+    expect(path[3]).toMatchObject({ key: 'client', who: 'Tom Trader' });
+    // The trader edits it later: the trader sent it last.
+    const edited = event('TOM@x.pl', 'Tom Trader', 'edited', '2026-12-11T12:00:00Z');
+    expect(approvalPath({ ...base, ownerEmail: 'tom@x.pl', status: 'admin_review', events: [created, edited] }, people)[0]).toMatchObject({
+      who: 'Tom Trader',
+      label: 'Sends the contract',
+      at: edited.at,
+    });
+  });
+
   it('signed by the client: all done; cancelled: no path', () => {
     const scan = { path: 'p', fileName: 'f.pdf', email: 'x@example.com', at: '2026-12-03T10:00:00Z' };
     const path = approvalPath({ ...base, status: 'client_signed', acceptedBy: stamp('A'), signedBy: { ...stamp('M'), title: 'CEO' }, clientScan: scan }, people);
@@ -386,5 +407,81 @@ describe('search (3.12.2026)', () => {
     expect(parts.at(-1)).toEqual({ text: '…', hit: false });
     expect(parts.find((p) => p.hit)?.text).toBe('drums');
     expect(parts.map((p) => p.text).join('').length).toBeLessThan(160);
+  });
+});
+
+describe('similarContract (Create similar, 9.12.2026)', () => {
+  const source = {
+    id: '12-S-MS-2026', type: 'S', status: 'client_signed', ownerEmail: 'm.swidnik@nutripartners.co', ownerName: 'M S',
+    createdByEmail: 'k.adamek@nutripartners.co', submissionDate: '2026-11-02', companyId: 7, companyName: 'Example GmbH',
+    currency: 'USD', amountNet: 9000, fxEurPerUnit: 0.9, amountEur: 8100, boardRequired: false, factoring: true, version: 3,
+    enovaOrder: 'ZO/1/2026', acceptedBy: { email: 'a', name: 'A', at: 'x' }, approvedBy: null, signedBy: { email: 'b', name: 'B', at: 'x', title: 'CEO' },
+    clientScan: { path: 'p', fileName: 'f.pdf', email: 'e', at: 'x' }, returnComment: 'old', createdAt: 'x', updatedAt: 'x',
+    data: {
+      ...(() => { const v = valid(); return { party: { ...v.party }, delivery: v.delivery, payment: { ...v.payment, notes: 'Bank X' }, documents: ['COA', 'Invoice'] }; })(),
+      products: [{ name: 'Whey protein 80', productId: 3, cnCode: '04041002', notes: 'Big bags', quantity: 2, unit: 'MT', unitPrice: 4.5, priceUnit: 'KG' }],
+      clientOwner: { email: 'mia@x.pl', name: 'Mia', companyId: 7, companyName: 'Example GmbH', reason: 'Asked me' },
+    },
+  } as unknown as Contract;
+  const owners = [{ email: 'm.swidnik@nutripartners.co' }, { email: 'tom@x.pl' }];
+
+  it('copies the client, goods, terms and documents', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    expect(f).toMatchObject({ type: 'S', companyId: 7, currency: 'USD', documents: ['COA', 'Invoice'] });
+    expect(f.party.companyName).toBe('Example GmbH');
+    expect(f.products).toEqual(source.data.products);
+    expect(f.delivery).toMatchObject({ incoterm: 'DAP', byAir: true, street: 'Lager 2', city: 'Berlin' });
+    expect(f.payment).toEqual({ prepaymentPercent: 30, days: 14, from: 'delivery', factoring: true, notes: 'Bank X' });
+  });
+
+  it('takes today as the contract date, leaves out delivery dates, reason, number and approvals', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    expect(f.submissionDate).toBe('2026-12-09');
+    expect(f.delivery.dateFrom).toBe('');
+    expect(f.delivery.dateTo).toBe('');
+    expect(f.clientOwnerReason).toBeUndefined();
+    expect(Object.keys(f)).not.toEqual(expect.arrayContaining(['id', 'enovaOrder', 'acceptedBy', 'signedBy', 'clientScan', 'events']));
+  });
+
+  it('keeps the owner only when the person may pick them', () => {
+    expect(similarContract(source, owners, 'tom@x.pl', '2026-12-09').ownerEmail).toBe('m.swidnik@nutripartners.co');
+    expect(similarContract(source, [{ email: 'tom@x.pl' }], 'tom@x.pl', '2026-12-09').ownerEmail).toBe('tom@x.pl');
+  });
+
+  it('does not share arrays with the source', () => {
+    const f = similarContract(source, owners, 'tom@x.pl', '2026-12-09');
+    f.products[0].name = 'Changed';
+    f.documents.push('Packing list');
+    expect(source.data.products[0].name).toBe('Whey protein 80');
+    expect(source.data.documents).toEqual(['COA', 'Invoice']);
+  });
+});
+
+describe('shipping details', () => {
+  it('trims the fields, adds https to www links and refuses other links', () => {
+    expect(cleanShipping({ trackingNumber: ' 1Z9 ', trackingLink: 'www.dhl.com/x', notes: ' Ramp 3 ' })).toEqual({
+      shipping: { trackingNumber: '1Z9', trackingLink: 'https://www.dhl.com/x', notes: 'Ramp 3' }, problem: null,
+    });
+    expect(cleanShipping({ trackingLink: 'dhl.com/x' }).problem).toMatch(/web address/);
+    expect(cleanShipping({ trackingLink: 'javascript:alert(1)' }).problem).toMatch(/web address/);
+    expect(cleanShipping(null)).toEqual({ shipping: { trackingNumber: '', trackingLink: '', notes: '' }, problem: null });
+  });
+  it('is filled in by logistics, contract administration, packing, admins and the author, not on cancelled contracts', () => {
+    const signed = { status: 'signed' as const, ownerEmail: 'tom@x.com', createdByEmail: 'kim@x.com' };
+    expect(editsShipping({ role: 'user', apps: ['contracts-view'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-admin'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-packing'] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'admin', apps: [] }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts'], email: 'ann@x.com' }, signed)).toBe(false);
+    // The author too (9.12.2026): the trader of the contract or who made it.
+    expect(editsShipping({ role: 'user', apps: ['contracts'], email: 'Tom@x.com' }, signed)).toBe(true);
+    expect(editsShipping({ role: 'user', apps: ['contracts-for-others'], email: 'kim@x.com' }, signed)).toBe(true);
+    expect(editsShipping({ role: 'admin', apps: [] }, { ...signed, status: 'cancelled' })).toBe(false);
+  });
+  it('tells the trader by e-mail only when the tracking changes', () => {
+    const before = { trackingNumber: 'A', trackingLink: '', notes: '' };
+    expect(trackingChanged(null, { trackingNumber: 'A', trackingLink: '', notes: '' })).toBe(true);
+    expect(trackingChanged(before, { ...before, notes: 'x' })).toBe(false);
+    expect(trackingChanged(before, { ...before, trackingLink: 'https://x' })).toBe(true);
   });
 });

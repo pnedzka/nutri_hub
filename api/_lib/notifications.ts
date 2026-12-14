@@ -2,7 +2,7 @@
 // when the event needs someone to act, an e-mail in the Nutri APEX look (apexMail.ts), one message per person.
 // The author of the event never gets it. Failures are logged, not thrown: the request or post is saved either way.
 
-import { KEEP_DAYS, type NotificationModule } from '../../shared/notifications.js';
+import { isActionKind, KEEP_DAYS, type NotificationModule } from '../../shared/notifications.js';
 import { renderApexMail, type ApexMail } from './apexMail.js';
 import { logError } from './monitoring.js';
 import { db } from './supabase.js';
@@ -32,6 +32,8 @@ export interface Notice {
   email?: (Omit<ApexMail, 'name' | 'button'> & { button: string }) | null;
   /** Only these people (ids) get the e-mail; the rest of `to` gets only the bell. Without it everyone gets both. */
   emailTo?: readonly string[] | null;
+  /** What it is about, e.g. 'contract:S/2026/112': groups the updates and lets resolveTodos() close the to-dos. */
+  subject?: string | null;
 }
 
 /** The recipients without the actor and duplicates (by id). */
@@ -56,6 +58,9 @@ export async function notify(baseUrl: string, notice: Notice): Promise<void> {
     body: notice.body?.slice(0, 1000) ?? null,
     link: notice.link,
     actor_id: notice.actorId ?? null,
+    // "To do" or an update (9.12.2026): the kind decides (shared/notifications.ts, isActionKind).
+    action: isActionKind(notice.kind),
+    subject: notice.subject?.slice(0, 120) ?? null,
   }));
   try {
     const { error } = await db().from('notifications').insert(rows);
@@ -75,6 +80,30 @@ export async function notify(baseUrl: string, notice: Notice): Promise<void> {
       to.filter((r) => r.email && (!notice.emailTo || notice.emailTo.includes(r.id))).map((r) => ({ to: r.email, ...renderApexMail({ ...mail, name: r.name, button: { label: button, url } }) })),
       notice.module,
     );
+  }
+}
+
+/**
+ * Closes the open to-dos about something (9.12.2026): the next step was taken, so "waits for your signature" and the
+ * like are done for everyone, also for those who did not do it ("Done by …"). `userIds` limits it to these people
+ * (e.g. the guest who answered an invitation). Failures are logged: the step itself is saved either way.
+ */
+export async function resolveTodos(subject: string, by: { name: string } | null, userIds?: readonly string[]): Promise<void> {
+  try {
+    let query = db()
+      .from('notifications')
+      .update({ resolved_at: new Date().toISOString(), resolved_by: by?.name.slice(0, 120) ?? null })
+      .eq('subject', subject.slice(0, 120))
+      .eq('action', true)
+      .is('resolved_at', null);
+    if (userIds) {
+      if (!userIds.length) return;
+      query = query.in('user_id', [...userIds]);
+    }
+    const { error } = await query;
+    if (error) throw error;
+  } catch (error) {
+    logError('notifications.resolve', error, { subject: subject.split(':')[0] });
   }
 }
 

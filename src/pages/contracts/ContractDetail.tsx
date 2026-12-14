@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, FileText, Pencil, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
@@ -20,6 +20,8 @@ import {
   type ClientTransfer,
   type Contract,
   type ContractAction,
+  type ShippingInfo,
+  type ShippingInput,
 } from '../../../shared/contractsApi.ts';
 import { Button } from '../../components/Button';
 import { Textarea } from '../../components/Field';
@@ -42,6 +44,11 @@ interface Detail {
   /** The request to move the client of another trader in HubSpot (3.12.2026). */
   transfer?: ClientTransfer | null;
   transferCan?: { request: boolean; decide: boolean };
+  /** View contracts (read only, 9.12.2026): no files and no steps. */
+  viewOnly?: boolean;
+  /** Tracking and notes about the shipment (9.12.2026). */
+  shipping?: ShippingInfo | null;
+  canEditShipping?: boolean;
 }
 
 /** Asking to take over the client of another trader, and the administrator's decision (3.12.2026). */
@@ -163,6 +170,7 @@ const ACTION_TEXT: Record<string, string> = {
   cancel: 'Cancelled',
   client_scan: 'Scan signed by the client uploaded',
   order_number: 'Internal order number set',
+  shipping: 'Shipping details updated',
   pl_created: 'Packing list prepared',
   pl_updated: 'Packing list corrected',
   pl_submit: 'Packing list sent for signature',
@@ -338,6 +346,85 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
   );
 }
 
+const EMPTY_SHIPPING: ShippingInput = { trackingNumber: '', trackingLink: '', notes: '' };
+
+/**
+ * Tracking number, tracking link and notes about the shipment (Paweł 9.12.2026): optional, filled in by logistics,
+ * contract administration and admins, seen by everyone who sees the contract. Changing them keeps the approval.
+ */
+function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => void }) {
+  const toast = useToast();
+  const saved = detail.shipping ?? null;
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ShippingInput>(saved ?? EMPTY_SHIPPING);
+  const [busy, setBusy] = useState(false);
+  const has = Boolean(saved && (saved.trackingNumber || saved.trackingLink || saved.notes));
+  if (!has && !detail.canEditShipping) return null;
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(CONTRACTS_API, { method: 'POST', body: { action: 'shipping', id: detail.contract.id, shipping: form } });
+      toast.success('Shipping details saved');
+      setEditing(false);
+      onDone();
+    } catch (error) {
+      toast.error('The shipping details were not saved', (error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (key: keyof ShippingInput) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+
+  if (editing) {
+    return (
+      <Section title="Shipping details">
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Tracking number" maxLength={120} value={form.trackingNumber} onChange={set('trackingNumber')} className="text-base sm:text-sm" />
+            <Input label="Tracking link" type="url" inputMode="url" maxLength={500} placeholder="https://…" value={form.trackingLink} onChange={set('trackingLink')} className="text-base sm:text-sm" />
+          </div>
+          <Textarea id="shipping-notes" label="Notes" hint="Shipment details, delivery notes and the like." rows={3} maxLength={2000} value={form.notes} onChange={set('notes')} className="text-base sm:text-sm" />
+          <div className="flex gap-2">
+            <Button className="min-h-11" isLoading={busy} onClick={save}>Save</Button>
+            <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => { setForm(saved ?? EMPTY_SHIPPING); setEditing(false); }}>Cancel</Button>
+          </div>
+        </div>
+      </Section>
+    );
+  }
+
+  return (
+    <Section title="Shipping details">
+      {has && saved ? (
+        <div className="space-y-2 text-sm">
+          <Rows rows={[
+            ['Tracking number', saved.trackingNumber],
+            ['Tracking link', saved.trackingLink && (
+              <a href={saved.trackingLink} target="_blank" rel="noreferrer noopener" className="font-medium text-[#CC1F1F] hover:underline break-all">
+                {saved.trackingLink}
+              </a>
+            )],
+            ['Notes', saved.notes && <span className="whitespace-pre-line">{saved.notes}</span>],
+          ]} />
+          {saved.updatedBy && saved.updatedAt && (
+            <p className="text-xs text-gray-500">Updated by {saved.updatedBy.name} on {dateTime(saved.updatedAt)}</p>
+          )}
+        </div>
+      ) : (
+        <p className="text-sm text-gray-500">No tracking or notes yet.</p>
+      )}
+      {detail.canEditShipping && (
+        <div className="mt-3">
+          <Button variant="secondary" className="min-h-11" onClick={() => { setForm(saved ?? EMPTY_SHIPPING); setEditing(true); }}>
+            {has ? 'Edit shipping details' : 'Add tracking or notes'}
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 /** Administration adds or corrects the internal enova order number after accepting the contract. */
 function OrderNumber({ detail, onDone }: { detail: Detail; onDone: () => void }) {
   const { contract, can } = detail;
@@ -490,6 +577,8 @@ export function ContractDetail() {
   const { id = '' } = useParams();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const setup = useSetup();
+  const navigate = useNavigate();
 
   const load = useCallback(() => {
     api<Detail>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(id)}`)
@@ -529,7 +618,15 @@ export function ContractDetail() {
           {c.factoring && <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Factoring</span>}
           {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
           {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
+          {c.data.regulatory && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Not allowed in EU</span>}
           <StatusPill status={c.status} />
+          {/* A new contract from this one (Paweł, 9.12.2026): everyone who may create contracts. */}
+          {setup && setup.owners.length > 0 && (
+            <Button variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5"
+              onClick={() => navigate(`/contracts/new?similar=${encodeURIComponent(c.id)}`)}>
+              <Copy size={16} /> Create similar
+            </Button>
+          )}
         </div>
       </div>
 
@@ -541,6 +638,19 @@ export function ContractDetail() {
             Reason from the trader: {c.data.clientOwner.reason}
           </span>
         </p>
+      )}
+
+      {c.data.regulatory && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <ShieldAlert size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <p className="font-semibold">
+              {c.data.regulatory.products.map((p) => p.name).join(', ')} {c.data.regulatory.products.length === 1 ? 'was' : 'were'} not allowed in the EU as food when the contract was saved
+            </p>
+            {c.data.regulatory.products.map((p) => <p key={p.productId}>{p.why}</p>)}
+            <p className="mt-1">Reason from the trader: {c.data.regulatory.reason}</p>
+          </div>
+        </div>
       )}
 
       <ClientTransferBox detail={detail} onDone={load} />
@@ -564,7 +674,8 @@ export function ContractDetail() {
       {detail.path && <ApprovalPath contract={c} people={detail.path} />}
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
-      {c.status !== 'cancelled' && <Documents detail={detail} onDone={load} />}
+      {c.status !== 'cancelled' && !detail.viewOnly && <Documents detail={detail} onDone={load} />}
+      <ShippingDetails key={detail.shipping?.updatedAt ?? ''} detail={detail} onDone={load} />
       <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>

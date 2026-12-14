@@ -17,14 +17,22 @@ import {
   searchNorm,
   searchWords,
   type SearchMatch,
+  contractsReadOnly,
+  cleanShipping,
+  editsShipping,
+  type ShippingInfo,
+  viewsAllContracts,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
-import { addsCalendarEvents, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
+import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
+import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
 // The contract generator's requests are checked with the same rules as the server (cleanContract, allowedActions), so a
@@ -51,6 +59,8 @@ export const ADMINISTRATION: TestPerson = {
 };
 /** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
 export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
+/** Logistics looking at contracts read only (View contracts, 9.12.2026: Marek Wilk). */
+export const VIEWER: TestPerson = { email: 'vic.viewer@example.com', name: 'Vic Viewer', role: 'user', apps: ['contracts-view'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
 
 /** Administration who creates contracts for traders but does not accept them (Klaudia, contracts-for-others). */
@@ -138,12 +148,16 @@ export interface Backend {
   posts: Record<string, unknown>[];
   /** Every PATCH body sent to User management (/api/admin/users) and to profiles of others (/api/people), in order. */
   accountChanges: { url: string; body: Record<string, unknown> }[];
+  /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
+  mailboxDomains: string[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
   sharedHistory: Record<string, unknown>[];
   /** HubSpot owners of companies, by company name (lower case), as contracts_api.client_owner finds them. */
   clientOwners: Map<string, { email: string; name: string }>;
+  /** Regulatory status of catalogue products by product id (contracts_api.product_regulatory, novel food). */
+  regulatory: Map<number, ProductRegulatory>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
   /** Companies of HubSpot owner lookup by HubSpot id (contracts_api.transfer_company), for /client-transfers. */
@@ -154,8 +168,18 @@ export interface Backend {
   clientTransferPosts: Record<string, unknown>[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
-  /** Signs in as this person (call before page.goto). */
-  as(person: TestPerson): Promise<void>;
+  /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
+  recruitment: RecruitmentFake;
+  /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
+  notifications: NotificationItem[];
+  /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
+  notificationWrites: { filter: string; body: Record<string, unknown> }[];
+  /** Two-step verification in Supabase Auth: the authenticators of the signed-in person, every code they sent and
+   * the e-mails of accounts that have it on in User management. */
+  mfa: { factors: { id: string; factor_type: 'totp'; status: 'verified' | 'unverified'; friendly_name: string }[]; codes: string[]; accounts: Set<string> };
+
+  /** Signs in as this person (call before page.goto); `aal1` = password only, before the authenticator code. */
+  as(person: TestPerson, level?: 'aal1' | 'aal2'): Promise<void>;
   /** Adds a contract as if another person had generated it. */
   seed(contract: Partial<Contract> & Pick<Contract, 'id'>): Contract;
 }
@@ -199,14 +223,18 @@ export async function startBackend(page: Page): Promise<Backend> {
   // The apps of each account in User management, as the test people have them; saving the apps changes them.
   const accountApps = new Map<string, AppId[]>([TRADER, ADMINISTRATION, LOGISTICS, SIGNER, ASSISTANT, TRADER_TWO, NEWCOMER].map((p) => [p.email, [...p.apps] as AppId[]]));
   let me: TestPerson = TRADER;
+  const mfa: Backend['mfa'] = { factors: [], codes: [], accounts: new Set() };
   const contracts = new Map<string, Contract>();
   const drafts = new Map<string, Draft>();
   const posts: Record<string, unknown>[] = [];
+  const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
+  const mailboxDomains: string[] = [];
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
+  const regulatory: Backend['regulatory'] = new Map();
   const transfers: Backend['transfers'] = new Map();
   const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
   const clientTransfers: Backend['clientTransfers'] = [];
@@ -217,6 +245,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     return { email: me.email, isAdmin: me.role === 'admin', isContractAdmin: Boolean(me.isContractAdmin), manages: backend.people.filter((p) => myId && p.managerId === myId).map((p) => p.email) };
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
+  const recruitment = recruitmentFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -230,7 +259,10 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const labels: CalendarLabel[] = [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', name: 'Trade fair', color: '7' }];
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
+  // Events made in Google (the fixed ones in dashboard()): administrators change and delete them (9.12.2026).
+  const google: GoogleEdits = { edits: new Map(), deleted: new Set() };
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
   const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
@@ -242,19 +274,80 @@ export async function startBackend(page: Page): Promise<Backend> {
   });
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
-    owners: me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing') },
+    owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
   } as ContractSetup);
+
+  // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
+  // lt, in), order, limit, a count in Content-Range, and PATCH of read_at / resolved_at.
+  const notifications: NotificationItem[] = [];
+  const notificationWrites: { filter: string; body: Record<string, unknown> }[] = [];
+  const notificationsRest = (route: Route, url: URL) => {
+    const request = route.request();
+    const value = (raw: string) => (raw === 'true' ? true : raw === 'false' ? false : raw === 'null' ? null : raw);
+    let rows = notifications.filter((n) => [...url.searchParams].every(([key, filter]) => {
+      if (['select', 'order', 'limit', 'offset'].includes(key)) return true;
+      const [op, ...rest] = filter.split('.');
+      const arg = rest.join('.');
+      const field = (n as unknown as Record<string, unknown>)[key];
+      if (op === 'eq') return field === value(arg);
+      if (op === 'is') return arg === 'null' ? field === null : field === value(arg);
+      if (op === 'gte') return typeof field === 'string' && field >= arg;
+      if (op === 'lt') return typeof field === 'string' && field < arg;
+      if (op === 'in') return arg.replace(/^\(|\)$/g, '').split(',').map((v) => v.replace(/"/g, '')).includes(String(field));
+      return true;
+    }));
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      notificationWrites.push({ filter: url.search, body });
+      rows.forEach((n) => Object.assign(n, body));
+      return route.fulfill({ status: 204, body: '' });
+    }
+    const order = url.searchParams.get('order');
+    if (order) {
+      const [field, dir] = order.split('.');
+      rows = [...rows].sort((a, b) => String((a as unknown as Record<string, unknown>)[field] ?? '').localeCompare(String((b as unknown as Record<string, unknown>)[field] ?? '')) * (dir === 'desc' ? -1 : 1));
+    }
+    const total = rows.length;
+    const limit = Number(url.searchParams.get('limit') ?? rows.length);
+    rows = rows.slice(0, limit);
+    const headers = { 'content-range': `0-${Math.max(0, rows.length - 1)}/${total}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' };
+    if (request.method() === 'HEAD') return route.fulfill({ status: 200, headers, body: '' });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(rows) });
+  };
 
   // Supabase: the signed-in person's auth user and own profiles row; nothing else is used by these screens.
   await page.route('http://supabase.test/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/auth/v1/user') return json(route, authUser(me));
+    if (url.pathname === '/auth/v1/user') return json(route, { ...authUser(me), factors: mfa.factors });
+    // Two-step verification (auth.mfa): enroll, challenge, verify (a new aal2 session) and unenroll.
+    if (url.pathname === '/auth/v1/factors' && route.request().method() === 'POST') {
+      const factor = { id: `factor-${mfa.factors.length + 1}`, factor_type: 'totp' as const, status: 'unverified' as const, friendly_name: 'Authenticator' };
+      mfa.factors.push(factor);
+      return json(route, { id: factor.id, type: 'totp', friendly_name: factor.friendly_name, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg"/>', secret: 'E2ESECRETBASE32', uri: 'otpauth://totp/test' } });
+    }
+    const factorPath = /^\/auth\/v1\/factors\/([^/]+)(?:\/(challenge|verify))?$/.exec(url.pathname);
+    if (factorPath) {
+      const [, id, step] = factorPath;
+      if (route.request().method() === 'DELETE') {
+        mfa.factors = mfa.factors.filter((f) => f.id !== id);
+        return json(route, { id });
+      }
+      if (step === 'challenge') return json(route, { id: 'challenge-1', type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+      if (step === 'verify') {
+        const code = String((route.request().postDataJSON() as { code?: string }).code ?? '');
+        mfa.codes.push(code);
+        if (code !== '123456') return json(route, { code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }, 422);
+        mfa.factors = mfa.factors.map((f) => (f.id === id ? { ...f, status: 'verified' as const } : f));
+        return json(route, { ...sessionFor(me, 'aal2'), user: { ...authUser(me), factors: mfa.factors } });
+      }
+    }
     if (url.pathname.startsWith('/rest/v1/profiles')) {
       const row = { id: userId(me), full_name: me.name, role: me.role, apps: me.apps, avatar_path: null, department: '' };
       const single = (route.request().headers().accept ?? '').includes('vnd.pgrst.object');
       return json(route, single ? row : [row]);
     }
+    if (url.pathname === '/rest/v1/notifications') return notificationsRest(route, url);
     if (url.pathname.startsWith('/rest/v1/')) return json(route, []);
     if (url.pathname.startsWith('/realtime/')) return route.abort();
     return json(route, {});
@@ -268,15 +361,68 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.searchParams.get('resource') === 'interview-answer') {
+      const answer = interviewAnswer(recruitment, request, url);
+      return json(route, answer.body, answer.status);
+    }
     if (url.searchParams.get('resource') === 'dashboard') {
+      // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
+      if (url.searchParams.get('widget') === 'labels') {
+        if (!managesCalendarLabels(me)) return json(route, { error: 'You are not allowed to manage the labels of calendar events.' }, 403);
+        const body = request.postDataJSON() as Record<string, unknown>;
+        if (request.method() === 'DELETE') {
+          labels.splice(labels.findIndex((l) => l.id === body.id), 1);
+          return json(route, { ok: true });
+        }
+        try {
+          const clean = cleanLabel(body);
+          if (labels.some((l) => l.id !== body.id && l.name.toLowerCase() === clean.name.toLowerCase())) return json(route, { error: 'A label with this name already exists.' }, 409);
+          if (request.method() === 'PATCH') {
+            const label = labels.find((l) => l.id === body.id)!;
+            Object.assign(label, clean);
+            return json(route, { label });
+          }
+          const label = { id: `a1b2c3d4-0000-4000-8000-${String(labels.length + 1).padStart(12, '0')}`, ...clean };
+          labels.push(label);
+          return json(route, { label }, 201);
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
+      }
       // Add event / delete an event added here (calendar widget), as the server: only with "Add calendar events".
       const editor = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
       // Edit event: the form of an event added here, and saving it (the server replaces the event in Google).
       const wanted = url.searchParams.get('event');
+      if (request.method() === 'GET' && wanted && isGoogleEvent(wanted)) {
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+        const e = { ...googleEvent(wanted, dayOf(new Date())), ...google.edits.get(wanted) };
+        return json(route, { id: wanted, form: eventForm({ ...e, description: e.description ?? null, guests: [] }), fromGoogle: true });
+      }
       if (request.method() === 'GET' && wanted) {
         const form = saved.get(wanted);
         if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
-        return json(route, { id: wanted, form: eventForm(form) });
+        const guests = added.find((e) => e.id === wanted)?.guests?.map((g) => g.id) ?? [];
+        return json(route, { id: wanted, form: eventForm({ ...form, guests }) });
+      }
+      // An invited person's answer (9.12.2026), as the server: anyone invited, also without "Add calendar events".
+      if (request.method() === 'POST' && (request.postDataJSON() as { action?: string }).action === 'respond') {
+        const body = request.postDataJSON() as { id: string; response: CalendarGuest['response'] };
+        const item = added.find((e) => e.id === body.id);
+        const guest = item?.guests?.find((g) => g.id === userId(me));
+        if (!item || !guest) return json(route, { error: 'You are not invited to this event.' }, 403);
+        guest.response = body.response;
+        return json(route, { ok: true, response: body.response, guests: item.guests });
+      }
+      if (request.method() === 'PATCH' && isGoogleEvent((request.postDataJSON() as { id: string }).id)) {
+        const body = request.postDataJSON() as { id: string };
+        if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+        try {
+          const e = cleanEvent(body);
+          google.edits.set(body.id, { title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label });
+          return json(route, { event: { ...googleEvent(body.id, dayOf(new Date())), ...google.edits.get(body.id) } });
+        } catch (error) {
+          return json(route, { error: (error as Error).message }, 400);
+        }
       }
       if (request.method() === 'PATCH') {
         const body = request.postDataJSON() as { id: string };
@@ -285,7 +431,9 @@ export async function startBackend(page: Page): Promise<Backend> {
         try {
           const e = cleanEvent(body);
           saved.set(body.id, e);
-          added[index] = { ...added[index], title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
+          const ids = cleanGuests((body as { guests?: unknown }).guests);
+          const guests = ids === undefined ? added[index].guests : guestsOf(ids, added[index].guests);
+          added[index] = { ...added[index], guests, title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, ...(e.recurrence ? { recurring: true } : { recurring: undefined }) };
           return json(route, { event: added[index] });
         } catch (error) {
           return json(route, { error: (error as Error).message }, 400);
@@ -295,12 +443,18 @@ export async function startBackend(page: Page): Promise<Backend> {
         if (!addsCalendarEvents({ role: me.role, apps: me.apps, department: null })) return json(route, { error: 'You are not allowed to add events to the company calendar.' }, 403);
         if (request.method() === 'DELETE') {
           const { id } = request.postDataJSON() as { id: string };
+          if (isGoogleEvent(id)) {
+            if (me.role !== 'admin') return json(route, { error: 'Only administrators can change events made in Google Calendar here.' }, 403);
+            google.deleted.add(id);
+            return json(route, { ok: true });
+          }
           added.splice(added.findIndex((e) => e.id === id), 1);
           return json(route, { ok: true });
         }
         try {
           const e = cleanEvent(request.postDataJSON());
-          const item: CalendarItem = { id: `event-added-${added.length + 1}`, kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
+          const ids = cleanGuests((request.postDataJSON() as { guests?: unknown }).guests) ?? [];
+          const item: CalendarItem = { id: `event-added-${added.length + 1}`, guests: guestsOf(ids), kind: 'event', title: e.title, detail: null, start: e.start, end: e.end, allDay: e.allDay, location: e.location, description: e.description, everyone: e.everyone, label: e.label, addedBy: me.name, canDelete: true, ...(e.recurrence ? { recurring: true } : {}) };
           added.push(item);
           saved.set(item.id, e);
           return json(route, { event: item }, 201);
@@ -308,10 +462,14 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
-      return json(route, dashboard(url, me, added));
+      return json(route, dashboard(url, me, added, labels, google));
     }
     if (url.searchParams.get('resource') === 'door-codes') {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'recruitment') {
+      const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
@@ -322,7 +480,12 @@ export async function startBackend(page: Page): Promise<Backend> {
       });
     }
     if (url.pathname === '/api/people' && !url.searchParams.has('resource') && request.method() === 'GET') {
-      return json(route, { people: backend.people, offices: [], me: userId(me) });
+      return json(route, { people: backend.people, offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
+    }
+    // Add user: what the wizard may offer (administrators and "Create user accounts").
+    if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
+      if (me.role !== 'admin' && !me.apps.includes('create-users')) return json(route, { error: 'Only administrators and people allowed to create user accounts can do this.' }, 403);
+      return json(route, { mailboxDomains, knowledgeBase: true });
     }
     // User management: everyone in Team as accounts; an administrator (Pia, Bo) is shown as one.
     if (url.pathname === '/api/admin/users' && !url.searchParams.has('resource')) {
@@ -332,8 +495,9 @@ export async function startBackend(page: Page): Promise<Backend> {
         return json(route, {
           users: backend.people.map((p) => ({
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
-            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId,
+            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, mfa: mfa.accounts.has(p.email),
           })),
+          mailboxDomains,
         });
       }
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -341,6 +505,18 @@ export async function startBackend(page: Page): Promise<Backend> {
       const person = backend.people.find((p) => p.id === body.id);
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
+      if (person && body.resetMfa) mfa.accounts.delete(person.email);
+      // Add user: a new account, with a company mailbox when asked (the password made "by dhosting").
+      if (request.method() === 'POST') {
+        const box = body.mailbox as { phone?: string; knowledgeBase?: boolean } | undefined;
+        if (backend.people.some((p) => p.email === body.email)) return json(route, { error: 'A user with this address already exists.' }, 400);
+        return json(route, {
+          user: { id: '00000000-0000-4000-8000-00000000e001' },
+          invited: body.invite !== false,
+          mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
+          knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
+        }, 201);
+      }
       return json(route, { user: { id: body.id } });
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
@@ -402,6 +578,18 @@ export async function startBackend(page: Page): Promise<Backend> {
       Object.assign(t, { status: body.approve ? 'approved' : 'rejected', decidedByName: me.name, decidedAt: now(), decisionComment: (body.comment as string) || null });
       return json(route, { transfer: t });
     }
+    if (url.searchParams.get('resource') === 'regulatory') {
+      const view = url.searchParams.get('view') ?? 'board';
+      if (view === 'changes') return json(route, { changes: [] });
+      if (view === 'restrictions') return json(route, { restrictions: [{ id: 1, substance: 'Yohimbe bark (Pausinystalia yohimbe)', status: 'forbidden', note: 'Banned in food', legalBasis: 'Reg. (EU) 2019/650' }] });
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const status = url.searchParams.get('status');
+      const all = [...regulatory.values()].filter((r) => !q || r.product.toLowerCase().includes(q));
+      const counts: Record<string, number> = {};
+      for (const r of all) counts[r.status] = (counts[r.status] ?? 0) + 1;
+      const items = all.filter((r) => !status || status === 'all' || r.status === status).map((r) => ({ ...r, category: 'Tea & Botanicals', sold12m: 2 }));
+      return json(route, { counts, total: items.length, items, updatedAt: '2026-12-11T14:45:00Z' });
+    }
     if (url.searchParams.get('resource') !== 'contracts') return json(route, request.method() === 'GET' ? {} : { ok: true });
 
     if (request.method() === 'GET') {
@@ -410,6 +598,8 @@ export async function startBackend(page: Page): Promise<Backend> {
       switch (view) {
         case 'setup': return json(route, setup());
         case 'companies': return json(route, { companies: [] });
+        case 'regulatory':
+          return json(route, { products: (url.searchParams.get('ids') ?? '').split(',').map(Number).map((id) => regulatory.get(id)).filter(Boolean) });
         case 'clientOwner': {
           const found = otherOwner(url.searchParams.get('type') ?? 'S', url.searchParams.get('name') ?? '', url.searchParams.get('owner') || me.email);
           return json(route, { clientOwner: found ? { name: found.name, companyName: url.searchParams.get('name') } : null });
@@ -424,7 +614,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         case 'files': return json(route, { files: [] });
         case 'archive': {
           // Same rules as contracts_api.archive_list: a trader sees only their own old contracts, by name.
-          const viewerName = archiveViewerName({ name: me.name, ...viewer() });
+          const viewerName = archiveViewerName(me);
           const mine = ARCHIVE.filter((c) => viewerName === null || c.ownerName === viewerName);
           const type = url.searchParams.get('type');
           const owner = url.searchParams.get('owner');
@@ -435,7 +625,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { total: items.length, items, owners: [...new Set(mine.map((c) => c.ownerName))].sort(), years: [...new Set(mine.map((c) => Number(c.submissionDate?.slice(0, 4))))] });
         }
         case 'archiveOne': {
-          const viewerName = archiveViewerName({ name: me.name, ...viewer() });
+          const viewerName = archiveViewerName(me);
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
           return c ? json(route, { contract: archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
@@ -443,6 +633,8 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
           const lists = packingLists.filter((l) => l.contractId === c.id);
+          // View contracts (read only): the packing lists without steps or signatures, as the server.
+          if (contractsReadOnly(me)) return json(route, { lists, canCreate: false, can: {}, defaults: {}, signatures: {}, viewOnly: true });
           return json(route, {
             lists,
             canCreate: canCreatePacking(c, packingViewer()),
@@ -450,6 +642,26 @@ export async function startBackend(page: Page): Promise<Backend> {
             defaults: {},
             signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
           });
+        }
+        case 'deliveries': {
+          // As contracts_api.deliveries (db/central/contracts_deliveries.sql): not cancelled, with packing lists.
+          // Traders (10.12.2026): only their own contracts.
+          const seesAllDeliveries = me.isContractAdmin || me.canSign || viewsAllContracts(me);
+          const items = [...contracts.values()].filter((c) => c.status !== 'cancelled' && (seesAllDeliveries || c.ownerEmail === me.email)).map((c) => ({
+            id: c.id, type: c.type, status: c.status, ownerName: c.ownerName, companyName: c.companyName, submissionDate: c.submissionDate, enovaOrder: c.enovaOrder,
+            delivery: { incoterm: c.data.delivery.incoterm, city: c.data.delivery.city, country: c.data.delivery.country, dateFrom: c.data.delivery.dateFrom, dateTo: c.data.delivery.dateTo },
+            party: { city: c.data.party.city, country: c.data.party.country },
+            products: c.data.products.map((p) => ({ name: p.name, quantity: p.quantity, unit: p.unit })),
+            packingLists: packingLists.filter((l) => l.contractId === c.id && l.status !== 'cancelled').map((l) => ({ id: l.id, status: l.status, data: l.data })),
+            shipping: shipping.get(c.id) ?? null,
+            // A few of contracts_api.search_fields.
+            searchFields: [
+              ...c.data.products.flatMap((p) => (p.notes ? [{ label: 'Product notes', value: p.notes }] : [])),
+              { label: 'VAT ID', value: c.data.party.vatId },
+              { label: 'Delivery instructions', value: c.data.delivery.instructions },
+            ].filter((f) => f.value),
+          }));
+          return json(route, { items, scope: seesAllDeliveries ? 'all' : 'mine' });
         }
         case 'list': {
           if (url.searchParams.get('scope') === 'shipping') {
@@ -475,9 +687,16 @@ export async function startBackend(page: Page): Promise<Backend> {
           const c = contracts.get(url.searchParams.get('id') ?? '');
           if (!c) return json(route, { error: 'No such contract.' }, 404);
           const transfer = transfers.get(c.id) ?? null;
+          const ship = { shipping: shipping.get(c.id) ?? null, canEditShipping: editsShipping(me, c) };
+          if (contractsReadOnly(me)) {
+            return json(route, {
+              contract: c, can: [], files: { terms: null, signature: null, scan: null }, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
+              transfer: null, transferCan: { request: false, decide: false }, viewOnly: true, ...ship,
+            });
+          }
           return json(route, {
             contract: c, can: allowedActions(c, viewer()), files, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
-            transfer, transferCan: transferActions(c, transfer, transferViewer(transfer?.toEmail ?? c.ownerEmail)),
+            transfer, transferCan: transferActions(c, transfer, transferViewer(transfer?.toEmail ?? c.ownerEmail)), ...ship,
           });
         }
         default: return json(route, { error: `Unknown view ${view}` }, 400);
@@ -486,6 +705,19 @@ export async function startBackend(page: Page): Promise<Backend> {
 
     const body = request.postDataJSON() as Record<string, unknown>;
     posts.push(body);
+    if (body.action === 'shipping') {
+      // As contracts_api.shipping_set (db/central/contracts_shipping.sql), with an event in the history.
+      const c = contracts.get(String(body.id));
+      if (!c) return json(route, { error: 'No such contract.' }, 404);
+      if (!editsShipping(me, c)) return json(route, { error: 'You cannot change the shipping details of this contract.' }, 403);
+      const { shipping: input, problem } = cleanShipping(body.shipping);
+      if (problem) return json(route, { error: problem }, 400);
+      const saved: ShippingInfo = { ...input, updatedBy: { email: me.email, name: me.name }, updatedAt: new Date().toISOString() };
+      shipping.set(c.id, saved);
+      c.events = [...(c.events ?? []), event(c, 'shipping', [input.trackingNumber, input.trackingLink, input.notes].filter(Boolean).join(' · '))];
+      return json(route, { shipping: saved });
+    }
+    if (contractsReadOnly(me)) return json(route, { error: 'You can only view contracts.' }, 403);
     const action = String(body.action);
     if (action === 'create') {
       // The server validates the contract again: the same function, the same date.
@@ -494,12 +726,14 @@ export async function startBackend(page: Page): Promise<Backend> {
       const other = otherOwner(input.type, input.party.companyName, input.ownerEmail || me.email);
       if (other && !input.clientOwnerReason) return json(route, { error: `${input.party.companyName} is a client of ${other.name} in HubSpot. Write why you are making this contract.` }, 409);
       const clientOwner = other ? { ...other, companyId: 1, companyName: input.party.companyName, reason: input.clientOwnerReason ?? '' } : null;
+      const reg = regulatoryNote(input.type, productIds(input.products).map((id) => regulatory.get(id)).filter((r): r is ProductRegulatory => Boolean(r)), input.regulatoryReason);
+      if (reg === 'missing') return json(route, { error: 'Not allowed in the EU as food. Write why you are making this contract.' }, 409);
       const id = `${seq++}-${input.type}-TT-2026`;
       const amount = contractTotal(input.products);
       const c = sampleContract({
         id, type: input.type, currency: input.currency, companyName: input.party.companyName, amountNet: amount, amountEur: amount,
         boardRequired: amount > BOARD_THRESHOLD_EUR, factoring: input.payment.factoring, submissionDate: input.submissionDate,
-        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents, ...(clientOwner ? { clientOwner } : {}) },
+        data: { party: input.party, products: input.products, delivery: input.delivery, payment: input.payment, documents: input.documents, ...(clientOwner ? { clientOwner } : {}), ...(reg ? { regulatory: reg } : {}) },
         ...(input.ownerEmail ? { ownerEmail: input.ownerEmail, ownerName: [TRADER, ADMINISTRATION].find((p) => p.email === input.ownerEmail)?.name ?? input.ownerEmail } : {}),
         createdByEmail: me.email,
       });
@@ -622,6 +856,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   });
 
   return {
+    notifications,
+    notificationWrites,
     get people() {
       return backend.people;
     },
@@ -630,7 +866,9 @@ export async function startBackend(page: Page): Promise<Backend> {
     },
     contracts,
     doorCodes,
+    recruitment,
     clientOwners,
+    regulatory,
     transfers,
     hubspotCompanies,
     clientTransfers,
@@ -639,11 +877,13 @@ export async function startBackend(page: Page): Promise<Backend> {
     drafts,
     posts,
     accountChanges,
+    mailboxDomains,
     sharedHistory,
     files,
-    async as(person) {
+    mfa,
+    async as(person, level = 'aal2') {
       me = person;
-      await signIn(page, person);
+      await signIn(page, person, level);
     },
     seed(patch) {
       const c = sampleContract(patch);
@@ -656,12 +896,26 @@ export async function startBackend(page: Page): Promise<Backend> {
 }
 
 /**
- * The home page's widgets. Calendar: an absence today and tomorrow for everyone with Leave (the type only for an
- * administrator), and the company's Google Calendar (a meeting today at 9:00) only for administrators, as the server.
+ * The home page's widgets. Calendar: an absence today and tomorrow for everyone with Leave (the type only with "Full
+ * calendar"), and the company's Google Calendar, as the server: a meeting today at 9:00 only with "Full calendar"
+ * (administrators too), a party at 18:00 marked "Visible to everyone" for all who see the widget.
  */
 const atHour = (day: string, hour: number) => new Date(new Date(dayStart(day)).getTime() + hour * 3_600_000).toISOString();
 
-function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknown {
+interface GoogleEdits {
+  edits: Map<string, Partial<CalendarItem>>;
+  deleted: Set<string>;
+}
+
+/** The fixed events "made in Google" of the calendar widget, on a day. */
+function googleEvent(id: string, today: string): CalendarItem {
+  return id === 'event-1'
+    ? { id: 'event-1', kind: 'event', title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }
+    : { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, description: null, everyone: true };
+}
+const isGoogleEvent = (id: unknown) => id === 'event-1' || id === 'event-2';
+
+function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels: CalendarLabel[] = [], google: GoogleEdits = { edits: new Map(), deleted: new Set() }): unknown {
   const month = url.searchParams.get('month') ?? monthOf(new Date());
   const none = { count: 0, eur: 0 };
   switch (url.searchParams.get('widget')) {
@@ -671,17 +925,32 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = []): unknow
     case 'calendar': {
       const today = dayOf(new Date());
       const from = url.searchParams.get('from') ?? today;
-      const admin = me.role === 'admin';
-      const items: CalendarItem[] = from !== today ? [] : [
-        { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: admin ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
-        ...(admin ? [{ id: 'event-1', kind: 'event' as const, title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }] : []),
+      const days = Number(url.searchParams.get('days') ?? 7);
+      const full = seesFullCalendar({ role: me.role, apps: me.apps });
+      // The fixed entries are today: shown when today is among the days asked for (the widget's week, the module's month).
+      const fixed: CalendarItem[] = today < from || today >= shiftDay(from, days) ? [] : [
+        { id: 'leave-1', kind: 'absence', title: 'Tom Trader', detail: full ? 'Business trip' : 'Absent', start: today, end: shiftDay(today, 2), allDay: true, location: null },
+        ...(full ? [googleEvent('event-1', today)] : []),
+        googleEvent('event-2', today),
       ];
+      const items = fixed.filter((e) => !google.deleted.has(e.id)).map((e): CalendarItem => ({ ...e, ...google.edits.get(e.id), ...(e.kind === 'event' && me.role === 'admin' ? { canDelete: true } : {}) }));
       const canAdd = addsCalendarEvents({ role: me.role, apps: me.apps, department: null });
-      const week: CalendarWeek = { from, google: admin ? 'on' : null, canAdd, items: [...items, ...(admin || canAdd ? added : [])] };
+      // Invited people see an event even when it is not "Visible to everyone", with their own answer (9.12.2026).
+      const mine = (e: CalendarItem) => e.guests?.find((g) => g.id === userId(me));
+      const shown = added.filter((e) => full || e.everyone || mine(e)).map((e) => ({ ...e, ...(mine(e) ? { myResponse: mine(e)!.response } : {}) }));
+      const week: CalendarWeek = { from, days, google: 'on', canAdd, ...(canAdd ? { people: INVITABLE.map((p) => ({ id: userId(p), name: p.name })) } : {}), labels, canManageLabels: managesCalendarLabels(me), items: [...items, ...shown] };
       return week;
     }
     default: return { error: 'Unknown widget' };
   }
+}
+
+/** The people who can be invited to events (the server: everyone who sees the company calendar). */
+const INVITABLE: TestPerson[] = [TRADER, TRADER_TWO, BOARD];
+
+/** The guests of the form, keeping the answers of those invited before. */
+function guestsOf(ids: string[], before: CalendarGuest[] = []): CalendarGuest[] {
+  return ids.map((id) => before.find((g) => g.id === id) ?? { id, name: INVITABLE.find((p) => userId(p) === id)?.name ?? 'Former user', response: 'pending' as const });
 }
 
 const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;
@@ -690,9 +959,16 @@ function authUser(p: TestPerson) {
   return { id: userId(p), aud: 'authenticated', role: 'authenticated', email: p.email, app_metadata: {}, user_metadata: { full_name: p.name }, created_at: '2026-01-01T00:00:00Z' };
 }
 
-/** A stored Supabase session that is valid for an hour, so the client does not refresh it (no network needed). */
-async function signIn(page: Page, p: TestPerson) {
+/** A Supabase session valid for an hour: an unsigned JWT that carries the sign-in level (aal) that auth.mfa reads. */
+function sessionFor(p: TestPerson, level: 'aal1' | 'aal2') {
   const expires = Math.floor(Date.now() / 1000) + 3600;
-  const session = { access_token: 'e2e-token', token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: 'e2e-refresh', user: authUser(p) };
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: userId(p), aud: 'authenticated', role: 'authenticated', exp: expires, aal: level })}.e2e`;
+  return { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: 'e2e-refresh', user: authUser(p) };
+}
+
+/** A stored Supabase session that is valid for an hour, so the client does not refresh it (no network needed). */
+async function signIn(page: Page, p: TestPerson, level: 'aal1' | 'aal2' = 'aal2') {
+  const session = sessionFor(p, level);
   await page.addInitScript((value) => window.localStorage.setItem('sb-supabase-auth-token', value), JSON.stringify(session));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppId } from '../../shared/access';
-import { approversOf, canDecide, mailedApprovers, managesLeave, seesType } from './leave';
+import { approvedOnEntry, approversOf, canDecide, mailedApprovers, managesLeave, seesType } from './leave';
 
 const settings = { managerId: 'boss', annualDays: 26, startYear: 2026, carriedOver: 0 };
 const user = (id: string, isAdmin = false, apps: AppId[] = ['leave']) => ({ id, email: `${id}@example.com`, name: id, isAdmin, apps });
@@ -81,5 +81,28 @@ describe('Leave administration (leave-admin, 25.11.2026)', () => {
     const deciders = { type: 'vacation', tripApprovers: trips };
     expect(approversOf('anna', settings, people, deciders).map((p) => p.id)).toEqual(['boss', 'admin']);
     expect(mailedApprovers(approversOf('anna', undefined, people, deciders), undefined, deciders)).toEqual(['admin']);
+  });
+});
+
+describe('leave without approval (9.12.2026)', () => {
+  const entry = (forSomeoneElse: boolean, viewerIsAdmin: boolean, type: string, ownerNeedsNoApproval: boolean) =>
+    approvedOnEntry({ forSomeoneElse, viewerIsAdmin, type, ownerNeedsNoApproval });
+
+  it("approves the person's own request at once", () => {
+    expect(entry(false, false, 'vacation', true)).toBe(true);
+    expect(entry(false, true, 'business_trip', true)).toBe(true);
+  });
+
+  it('leaves everyone else waiting for a decision, administrators too', () => {
+    expect(entry(false, false, 'vacation', false)).toBe(false);
+    expect(entry(false, true, 'vacation', false)).toBe(false);
+  });
+
+  it('keeps the rules for leave entered for someone else', () => {
+    expect(entry(true, true, 'vacation', false)).toBe(true);
+    expect(entry(true, false, 'sick', false)).toBe(true);
+    expect(entry(true, false, 'vacation', false)).toBe(false);
+    // Entered by Leave administration for someone who needs no approval: nobody to wait for.
+    expect(entry(true, false, 'vacation', true)).toBe(true);
   });
 });

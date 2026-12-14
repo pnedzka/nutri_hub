@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Pencil, Repeat, Trash2 } from 'lucide-react';
-import { CALENDAR_DAYS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarWeek } from '../../../shared/dashboard';
-import { askConfirm } from '../../lib/confirm';
-import { useToast } from '../../lib/toast';
-import { AddEventDialog } from './AddEventDialog';
-import { EventDetails } from './EventDetails';
-import { deleteEvent, eventToEdit, type EventToEdit } from './calendarApi';
+import { Link } from 'react-router-dom';
+import { ArrowRight, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Repeat } from 'lucide-react';
+import { CALENDAR_DAYS, LABEL_COLORS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
+import { when } from './calendarFormat';
+import type { useEventPeek } from './EventPeek';
+import { useEventDialogs } from './useEventDialogs';
 import { useWidget } from './useWidget';
 import { Widget, WidgetState } from './Widget';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 
 const ARROW =
@@ -43,35 +41,32 @@ function WeekSwitch({ from, today, onChange }: { from: string; today: string; on
   );
 }
 
-function when(item: CalendarItem, day: string): string {
-  if (item.allDay) return 'All day';
-  const start = new Date(item.start);
-  const end = new Date(item.end);
-  // An event that started on an earlier day or ends on a later one shows its time on that day only.
-  const from = dayOf(start) === day ? TIME.format(start) : '00:00';
-  const to = dayOf(end) === day ? TIME.format(end) : '24:00';
-  return `${from}–${to}`;
-}
-
 const STYLE: Record<CalendarItem['kind'], string> = {
   holiday: 'bg-[#CC1F1F]/10 text-[#CC1F1F]',
   absence: 'bg-amber-50 text-amber-900',
+  remote: 'bg-sky-50 text-sky-900',
   event: 'bg-[#F5F5F5] text-gray-800',
 };
 
-const ACTION =
-  'inline-flex h-11 w-11 sm:h-7 sm:w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md text-gray-400 hover:bg-white hover:text-[#CC1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
-
-function Entry({ item, day, onOpen, onDelete, onEdit }: {
+function Entry({ item, label, day, onOpen, peek }: {
   item: CalendarItem;
+  label?: CalendarLabel;
   day: string;
   onOpen: (item: CalendarItem) => void;
-  onDelete: (item: CalendarItem) => void;
-  onEdit: (item: CalendarItem) => void;
+  peek: ReturnType<typeof useEventPeek>['bind'];
 }) {
   const body = (
     <>
-      {item.kind === 'event' && <p className="text-xs font-medium text-gray-500">{when(item, day)}</p>}
+      {item.kind === 'event' && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+          {when(item, day)}
+          {label && (
+            <span className="inline-flex min-w-0 items-center gap-1 truncate" style={{ color: LABEL_COLORS[label.color].hex }}>
+              · {label.name}
+            </span>
+          )}
+        </p>
+      )}
       <p className="font-medium break-words">
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
@@ -80,11 +75,16 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
     </>
   );
   return (
-    <li className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''}`} data-kind={item.kind}>
+    <li
+      className={`rounded-lg px-2.5 py-1.5 text-sm ${STYLE[item.kind]} ${item.kind === 'event' ? 'hover:bg-gray-200/60' : ''} ${label ? 'border-l-4' : ''}`}
+      style={label ? { borderLeftColor: LABEL_COLORS[label.color].hex } : undefined}
+      data-kind={item.kind}
+    >
       {item.kind === 'event' ? (
         // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
         <button
           type="button"
+          {...peek(item)}
           onClick={() => onOpen(item)}
           aria-haspopup="dialog"
           aria-label={`Details of ${item.title}`}
@@ -95,35 +95,18 @@ function Entry({ item, day, onOpen, onDelete, onEdit }: {
       ) : (
         body
       )}
-      {/* Place and the author's buttons share a row under the title (6.12.2026): on a tablet the buttons
-          used to sit over the time and squeeze the title in narrow day columns. */}
-      {(item.location || item.canDelete) && (
-        // A grid, not flex: Safari on the iPhone did not shrink the place in a flex row, so the buttons
-        // stuck out of the card and pushed the page sideways (6.12.2026).
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-          {item.location && (
-            <a
-              href={mapsLink(item.location)}
-              target="_blank"
-              rel="noreferrer"
-              title={`${item.location} (open in Google Maps)`}
-              className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
-            >
-              <MapPin size={12} className="shrink-0" />
-              <span className="min-w-0 truncate">{item.location}</span>
-            </a>
-          )}
-          {item.canDelete && (
-            <div className="col-start-2 -mb-1 -mr-1.5 flex" data-testid="event-actions">
-              <button type="button" onClick={() => onEdit(item)} aria-label={`Edit ${item.title}`} className={ACTION}>
-                <Pencil size={14} />
-              </button>
-              <button type="button" onClick={() => onDelete(item)} aria-label={`Delete ${item.title}`} className={ACTION}>
-                <Trash2 size={14} />
-              </button>
-            </div>
-          )}
-        </div>
+      {/* Edit and Delete are in the event's details (9.12.2026: the widget keeps only "Add event"). */}
+      {item.location && (
+        <a
+          href={mapsLink(item.location)}
+          target="_blank"
+          rel="noreferrer"
+          title={`${item.location} (open in Google Maps)`}
+          className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
+        >
+          <MapPin size={12} className="shrink-0" />
+          <span className="min-w-0 truncate">{item.location}</span>
+        </a>
       )}
     </li>
   );
@@ -135,38 +118,17 @@ const NOTE: Record<'off' | 'error', string> = {
 };
 
 /**
- * Seven days from today: public holidays, who is away (people with Leave; the type only for those who see it in
- * Leave) and, for administrators, Board and Administration, the events of the company's Google Calendar, where
- * they can also add an event and delete one added here (30.11.2026).
+ * Seven days from today: public holidays, who is away (people with Leave; the type only for "Full calendar" and those
+ * who see it in Leave) and the events of the company's Google Calendar (every event for "Full calendar", the others
+ * only those marked "Visible to everyone", 9.12.2026). "Add calendar events" adds an event and changes the ones added
+ * here (30.11.2026); events may have a label with a colour (9.12.2026). The month, the labels and the rest are in the
+ * Calendar module (/calendar, 9.12.2026): the widget keeps only "Add event".
  */
 export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
   const [from, setFrom] = useState(today);
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<EventToEdit | null>(null);
-  const [open, setOpen] = useState<CalendarItem | null>(null);
-  const edit = async (item: CalendarItem) => {
-    setOpen(null);
-    try {
-      setEditing(await eventToEdit(item.id));
-    } catch (err) {
-      toast.error('Could not open the event', (err as Error).message);
-    }
-  };
-  const toast = useToast();
-  const remove = async (item: CalendarItem) => {
-    const effect = item.recurring ? 'It repeats: all its repeats disappear' : 'It disappears';
-    setOpen(null);
-    if (!(await askConfirm(`Delete “${item.title}”?\n\n${effect} from the company Google Calendar too.`))) return;
-    try {
-      await deleteEvent(item.id);
-      toast.success('Event deleted');
-      reload();
-    } catch (err) {
-      toast.error('Could not delete the event', (err as Error).message);
-    }
-  };
+  const { add, open, labelOf, peek, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
   const days = data ? calendarDays(data.from, data.items) : [];
   const empty = days.every((d) => d.items.length === 0);
   return (
@@ -175,13 +137,21 @@ export function CalendarWidget({ className }: { className?: string }) {
           {data?.canAdd && (
             <button
               type="button"
-              onClick={() => setAdding(true)}
+              onClick={add}
               className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
             >
               <CalendarPlus size={16} /> Add event
             </button>
           )}
           <WeekSwitch from={from} today={today} onChange={setFrom} />
+          <Link
+            to="/calendar"
+            aria-label="Open the calendar"
+            title="Open the calendar"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-[#CC1F1F] sm:h-8 sm:w-8 pointer-coarse:h-11 pointer-coarse:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+          >
+            <ArrowRight size={16} />
+          </Link>
         </div>
       }>
       {loading ? (
@@ -202,7 +172,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   {items.length ? (
                     <ul className="space-y-1.5">
                       {items.map((item) => (
-                        <Entry key={item.id} item={item} day={day} onOpen={setOpen} onDelete={(i) => void remove(i)} onEdit={(i) => void edit(i)} />
+                        <Entry key={item.id} item={item} label={labelOf(item)} day={day} onOpen={open} peek={peek} />
                       ))}
                     </ul>
                   ) : (
@@ -213,9 +183,7 @@ export function CalendarWidget({ className }: { className?: string }) {
             </ol>
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
-          {adding && <AddEventDialog day={from} onClose={() => setAdding(false)} onAdded={reload} />}
-          {open && <EventDetails item={open} onClose={() => setOpen(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} />}
-          {editing && <AddEventDialog day={from} edit={editing} onClose={() => setEditing(null)} onAdded={reload} />}
+          {dialogs}
         </>
       )}
     </Widget>

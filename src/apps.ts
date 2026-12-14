@@ -1,11 +1,12 @@
-import { BarChart3, CalendarDays, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, Trophy, UserPlus, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
-import { canUse, isAppId, isAvailable, type AppId, type ModuleId } from '../shared/access.ts';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
+import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
   /** 'users', 'calls', 'sales' and 'contests' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests';
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests' | 'calendar' | 'regulatory';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -14,9 +15,11 @@ export interface AppTile {
   /**
    * 'app': shown to people who may use the app (`profiles.apps`; administrators see all).
    * 'everyone': every signed-in person (Team).
+   * 'calendar': the Calendar module, for the people who see the calendar widget (seesCalendar).
+   * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
    * 'admin': administrators only. Hiding a tile is only a convenience: each app checks access itself.
    */
-  audience: 'app' | 'everyone' | 'admin';
+  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'admin';
   /**
    * Opens in a new tab: apps outside our user base (the intranet). Our own apps open in the same tab and link back
    * to the hub from their header.
@@ -84,6 +87,15 @@ export const APPS: AppTile[] = [
     audience: 'app',
   },
   {
+    // The Calendar module (9.12.2026): the month of the company calendar and its labels.
+    id: 'calendar',
+    name: 'Calendar',
+    description: 'The company calendar by month: events, holidays and who is away.',
+    url: '/calendar',
+    icon: CalendarRange,
+    audience: 'calendar',
+  },
+  {
     id: 'purchase',
     name: 'Purchase Manager',
     description: 'Review AI products and bid sell proposals from supplier offers.',
@@ -98,6 +110,15 @@ export const APPS: AppTile[] = [
     url: '/contracts',
     icon: FileSignature,
     audience: 'app',
+  },
+  {
+    // Regulatory status (11.12.2026): may a product be sold in Poland (EU novel food).
+    id: 'regulatory',
+    name: 'Regulatory status',
+    description: 'Can I sell this in Poland? Novel food status of our products from the EU sources.',
+    url: '/regulatory',
+    icon: ShieldCheck,
+    audience: 'regulatory',
   },
   {
     id: 'complaints',
@@ -131,6 +152,24 @@ export const APPS: AppTile[] = [
     description: "Change colleagues' contact details, photo and manager.",
     url: '/users',
     icon: Users,
+    audience: 'app',
+  },
+  {
+    // "Phone calls analyser" for someone who is not an administrator (12.12.2026); administrators use the tile below.
+    id: 'phone-calls',
+    name: 'Phone calls analyser',
+    description: 'Import T-Mobile invoices and see who called how much, month by month.',
+    url: '/calls',
+    icon: PhoneCall,
+    audience: 'app',
+  },
+  {
+    // Recruitment (12.12.2026): candidates' applications from join@ with the CV and an AI summary.
+    id: 'recruitment',
+    name: 'Recruitment',
+    description: "Job applications from join@: candidates' CVs, AI summaries, statuses and notes.",
+    url: '/recruitment',
+    icon: UserRoundSearch,
     audience: 'app',
   },
   {
@@ -172,6 +211,10 @@ export interface AppSection {
   apps: AppTile[];
 }
 
+/** The Calendar module: the same people as the calendar widget on the home page (canSeeWidget, shared/dashboard.ts). */
+export const seesCalendar = (user: Pick<AppUser, 'role' | 'apps'>, enabledModules: string | undefined = env.VITE_HUB_MODULES) =>
+  canSeeWidget({ role: user.role, apps: user.apps, department: null }, 'calendar', available('leave', enabledModules));
+
 /** The tiles a person sees, in sections; admins also get "Administration". Empty sections are left out. */
 export function sectionsFor(
   user: Pick<AppUser, 'role' | 'apps'>,
@@ -184,9 +227,13 @@ export function sectionsFor(
       apps: apps.filter(
         (a) =>
           a.audience === 'everyone' ||
+          (a.audience === 'calendar' && seesCalendar(user, enabledModules)) ||
+          (a.audience === 'regulatory' && available('regulatory', enabledModules) && seesRegulatory(user)) ||
           // Administrators create accounts in User management (Administration).
           (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) && !(a.id === 'create-users' && user.role === 'admin') &&
             !(a.id === 'edit-users' && user.role === 'admin') &&
+            // Administrators open Phone calls analyser from Administration.
+            !(a.id === 'phone-calls' && user.role === 'admin') &&
             // With "Edit user profiles", "Add user" is on the User profiles page.
             !(a.id === 'create-users' && user.apps.includes('edit-users'))),
       ),
@@ -216,7 +263,7 @@ export function navSectionsFor(
   enabledModules: string | undefined = env.VITE_HUB_MODULES,
 ): AppSection[] {
   const visible = sectionsFor(user, apps, enabledModules).flatMap((s) => s.apps);
-  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users';
+  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users' || a.id === 'phone-calls';
   const sections: AppSection[] = [
     { title: 'Work', apps: visible.filter((a) => !isAdminTool(a) && a.url.startsWith('/')) },
     { title: 'Tools', apps: visible.filter((a) => !isAdminTool(a) && !a.url.startsWith('/')) },

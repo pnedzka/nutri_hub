@@ -1,4 +1,5 @@
 import { APP_NAMES, canEditProfiles, canUse, isAvailable, toApps, type AppId, type Role } from '../../shared/access.js';
+import { mfaProblem, tokenLevel } from '../../shared/mfa.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
 import { logError } from './monitoring.js';
@@ -55,7 +56,13 @@ export async function requireUser(request: Request): Promise<Profile> {
   if (!row) throw new HttpError(403, 'Your account has no profile yet. Ask your administrator.');
   // A deactivated account is also banned in Supabase Auth, but a session started before that still has a valid token.
   if (row.deactivated_at) throw new HttpError(403, 'Your account has been deactivated. Ask your administrator.');
-  return toProfile(row);
+  const profile = toProfile(row);
+  // Two-step verification (shared/mfa.ts): administrators and everyone with an authenticator need an aal2 session.
+  // The token was just accepted by Supabase Auth, so its claims can be read as they are.
+  const hasAuthenticator = (data.user.factors ?? []).some((f) => f.status === 'verified');
+  const mfa = mfaProblem(profile.role, tokenLevel(token), hasAuthenticator);
+  if (mfa) throw new HttpError(403, mfa);
+  return profile;
 }
 
 export async function requireAdmin(request: Request): Promise<Profile> {

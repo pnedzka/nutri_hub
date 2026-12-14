@@ -1,22 +1,23 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarPlus, Save } from 'lucide-react';
-import { EVENT_LIMITS, REPEATS, type NewCalendarEvent, type Repeat } from '../../../shared/dashboard';
+import { EVENT_LIMITS, LABEL_COLORS, REPEATS, type CalendarLabel, type CalendarPerson, type NewCalendarEvent, type Repeat } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { useToast } from '../../lib/toast';
 import { addEvent, updateEvent, type EventToEdit } from './calendarApi';
+import { GuestPicker } from './GuestPicker';
 import { PlaceInput } from './PlaceInput';
 
 /**
  * "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). With `edit`, "Edit
  * event" changes one added in the hub (the whole series of a repeating one).
  */
-export function AddEventDialog({ day, edit, onClose, onAdded }: { day: string; edit?: EventToEdit; onClose: () => void; onAdded: () => void }) {
+export function AddEventDialog({ day, edit, labels = [], people = [], onClose, onAdded }: { day: string; edit?: EventToEdit; labels?: CalendarLabel[]; people?: CalendarPerson[]; onClose: () => void; onAdded: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState<Required<NewCalendarEvent>>(() => {
-    if (!edit) return { title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '', repeat: 'none', repeatUntil: '' };
+    if (!edit) return { title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '', repeat: 'none', repeatUntil: '', everyone: false, label: '', guests: [] };
     const values: Required<NewCalendarEvent> & { repeatsOther?: boolean } = { ...edit.form };
     delete values.repeatsOther;
     return values;
@@ -32,7 +33,7 @@ export function AddEventDialog({ day, edit, onClose, onAdded }: { day: string; e
     setError(null);
     try {
       const body: NewCalendarEvent = form.allDay
-        ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil }
+        ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil, everyone: form.everyone, label: form.label, guests: form.guests }
         : form;
       if (edit) {
         await updateEvent(edit.id, body);
@@ -92,11 +93,46 @@ export function AddEventDialog({ day, edit, onClose, onAdded }: { day: string; e
         {form.repeat !== 'none' && form.endDate !== form.date && <p className="text-xs text-amber-700">A repeating event has to start and end on the same day.</p>}
         <PlaceInput id="event-location" label="Place (optional)" maxLength={EVENT_LIMITS.location} value={form.location} onChange={(value) => set('location', value)} />
         <Textarea id="event-description" label="Description (optional)" rows={3} maxLength={EVENT_LIMITS.description} value={form.description} onChange={(e) => set('description', e.target.value)} />
-        {edit && form.repeat !== 'none' && <p className="text-xs text-gray-500">The changes apply to every repeat of this event.</p>}
-        {edit?.form.repeatsOther && (
-          <p className="text-xs text-amber-700">This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.</p>
+        {(labels.length > 0 || form.label) && (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium text-gray-700">Label (optional)</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[{ id: '', name: 'None', color: null }, ...labels].map((l) => (
+                <label
+                  key={l.id || 'none'}
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm sm:min-h-8 pointer-coarse:min-h-11 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#CC1F1F] ${
+                    form.label === l.id ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <input type="radio" name="event-label" className="sr-only" checked={form.label === l.id} onChange={() => set('label', l.id)} />
+                  {l.color && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: LABEL_COLORS[l.color].hex }} aria-hidden="true" />}
+                  {l.name}
+                </label>
+              ))}
+            </div>
+            {form.label && !labels.some((l) => l.id === form.label) && <p className="mt-1 text-xs text-amber-700">Its label was deleted. Choose another one or None.</p>}
+          </fieldset>
         )}
-        <p className="text-xs text-gray-500">Administrators, Board and Administration see it in the Intranet, and everyone who has the company Google Calendar sees it there.</p>
+        <GuestPicker people={people} value={form.guests} onChange={(ids) => set('guests', ids)} />
+        <div className="flex min-h-11 items-start gap-2 text-sm text-gray-700">
+          <input id="event-everyone" type="checkbox" aria-describedby="event-everyone-hint" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={form.everyone} onChange={(e) => set('everyone', e.target.checked)} />
+          <span>
+            <label htmlFor="event-everyone">Visible to everyone</label>
+            <span id="event-everyone-hint" className="block text-xs text-gray-500">Unticked, only people with Full calendar and those invited see it (e.g. a doctor's visit or a board meeting).</span>
+          </span>
+        </div>
+        {edit && form.repeat !== 'none' && <p className="text-xs text-gray-500">The changes apply to every repeat of this event.</p>}
+        {edit?.fromGoogle && (
+          <p className="text-xs text-gray-500">Made in Google Calendar. Only what you change here is saved; guests, reminders and the rest stay as they are.</p>
+        )}
+        {edit?.form.repeatsOther && (
+          <p className="text-xs text-amber-700">
+            {edit.fromGoogle
+              ? 'This event repeats in a way set in Google Calendar. It keeps that repeat unless you choose another one above.'
+              : 'This event repeats in a way set in Google Calendar. Saving here replaces it with the repeat chosen above.'}
+          </p>
+        )}
+        <p className="text-xs text-gray-500">Everyone who has the company Google Calendar also sees it there.</p>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </form>
     </Dialog>

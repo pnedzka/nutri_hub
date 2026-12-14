@@ -35,6 +35,8 @@ export interface UserRow {
   profile: TeamMember;
   /** The person's manager (approves their leave), set by administrators. */
   manager_id: string | null;
+  /** Two-step verification (an authenticator app) is on. */
+  mfa?: boolean;
 }
 
 const STATUS: Record<UserRow['status'], { label: string; tone: PillTone }> = {

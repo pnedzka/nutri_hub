@@ -22,8 +22,14 @@ describe('contracts archive (intranet)', () => {
   });
 
   it('shows a trader only their own old contracts', () => {
-    expect(archiveViewerName({ name: 'Tom Trader', isContractAdmin: false, canSign: false })).toBe('Tom Trader');
-    expect(archiveViewerName({ name: 'Ada Admin', isContractAdmin: true, canSign: false })).toBeNull();
-    expect(archiveViewerName({ name: 'Sam Signer', isContractAdmin: false, canSign: true })).toBeNull();
+    expect(archiveViewerName({ name: 'Tom Trader', role: 'user', apps: ['contracts'] })).toBe('Tom Trader');
+    expect(archiveViewerName({ name: 'Bo Board', role: 'admin', apps: [] })).toBeNull();
+  });
+
+  it('opens the whole archive only with Intranet contract archive (Paweł 11.12.2026)', () => {
+    expect(archiveViewerName({ name: 'Kim Assistant', role: 'user', apps: ['contracts', 'contracts-for-others', 'contracts-archive'] })).toBeNull();
+    // Accepting or signing contracts no longer opens it by itself.
+    expect(archiveViewerName({ name: 'Ada Admin', role: 'user', apps: ['contracts', 'contracts-admin'] })).toBe('Ada Admin');
+    expect(archiveViewerName({ name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'] })).toBe('Sam Signer');
   });
 });
