@@ -10,6 +10,7 @@ import { useAuth } from './lib/auth';
 import { CalendarPage } from './pages/calendar/CalendarPage';
 import { RegulatoryPage } from './pages/regulatory/RegulatoryPage';
 import { RecruitmentPage } from './pages/recruitment/RecruitmentPage';
+import { ApexPage } from './pages/apex/ApexPage';
 import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { SalesPage } from './pages/sales/SalesPage';
@@ -112,6 +113,7 @@ export default function App() {
           {available('purchase') && <Route path="/purchase/*" element={<AppOnly app="purchase"><PurchasePage /></AppOnly>} />}
           {available('regulatory') && <Route path="/regulatory/*" element={<RegulatoryOnly><RegulatoryPage /></RegulatoryOnly>} />}
           {available('recruitment') && <Route path="/recruitment/*" element={<AppOnly app="recruitment"><RecruitmentPage /></AppOnly>} />}
+          {available('apex-chat') && <Route path="/apex" element={<AppOnly app="apex-chat"><ApexPage /></AppOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/profile" element={<ProfilePage />} />

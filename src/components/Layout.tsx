@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
 import { useMyProfile, usePeople } from '../lib/people';
 import { AppHeader, type HeaderLink } from './AppHeader';
+import { ApexAssistant } from './apex/ApexAssistant';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Footer } from './Footer';
 import { NotificationBell } from './NotificationBell';
@@ -60,6 +61,10 @@ export function Layout({ children }: { children: ReactNode }) {
         </main>
       </div>
       <Footer appName="Intranet" hubUrl="" Link={HubLink} />
+      {/* Your personal Nutri APEX: the assistant button on every screen (people with the chat). */}
+      <ErrorBoundary where="apex" resetKey={pathname}>
+        <ApexAssistant />
+      </ErrorBoundary>
     </div>
   );
 }
