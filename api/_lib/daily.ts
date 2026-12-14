@@ -1,11 +1,12 @@
 // The daily run (Vercel Cron, vercel.json → GET /api/daily, rewritten to api/sso.ts because of the 12-function limit).
 // Reminders that depend on the date (README "Powiadomienia"): L9 a request waiting 2 working days, L10 people starting
-// leave on the next working day; K8/K9 contracts that wait at a step; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
+// leave on the next working day; K8/K9 contracts that wait at a step; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended; company mailboxes that are filling up. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
+import { mailboxWarnings } from './companyMailbox.js';
 import { finishContests } from './contestNotices.js';
 import { remindContracts } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
@@ -159,7 +160,7 @@ export async function monthlySalesReports(baseUrl: string, today: string): Promi
   return written;
 }
 
-export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number; recruitmentDeleted: number }> {
+export async function runDaily(baseUrl: string): Promise<{ reminders: number; teamAway: number; contestsEnded: number; calendar: number; digests: number; salesReports: number; recruitmentDeleted: number; mailboxWarnings: number }> {
   // The monthly sales reports take a few minutes: they run beside the rest.
   const salesReports = monthlySalesReports(baseUrl, todayInPoland()).catch((error) => (logError('daily.salesReports', error), 0));
   // C4 every day (a contest can end on a Friday): results of contests that ended recently, once each.
@@ -176,8 +177,10 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     .then((r) => r.deleted)
     .catch((error) => (logError('daily.recruitment', error), 0));
   const today = todayInPoland();
-  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted };
+  if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted, mailboxWarnings: 0 };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));
+  // Company mailboxes on dhosting that are filling up (companyMailbox.ts, 14.12.2026): the person and Administration.
+  const mailboxWarned = await mailboxWarnings(baseUrl).catch((error) => (logError('daily.mailboxUsage', error), 0));
   const [people, settings, trips] = await Promise.all([appPeople('leave'), allSettings(), tripApprovers()]);
   const byId = new Map(people.map((p) => [p.id, p]));
 
@@ -220,5 +223,5 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     const notice = teamAwayNext(byId.get(managerId)!, away, next);
     if (notice) await notify(baseUrl, notice);
   }
-  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports, recruitmentDeleted };
+  return { reminders, teamAway: byManager.size, contestsEnded, calendar, digests, salesReports: await salesReports, recruitmentDeleted, mailboxWarnings: mailboxWarned };
 }

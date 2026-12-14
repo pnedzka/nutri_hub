@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { UserRound } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '../components/Card';
+import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
 import { MailboxCard } from '../components/MailboxCard';
 import { TwoStepCard } from '../components/TwoStepCard';
 import { ProfileForm } from '../components/ProfileForm';
@@ -40,6 +41,7 @@ export function ProfilePage() {
           )}
         </CardBody>
       </Card>
+      <CompanyMailboxCard />
       <TwoStepCard />
       <MailboxCard admin={user?.role === 'admin'} />
     </div>

@@ -17,6 +17,7 @@ export const APP_IDS = [
   'contracts-sign',
   'contracts-for-others',
   'contracts-packing',
+  'contracts-packing-sign',
   'contracts-view',
   'contracts-archive',
   'complaints',
@@ -46,6 +47,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'contracts-sign': 'Contract signing',
   'contracts-for-others': 'Create contracts for other traders',
   'contracts-packing': 'Prepare packing lists',
+  'contracts-packing-sign': 'Sign packing lists',
   'contracts-view': 'View contracts (read only)',
   'contracts-archive': 'Intranet contract archive (all contracts)',
   complaints: 'Complaints',
@@ -76,12 +78,14 @@ export const APP_NAMES: Record<AppId, string> = {
  * "View contracts (read only)" (Paweł, 9.12.2026: logistics, e.g. Marek Wilk) shows every contract without files.
  * "Intranet contract archive (all contracts)" (Paweł, 11.12.2026: Jadwiga Woźny, Klaudia Adamek) shows every old
  * contract in Contracts → Archive (intranet); without it a trader sees only their own.
+ * "Sign packing lists" (Paweł, 14.12.2026: Jadwiga Woźny of administration) signs and issues packing lists like
+ * Contract signing and the board, without signing contracts; ticked by hand.
  * "Phone calls analyser" (Paweł, 12.12.2026: Klaudia Adamek of administration imports the T-Mobile invoices) opens
  * /calls without the administrator's role; administrators have it anyway.
  * "Recruitment" and "Recruitment administration" (Paweł, 12.12.2026: candidates' CVs from join@, personal data) are
  * ticked by hand; at the start only administrators use the module.
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -115,7 +119,7 @@ export type ModuleId = AppId | 'calls' | 'sales' | 'regulatory';
  * switches on the warnings in Contracts and Purchase Manager.
  */
 export const seesRegulatory = (person: { role: Role; apps: readonly string[] }) =>
-  person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others', 'contracts-packing', 'purchase'].some((app) => person.apps.includes(app));
+  person.role === 'admin' || ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'purchase'].some((app) => person.apps.includes(app));
 
 /** Whether an app is switched on; `enabledModules` is the value of VITE_HUB_MODULES (module ids, comma-separated). */
 export function isAvailable(app: ModuleId, enabledModules: string | undefined): boolean {

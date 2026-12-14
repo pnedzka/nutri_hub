@@ -24,6 +24,8 @@ html {
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
 }
+/* Only for elements without a bottom padding of their own: unlayered, so it replaces Tailwind's pb-* / py-* / p-*.
+   With own padding use pb-[calc(<padding>+env(safe-area-inset-bottom))] instead (14.12.2026). */
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }

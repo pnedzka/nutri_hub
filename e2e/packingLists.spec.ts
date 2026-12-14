@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
-import { LOGISTICS, SIGNER, TRADER, startBackend, type Backend } from './backend';
+import { LOGISTICS, PACKING_SIGNER, SIGNER, TRADER, startBackend, type Backend } from './backend';
 
 // Packing lists of sales contracts (Contracts → a contract → Shipments), in a real browser (see e2e/backend.ts).
 
@@ -112,4 +112,30 @@ test('logistics with "Prepare packing lists" finds accepted sales contracts and 
   await expect(page.getByText('Waiting for signature').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Correct' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign and issue' })).toHaveCount(0);
+});
+
+test('"Sign packing lists" finds accepted sales contracts and signs their packing lists, not the contracts', async ({ page }) => {
+  backend.seed({ id: '12-S-TT-2026', status: 'signed' });
+  backend.seed({ id: '13-S-TT-2026', status: 'signature', companyName: 'Unsigned Ltd' });
+  await backend.as(TRADER);
+  await page.goto('/contracts/12-S-TT-2026/packing-lists/new');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Packing list PL-12-S-TT-2026-1' })).toBeVisible();
+  await completeIt(page);
+  await page.getByRole('button', { name: 'Send for signature' }).last().click();
+  await expect(page.getByText('Waiting for signature').first()).toBeVisible();
+
+  await backend.as(PACKING_SIGNER);
+  await page.goto('/contracts');
+  await page.getByRole('link', { name: 'To ship' }).click();
+  await expect(page.getByText('12-S-TT-2026')).toBeVisible();
+  // Settings: their own signature image for the PDF.
+  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await page.goto('/contracts/12-S-TT-2026/packing-lists/PL-12-S-TT-2026-1');
+  await page.getByRole('button', { name: 'Sign and issue' }).click();
+  await expect(page.getByText('Issued', { exact: true })).toBeVisible();
+  // A contract waiting for a signature has no signing step for them.
+  await page.goto('/contracts/13-S-TT-2026');
+  await expect(page.getByRole('heading', { name: 'Goods' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign the contract' })).toHaveCount(0);
 });

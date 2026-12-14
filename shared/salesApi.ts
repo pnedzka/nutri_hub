@@ -12,6 +12,11 @@
 //   POST /api/admin/users?resource=sales { section: 'level', data: { email, fullName, level } } → { level }
 //
 // Field names follow the database (snake_case in the views, camelCase in what the functions build).
+//
+// Margin, break-even and target (owner's decisions of 4–5.12.2026, db/central/sales_break_even.sql): a trader's result is
+// the margin of their sales transactions (NutriFlow, roles sales and linked). Purchase does not count towards the
+// target and is paid purchaseCommissionPct (5%) of its margin. The break-even and the target are per position and
+// quarter, prorated to the period by days of each month. 100% break-even = the trader earns their own cost.
 
 /** The chosen period (both ends included) and the period of the same length before it. */
 export interface SalesPeriod {
@@ -40,6 +45,53 @@ export interface MonthTotal {
   month: string;
   eur: number;
   contracts: number;
+  /** Margin of the traders in the ranking (sales side). */
+  marginEur?: number;
+}
+
+/** A trader's margin in the period; breakEvenEur and targetEur prorated to the period, null without a position. */
+export interface TraderMargin {
+  eur: number;
+  prevEur: number;
+  /** Margin of the transactions where the trader bought (does not count towards the target). */
+  purchaseEur: number;
+  transactions: number;
+  breakEvenEur: number | null;
+  targetEur: number | null;
+  /** When the margins were last copied from NutriFlow (trader report only). */
+  syncedAt?: string | null;
+}
+
+/** The team (traders in the ranking): break-even % and target % only over the traders with a position. */
+export interface TeamMargin {
+  eur: number;
+  prevEur: number;
+  purchaseEur: number;
+  eurWithPosition: number;
+  breakEvenEur: number | null;
+  targetEur: number | null;
+  tradersWithPosition: number;
+  syncedAt: string | null;
+}
+
+export interface PaceTrader {
+  employeeId: number;
+  fullName: string;
+  /** Margin from the quarter's first day to `day`. */
+  eur: number;
+  /** The whole quarter's break-even and target of the position. */
+  breakEvenEur: number | null;
+  targetEur: number | null;
+}
+
+/** The quarter of the period's end (or of today) so far. */
+export interface QuarterPace {
+  day: string;
+  quarterFrom: string;
+  quarterTo: string;
+  dayOfQuarter: number;
+  daysInQuarter: number;
+  traders: PaceTrader[];
 }
 
 export interface TraderRow {
@@ -108,7 +160,7 @@ export function linkedinLabel(l: Pick<LinkedinLatest, 'connections' | 'connectio
   return l.connections500 ? '500+' : 'hidden';
 }
 
-export type AlertCode = 'drop_30d' | 'client_share' | 'no_contract' | 'complaints';
+export type AlertCode = 'drop_30d' | 'client_share' | 'no_contract' | 'complaints' | 'break_even_pace';
 
 export interface SalesAlert {
   code: AlertCode | string;
@@ -177,7 +229,7 @@ export interface SalesBoard {
   /** At least 12 months, ending with the month of the period's end. */
   teamMonthly: MonthTotal[];
   /** targetEur: the trader's targets of the months the period touches. */
-  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetEur: number | null; linkedin?: LinkedinLatest | null })[];
+  traders: (TraderRow & { monthly: number[]; customersOwned: number; targetEur: number | null; margin?: TraderMargin; linkedin?: LinkedinLatest | null })[];
   alerts: SalesAlert[];
   concentration: ConcentrationRow[];
   apex: ApexRow[];
@@ -186,6 +238,9 @@ export interface SalesBoard {
   /** Sales of the period against the targets of its months: only traders with a target; targetEur null = none set. */
   target: { fromMonth: string; toMonth: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
   ictLevels: IctLevel[];
+  margin?: TeamMargin | null;
+  pace?: QuarterPace | null;
+  purchaseCommissionPct?: number | null;
 }
 
 export interface TraderMonth {
@@ -193,6 +248,9 @@ export interface TraderMonth {
   eur: number;
   contracts: number;
   ownEur: number;
+  marginEur?: number;
+  /** A third of the position's quarterly break-even. */
+  breakEvenEur?: number | null;
   targetEur: number | null;
   teamAvgEur: number | null;
 }
@@ -258,6 +316,9 @@ export interface SalesTrader {
   alerts: SalesAlert[];
   apex: TraderApex[];
   ownedCustomers: number;
+  margin?: TraderMargin | null;
+  pace?: QuarterPace | null;
+  purchaseCommissionPct?: number | null;
   /** Missing when the LinkedIn data could not be read. */
   linkedin?: { latest: LinkedinLatest | null; history: LinkedinPoint[] };
 }
@@ -305,6 +366,7 @@ export const ALERT_TITLES: Record<AlertCode, string> = {
   client_share: 'One client too big',
   no_contract: 'No contract',
   complaints: 'Complaint or dispute in e-mails',
+  break_even_pace: 'Below break-even pace',
 };
 
 /** One line for an alert, in English; the database's own text (Polish) stays only for e-mail signals. */
@@ -318,6 +380,8 @@ export function alertLine(alert: SalesAlert): string {
       return `No sales contract for ${v ?? '?'} days (alert after ${t ?? 21}).`;
     case 'client_share':
       return `${alert.subject ?? 'A client'} is ${pct(v, 1)} of the team's value in 90 days (alert from ${t ?? 25}%).`;
+    case 'break_even_pace':
+      return `At this quarter's pace the margin reaches ${pct(v, 0)} of the break-even (alert below ${t ?? 100}%).`;
     case 'complaints':
       return `${v ?? 0} e-mail${v === 1 ? '' : 's'} about a complaint or dispute with ${alert.subject ?? 'a client'} in 14 days.`;
     default:
@@ -327,7 +391,7 @@ export function alertLine(alert: SalesAlert): string {
 
 /** Alerts that need the board most first: complaints, no contract, drops (biggest first), then concentration. */
 export function sortAlerts(alerts: SalesAlert[]): SalesAlert[] {
-  const order: Record<string, number> = { complaints: 0, no_contract: 1, drop_30d: 2, client_share: 3 };
+  const order: Record<string, number> = { complaints: 0, break_even_pace: 1, no_contract: 2, drop_30d: 3, client_share: 4 };
   return [...alerts].sort(
     (a, b) => (order[a.code] ?? 9) - (order[b.code] ?? 9) || Math.abs(Number(b.value) || 0) - Math.abs(Number(a.value) || 0),
   );
@@ -347,14 +411,20 @@ export type SortKey =
   | 'threads_replied_pct_6w'
   | 'within24h_pct_6w'
   | 'target_pct'
+  | 'margin'
+  | 'break_even_pct'
+  | 'margin_target_pct'
   | 'linkedin';
 
-type RankedRow = TraderRow & { targetEur?: number | null; linkedin?: LinkedinLatest | null };
+type RankedRow = TraderRow & { targetEur?: number | null; margin?: TraderMargin; linkedin?: LinkedinLatest | null };
 
 const sortValue = (row: RankedRow, key: SortKey): number | string | null => {
   if (key === 'full_name') return row.full_name;
   if (key === 'change') return periodChange(row);
   if (key === 'target_pct') return targetPct(row.eur, row.targetEur);
+  if (key === 'margin') return row.margin ? Number(row.margin.eur) : null;
+  if (key === 'break_even_pct') return row.margin ? targetPct(row.margin.eur, row.margin.breakEvenEur) : null;
+  if (key === 'margin_target_pct') return row.margin ? targetPct(row.margin.eur, row.margin.targetEur) : null;
   if (key === 'linkedin') return linkedinCount(row.linkedin);
   const v = row[key];
   return v == null ? null : Number(v);
@@ -549,7 +619,7 @@ export interface SalesSettings {
   months: string[];
   targets: { employee_id: number; month: string; target_eur: number }[];
   alerts: { code: AlertCode | string; threshold: number; unit: string | null; is_active: boolean }[];
-  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number };
+  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number; purchase_commission_pct?: number };
 }
 
 export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';
@@ -594,4 +664,29 @@ export function zeroLevel(salary: number | null, orgCost: number | null): number
 export function targetPct(eurValue: number | null | undefined, target: number | null | undefined): number | null {
   if (target == null || !(Number(target) > 0)) return null;
   return Math.round((Number(eurValue ?? 0) / Number(target)) * 1000) / 10;
+}
+
+/**
+ * The margin on the quarter's last day at the pace so far (straight line from the quarter's first day), or null before
+ * the quarter has started.
+ */
+export function quarterForecast(eurSoFar: number, dayOfQuarter: number, daysInQuarter: number): number | null {
+  if (!(dayOfQuarter >= 1) || !(daysInQuarter >= dayOfQuarter)) return null;
+  return Math.round((Number(eurSoFar) / dayOfQuarter) * daysInQuarter * 100) / 100;
+}
+
+/** The forecast only says something after two weeks of the quarter (as the alert break_even_pace). */
+export const FORECAST_FROM_DAY = 14;
+
+/** "Q4 2026" for the first day of a quarter. */
+export function quarterLabel(quarterFrom: string): string {
+  const [y, m] = quarterFrom.split('-').map(Number);
+  if (!y || !m) return quarterFrom;
+  return `Q${Math.floor((m - 1) / 3) + 1} ${y}`;
+}
+
+/** Commission on the purchase side (does not count towards the target), in EUR. */
+export function purchaseCommission(purchaseMarginEur: number | null | undefined, pctValue: number | null | undefined): number | null {
+  if (purchaseMarginEur == null || pctValue == null || !Number.isFinite(Number(pctValue))) return null;
+  return Math.round(Number(purchaseMarginEur) * Number(pctValue)) / 100;
 }

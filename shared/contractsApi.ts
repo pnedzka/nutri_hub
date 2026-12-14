@@ -431,6 +431,8 @@ export interface ContractSetup {
     isContractAdmin: boolean;
     canSign: boolean;
     preparesPacking?: boolean;
+    /** Signs packing lists (contracts-packing-sign, contracts-sign or the board). */
+    signsPacking?: boolean;
     /** View contracts (read only, 9.12.2026): sees every contract. */
     viewsAll?: boolean;
     /** Has only View contracts: no steps, no files, no new contracts. */
@@ -892,7 +894,7 @@ export function usesContracts(person: { role: 'admin' | 'user'; apps: readonly s
 }
 
 /** The permissions of Contracts that let a person do something (create, accept, sign, prepare packing lists). */
-const ACTIVE_CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing'];
+const ACTIVE_CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign'];
 
 /**
  * View contracts (read only), Paweł 9.12.2026: logistics (Marek Wilk) sees every contract and its shipments, without

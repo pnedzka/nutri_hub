@@ -88,6 +88,7 @@ declare
   v_level text;
   v_minsec numeric;
   v_rate numeric;
+  v_pct numeric;
 begin
   if p_section = 'levels' then
     for x in select * from jsonb_array_elements(coalesce(p_data, '[]')) loop
@@ -180,6 +181,13 @@ begin
       v_rate := dashboard_api.settings_amount(p_data->'eur_pln_rate', 'EUR to PLN rate');
       if v_rate is null or v_rate <= 0 or v_rate > 100 then raise exception using errcode = 'P0001', message = 'EUR to PLN rate must be between 0 and 100.'; end if;
       insert into reports.settings (key, value, updated_at, updated_by) values ('eur_pln_rate', to_jsonb(v_rate), now(), p_actor)
+      on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = p_actor;
+    end if;
+    -- Commission on the purchase side, % of the margin (db/central/sales_break_even.sql, 5.12.2026).
+    if p_data ? 'purchase_commission_pct' then
+      v_pct := dashboard_api.settings_amount(p_data->'purchase_commission_pct', 'Purchase commission');
+      if v_pct is null or v_pct > 100 then raise exception using errcode = 'P0001', message = 'Purchase commission must be 0–100%.'; end if;
+      insert into reports.settings (key, value, updated_at, updated_by) values ('purchase_commission_pct', to_jsonb(v_pct), now(), p_actor)
       on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = p_actor;
     end if;
 

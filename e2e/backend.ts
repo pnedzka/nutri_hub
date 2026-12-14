@@ -27,6 +27,7 @@ import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../sh
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
@@ -47,6 +48,8 @@ export interface TestPerson {
   isContractAdmin?: boolean;
   canSign?: boolean;
   isBoard?: boolean;
+  /** profiles.department where a rule needs it (e.g. "Administration" for mailbox sizes). */
+  department?: string;
 }
 
 export const TRADER: TestPerson = { email: 'tom.trader@example.com', name: 'Tom Trader', role: 'user', apps: ['contracts'] };
@@ -59,6 +62,8 @@ export const ADMINISTRATION: TestPerson = {
 };
 /** Logistics: prepares packing lists of every accepted sales contract (contracts-packing), signs nothing. */
 export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name: 'Lou Logistics', role: 'user', apps: ['contracts', 'contracts-packing'] };
+/** Administration who signs packing lists but not contracts (Sign packing lists, 14.12.2026: Jadwiga Woźny). */
+export const PACKING_SIGNER: TestPerson = { email: 'pat.packing@example.com', name: 'Pat Packing', role: 'user', apps: ['contracts', 'contracts-packing-sign'] };
 /** Logistics looking at contracts read only (View contracts, 9.12.2026: Marek Wilk). */
 export const VIEWER: TestPerson = { email: 'vic.viewer@example.com', name: 'Vic Viewer', role: 'user', apps: ['contracts-view'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
@@ -150,6 +155,10 @@ export interface Backend {
   accountChanges: { url: string; body: Record<string, unknown> }[];
   /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
   mailboxDomains: string[];
+  /** Company mailboxes on dhosting by e-mail (My profile / Edit: how full, size); a missing one = no company mailbox. */
+  companyMailboxes: Map<string, { usedMb: number; quotaMb: number | null; unlimited: boolean }>;
+  /** Every PUT body of a new mailbox size, in order. */
+  mailboxSizeChanges: Record<string, unknown>[];
   /** Signed links the contract screen gets (terms, signature, scan); served by http://files.test in the tests. */
   files: { terms: string | null; signature: string | null; scan: string | null };
   /** Every POST body sent to read the history of a shared mailbox (Team mailboxes), in order. */
@@ -230,6 +239,9 @@ export async function startBackend(page: Page): Promise<Backend> {
   const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
   const mailboxDomains: string[] = [];
+  const companyMailboxes: Backend['companyMailboxes'] = new Map();
+  const mailboxSizeChanges: Backend['mailboxSizeChanges'] = [];
+  const sizeRequests = new Map<string, { size: string; by: string }>();
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
@@ -265,7 +277,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const google: GoogleEdits = { edits: new Map(), deleted: new Set() };
   const packingLists: PackingList[] = [];
   // As the server: contracts-sign or a board administrator signs packing lists.
-  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
+  const packingViewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSignPacking: Boolean(me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || me.isBoard), preparesAll: me.apps.includes('contracts-packing') });
 
   const viewer = () => ({ email: me.email, isContractAdmin: Boolean(me.isContractAdmin), canSign: Boolean(me.canSign), isBoard: Boolean(me.isBoard) });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -275,7 +287,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
   } as ContractSetup);
 
   // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
@@ -518,6 +530,47 @@ export async function startBackend(page: Page): Promise<Backend> {
         }, 201);
       }
       return json(route, { user: { id: body.id } });
+    }
+    // Company mailbox on dhosting: one's own, or (admins, "Edit user profiles") anyone's. The size: administrators any,
+    // Administration up to 10 GB, above that a request an administrator approves (api/_lib/companyMailbox.ts).
+    if (url.searchParams.get('resource') === 'company-mailbox') {
+      const body = request.method() === 'PUT' ? (request.postDataJSON() as { user?: string; size?: string; decision?: string }) : null;
+      const target = (body ? body.user : url.searchParams.get('user')) || userId(me);
+      const email = backend.people.find((p) => p.id === target)?.email ?? me.email;
+      const changer = sizeChanger({ role: me.role, apps: me.apps, department: me.department ?? null });
+      const own = target === userId(me);
+      const answer = () => {
+        const box = companyMailboxes.get(email);
+        const pending = sizeRequests.get(target);
+        return {
+          available: Boolean(box),
+          email,
+          usage: box ? { ...box, status: 'Active' } : null,
+          canChange: Boolean(box) && Boolean(changer) && !(changer === 'administration' && own),
+          maxSize: changer === 'administration' ? '10' : null,
+          pending: box && pending && !(own && changer !== 'admin') ? { size: pending.size, requestedBy: pending.by, at: now() } : null,
+          canDecide: Boolean(box) && changer === 'admin',
+        };
+      };
+      const setSize = (size: string) => {
+        const box = companyMailboxes.get(email);
+        if (box) Object.assign(box, size === 'unlimited' ? { quotaMb: null, unlimited: true } : { quotaMb: Number(size) * 1024, unlimited: false });
+        sizeRequests.delete(target);
+      };
+      if (body) {
+        if (!changer) return json(route, { error: 'Only administrators and Administration change mailbox sizes.' }, 403);
+        mailboxSizeChanges.push(body);
+        if (body.decision) {
+          if (changer !== 'admin') return json(route, { error: 'Only administrators approve bigger mailboxes.' }, 403);
+          const pending = sizeRequests.get(target);
+          if (!pending) return json(route, { error: 'There is no request waiting for this mailbox.' }, 409);
+          if (body.decision === 'approve') setSize(pending.size);
+          else sizeRequests.delete(target);
+        } else if (changer === 'administration' && (body.size === 'unlimited' || Number(body.size) > 10)) {
+          sizeRequests.set(target, { size: String(body.size), by: me.name });
+        } else setSize(String(body.size));
+      }
+      return json(route, answer());
     }
     // Mailbox in the knowledge base: administrators see the team's mailboxes and can read
     // the history of a shared one, in two parts (as the server does when its time runs out), with the password "secret".
@@ -878,6 +931,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     posts,
     accountChanges,
     mailboxDomains,
+    companyMailboxes,
+    mailboxSizeChanges,
     sharedHistory,
     files,
     mfa,

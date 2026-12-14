@@ -35,7 +35,9 @@ export function ContractsPage() {
 
   const reviewer = Boolean(setup && (setup.me.isContractAdmin || setup.me.canSign));
   const trader = Boolean(setup && setup.owners.length > 0);
-  const packing = Boolean(setup?.me.preparesPacking);
+  const packing = Boolean(setup?.me.preparesPacking || setup?.me.signsPacking);
+  // Sign packing lists without Contract signing (14.12.2026): Settings holds their signature image.
+  const settings = reviewer || Boolean(setup?.me.signsPacking);
   // View contracts (read only, 9.12.2026): logistics sees every contract; with nothing else they start there.
   const seesAll = reviewer || Boolean(setup?.me.viewsAll);
   const readOnly = Boolean(setup?.me.readOnly);
@@ -51,7 +53,7 @@ export function ContractsPage() {
     ...((seesAll || trader) && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
     ...(readOnly ? [] : [{ to: '/contracts/archive', label: 'Archive (intranet)' }]),
-    ...(reviewer ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
+    ...(settings ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
 
   return (
@@ -79,7 +81,7 @@ export function ContractsPage() {
             {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}
             <Route path="all" element={<ContractList key="all" scope={seesAll ? 'all' : 'mine'} />} />
             {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
-            {reviewer && <Route path="settings" element={<ContractSettings />} />}
+            {settings && <Route path="settings" element={<ContractSettings />} />}
             <Route path="archive" element={<ArchiveList />} />
             <Route path="archive/:id" element={<ArchiveDetail />} />
             <Route path="new" element={<ContractForm key={location.search} />} />
