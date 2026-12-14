@@ -55,7 +55,8 @@ export function Answer({ text }: { text: string }) {
   );
 }
 
-function Message({ message }: { message: ApexMessage }) {
+/** One message; readOnly (team history): the person's rating is shown, not changed. */
+export function Message({ message, readOnly = false }: { message: ApexMessage; readOnly?: boolean }) {
   const rate = useApex((s) => s.rate);
   if (message.role === 'user') {
     return <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#CC1F1F] px-3 py-2 text-sm text-white whitespace-pre-wrap">{message.text}</div>;
@@ -76,7 +77,13 @@ function Message({ message }: { message: ApexMessage }) {
           ))}
         </div>
       )}
-      {!pending && (
+      {readOnly && message.rating !== 0 && (
+        <p className={`flex items-center gap-1 text-xs ${message.rating === 1 ? 'text-green-700' : 'text-[#CC1F1F]'}`}>
+          {message.rating === 1 ? <ThumbsUp size={12} aria-hidden /> : <ThumbsDown size={12} aria-hidden />}
+          {message.rating === 1 ? 'Rated good' : 'Rated bad'}
+        </p>
+      )}
+      {!pending && !readOnly && (
         <div className="flex gap-1">
           <button type="button" aria-label="Good answer" aria-pressed={message.rating === 1} onClick={() => void rate(message.id, message.rating === 1 ? 0 : 1)} className={`rounded p-1 hover:bg-gray-100 ${message.rating === 1 ? 'text-green-700' : 'text-gray-400'}`}>
             <ThumbsUp size={14} />

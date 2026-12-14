@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import type { ApexAskResult, ApexConversationSummary } from '../shared/apexChat.ts';
-import { TRADER, startBackend, type Backend } from './backend';
+import { BOARD, TRADER, startBackend, type Backend } from './backend';
 
 // Your personal Nutri APEX (14.12.2026): the assistant button on every screen suggests questions; a suggestion opens
 // the chat with the question ready; the answer shows its sources. The chat's server is stood in for here (the
@@ -109,4 +109,46 @@ test('@phone on a phone the chat opens full screen', async ({ page, isMobile }) 
   const viewport = page.viewportSize()!;
   expect(Math.round(size!.width)).toBe(viewport.width);
   await expect(chat.getByLabel('Your question')).toBeFocused();
+});
+
+test('administrators read the team history; only rated bad filters the list', async ({ page }) => {
+  const asked: string[] = [];
+  const convo = {
+    id: '00000000-0000-4000-8000-000000000009', title: 'Where is my contract S/2026/0012?', updatedAt: '2026-12-14T10:00:00Z',
+    person: { id: '00000000-0000-4000-8000-0000000000aa', name: 'Tom Trader' }, asEmail: null, questions: 1, costUsd: 0.004, thumbsUp: 0, thumbsDown: 1,
+  };
+  await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('resource') === 'apex', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('view') !== 'team') return route.fulfill({ json: { conversations: [], usage: { spentToday: 0, limit: 0.5 }, isAdmin: true } });
+    if (url.searchParams.get('id')) {
+      return route.fulfill({
+        json: {
+          conversation: {
+            ...convo,
+            messages: [
+              { id: 'm1', role: 'user', text: 'Where is my contract S/2026/0012?', sources: [], rating: 0, createdAt: '2026-12-14T10:00:00Z' },
+              { id: 'm2', role: 'assistant', text: 'It waits for the signature.', sources: [{ label: 'Contract statuses', detail: 'S/2026/0012' }], rating: -1, createdAt: '2026-12-14T10:00:05Z' },
+            ],
+          },
+          person: convo.person,
+          as: null,
+        },
+      });
+    }
+    asked.push(url.search);
+    return route.fulfill({ json: { total: 1, page: 1, pageSize: 25, items: [convo], people: [convo.person] } });
+  });
+  await backend.as({ ...BOARD, apps: ['apex-chat'] });
+  await page.goto('/apex');
+  await page.getByRole('link', { name: 'Team history' }).click();
+  const list = page.getByRole('list', { name: 'Team conversations' });
+  await expect(list.getByText('Tom Trader')).toBeVisible();
+  await page.getByLabel('Only rated bad').check();
+  await expect.poll(() => asked.at(-1)).toContain('rated=down');
+  await list.getByRole('button', { name: /Where is my contract/ }).click();
+  const messages = page.getByLabel('Messages');
+  await expect(messages.getByText('It waits for the signature.')).toBeVisible();
+  await expect(messages.getByText('Rated bad')).toBeVisible();
+  // Read only: no rating buttons.
+  await expect(messages.getByRole('button', { name: 'Bad answer' })).toHaveCount(0);
 });

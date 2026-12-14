@@ -81,6 +81,7 @@ export function ApexAssistant() {
                     {s.question}
                   </button>
                 ))}
+                <p className="pt-1 text-xs text-gray-400">Administrators can read conversations to improve the assistant.</p>
               </div>
             }
           />
