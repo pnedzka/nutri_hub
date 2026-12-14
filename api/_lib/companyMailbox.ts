@@ -15,20 +15,25 @@ import {
   inCompanyDomain,
   mailboxErrorText,
   mailboxSize,
+  needsAdminConsent,
   parseMailboxInfo,
+  sizeChanger,
+  sizeLabel,
   usageLevel,
   usedPercent,
+  ADMINISTRATION_MAX_GB,
   DEFAULT_MAILBOX_SIZE,
   FULL_PERCENT,
+  type CompanyMailboxAnswer,
   type MailboxSize,
   type MailboxUsage,
   type UsageLevel,
 } from '../../shared/companyMailbox.js';
 import { requireUser } from './auth.js';
 import { dhostingConfig, type DhostingConfig } from './awayMail.js';
-import { handle, HttpError, json, readJson } from './http.js';
+import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { notify, type Recipient } from './notifications.js';
+import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { logProfileEvent } from './profiles.js';
 import { db } from './supabase.js';
 
@@ -140,18 +145,11 @@ export async function createCompanyMailbox(
 // --- How full a company mailbox is, and its size (14.12.2026, owner: warn the person and Administration) ---
 //
 //   GET /api/people?resource=company-mailbox[&user=<id>] → CompanyMailboxAnswer   own mailbox; anyone's: admins and "Edit user profiles"
-//   PUT /api/people?resource=company-mailbox  body { user, size } → CompanyMailboxAnswer   new size on dhosting (admins)
+//   PUT /api/people?resource=company-mailbox  body { user, size } → CompanyMailboxAnswer   new size on dhosting: admins any,
+//       Administration up to 10 GB, above that a request (mailbox_size_requests) for an administrator
+//   PUT /api/people?resource=company-mailbox  body { user, decision: 'approve' | 'reject' } → CompanyMailboxAnswer   (admins)
 
 export const isCompanyMailboxRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'company-mailbox';
-
-export interface CompanyMailboxAnswer {
-  /** false outside production, without the API account or for an address outside the company domains. */
-  available: boolean;
-  email: string;
-  usage: MailboxUsage | null;
-  /** The viewer may change the size (administrators). */
-  canChange: boolean;
-}
 
 /** The usage of a mailbox from dhosting, or null when dhosting did not answer or said nothing about the size. */
 export async function mailboxUsage(email: string, fetcher: typeof fetch = fetch): Promise<MailboxUsage | null> {
@@ -194,40 +192,148 @@ export async function changeMailboxQuota(email: string, size: MailboxSize, fetch
   }
 }
 
-async function targetOf(request: Request, userId: unknown): Promise<{ viewer: Awaited<ReturnType<typeof requireUser>>; id: string; email: string; name: string }> {
+type Viewer = Awaited<ReturnType<typeof requireUser>> & { department: string | null };
+
+async function viewerOf(request: Request): Promise<Viewer> {
   const viewer = await requireUser(request);
-  if (userId === undefined || userId === null || userId === '' || userId === viewer.id) return { viewer, id: viewer.id, email: viewer.email, name: viewer.full_name || viewer.email };
+  const { data, error } = await db().from('profiles').select('department').eq('id', viewer.id).maybeSingle();
+  if (error) throw error;
+  return { ...viewer, department: (data?.department as string | null) ?? null };
+}
+
+async function targetOf(viewer: Viewer, userId: unknown): Promise<{ id: string; email: string; name: string }> {
+  if (userId === undefined || userId === null || userId === '' || userId === viewer.id) return { id: viewer.id, email: viewer.email, name: viewer.full_name || viewer.email };
   if (!isUuid(userId)) throw new HttpError(400, 'User ID is invalid.');
   if (!canEditProfiles(viewer)) throw new HttpError(403, 'You can see only your own mailbox.');
   const { data, error } = await db().from('profiles').select('id, email, full_name').eq('id', userId).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, 'This account no longer exists.');
-  return { viewer, id: String(data.id), email: String(data.email ?? ''), name: String(data.full_name || data.email || '') };
+  return { id: String(data.id), email: String(data.email ?? ''), name: String(data.full_name || data.email || '') };
 }
 
-async function answerFor(email: string, canChange: boolean): Promise<CompanyMailboxAnswer> {
-  const lower = email.trim().toLowerCase();
-  const available = inCompanyDomain(lower, mailboxDomains());
-  return { available, email: lower, usage: available ? await mailboxUsage(lower).catch((e) => (logError('companyMailbox.info', e), null)) : null, canChange: available && canChange };
+async function openRequest(userId: string): Promise<{ id: string; size: MailboxSize; requestedById: string | null; requestedBy: string; at: string } | null> {
+  const { data, error } = await db().from('mailbox_size_requests').select('id, size, requested_by, created_at').eq('user_id', userId).eq('status', 'pending').maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  let requestedBy = 'Administration';
+  if (data.requested_by) {
+    const { data: who } = await db().from('profiles').select('full_name, email').eq('id', data.requested_by).maybeSingle();
+    requestedBy = String(who?.full_name || who?.email || requestedBy);
+  }
+  return { id: String(data.id), size: mailboxSize(data.size), requestedById: (data.requested_by as string | null) ?? null, requestedBy, at: String(data.created_at) };
+}
+
+async function answerFor(viewer: Viewer, target: { id: string; email: string }): Promise<CompanyMailboxAnswer> {
+  const email = target.email.trim().toLowerCase();
+  const available = inCompanyDomain(email, mailboxDomains());
+  const changer = sizeChanger(viewer);
+  const ownOnly = target.id === viewer.id && changer !== 'admin';
+  const request = available && !ownOnly ? await openRequest(target.id) : null;
+  return {
+    available,
+    email,
+    usage: available ? await mailboxUsage(email).catch((e) => (logError('companyMailbox.info', e), null)) : null,
+    // Administration does not set its own size; an administrator does.
+    canChange: available && Boolean(changer) && !(changer === 'administration' && target.id === viewer.id),
+    maxSize: changer === 'administration' ? (String(ADMINISTRATION_MAX_GB) as MailboxSize) : null,
+    pending: request ? { size: request.size, requestedBy: request.requestedBy, at: request.at } : null,
+    canDecide: available && changer === 'admin',
+  };
 }
 
 export function companyMailboxGet(request: Request): Promise<Response> {
   return handle(async () => {
-    const { viewer, email } = await targetOf(request, new URL(request.url).searchParams.get('user') ?? undefined);
-    return json(await answerFor(email, viewer.role === 'admin'));
+    const viewer = await viewerOf(request);
+    const target = await targetOf(viewer, new URL(request.url).searchParams.get('user') ?? undefined);
+    return json(await answerFor(viewer, target));
   });
+}
+
+/** Sets the size on dhosting, logs it and closes an open request (approved when it asked for this size). */
+async function applySize(viewer: Viewer, target: { id: string; email: string }, size: MailboxSize, open: Awaited<ReturnType<typeof openRequest>>): Promise<void> {
+  await changeMailboxQuota(target.email, size);
+  await logProfileEvent(target.id, viewer.id, 'mailbox-size', { size });
+  if (open) {
+    const status = open.size === size ? 'approved' : 'replaced';
+    const { error } = await db().from('mailbox_size_requests').update({ status, decided_by: viewer.id, decided_at: new Date().toISOString() }).eq('id', open.id);
+    if (error) throw error;
+    await resolveTodos(`mailbox-size:${target.id}`, { name: viewer.full_name || viewer.email });
+  }
 }
 
 export function companyMailboxPut(request: Request): Promise<Response> {
   return handle(async () => {
-    const body = await readJson<{ user?: unknown; size?: unknown }>(request);
-    const { viewer, id, email } = await targetOf(request, body.user);
-    if (viewer.role !== 'admin') throw new HttpError(403, 'Only administrators change mailbox sizes.');
-    if (!inCompanyDomain(email, mailboxDomains())) throw new HttpError(400, 'This account has no company mailbox on dhosting.');
+    const body = await readJson<{ user?: unknown; size?: unknown; decision?: unknown }>(request);
+    const viewer = await viewerOf(request);
+    const changer = sizeChanger(viewer);
+    if (!changer) throw new HttpError(403, 'Only administrators and Administration change mailbox sizes.');
+    const target = await targetOf(viewer, body.user);
+    if (!inCompanyDomain(target.email, mailboxDomains())) throw new HttpError(400, 'This account has no company mailbox on dhosting.');
+    if (changer === 'administration' && target.id === viewer.id) throw new HttpError(403, 'An administrator changes the size of your own mailbox.');
+    const open = await openRequest(target.id);
+    const baseUrl = appUrl(request);
+
+    if (body.decision !== undefined) {
+      if (changer !== 'admin') throw new HttpError(403, 'Only administrators approve bigger mailboxes.');
+      if (!open) throw new HttpError(409, 'There is no request waiting for this mailbox.');
+      if (body.decision === 'approve') await applySize(viewer, target, open.size, open);
+      else if (body.decision === 'reject') {
+        const { error } = await db().from('mailbox_size_requests').update({ status: 'rejected', decided_by: viewer.id, decided_at: new Date().toISOString() }).eq('id', open.id);
+        if (error) throw error;
+        await logProfileEvent(target.id, viewer.id, 'mailbox-size-rejected', { size: open.size });
+        await resolveTodos(`mailbox-size:${target.id}`, { name: viewer.full_name || viewer.email });
+      } else throw new HttpError(400, 'Choose approve or reject.');
+      if (open.requestedById) {
+        const { data: asker } = await db().from('profiles').select('id, email, full_name').eq('id', open.requestedById).maybeSingle();
+        if (asker)
+          await notify(baseUrl, {
+            module: 'mailbox',
+            kind: body.decision === 'approve' ? 'mailbox.size-approved' : 'mailbox.size-rejected',
+            to: [{ id: String(asker.id), email: String(asker.email ?? ''), name: String(asker.full_name || asker.email || '') }],
+            actorId: viewer.id,
+            title: `${body.decision === 'approve' ? 'Approved' : 'Not approved'}: ${sizeLabel(open.size)} mailbox for ${target.name}`,
+            body: `${viewer.full_name || viewer.email} ${body.decision === 'approve' ? 'approved' : 'did not approve'} the bigger mailbox ${target.email}.`,
+            link: `/users/${target.id}`,
+          });
+      }
+      return json(await answerFor(viewer, target));
+    }
+
     const size = mailboxSize(body.size);
-    await changeMailboxQuota(email, size);
-    await logProfileEvent(id, viewer.id, 'mailbox-size', { size });
-    return json(await answerFor(email, true));
+    if (changer === 'admin' || !needsAdminConsent(size)) {
+      await applySize(viewer, target, size, open);
+      return json(await answerFor(viewer, target));
+    }
+    // Administration asks for more than 10 GB: a request for an administrator (a newer one replaces the open one).
+    if (open) {
+      const { error } = await db().from('mailbox_size_requests').update({ status: 'replaced', decided_by: viewer.id, decided_at: new Date().toISOString() }).eq('id', open.id);
+      if (error) throw error;
+      await resolveTodos(`mailbox-size:${target.id}`, null);
+    }
+    const { error } = await db().from('mailbox_size_requests').insert({ user_id: target.id, size, requested_by: viewer.id });
+    if (error) throw error;
+    await logProfileEvent(target.id, viewer.id, 'mailbox-size-request', { size });
+    const { data: admins, error: adminError } = await db().from('profiles').select('id, email, full_name').eq('role', 'admin').is('deactivated_at', null);
+    if (adminError) throw adminError;
+    const asker = viewer.full_name || viewer.email;
+    await notify(baseUrl, {
+      module: 'mailbox',
+      kind: 'mailbox.size-request',
+      to: (admins ?? []).map((a) => ({ id: String(a.id), email: String(a.email ?? ''), name: String(a.full_name || a.email || '') })),
+      actorId: viewer.id,
+      title: `${asker} asks for a ${sizeLabel(size)} mailbox for ${target.name}`,
+      body: `Above ${ADMINISTRATION_MAX_GB} GB an administrator approves. Approve or reject it in User management → Edit.`,
+      link: `/users/${target.id}`,
+      subject: `mailbox-size:${target.id}`,
+      email: {
+        module: 'Poczta',
+        title: `Większa skrzynka dla ${target.name}`,
+        lead: `${asker} prosi o skrzynkę ${size === 'unlimited' ? 'bez limitu (w ramach planu)' : `${size} GB`} dla ${target.name} (${target.email}).`,
+        todo: `Powyżej ${ADMINISTRATION_MAX_GB} GB potrzebna jest zgoda administratora: zatwierdź albo odrzuć w User management → Edit.`,
+        button: 'Otwórz konto',
+      },
+    });
+    return json(await answerFor(viewer, target));
   });
 }
 

@@ -40,7 +40,7 @@ function eventDetails(event: ProfileEvent): string | null {
   if (event.action === 'link') return d.kind === 'invite' ? 'invitation' : 'password reset';
   if (event.action === 'manager') return typeof d.to === 'string' ? d.to : 'none';
   if (event.action === 'ict_level') return typeof d.to === 'string' ? d.to : 'none';
-  if (event.action === 'mailbox-size') return d.size === 'unlimited' ? 'unlimited' : typeof d.size === 'string' ? `${d.size} GB` : null;
+  if (event.action === 'mailbox-size' || event.action === 'mailbox-size-request' || event.action === 'mailbox-size-rejected') return d.size === 'unlimited' ? 'unlimited' : typeof d.size === 'string' ? `${d.size} GB` : null;
   if (event.action === 'mailbox') return d.status === 'exists' ? 'already existed' : d.sms ? 'created, password sent by text message' : 'created';
   return null;
 }

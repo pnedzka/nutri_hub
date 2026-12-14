@@ -824,3 +824,19 @@ set body = replace(body, E'Prosimy o potwierdzenie w odpowiedzi na tego e-maila.
                    E'Prosimy o potwierdzenie udziału albo prośbę o inny termin tutaj:\n{interview_confirm_link}\n\nMożna też po prostu odpowiedzieć na tego e-maila.'),
     updated_at = now()
 where name = 'Szczegóły rozmowy (PL)' and body not like '%{interview_confirm_link}%';
+
+-- Company mailbox sizes (14.12.2026, owner's decision): Administration changes the size up to 10 GB; a bigger one (or
+-- unlimited) waits here for a second consent from an administrator (api/_lib/companyMailbox.ts). One open request per
+-- account. Only the hub's server reads and writes it. Migration hub_mailbox_size_requests.
+create table if not exists public.mailbox_size_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  size text not null check (size in ('1', '2', '5', '10', '20', 'unlimited')),
+  requested_by uuid references public.profiles (id) on delete set null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'replaced')),
+  decided_by uuid references public.profiles (id) on delete set null,
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists mailbox_size_requests_open on public.mailbox_size_requests (user_id) where status = 'pending';
+alter table public.mailbox_size_requests enable row level security;

@@ -55,3 +55,16 @@ describe('how full a company mailbox is', () => {
     expect(sizeOfQuota({ usedMb: 1, quotaMb: 3000, unlimited: false, status: null })).toBeNull();
   });
 });
+
+describe('who changes mailbox sizes', () => {
+  it('lets Administration set up to 10 GB and administrators any size', async () => {
+    const { needsAdminConsent, sizeChanger } = await import('./companyMailbox');
+    expect(sizeChanger({ role: 'admin', apps: [], department: null })).toBe('admin');
+    expect(sizeChanger({ role: 'user', apps: ['edit-users'], department: 'Administration' })).toBe('administration');
+    expect(sizeChanger({ role: 'user', apps: [], department: 'Administration' })).toBeNull();
+    expect(sizeChanger({ role: 'user', apps: ['edit-users'], department: 'Trade' })).toBeNull();
+    expect(needsAdminConsent('10')).toBe(false);
+    expect(needsAdminConsent('20')).toBe(true);
+    expect(needsAdminConsent('unlimited')).toBe(true);
+  });
+});

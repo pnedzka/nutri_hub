@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import {
+  needsAdminConsent,
+  sizeLabel,
   formatMb,
   sizeOfQuota,
   usageLevel,
   usedPercent,
+  ADMINISTRATION_MAX_GB,
   DEFAULT_MAILBOX_SIZE,
   FULL_PERCENT,
   MAILBOX_SIZES,
   WARN_PERCENT,
+  type CompanyMailboxAnswer,
   type MailboxSize,
-  type MailboxUsage,
 } from '../../shared/companyMailbox';
 import { api } from '../lib/api';
 import { useToast } from '../lib/toast';
@@ -18,14 +21,6 @@ import { Button } from './Button';
 import { Card, CardBody, CardHeader } from './Card';
 import { Select } from './Field';
 import { ErrorNote } from './States';
-
-/** The answer of /api/people?resource=company-mailbox (api/_lib/companyMailbox.ts). */
-export interface CompanyMailboxAnswer {
-  available: boolean;
-  email: string;
-  usage: MailboxUsage | null;
-  canChange: boolean;
-}
 
 const BASE = '/api/people?resource=company-mailbox';
 
@@ -73,18 +68,26 @@ export function CompanyMailboxCard({ userId, owner }: { userId?: string; owner?:
   const level = usageLevel(usage);
   const current = sizeOfQuota(usage);
 
-  const save = async () => {
+  // Administration sets up to 10 GB at once; a bigger size goes to an administrator (owner, 14.12.2026).
+  const asks = state.maxSize !== null && needsAdminConsent(size);
+
+  const send = async (body: Record<string, unknown>, done: (answer: CompanyMailboxAnswer) => [string, string]) => {
     setBusy(true);
     try {
-      const answer = await api<CompanyMailboxAnswer>(BASE, { method: 'PUT', body: { user: userId, size } });
+      const answer = await api<CompanyMailboxAnswer>(BASE, { method: 'PUT', body: { user: userId, ...body } });
       setState(answer);
-      toast.success('Mailbox size changed', size === 'unlimited' ? 'Unlimited within the mail plan.' : `${size} GB on dhosting.`);
+      setSize(sizeOfQuota(answer.usage) ?? size);
+      toast.success(...done(answer));
     } catch (e) {
       toast.error('Could not change the size', (e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const save = () =>
+    send({ size }, () => (asks ? ['Sent to an administrator', `${sizeLabel(size)} needs an administrator's approval.`] : ['Mailbox size changed', `${sizeLabel(size)} on dhosting.`]));
+  const decide = (decision: 'approve' | 'reject') =>
+    send({ decision }, () => (decision === 'approve' ? ['Bigger mailbox approved', 'The new size is set on dhosting.'] : ['Request rejected', 'The size stays as it was.']));
 
   return (
     <Card>
@@ -124,19 +127,37 @@ export function CompanyMailboxCard({ userId, owner }: { userId?: string; owner?:
             </p>
           </div>
         )}
+        {state.pending && (
+          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 space-y-2" data-testid="mailbox-size-request">
+            <p>
+              {state.pending.requestedBy} asked for <strong>{sizeLabel(state.pending.size)}</strong>. Above {ADMINISTRATION_MAX_GB} GB an administrator approves.
+            </p>
+            {state.canDecide && (
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void decide('approve')} isLoading={busy}>
+                  Approve {sizeLabel(state.pending.size)}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => void decide('reject')} disabled={busy}>
+                  Reject
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {state.canChange && (
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
             <div className="sm:w-56">
               <Select id="company-mailbox-size" label="Mailbox size" value={size} onChange={(e) => setSize(e.target.value as MailboxSize)}>
                 {MAILBOX_SIZES.map((s) => (
                   <option key={s} value={s}>
-                    {s === 'unlimited' ? 'Unlimited (within the plan)' : `${s} GB`}
+                    {sizeLabel(s)}
+                    {state.maxSize !== null && needsAdminConsent(s) ? ' – needs an administrator' : ''}
                   </option>
                 ))}
               </Select>
             </div>
             <Button variant="secondary" onClick={() => void save()} isLoading={busy} disabled={size === current}>
-              Change size
+              {asks ? 'Ask an administrator' : 'Change size'}
             </Button>
           </div>
         )}

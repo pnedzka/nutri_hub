@@ -173,3 +173,45 @@ export function parseMailboxInfo(text: string): MailboxUsage | null {
   if (usedMb === null && quotaMb === null && !unlimited) return status ? { usedMb: null, quotaMb: null, unlimited: false, status } : null;
   return { usedMb, quotaMb, unlimited, status };
 }
+
+// --- Who changes the size (14.12.2026, owner's decision) ---
+
+/** Administration changes the size up to this many GB; above it (and unlimited) an administrator gives a second consent. */
+export const ADMINISTRATION_MAX_GB = 10;
+
+/** The size needs an administrator's consent when Administration asks for it. */
+export const needsAdminConsent = (size: MailboxSize) => size === 'unlimited' || Number(size) > ADMINISTRATION_MAX_GB;
+
+/**
+ * Who may change mailbox sizes: administrators any size; Administration (department "Administration" with "Edit user
+ * profiles", so they can open User management → Edit) up to ADMINISTRATION_MAX_GB, a bigger size as a request.
+ */
+export function sizeChanger(person: { role: string; apps: readonly string[]; department: string | null }): 'admin' | 'administration' | null {
+  if (person.role === 'admin') return 'admin';
+  if (person.department === 'Administration' && person.apps.includes('edit-users')) return 'administration';
+  return null;
+}
+
+/** A bigger size waiting for an administrator. */
+export interface SizeRequest {
+  size: MailboxSize;
+  requestedBy: string;
+  at: string;
+}
+
+/** The answer of /api/people?resource=company-mailbox. */
+export interface CompanyMailboxAnswer {
+  /** false outside production, without the API account or for an address outside the company domains. */
+  available: boolean;
+  email: string;
+  usage: MailboxUsage | null;
+  /** The viewer may change the size: any (admins), up to ADMINISTRATION_MAX_GB at once (Administration). */
+  canChange: boolean;
+  /** The biggest size the viewer sets at once; bigger ones become a request. null = any. */
+  maxSize: MailboxSize | null;
+  /** A bigger size waiting for an administrator's consent, and whether the viewer gives it. */
+  pending: SizeRequest | null;
+  canDecide: boolean;
+}
+
+export const sizeLabel = (size: MailboxSize) => (size === 'unlimited' ? 'Unlimited (within the plan)' : `${size} GB`);

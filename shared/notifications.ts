@@ -57,6 +57,8 @@ export const ACTION_KINDS: readonly string[] = [
   'contracts.packing.return',
   // The candidate asks for another interview time (Recruitment, 13.12.2026): someone has to propose one.
   'recruitment.candidate_reschedule',
+  // Administration asks for a mailbox bigger than 10 GB (14.12.2026): an administrator approves or rejects.
+  'mailbox.size-request',
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */

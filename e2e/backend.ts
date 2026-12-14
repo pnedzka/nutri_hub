@@ -27,6 +27,7 @@ import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../sh
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
+import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
@@ -47,6 +48,8 @@ export interface TestPerson {
   isContractAdmin?: boolean;
   canSign?: boolean;
   isBoard?: boolean;
+  /** profiles.department where a rule needs it (e.g. "Administration" for mailbox sizes). */
+  department?: string;
 }
 
 export const TRADER: TestPerson = { email: 'tom.trader@example.com', name: 'Tom Trader', role: 'user', apps: ['contracts'] };
@@ -236,6 +239,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const mailboxDomains: string[] = [];
   const companyMailboxes: Backend['companyMailboxes'] = new Map();
   const mailboxSizeChanges: Backend['mailboxSizeChanges'] = [];
+  const sizeRequests = new Map<string, { size: string; by: string }>();
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
@@ -525,20 +529,44 @@ export async function startBackend(page: Page): Promise<Backend> {
       }
       return json(route, { user: { id: body.id } });
     }
-    // Company mailbox on dhosting: one's own, or (admins, "Edit user profiles") anyone's; the size only administrators.
+    // Company mailbox on dhosting: one's own, or (admins, "Edit user profiles") anyone's. The size: administrators any,
+    // Administration up to 10 GB, above that a request an administrator approves (api/_lib/companyMailbox.ts).
     if (url.searchParams.get('resource') === 'company-mailbox') {
-      const body = request.method() === 'PUT' ? (request.postDataJSON() as { user?: string; size?: string }) : null;
-      const userId = body ? body.user : url.searchParams.get('user');
-      const email = userId ? backend.people.find((p) => p.id === userId)?.email : me.email;
+      const body = request.method() === 'PUT' ? (request.postDataJSON() as { user?: string; size?: string; decision?: string }) : null;
+      const target = (body ? body.user : url.searchParams.get('user')) || userId(me);
+      const email = backend.people.find((p) => p.id === target)?.email ?? me.email;
+      const changer = sizeChanger({ role: me.role, apps: me.apps, department: me.department ?? null });
+      const own = target === userId(me);
       const answer = () => {
-        const box = email ? companyMailboxes.get(email) : undefined;
-        return { available: Boolean(box), email: email ?? '', usage: box ? { ...box, status: 'Active' } : null, canChange: Boolean(box) && me.role === 'admin' };
+        const box = companyMailboxes.get(email);
+        const pending = sizeRequests.get(target);
+        return {
+          available: Boolean(box),
+          email,
+          usage: box ? { ...box, status: 'Active' } : null,
+          canChange: Boolean(box) && Boolean(changer) && !(changer === 'administration' && own),
+          maxSize: changer === 'administration' ? '10' : null,
+          pending: box && pending && !(own && changer !== 'admin') ? { size: pending.size, requestedBy: pending.by, at: now() } : null,
+          canDecide: Boolean(box) && changer === 'admin',
+        };
+      };
+      const setSize = (size: string) => {
+        const box = companyMailboxes.get(email);
+        if (box) Object.assign(box, size === 'unlimited' ? { quotaMb: null, unlimited: true } : { quotaMb: Number(size) * 1024, unlimited: false });
+        sizeRequests.delete(target);
       };
       if (body) {
-        if (me.role !== 'admin') return json(route, { error: 'Only administrators change mailbox sizes.' }, 403);
+        if (!changer) return json(route, { error: 'Only administrators and Administration change mailbox sizes.' }, 403);
         mailboxSizeChanges.push(body);
-        const box = email ? companyMailboxes.get(email) : undefined;
-        if (box) Object.assign(box, body.size === 'unlimited' ? { quotaMb: null, unlimited: true } : { quotaMb: Number(body.size) * 1024, unlimited: false });
+        if (body.decision) {
+          if (changer !== 'admin') return json(route, { error: 'Only administrators approve bigger mailboxes.' }, 403);
+          const pending = sizeRequests.get(target);
+          if (!pending) return json(route, { error: 'There is no request waiting for this mailbox.' }, 409);
+          if (body.decision === 'approve') setSize(pending.size);
+          else sizeRequests.delete(target);
+        } else if (changer === 'administration' && (body.size === 'unlimited' || Number(body.size) > 10)) {
+          sizeRequests.set(target, { size: String(body.size), by: me.name });
+        } else setSize(String(body.size));
       }
       return json(route, answer());
     }
