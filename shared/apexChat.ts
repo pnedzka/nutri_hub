@@ -53,8 +53,8 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
   }
   if (p.startsWith('/contracts')) {
     return [
+      s('Which of my contracts are still waiting, and for whom?'),
       s('Which of my clients have not bought anything for more than 90 days?'),
-      s('Who among my clients buys L-citrulline, and at what price?'),
       s('Show my sales proposals and BID SELL alerts from the last 2 weeks.'),
     ];
   }
@@ -147,6 +147,7 @@ export const TOOL_LABELS: Record<string, string> = {
   my_signals: 'Proposals and alerts',
   my_leave: 'My leave',
   company_calendar: 'Company calendar',
+  my_contracts: 'Contract statuses',
   product_regulatory: 'Regulatory status',
 };
 
