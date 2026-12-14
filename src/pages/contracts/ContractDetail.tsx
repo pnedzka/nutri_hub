@@ -1,3 +1,4 @@
+import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -606,6 +607,7 @@ export function ContractDetail() {
 
   return (
     <div className="space-y-5">
+      <ApexContextOf context={{ label: `${sale ? 'Sales' : 'Purchase'} contract ${c.id} · ${c.companyName}`, client: sale ? c.companyName : null, product: products[0]?.name || null }} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs text-gray-500">{sale ? 'Sales' : 'Purchase'} contract {c.id}{c.version > 1 ? ` · version ${c.version}` : ''}</p>

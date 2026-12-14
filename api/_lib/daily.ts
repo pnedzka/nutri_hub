@@ -22,6 +22,7 @@ import { appPeople } from './people.js';
 import { db } from './supabase.js';
 import { salesAvailable } from './sales.js';
 import { recruitmentRetention } from './recruitment.js';
+import { apexRetention } from './apexChat.js';
 import { generateMonth, listReports } from './salesReports.js';
 import { monthNameEn, previousMonth } from '../../shared/salesReports.js';
 
@@ -176,6 +177,8 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
   const recruitmentDeleted = await recruitmentRetention(baseUrl)
     .then((r) => r.deleted)
     .catch((error) => (logError('daily.recruitment', error), 0));
+  // Your personal Nutri APEX: conversations not used for 90 days are deleted.
+  await apexRetention().catch((error) => logError('daily.apexChat', error));
   const today = todayInPoland();
   if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted, mailboxWarnings: 0 };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));

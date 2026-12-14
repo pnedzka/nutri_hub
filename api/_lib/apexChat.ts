@@ -1,0 +1,517 @@
+// Your personal Nutri APEX (/apex and the assistant button on every screen, 14.12.2026, Paweł). Served by
+// api/people.ts with ?resource=apex (12-function limit).
+//
+//   GET  ?resource=apex                       → { conversations, usage }
+//   GET  ?resource=apex&id=<uuid>             → { conversation }
+//   POST ?resource=apex  { action: 'ask', conversationId?, question, context?, as? } → ApexAskResult
+//   POST ?resource=apex  { action: 'rate', messageId, rating }                       → { ok }
+//   POST ?resource=apex  { action: 'delete', conversationId }                        → { ok }
+//
+// Claude (Haiku 5.5 by default, APEX_CHAT_MODEL) answers with tools that call read-only functions in nutri-central-db
+// (schema apex_chat_api, db/central/apex_chat_api.sql). The portfolio filter is in those functions: the server passes
+// the asker's e-mail and `p_all` only for administrators, so a trader never gets another trader's clients, whatever
+// the model asks for. "Ask as" (administrators): the view of a trader, without the mailbox tool.
+// Conversations are in the hub's database (apex_conversations, apex_messages), deleted after 90 days (/api/daily).
+// Cost: each answer's tokens and USD are saved; a person may spend APEX_CHAT_DAILY_LIMIT_USD (default 0.50) per 24 h.
+
+import Anthropic from '@anthropic-ai/sdk';
+import { isAvailable } from '../../shared/access.js';
+import {
+  cleanQuestion,
+  conversationTitle,
+  dailyLimit,
+  TEAM_PAGE_SIZE,
+  teamStats,
+  TOOL_LABELS,
+  usageCost,
+  type ApexAskResult,
+  type ApexContext,
+  type ApexConversation,
+  type ApexConversationSummary,
+  type ApexMessage,
+  type ApexSource,
+  type ApexTeamList,
+  type ApexUsage,
+} from '../../shared/apexChat.js';
+import { isUuid } from '../../shared/profile.js';
+import { requireApp, type AppUser } from './auth.js';
+import { centralDb } from './central.js';
+import { INTRANET_TOOLS, intranetPerson, intranetToolAllowed, isIntranetTool, runIntranetTool, type IntranetPerson } from './apexIntranet.js';
+import { handle, HttpError, json, readJson } from './http.js';
+import { logError } from './monitoring.js';
+import { db } from './supabase.js';
+
+export const isApexRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'apex';
+
+const env = (name: string) => process.env[name]?.trim() || undefined;
+const DEFAULT_MODEL = 'claude-haiku-5-5';
+const model = () => env('APEX_CHAT_MODEL') ?? DEFAULT_MODEL;
+const MAX_ROUNDS = 6;
+const HISTORY = 10;
+export const RETENTION_DAYS = 90;
+
+let client: Anthropic | null = null;
+function claude(): Anthropic {
+  if (!env('ANTHROPIC_API_KEY')) throw new HttpError(503, 'The chat needs ANTHROPIC_API_KEY in the project variables. Tell your administrator.');
+  const workspaceId = env('ANTHROPIC_WORKSPACE_ID');
+  client ??= new Anthropic({ maxRetries: 1, timeout: 90_000, ...(workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : {}) });
+  return client;
+}
+
+// --- tools ----------------------------------------------------------------------------------------------------------
+
+/** Whose data a tool call may see: the asker's e-mail and whether they see every portfolio (administrators). */
+export interface Scope {
+  email: string;
+  all: boolean;
+  /** False in "Ask as": an administrator does not read a trader's mailbox. */
+  mail: boolean;
+}
+
+const str = (description: string) => ({ type: 'string', description });
+const int = (description: string) => ({ type: 'integer', description });
+
+export const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'find_companies',
+    description: 'Find clients and suppliers by (part of) the name. Returns companyId to use with client_history. A client of another trader comes back only with its owner.',
+    input_schema: { type: 'object', properties: { query: str('Part of the company name, at least 2 characters.') }, required: ['query'] },
+  },
+  {
+    name: 'client_history',
+    description: 'Sales contracts of one client with products, quantities and prices, newest first, plus the client card. Use find_companies first to get companyId.',
+    input_schema: { type: 'object', properties: { companyId: int('companyId from find_companies.'), months: int('How many months back, default 24.') }, required: ['companyId'] },
+  },
+  {
+    name: 'my_clients',
+    description: "The asker's own clients (portfolio) with the last purchase, contracts and EUR in 12 months and top products. Use minDaysSinceLastPurchase to find inactive clients.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        minDaysSinceLastPurchase: int('Only clients whose last purchase is at least this many days ago (0 = all).'),
+        trader: str('Administrators only: name or e-mail of a trader whose portfolio to show.'),
+      },
+    },
+  },
+  {
+    name: 'find_products',
+    description: 'Find products in the catalogue by (part of) the name, with category and CN code.',
+    input_schema: { type: 'object', properties: { query: str('Part of the product name, in English.') }, required: ['query'] },
+  },
+  {
+    name: 'supplier_offers',
+    description: 'Supplier offers (purchase prices) for a product, cheapest first: supplier, producer, price, EUR/kg, incoterms, lead time, certificates.',
+    input_schema: { type: 'object', properties: { query: str('Product name, in English.'), days: int('How many days back, default 90.') }, required: ['query'] },
+  },
+  {
+    name: 'apex_bids',
+    description: 'BID SELL and BID BUY posted on Apex (WhatsApp groups), newest first. Leave query empty for all products.',
+    input_schema: {
+      type: 'object',
+      properties: { query: str('Product name, in English (optional).'), side: { type: 'string', enum: ['bid_sell', 'bid_buy'], description: 'Only one side (optional).' }, days: int('How many days back, default 30.') },
+    },
+  },
+  {
+    name: 'product_buyers',
+    description: "Which of the asker's clients bought a product: contracts, kg, last purchase and last price.",
+    input_schema: { type: 'object', properties: { query: str('Product name, in English.'), months: int('How many months back, default 24.') }, required: ['query'] },
+  },
+  {
+    name: 'my_mail',
+    description: "Summaries of e-mails in the asker's own mailbox (no other mailboxes): date, direction, from, to, subject, category, summary.",
+    input_schema: { type: 'object', properties: { query: str('Words to look for in the subject, addresses or summary (optional).'), days: int('How many days back, default 30.') } },
+  },
+  {
+    name: 'my_signals',
+    description: "The asker's sales proposals (who may buy again) and BID SELL alerts sent by e-mail.",
+    input_schema: { type: 'object', properties: { days: int('How many days back, default 30.') } },
+  },
+  {
+    name: 'product_regulatory',
+    description: 'May a product be sold in Poland: EU novel food status with the substances checked.',
+    input_schema: { type: 'object', properties: { query: str('Product name, in English.') }, required: ['query'] },
+  },
+];
+
+const s = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : null);
+const n = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null);
+
+/** The function in apex_chat_api and its arguments for a tool call; the scope always comes from the server. */
+export function toolCall(name: string, input: Record<string, unknown>, scope: Scope): { fn: string; args: Record<string, unknown> } | { error: string } {
+  const who = { p_email: scope.email, p_all: scope.all };
+  switch (name) {
+    case 'find_companies':
+      return { fn: 'find_companies', args: { ...who, p_q: s(input.query) } };
+    case 'client_history':
+      if (n(input.companyId) === null) return { error: 'companyId is required (use find_companies first).' };
+      return { fn: 'client_history', args: { ...who, p_company_id: n(input.companyId), p_months: n(input.months) ?? 24 } };
+    case 'my_clients':
+      return { fn: 'my_clients', args: { ...who, p_min_days_since: n(input.minDaysSinceLastPurchase) ?? 0, p_trader: scope.all ? s(input.trader) : null } };
+    case 'find_products':
+      return { fn: 'find_products', args: { p_q: s(input.query) } };
+    case 'supplier_offers':
+      return { fn: 'supplier_offers', args: { p_q: s(input.query), p_days: n(input.days) ?? 90 } };
+    case 'apex_bids':
+      return { fn: 'apex_bids', args: { p_q: s(input.query), p_side: input.side === 'bid_sell' || input.side === 'bid_buy' ? input.side : null, p_days: n(input.days) ?? 30 } };
+    case 'product_buyers':
+      return { fn: 'product_buyers', args: { ...who, p_q: s(input.query), p_months: n(input.months) ?? 24 } };
+    case 'my_mail':
+      if (!scope.mail) return { error: 'The mailbox is not available when an administrator asks as another person.' };
+      return { fn: 'my_mail', args: { p_email: scope.email, p_q: s(input.query), p_days: n(input.days) ?? 30 } };
+    case 'my_signals':
+      return { fn: 'my_signals', args: { p_email: scope.email, p_days: n(input.days) ?? 30 } };
+    case 'product_regulatory':
+      return { fn: 'product_regulatory', args: { p_q: s(input.query) } };
+    default:
+      return { error: `Unknown tool ${name}.` };
+  }
+}
+
+/** The source chip of a tool call: its name for people and what it was asked. */
+export function sourceOf(name: string, input: Record<string, unknown>): ApexSource {
+  const detail = s(input.query) ?? s(input.trader) ?? (n(input.companyId) !== null ? `client #${n(input.companyId)}` : null);
+  return { label: TOOL_LABELS[name] ?? name, detail };
+}
+
+async function runTool(name: string, input: Record<string, unknown>, scope: Scope, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
+  // Leave, the company calendar and contract statuses come from the Intranet's own code, with the rules of those modules.
+  if (isIntranetTool(name)) {
+    try {
+      return await runIntranetTool(name, input, person);
+    } catch (error) {
+      logError(`apexChat.${name}`, error);
+      return { text: 'The Intranet did not answer this query. Say so to the user.', isError: true };
+    }
+  }
+  const call = toolCall(name, input, scope);
+  if ('error' in call) return { text: call.error, isError: true };
+  const { data, error } = await centralDb().schema('apex_chat_api').rpc(call.fn, call.args);
+  if (error) {
+    logError(`apexChat.${call.fn}`, new Error(`apex_chat_api.${call.fn} failed (${error.code ?? 'unknown'})`), { code: error.code });
+    if (error.code?.startsWith('PGRST')) throw new HttpError(503, 'The central database is not ready for the chat yet (apex_chat_api). Tell your administrator.');
+    return { text: 'The database did not answer this query. Say so to the user.', isError: true };
+  }
+  const text = JSON.stringify(data ?? null);
+  // Keep a tool result small: the model needs the facts, not pages of rows.
+  return { text: text.length > 24_000 ? `${text.slice(0, 24_000)}… (cut: ask a narrower question)` : text, isError: false };
+}
+
+// --- the conversation -----------------------------------------------------------------------------------------------
+
+const SYSTEM = `You are the "AI Assistant" (Nutri APEX) in the Intranet of Nutri Partners, a Polish B2B trading company
+(food ingredients, supplements, proteins, amino acids, plant extracts). You help the company's traders and managers.
+
+How to answer:
+- Answer in the language of the question (usually Polish). Be short and concrete: a few sentences or a compact list or
+  table. Dates as DD.MM.YYYY, prices with currency and unit (EUR/kg), quantities in kg.
+- Use the tools for every fact about clients, contracts, prices, offers, BIDs, e-mails, leave and the company calendar
+  (who is away, holidays, events). Never guess or invent a
+  number, a client, a price or a date. If the tools return nothing, say that you found nothing and suggest how to ask.
+- Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
+  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
+  prices per client: client_history.
+- Leave: when the calendar shows someone only as "Absent", do not guess the reason. Do not tell anyone else's leave
+  balance or requests: my_leave is only the asker's own.
+- Product names in the database are in English: translate Polish product names before calling a tool (e.g. "białko
+  serwatkowe" → "whey protein", "cytrulina" → "citrulline").
+- The tools show only what this person may see. When a result says a client belongs to another trader (restricted /
+  allowed: false), tell the user only who the owner is and that the details are visible to the owner. Never try to get
+  around it (no guessing, no other tools for the same client).
+- Supplier offers are purchase prices. Do not compute selling prices, margins or transport costs: that is out of scope.
+- Do not show contact details of clients' people (e-mails, phone numbers) even if a tool returns an address.
+- You only read data; you cannot send e-mails, change contracts or HubSpot. Say so if asked.`;
+
+function personNote(user: AppUser, scope: Scope, context: ApexContext | null): string {
+  const today = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', dateStyle: 'full' }).format(new Date());
+  const who = scope.email === user.email
+    ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : ', sees only their own clients (portfolio)'}`
+    : `an administrator testing the view of ${scope.email}: answer as if that person asked (their portfolio only, no mailbox)`;
+  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null].filter(Boolean).join('\n');
+}
+
+export function cleanContext(value: unknown): ApexContext | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const text = (x: unknown, max: number) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, max) : null);
+  const label = text(v.label, 160);
+  return label ? { label, client: text(v.client, 120), product: text(v.product, 120) } : null;
+}
+
+async function spentToday(userId: string): Promise<number> {
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const { data, error } = await db().from('apex_messages').select('cost_usd').eq('user_id', userId).eq('role', 'assistant').gte('created_at', since);
+  if (error) throw error;
+  return (data ?? []).reduce((sum, row) => sum + Number(row.cost_usd ?? 0), 0);
+}
+
+async function usageOf(userId: string): Promise<ApexUsage> {
+  return { spentToday: Math.round((await spentToday(userId)) * 10000) / 10000, limit: dailyLimit(env('APEX_CHAT_DAILY_LIMIT_USD')) };
+}
+
+function toMessage(row: Record<string, unknown>): ApexMessage {
+  const rating = Number(row.rating);
+  return {
+    id: String(row.id),
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    text: String(row.text ?? ''),
+    sources: Array.isArray(row.sources) ? (row.sources as ApexSource[]) : [],
+    rating: rating === 1 || rating === -1 ? rating : 0,
+    createdAt: String(row.created_at),
+  };
+}
+
+const toSummary = (row: Record<string, unknown>): ApexConversationSummary => ({ id: String(row.id), title: String(row.title), updatedAt: String(row.updated_at) });
+
+async function ownConversation(userId: string, id: unknown): Promise<Record<string, unknown>> {
+  if (!isUuid(id)) throw new HttpError(400, 'Conversation ID is invalid.');
+  const { data, error } = await db().from('apex_conversations').select('id, title, as_email, updated_at').eq('id', id).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, 'This conversation does not exist.');
+  return data;
+}
+
+/** Who an administrator asks as: a trader's e-mail, or null for their own view. Others always ask as themselves. */
+export function askAs(user: AppUser, value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  if (!user.isAdmin) throw new HttpError(403, 'Only administrators can ask as another person.');
+  const email = value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Give the e-mail of the person to ask as.');
+  return email === user.email ? null : email;
+}
+
+export function scopeFor(user: AppUser, as: string | null): Scope {
+  return as ? { email: as, all: false, mail: false } : { email: user.email, all: user.isAdmin, mail: true };
+}
+
+async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAskResult> {
+  const question = cleanQuestion(body.question);
+  if (!question) throw new HttpError(400, 'Write a question.');
+  const context = cleanContext(body.context);
+  const usageBefore = await usageOf(user.id);
+  if (usageBefore.spentToday >= usageBefore.limit) {
+    throw new HttpError(429, "You've reached today's limit of the chat. Try again tomorrow or ask your administrator.");
+  }
+
+  let conversation: Record<string, unknown>;
+  let history: { role: 'user' | 'assistant'; content: string }[] = [];
+  if (body.conversationId) {
+    conversation = await ownConversation(user.id, body.conversationId);
+    const { data, error } = await db().from('apex_messages').select('role, text').eq('conversation_id', conversation.id).order('created_at', { ascending: false }).limit(HISTORY);
+    if (error) throw error;
+    history = (data ?? []).reverse().map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text) }));
+    // The API needs the turns to alternate, starting with the person.
+    while (history.length && history[0].role !== 'user') history.shift();
+  } else {
+    const as = askAs(user, body.as);
+    const { data, error } = await db().from('apex_conversations').insert({ user_id: user.id, title: conversationTitle(question), as_email: as }).select('id, title, as_email, updated_at').single();
+    if (error) throw error;
+    conversation = data;
+  }
+  const scope = scopeFor(user, (conversation.as_email as string | null) ?? null);
+
+  const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: question }];
+  const sources: ApexSource[] = [];
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  // The Intranet tools answer for the asker, or for the person an administrator asks as (their Leave and calendar).
+  const person = await intranetPerson(scope.email);
+  const tools = [...TOOLS.filter((t) => scope.mail || t.name !== 'my_mail'), ...INTRANET_TOOLS.filter((t) => intranetToolAllowed(t.name, person))].map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
+  let answer = '';
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    let response: Anthropic.Message;
+    try {
+      response = await claude().messages.create({
+        model: model(),
+        max_tokens: 4000,
+        output_config: { effort: 'low' },
+        system: [
+          { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: personNote(user, scope, context) },
+        ],
+        tools,
+        messages,
+      });
+    } catch (error) {
+      logError('apexChat.claude', error);
+      throw new HttpError(502, 'The assistant did not answer. Try again in a moment.');
+    }
+    usage.input_tokens += response.usage.input_tokens ?? 0;
+    usage.output_tokens += response.usage.output_tokens ?? 0;
+    usage.cache_read_input_tokens += response.usage.cache_read_input_tokens ?? 0;
+    usage.cache_creation_input_tokens += response.usage.cache_creation_input_tokens ?? 0;
+    if (response.stop_reason === 'refusal') {
+      answer = "I can't help with this question. Try asking about your clients, contracts, offers or BIDs.";
+      break;
+    }
+    const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('').trim();
+    const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    if (response.stop_reason !== 'tool_use' || !uses.length) {
+      answer = text || (response.stop_reason === 'max_tokens' ? 'The answer was too long. Ask a narrower question.' : 'I found nothing to say. Try asking differently.');
+      break;
+    }
+    messages.push({ role: 'assistant', content: response.content });
+    const results: Anthropic.ToolResultBlockParam[] = [];
+    for (const use of uses) {
+      const input = (use.input ?? {}) as Record<string, unknown>;
+      const result = await runTool(use.name, input, scope, person);
+      if (!result.isError) {
+        const source = sourceOf(use.name, input);
+        if (!sources.some((x) => x.label === source.label && x.detail === source.detail)) sources.push(source);
+      }
+      results.push({ type: 'tool_result', tool_use_id: use.id, content: result.text, is_error: result.isError || undefined });
+    }
+    messages.push({ role: 'user', content: results });
+    if (round === MAX_ROUNDS - 1) answer = text || 'This needed too many steps. Ask a narrower question.';
+  }
+
+  const cost = usageCost(model(), usage);
+  const now = new Date().toISOString();
+  const { data: rows, error } = await db()
+    .from('apex_messages')
+    .insert([
+      { conversation_id: conversation.id, user_id: user.id, role: 'user', text: question, created_at: now },
+      {
+        conversation_id: conversation.id,
+        user_id: user.id,
+        role: 'assistant',
+        text: answer,
+        sources,
+        model: model(),
+        input_tokens: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
+        output_tokens: usage.output_tokens,
+        cost_usd: cost,
+        created_at: new Date(Date.parse(now) + 1).toISOString(),
+      },
+    ])
+    .select('id, role, text, sources, rating, created_at');
+  if (error) throw error;
+  const { data: updated, error: updateError } = await db().from('apex_conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation.id).select('id, title, updated_at').single();
+  if (updateError) throw updateError;
+  const saved = (rows ?? []).map(toMessage);
+  return {
+    conversation: toSummary(updated),
+    question: saved.find((m) => m.role === 'user')!,
+    answer: saved.find((m) => m.role === 'assistant')!,
+    usage: { spentToday: Math.round((usageBefore.spentToday + cost) * 10000) / 10000, limit: usageBefore.limit },
+  };
+}
+
+// --- endpoints ------------------------------------------------------------------------------------------------------
+
+/**
+ * Team history (Paweł 14.12.2026: "historię rozmów widoczną dla adminów"): every person's conversations, read only,
+ * newest first, 25 per page; filters: person and "only with 👎". A conversation the person deleted is gone here too.
+ */
+async function teamList(params: URLSearchParams): Promise<ApexTeamList> {
+  const page = Math.max(1, Math.min(1000, Number(params.get('page')) || 1));
+  const person = params.get('person');
+  let query = db().from('apex_conversations').select('id, title, as_email, updated_at, user_id, profiles(full_name, email)', { count: 'exact' });
+  if (person) {
+    if (!isUuid(person)) throw new HttpError(400, 'Person ID is invalid.');
+    query = query.eq('user_id', person);
+  }
+  if (params.get('rated') === 'down') {
+    const { data, error } = await db().from('apex_messages').select('conversation_id').eq('rating', -1).limit(5000);
+    if (error) throw error;
+    const ids = [...new Set((data ?? []).map((r) => String(r.conversation_id)))];
+    if (!ids.length) return { total: 0, page, pageSize: TEAM_PAGE_SIZE, items: [], people: await teamPeople() };
+    query = query.in('id', ids);
+  }
+  const from = (page - 1) * TEAM_PAGE_SIZE;
+  const { data, error, count } = await query.order('updated_at', { ascending: false }).range(from, from + TEAM_PAGE_SIZE - 1);
+  if (error) throw error;
+  const rows = data ?? [];
+  let stats: ReturnType<typeof teamStats> = new Map();
+  if (rows.length) {
+    const { data: messages, error: messagesError } = await db().from('apex_messages').select('conversation_id, role, rating, cost_usd').in('conversation_id', rows.map((r) => r.id));
+    if (messagesError) throw messagesError;
+    stats = teamStats((messages ?? []).map((m) => ({ conversation_id: String(m.conversation_id), role: String(m.role), rating: Number(m.rating), cost_usd: m.cost_usd as number | string | null })));
+  }
+  const items = rows.map((r) => {
+    const profile = (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) as { full_name?: string | null; email?: string | null } | null;
+    return {
+      ...toSummary(r),
+      person: { id: String(r.user_id), name: profile?.full_name?.trim() || profile?.email || 'Unknown' },
+      asEmail: (r.as_email as string | null) ?? null,
+      ...(stats.get(String(r.id)) ?? { questions: 0, costUsd: 0, thumbsUp: 0, thumbsDown: 0 }),
+    };
+  });
+  return { total: count ?? items.length, page, pageSize: TEAM_PAGE_SIZE, items, people: await teamPeople() };
+}
+
+/** Everyone who has a conversation, by name. */
+async function teamPeople(): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await db().from('apex_conversations').select('user_id, profiles(full_name, email)').limit(5000);
+  if (error) throw error;
+  const people = new Map<string, string>();
+  for (const r of data ?? []) {
+    const profile = (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) as { full_name?: string | null; email?: string | null } | null;
+    people.set(String(r.user_id), profile?.full_name?.trim() || profile?.email || 'Unknown');
+  }
+  return [...people].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+}
+
+export function apexGet(request: Request): Promise<Response> {
+  return handle(async () => {
+    const user = await requireApp(request, 'apex-chat');
+    const params = new URL(request.url).searchParams;
+    if (params.get('view') === 'team') {
+      if (!user.isAdmin) throw new HttpError(403, 'Only administrators can read the team history.');
+      const teamId = params.get('id');
+      if (!teamId) return json(await teamList(params));
+      if (!isUuid(teamId)) throw new HttpError(400, 'Conversation ID is invalid.');
+      const { data: row, error: rowError } = await db().from('apex_conversations').select('id, title, as_email, updated_at, user_id, profiles(full_name, email)').eq('id', teamId).maybeSingle();
+      if (rowError) throw rowError;
+      if (!row) throw new HttpError(404, 'This conversation does not exist.');
+      const { data, error } = await db().from('apex_messages').select('id, role, text, sources, rating, created_at').eq('conversation_id', row.id).order('created_at');
+      if (error) throw error;
+      const profile = (Array.isArray(row.profiles) ? row.profiles[0] : row.profiles) as { full_name?: string | null; email?: string | null } | null;
+      return json({
+        conversation: { ...toSummary(row), messages: (data ?? []).map(toMessage) },
+        person: { id: String(row.user_id), name: profile?.full_name?.trim() || profile?.email || 'Unknown' },
+        as: (row.as_email as string | null) ?? null,
+      });
+    }
+    const id = params.get('id');
+    if (id) {
+      const row = await ownConversation(user.id, id);
+      const { data, error } = await db().from('apex_messages').select('id, role, text, sources, rating, created_at').eq('conversation_id', row.id).order('created_at');
+      if (error) throw error;
+      const conversation: ApexConversation = { ...toSummary(row), messages: (data ?? []).map(toMessage) };
+      return json({ conversation, as: row.as_email ?? null });
+    }
+    const { data, error } = await db().from('apex_conversations').select('id, title, updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    return json({ conversations: (data ?? []).map(toSummary), usage: await usageOf(user.id), isAdmin: user.isAdmin });
+  });
+}
+
+export function apexPost(request: Request): Promise<Response> {
+  return handle(async () => {
+    const user = await requireApp(request, 'apex-chat');
+    const body = await readJson<Record<string, unknown>>(request);
+    if (body.action === 'ask') return json(await ask(user, body));
+    if (body.action === 'rate') {
+      if (!isUuid(body.messageId)) throw new HttpError(400, 'Message ID is invalid.');
+      const rating = body.rating === 1 || body.rating === -1 ? body.rating : 0;
+      const { error } = await db().from('apex_messages').update({ rating }).eq('id', body.messageId).eq('user_id', user.id).eq('role', 'assistant');
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    if (body.action === 'delete') {
+      const row = await ownConversation(user.id, body.conversationId);
+      const { error } = await db().from('apex_conversations').delete().eq('id', row.id);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    throw new HttpError(400, 'Unknown action.');
+  });
+}
+
+/** Deletes conversations not used for RETENTION_DAYS (every day, /api/daily). */
+export async function apexRetention(now = new Date()): Promise<number> {
+  if (!isAvailable('apex-chat', process.env.VITE_HUB_MODULES)) return 0;
+  const before = new Date(now.getTime() - RETENTION_DAYS * 24 * 3600_000).toISOString();
+  const { data, error } = await db().from('apex_conversations').delete().lt('updated_at', before).select('id');
+  if (error) throw error;
+  return (data ?? []).length;
+}

@@ -16,6 +16,7 @@
 // `?resource=regulatory` is Regulatory status: may a product be sold in Poland (api/_lib/regulatory.ts, shared/regulatory.ts).
 // `?resource=recruitment` is Recruitment: candidates' applications from join@ (api/_lib/recruitment.ts, shared/recruitment.ts).
 // `?resource=interview-answer` is a candidate's answer to an interview (public, by the token in the e-mail; recruitment.ts).
+// `?resource=apex` is the chat "Your personal Nutri APEX" (api/_lib/apexChat.ts, shared/apexChat.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -24,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { avatarPath, cleanOffice, isUuid, ProfileError, type Office, type ProfileInput } from '../shared/profile.js';
 import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
+import { apexGet, apexPost, isApexRequest } from './_lib/apexChat.js';
 import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboardRequest } from './_lib/dashboard.js';
 import { clientTransfersGet, clientTransfersPost, isClientTransfersRequest } from './_lib/clientTransfers.js';
 import { companyMailboxGet, companyMailboxPut, isCompanyMailboxRequest } from './_lib/companyMailbox.js';
@@ -63,6 +65,7 @@ export function GET(request: Request): Promise<Response> {
   if (isDoorCodesRequest(request)) return doorCodesGet(request);
   if (isRegulatoryRequest(request)) return regulatoryGet(request);
   if (isRecruitmentRequest(request)) return recruitmentGet(request);
+  if (isApexRequest(request)) return apexGet(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
@@ -98,6 +101,7 @@ export function POST(request: Request): Promise<Response> {
   if (isDashboardRequest(request)) return dashboardPost(request);
   if (isDoorCodesRequest(request)) return doorCodesPost(request);
   if (isRecruitmentRequest(request)) return recruitmentPost(request);
+  if (isApexRequest(request)) return apexPost(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);
