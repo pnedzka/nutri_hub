@@ -28,10 +28,12 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   await expect(page.getByText('-100% in the last 30 days against the 30 days before (alert from −30%).')).toBeVisible();
 
   const ranking = page.getByRole('table').first();
+  // Sorted by break-even % (owner's decision of 5.12.2026); clicking the sorted column again turns the order round.
   await expect(ranking.getByRole('row').nth(1)).toContainText('Alice Alpha');
-  // Clicking the sorted column again turns the order round: Bob first.
-  await ranking.getByRole('button', { name: 'Sales', exact: true }).click();
+  await ranking.getByRole('button', { name: 'Break-even', exact: true }).click();
   await expect(ranking.getByRole('row').nth(1)).toContainText('Bob Beta');
+  await ranking.getByRole('button', { name: 'Sales', exact: true }).click();
+  await expect(ranking.getByRole('row').nth(1)).toContainText('Alice Alpha');
 
   // LinkedIn connections: above 500 an estimate, with the change in 30 days; sorting puts the most connected first.
   await ranking.getByRole('button', { name: 'LinkedIn', exact: true }).click();
@@ -51,6 +53,33 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   await expect(page.getByRole('cell', { name: '≈ 636' })).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Sales performance' }).click();
   await expect(page).toHaveURL(/\/sales$/);
+});
+
+test('the board sees the break-even and the target from the margin, with the quarter forecast', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/sales');
+  const card = page.getByRole('heading', { name: 'Break-even and target' }).locator('xpath=ancestor::*[contains(@class,"min-w-0")][1]');
+  // The team: 35k of 40k break-even (only traders with a position), 72k target; purchases outside the target, 5% of them.
+  await expect(card.getByText('88%')).toBeVisible();
+  await expect(card.getByText('35k EUR of 40k EUR')).toBeVisible();
+  await expect(card.getByText('margin · 5% = 200 EUR')).toBeVisible();
+  // One bar per trader, best first: Alice 150% of break-even, Bob 25%.
+  const items = card.getByRole('listitem').filter({ hasText: 'of break-even' });
+  await expect(items.nth(0)).toContainText('Alice Alpha');
+  await expect(items.nth(0)).toContainText('150% of break-even');
+  await expect(items.nth(1)).toContainText('25% of break-even · 14% of target');
+  // Q4 2026, day 66 of 92: Bob's 4 000 EUR becomes ~5 576 EUR at the quarter's end, 28% of his break-even.
+  await expect(items.nth(1)).toContainText('Q4 2026 at this pace: 28% of break-even, 16% of target');
+  await expect(page.getByText("At this quarter's pace the margin reaches 28% of the break-even (alert below 100%).")).toBeVisible();
+
+  await card.getByRole('link', { name: 'Bob Beta' }).click();
+  await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
+  const report = page.getByRole('heading', { name: 'Break-even and target' }).locator('xpath=ancestor::*[contains(@class,"min-w-0")][1]');
+  await expect(report.getByText('Q4 2026 so far')).toBeVisible();
+  await expect(report.getByText('day 66 of 92')).toBeVisible();
+  await expect(report.getByText(/at this pace 5,576 EUR on 31 Dec 2026: 28% of break-even, 16% of target/)).toBeVisible();
+  await expect(report.getByText('margin · 5% = 100 EUR')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Margin by month' })).toBeVisible();
 });
 
 test('the board chooses the period: a shortcut or own dates, kept in the address and in the trader report', async ({ page }) => {

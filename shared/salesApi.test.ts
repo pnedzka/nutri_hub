@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, eur, isIctLevel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, isIctLevel, purchaseCommission, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -156,5 +156,48 @@ describe('settings', () => {
     expect(isIctLevel('Senior ICT')).toBe(true);
     expect(isIctLevel('Business Development Manager')).toBe(true);
     expect(isIctLevel('Manager')).toBe(false);
+  });
+});
+
+describe('break-even', () => {
+  const row = (name: string, margin?: { eur: number; breakEvenEur: number | null; targetEur: number | null }) =>
+    ({
+      full_name: name,
+      eur: 0,
+      margin: margin && { ...margin, prevEur: 0, purchaseEur: 0, transactions: 0 },
+    }) as unknown as TraderRow & { margin?: never };
+
+  it('forecasts the quarter at the pace so far', () => {
+    expect(quarterForecast(10000, 45, 90)).toBe(20000);
+    expect(quarterForecast(3612, 66, 92)).toBe(5034.91);
+    expect(quarterForecast(1000, 0, 90)).toBeNull();
+    expect(quarterForecast(1000, 95, 90)).toBeNull();
+  });
+
+  it('names the quarter', () => {
+    expect(quarterLabel('2027-01-01')).toBe('Q1 2027');
+    expect(quarterLabel('2026-10-01')).toBe('Q4 2026');
+  });
+
+  it('pays the purchase side a share of its margin', () => {
+    expect(purchaseCommission(20948.64, 5)).toBe(1047.43);
+    expect(purchaseCommission(1000, null)).toBeNull();
+  });
+
+  it('sorts by break-even %, traders without a position last', () => {
+    const rows = [
+      row('Low', { eur: 5000, breakEvenEur: 20000, targetEur: 36000 }),
+      row('None'),
+      row('High', { eur: 30000, breakEvenEur: 20000, targetEur: 36000 }),
+      row('No position', { eur: 50000, breakEvenEur: null, targetEur: null }),
+    ];
+    expect(sortTraders(rows, 'break_even_pct', true).map((r) => r.full_name)).toEqual(['High', 'Low', 'None', 'No position']);
+    expect(sortTraders(rows, 'margin', true).map((r) => r.full_name)).toEqual(['No position', 'High', 'Low', 'None']);
+  });
+
+  it('explains the pace alert', () => {
+    const alert = { code: 'break_even_pace', label: '', employee_id: 1, full_name: 'A', subject: null, value: 25.2, threshold: 100, detail: null } as SalesAlert;
+    expect(alertLine(alert)).toBe("At this quarter's pace the margin reaches 25% of the break-even (alert below 100%).");
+    expect(sortAlerts([{ ...alert, code: 'client_share' }, alert]).map((a) => a.code)).toEqual(['break_even_pace', 'client_share']);
   });
 });
