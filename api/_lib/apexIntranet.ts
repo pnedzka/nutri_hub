@@ -1,10 +1,12 @@
 // AI Assistant (14.12.2026, Paweł: "rób 1 i 2"): tools that read the Intranet's own data, Leave and the company
-// calendar. They see exactly what the person sees in Leave and in the Calendar widget, because they call the same code
+// calendar; then (Paweł: "5") the statuses of contracts from the Contract generator, with the same rule as My contracts. They see exactly what the person sees in Leave and in the Calendar widget, because they call the same code
 // (balances and requests of the person; calendarWeek with its rules on leave types, "Full calendar", "Visible to
 // everyone" and invitations). In "Ask as" they answer as the chosen person.
 
 import type Anthropic from '@anthropic-ai/sdk';
-import { canUse, toApps, type Role } from '../../shared/access.js';
+import { canUse, isAvailable, toApps, type Role } from '../../shared/access.js';
+import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
+import { centralDb } from './central.js';
 import { CALENDAR_MAX_DAYS, canSeeWidget, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
@@ -12,7 +14,7 @@ import { allSettings, balances, todayInPoland } from './leave.js';
 import { db } from './supabase.js';
 
 /** The person the Intranet tools answer for: the asker, or the person an administrator asks as. */
-export type IntranetPerson = Viewer & { id: string; name: string };
+export type IntranetPerson = Viewer & { id: string; name: string; email: string };
 
 /** The active account with this e-mail, as the Intranet tools need it; null if there is none. */
 export async function intranetPerson(email: string): Promise<IntranetPerson | null> {
@@ -26,6 +28,7 @@ export async function intranetPerson(email: string): Promise<IntranetPerson | nu
   if (!data) return null;
   return {
     id: String(data.id),
+    email: email.trim().toLowerCase(),
     name: (data.full_name as string | null)?.trim() || email,
     role: (data.role === 'admin' ? 'admin' : 'user') as Role,
     apps: toApps(data.apps),
@@ -51,7 +54,46 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
       properties: { from: str('The first day, YYYY-MM-DD (default today).'), days: int(`How many days, 1–${CALENDAR_MAX_DAYS} (default 7).`) },
     },
   },
+  {
+    name: 'my_contracts',
+    description:
+      'Contracts from the Intranet Contract generator (from 1.12.2026; older ones are in client_history) with their status: waiting for administration, waiting for signature, waiting for the board, signed by Nutri Partners, signed by the client, returned for corrections, cancelled. The asker\'s own contracts, or all for people who see every contract. Use it for "where is my contract", "what is waiting for signature", "which contracts were returned". The query searches every field (number, client, product, enova order).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: str('Optional words to look for: contract number (e.g. S/2026/0012), client, product.'),
+        status: { type: 'string', enum: ['open', 'waiting_for_me', ...STATUSES], description: 'Optional: open = not yet signed by the client and not cancelled; waiting_for_me = what the asker has to accept or sign.' },
+        limit: int('How many, 1–50 (default 20), newest first.'),
+      },
+    },
+  },
 ];
+
+/** Contract statuses that still need someone (not signed by the client, not cancelled). */
+export const OPEN_CONTRACT_STATUSES: ContractStatus[] = ['admin_review', 'signature', 'board', 'signed', 'returned'];
+
+/** Whether the person uses the Contract generator (the same permissions as the module). */
+const usesContracts = (p: IntranetPerson) =>
+  canUse(p, 'contracts') || canUse(p, 'contracts-admin') || canUse(p, 'contracts-sign') || canUse(p, 'contracts-view');
+
+/** What the person sees of contracts, as in the Contracts module: every contract, or their own (and made for others). */
+export function contractScope(p: IntranetPerson): { all: boolean; createdBy: boolean; waiting: ContractStatus[] } {
+  const isContractAdmin = canUse(p, 'contracts-admin');
+  const canSign = canUse(p, 'contracts-sign');
+  const isBoard = p.role === 'admin' && (p.department ?? '').toLowerCase() === 'board';
+  return {
+    all: isContractAdmin || canSign || viewsAllContracts(p),
+    createdBy: canUse(p, 'contracts-for-others'),
+    waiting: todoStatuses({ email: '', isContractAdmin, canSign, isBoard }),
+  };
+}
+
+/** The statuses to ask for: null = every status, [] = nothing (nothing waits for this person). */
+export function contractStatuses(asked: unknown, waiting: ContractStatus[]): ContractStatus[] | null {
+  if (asked === 'open') return OPEN_CONTRACT_STATUSES;
+  if (asked === 'waiting_for_me') return waiting;
+  return typeof asked === 'string' && (STATUSES as readonly string[]).includes(asked) ? [asked as ContractStatus] : null;
+}
 
 export const isIntranetTool = (name: string) => INTRANET_TOOLS.some((t) => t.name === name);
 
@@ -60,6 +102,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (!person) return false;
   if (name === 'my_leave') return leaveModule && canUse(person, 'leave');
   if (name === 'company_calendar') return canSeeWidget(person, 'calendar', leaveModule);
+  if (name === 'my_contracts') return isAvailable('contracts', process.env.VITE_HUB_MODULES) && usesContracts(person);
   return false;
 }
 
@@ -90,8 +133,14 @@ export function compactItem(item: CalendarItem) {
 /** Runs an Intranet tool for the person; the result goes to the model as JSON. */
 export async function runIntranetTool(name: string, input: Record<string, unknown>, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
   if (!intranetToolAllowed(name, person)) {
-    return { text: name === 'my_leave' ? 'This person has no access to Leave in the Intranet.' : 'This person does not see the company calendar in the Intranet.', isError: true };
+    const why: Record<string, string> = {
+      my_leave: 'This person has no access to Leave in the Intranet.',
+      company_calendar: 'This person does not see the company calendar in the Intranet.',
+      my_contracts: 'This person has no access to Contracts in the Intranet.',
+    };
+    return { text: why[name] ?? 'Not available.', isError: true };
   }
+  if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
   const today = todayInPoland();
   if (name === 'my_leave') {
     const thisYear = Number(today.slice(0, 4));
@@ -129,5 +178,39 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       items: week.items.map(compactItem),
     }),
     isError: false,
+  };
+}
+
+/** my_contracts: the contracts the person sees, with status, newest first (contracts_api.list, like My contracts). */
+async function contractsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const scope = contractScope(person);
+  const statuses = contractStatuses(input.status, scope.waiting);
+  const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.min(Math.max(Math.round(input.limit), 1), 50) : 20;
+  if (statuses && !statuses.length) return { scope: scope.all ? 'all contracts' : 'own contracts', total: 0, items: [], note: 'Nothing waits for this person to accept or sign.' };
+  const { data, error } = await centralDb().schema('contracts_api').rpc('list', {
+    p_owner: scope.all ? null : person.email,
+    ...(!scope.all && scope.createdBy ? { p_created_by: person.email } : {}),
+    p_statuses: statuses,
+    p_q: typeof input.query === 'string' && input.query.trim() ? input.query.trim().slice(0, 100) : null,
+    p_limit: limit,
+    p_offset: 0,
+  });
+  if (error) throw new Error(`contracts_api.list failed (${error.code ?? 'unknown'})`);
+  const found = data as ContractList;
+  return {
+    scope: scope.all ? 'all contracts' : 'own contracts',
+    total: found.total,
+    items: found.items.map((c) => ({
+      number: c.id,
+      kind: c.type === 'S' ? 'sale' : 'purchase',
+      status: STATUS_LABELS[c.status] ?? c.status,
+      client: c.companyName,
+      ...(scope.all ? { trader: c.ownerName } : {}),
+      amountNet: c.amountNet,
+      currency: c.currency,
+      ...(c.boardRequired ? { boardSigns: true } : {}),
+      submitted: c.submissionDate,
+      lastChange: c.updatedAt,
+    })),
   };
 }

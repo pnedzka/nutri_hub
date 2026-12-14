@@ -171,7 +171,7 @@ export function sourceOf(name: string, input: Record<string, unknown>): ApexSour
 }
 
 async function runTool(name: string, input: Record<string, unknown>, scope: Scope, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
-  // Leave and the company calendar come from the Intranet's own data, with the rules of those modules.
+  // Leave, the company calendar and contract statuses come from the Intranet's own code, with the rules of those modules.
   if (isIntranetTool(name)) {
     try {
       return await runIntranetTool(name, input, person);
@@ -204,6 +204,9 @@ How to answer:
 - Use the tools for every fact about clients, contracts, prices, offers, BIDs, e-mails, leave and the company calendar
   (who is away, holidays, events). Never guess or invent a
   number, a client, a price or a date. If the tools return nothing, say that you found nothing and suggest how to ask.
+- Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
+  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
+  prices per client: client_history.
 - Leave: when the calendar shows someone only as "Absent", do not guess the reason. Do not tell anyone else's leave
   balance or requests: my_leave is only the asker's own.
 - Product names in the database are in English: translate Polish product names before calling a tool (e.g. "białko
