@@ -40,6 +40,9 @@ jobs:
           anthropic_workspace_id: wrkspc_01LUP4esDZWx5L4kLQRDjEit
           plugin_marketplaces: "https://github.com/anthropics/claude-code.git"
           plugins: "code-review@claude-code-plugins"
+          # Diagnosis (14.12.2026): the review of #337 ended after 3 turns without a comment; the log did not say why.
+          # Shows Claude's messages in the job log (the repository and its PRs are public anyway). Remove once found.
+          show_full_output: true
           prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
           # The plugin reads the PR and posts its summary with gh; without these tools it stopped after 3 s with no
           # comment (12.12.2026 onwards, on every PR). List as in claude-code-action docs/solutions.md.
