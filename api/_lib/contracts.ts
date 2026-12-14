@@ -160,15 +160,24 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 const preparesPacking = (m: Member) => uses(m, 'contracts-packing');
 
 /**
+ * Sign and issue packing lists: people who hold contracts-sign, Sign packing lists (contracts-packing-sign, Paweł
+ * 14.12.2026: Jadwiga Woźny) and the board (not every administrator).
+ */
+const signsPacking = (m: Member) => holds(m, 'contracts-sign') || holds(m, 'contracts-packing-sign') || isBoard(m);
+
+/** Prepares or signs packing lists: sees accepted sales contracts (tab "To ship"). */
+const shipsPacking = (m: Member) => preparesPacking(m) || signsPacking(m);
+
+/**
  * Whether this person may see the contract: its owner, administration, the people who sign and, for accepted sales
- * contracts, the people who prepare packing lists (contracts-packing).
+ * contracts, the people who prepare or sign packing lists (contracts-packing, contracts-packing-sign).
  */
 function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { createdByEmail?: string; data?: Contract['data'] }, me: Member): boolean {
   const v = viewerOf(me);
   return contract.ownerEmail === me.email || (contract.createdByEmail ?? '').toLowerCase() === me.email || v.isContractAdmin || v.canSign
     // The trader whose client it is (data.clientOwner) sees the contract they were told about.
     || contract.data?.clientOwner?.email === me.email
-    || (preparesPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
+    || (shipsPacking(me) && contract.type === 'S' && SHIPPING_STATUSES.includes(contract.status));
 }
 
 /** View contracts (read only, 9.12.2026). */
@@ -473,7 +482,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const scope = (LIST_SCOPES as readonly string[]).includes(params.get('scope') ?? '') ? (params.get('scope') as ListScope) : 'mine';
         const all = viewer.isContractAdmin || viewer.canSign || viewsAll(me);
         if (scope === 'shipping') {
-          if (!preparesPacking(me)) return json({ total: 0, items: [] });
+          if (!shipsPacking(me)) return json({ total: 0, items: [] });
           const found = await call<{ total: number; items: { type: string }[] }>('list', {
             p_owner: null, p_statuses: [...SHIPPING_STATUSES], p_q: params.get('q') || null, p_limit: 200, p_offset: 0,
           });
@@ -607,12 +616,12 @@ export function contractsGet(request: Request): Promise<Response> {
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
         const setup: ContractSetup = {
           numberPreview, owners: list,
-          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me) },
+          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), signsPacking: signsPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me) },
         };
         return json(setup);
       }
       case 'files': {
-        const signers = people.filter((p) => uses(p, 'contracts-sign') && (viewer.isContractAdmin || p.id === me.id));
+        const signers = people.filter((p) => (uses(p, 'contracts-sign') || holds(p, 'contracts-packing-sign')) && (viewer.isContractAdmin || p.id === me.id));
         const items: { key: string; label: string }[] = [
           ...(viewer.isContractAdmin
             ? [
@@ -744,7 +753,7 @@ export function contractsPost(request: Request): Promise<Response> {
     if (body.action === 'settingsUploadUrl') {
       const key = String(body.key ?? '');
       const allowed = (viewer.isContractAdmin && (key === TERMS_FILE.S || key === TERMS_FILE.P || /^signatures\/[^/]+\.png$/.test(key))) || key === signatureFile(me.email);
-      if (!allowed || (key.startsWith('signatures/') && !people.some((p) => uses(p, 'contracts-sign') && signatureFile(p.email) === key))) {
+      if (!allowed || (key.startsWith('signatures/') && !people.some((p) => (uses(p, 'contracts-sign') || holds(p, 'contracts-packing-sign')) && signatureFile(p.email) === key))) {
         throw new HttpError(403, 'You cannot change this file.');
       }
       const { data, error } = await centralDb().storage.from(BUCKET).createSignedUploadUrl(key, { upsert: true });
@@ -931,8 +940,6 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
 // ---------------------------------------------------------------------------------------------------------------
 // Packing lists (Contracts → a sales contract → Shipments)
 
-/** Sign and issue packing lists: people who hold contracts-sign and the board (not every administrator). */
-const signsPacking = (m: Member) => holds(m, 'contracts-sign') || isBoard(m);
 
 const packingViewer = (m: Member): PackingViewer => ({
   email: m.email, isContractAdmin: viewerOf(m).isContractAdmin, canSignPacking: signsPacking(m), preparesAll: preparesPacking(m),

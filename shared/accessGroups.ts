@@ -6,7 +6,7 @@ import { APP_IDS, APP_NAMES, type AppId } from './access.ts';
 
 /** The roles of a module, shown under it; they need the module (unticking it unticks them). */
 export const SUB: Partial<Record<AppId, AppId[]>> = {
-  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-archive'],
+  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-archive'],
   leave: ['leave-admin'],
   complaints: ['complaints-admin'],
   recruitment: ['recruitment-admin'],
@@ -39,6 +39,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'contracts-sign': 'Sign',
   'contracts-for-others': 'For others',
   'contracts-packing': 'Packing lists',
+  'contracts-packing-sign': 'Sign packing lists',
   'contracts-view': 'View contracts',
   'contracts-archive': 'Archive',
   complaints: 'Complaints',
