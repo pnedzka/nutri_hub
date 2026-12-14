@@ -53,7 +53,7 @@ export function ApexPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Your personal Nutri APEX" icon={Sparkles}>
+      <PageHeader title="AI Assistant" icon={Sparkles}>
         Ask about your clients, contracts, supplier offers, BIDs and your e-mails. You see only what you may see in the Intranet.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}

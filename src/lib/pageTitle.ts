@@ -14,7 +14,7 @@ const TITLES: Record<string, string> = {
   users: 'User management',
   contests: 'Sales contests',
   calls: 'Phone calls analyser',
-  apex: 'Your personal Nutri APEX',
+  apex: 'AI Assistant',
 };
 
 export function pageTitle(pathname: string): string {

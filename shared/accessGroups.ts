@@ -57,7 +57,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'phone-calls': 'Phone calls',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Administration',
-  'apex-chat': 'Nutri APEX chat',
+  'apex-chat': 'AI Assistant',
 };
 
 /** "Contracts: Accept, Packing lists": a module with the roles the person has, for a collapsed block. */

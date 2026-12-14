@@ -51,13 +51,13 @@ export function ApexAssistant() {
     return (
       <section
         role="dialog"
-        aria-label="Your personal Nutri APEX"
+        aria-label="AI Assistant"
         className="fixed inset-0 z-50 flex flex-col bg-white sm:inset-auto sm:bottom-4 sm:right-4 sm:h-[620px] sm:max-h-[calc(100vh-2rem)] sm:w-[400px] sm:rounded-2xl sm:border sm:border-gray-100 sm:shadow-2xl"
       >
         <header className="flex items-start gap-2 border-b border-gray-100 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 sm:pt-3">
           <Sparkles size={20} className="mt-0.5 text-[#CC1F1F]" aria-hidden />
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-gray-900">Your personal Nutri APEX</h2>
+            <h2 className="text-sm font-semibold text-gray-900">AI Assistant</h2>
             <p className="text-xs text-gray-500">Answers from data you can see in the Intranet</p>
           </div>
           <button type="button" aria-label="New conversation" title="New conversation" onClick={newConversation} className="rounded p-2 text-gray-500 hover:bg-gray-100">

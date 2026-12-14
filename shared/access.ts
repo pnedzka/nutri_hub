@@ -62,7 +62,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'phone-calls': 'Phone calls analyser',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
-  'apex-chat': 'Your personal Nutri APEX',
+  'apex-chat': 'AI Assistant',
 };
 
 /**
