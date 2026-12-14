@@ -1,24 +1,51 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { CheckCircle2, Inbox, KeyRound, Mail, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { DEFAULT_MAILBOX_SIZE, inCompanyDomain, MAILBOX_SIZES, type MailboxSize } from '../../shared/companyMailbox.ts';
-import { canManageDoorCodes } from '../../shared/doorCodes.ts';
-import { canEditProfiles, DEFAULT_APPS, grantableApps, type AppId, type Role } from '../../shared/access.ts';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { DEFAULT_MAILBOX_SIZE, MAILBOX_SIZES, inCompanyDomain, type MailboxSize } from '../../shared/companyMailbox.ts';
+import { canManageDoorCodes, CODE_PATTERN, LABEL_MAX, MAX_CODES_PER_OFFICE, type DoorCodeHolder } from '../../shared/doorCodes.ts';
+import { APP_NAMES, DEFAULT_APPS, grantableApps, type AppId } from '../../shared/access.ts';
+import { applyTemplate, matchingTemplate } from '../../shared/accessGroups.ts';
+import {
+  doorCodesToSave,
+  firstStepWithProblems,
+  makesMailbox,
+  STEP_TITLES,
+  stepOfServerError,
+  stepProblems,
+  templateForDepartment,
+  wizardSteps,
+  type NewUserForm,
+  type StepId,
+} from '../../shared/newUserWizard.ts';
 import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
-import { Card, CardBody, CardHeader } from '../components/Card';
+import { Card, CardBody } from '../components/Card';
+import { DOOR_CODES_URL } from '../components/DoorCodesForm';
+import { Select } from '../components/Field';
 import { Input } from '../components/Input';
 import { IctLevelSelect } from '../components/IctLevelSelect';
 import { ManagerSelect } from '../components/ManagerSelect';
+import { PageHeader } from '../components/PageHeader';
+import { Stepper } from '../components/Stepper';
 import { available } from '../apps';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { randomPassword } from '../lib/password';
+import { usePeople } from '../lib/people';
 import { useToast } from '../lib/toast';
-import type { UserRow } from './UsersPage';
-import { PageHeader } from '../components/PageHeader';
+import { askConfirm } from '../lib/confirm';
 
 type MailboxAnswer = { status: 'created'; password: string; sms: boolean } | { status: 'exists' } | null;
+type KnowledgeBaseAnswer = { status: 'connected' } | { status: 'failed'; message: string } | { status: 'unavailable' } | null;
+interface Created {
+  id: string | null;
+  email: string;
+  password: string | null;
+  mailbox: MailboxAnswer;
+  knowledgeBase: KnowledgeBaseAnswer;
+  /** Steps saved after the account that did not work out, with what to do. */
+  later: string[];
+}
 
 /** A choice shown as a card with a title and a line of explanation (a radio button). */
 function Choice({ name, checked, onSelect, title, children }: { name: string; checked: boolean; onSelect: () => void; title: string; children: ReactNode }) {
@@ -37,104 +64,274 @@ function Choice({ name, checked, onSelect, title, children }: { name: string; ch
   );
 }
 
-function Section({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function Check({ checked, onChange, title, children }: { checked: boolean; onChange: (on: boolean) => void; title: string; children: ReactNode }) {
   return (
-    <Card>
-      <CardHeader className="flex items-center gap-2">
-        <span className="text-[#CC1F1F]">{icon}</span>
-        <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-      </CardHeader>
-      <CardBody>{children}</CardBody>
-    </Card>
+    <label className="flex cursor-pointer items-start gap-3 min-h-11">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="block text-sm font-medium text-gray-900">{title}</span>
+        <span className="block text-xs text-gray-500">{children}</span>
+      </span>
+    </label>
   );
 }
 
+/** One line of the summary: what a step holds, with "Edit" to go back to it. */
+function SummaryRow({ number, title, onEdit, children }: { number: number; title: string; onEdit: () => void; children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-3 rounded-lg border border-gray-100 px-4 py-3">
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-[11px] font-semibold text-white" aria-hidden>
+        {number}
+      </span>
+      <div className="min-w-0 flex-1 text-sm text-gray-700">
+        <h3 className="font-semibold text-gray-900">{title}</h3>
+        <div className="mt-0.5 break-words">{children}</div>
+      </div>
+      <button type="button" onClick={onEdit} className="shrink-0 rounded-lg px-2 py-1 min-h-11 sm:min-h-0 text-xs font-semibold text-[#CC1F1F] hover:bg-[#CC1F1F]/5" aria-label={`Edit ${title}`}>
+        Edit
+      </button>
+    </li>
+  );
+}
+
+/** The doors most people have in each office (from their personal codes): suggested rows for a new person. */
+function usualDoors(holders: DoorCodeHolder[]): Record<string, string[]> {
+  const counts = new Map<string, Map<string, number>>();
+  for (const h of holders) {
+    if (h.deactivated) continue;
+    for (const c of h.codes) {
+      const office = counts.get(c.officeId) ?? new Map<string, number>();
+      office.set(c.label, (office.get(c.label) ?? 0) + 1);
+      counts.set(c.officeId, office);
+    }
+  }
+  return Object.fromEntries([...counts].map(([officeId, labels]) => [officeId, [...labels].sort((a, b) => b[1] - a[1]).slice(0, MAX_CODES_PER_OFFICE).map(([label]) => label)]));
+}
+
 /**
- * User management → Add user: the person, their role, their apps and how they sign in, in that order, with the
- * actions at the bottom. People with "Create user accounts" (not administrators) get the same page without the role
- * and the start password, and with only their own apps to give (newAccountProblem checks it again on the server).
+ * User management → Add user, as a wizard (owner's decision of 13.12.2026): Person, Team and role, Access, Company
+ * mailbox, Door codes, Sign-in and a summary; nothing is saved before "Create". The indicator on top shows where one
+ * is; steps already visited can be opened again without losing anything, "Next" checks the step first. People with
+ * "Create user accounts" go through the same wizard, but always make a user (not an administrator) with apps they
+ * have themselves (newAccountProblem on the server).
  */
 export function NewUserPage() {
   const me = useAuth((s) => s.user);
   const toast = useToast();
   const isAdmin = me?.role === 'admin';
-  const grantable = me ? grantableApps(me) : [];
-  const emptyForm = () => ({
+  const grantable = useMemo(() => (me ? grantableApps(me) : []), [me]);
+  const { people, offices, load: loadPeople } = usePeople();
+  const emptyForm = (): NewUserForm => ({
     email: '',
+    emailConfirm: '',
     fullName: '',
-    password: randomPassword(),
-    role: 'user' as Role,
-    apps: DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[],
-    invite: true,
+    department: '',
+    jobTitle: '',
+    officeId: '',
+    mobile: '',
     managerId: '',
     ictLevel: '',
-    // A company mailbox on dhosting (administrators, production): on by default for a company address.
+    role: 'user',
+    apps: DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[],
     mailbox: true,
-    phone: '',
     mailboxDescription: '',
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
+    phone: '',
+    knowledgeBase: true,
+    invite: true,
+    password: randomPassword(),
+    doorCodes: {},
   });
-  const [form, setForm] = useState(emptyForm);
-  const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<{ id: string | null; email: string; password: string | null; mailbox: MailboxAnswer } | null>(null);
+  const [form, setForm] = useState<NewUserForm>(emptyForm);
+  const set = (patch: Partial<NewUserForm>) => setForm((f) => ({ ...f, ...patch }));
   const [mailboxDomains, setMailboxDomains] = useState<string[]>([]);
-  // Right after creating the account: their personal door PINs (User management → Edit → Door codes).
-  const setsDoorCodes = !!me && canManageDoorCodes(me) && canEditProfiles(me);
-  const [people, setPeople] = useState<UserRow[]>([]);
+  const [knowledgeBaseOn, setKnowledgeBaseOn] = useState(false);
+  const [doors, setDoors] = useState<Record<string, string[]>>({});
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<Created | null>(null);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [problemSteps, setProblemSteps] = useState<StepId[]>([]);
+  const [reached, setReached] = useState(0);
+  const [discarding, setDiscarding] = useState(false);
+  // The apps follow the department's template until they are changed by hand.
+  const [appsTouched, setAppsTouched] = useState(false);
+  const setsDoorCodes = !!me && canManageDoorCodes(me);
   // The position in the sales team (Sales performance): administrators, where the module is on.
   const setsLevel = isAdmin && available('sales');
+  const ctx = useMemo(() => ({ mailboxDomains, doorCodes: setsDoorCodes }), [mailboxDomains, setsDoorCodes]);
+  const steps = wizardSteps(form, ctx);
 
-  // The manager is chosen from the existing accounts (administrators only; others cannot list accounts).
+  // The step lives in the address (?step=team), so the browser's Back goes back a step.
+  const [params, setParams] = useSearchParams();
+  const asked = steps.findIndex((s) => s.id === params.get('step'));
+  const current = asked >= 0 && asked <= reached ? asked : 0;
+  const step = steps[current];
+  const go = (index: number) => {
+    setReached((r) => Math.max(r, index));
+    setParams(index ? { step: steps[index].id } : {});
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const goTo = (id: StepId) => go(Math.max(0, steps.findIndex((s) => s.id === id)));
+
   useEffect(() => {
-    if (!isAdmin) return;
-    void api<{ users: UserRow[]; mailboxDomains?: string[] }>('/api/admin/users')
-      .then(({ users, mailboxDomains }) => {
-        setPeople(users);
-        setMailboxDomains(mailboxDomains ?? []);
+    void loadPeople();
+    void api<{ mailboxDomains: string[]; knowledgeBase: boolean }>('/api/admin/users?resource=new-user')
+      .then((o) => {
+        setMailboxDomains(o.mailboxDomains ?? []);
+        setKnowledgeBaseOn(Boolean(o.knowledgeBase));
       })
-      .catch(() => setPeople([]));
-  }, [isAdmin]);
+      .catch(() => setMailboxDomains([]));
+  }, [loadPeople]);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!setsDoorCodes) return;
+    void api<{ holders: DoorCodeHolder[] }>(`${DOOR_CODES_URL}&action=holders`)
+      .then(({ holders }) => setDoors(usualDoors(holders)))
+      .catch(() => setDoors({}));
+  }, [setsDoorCodes]);
+
+  // Leaving with something typed asks first (closing the tab or reloading).
+  const dirty = !created && Boolean(form.email || form.fullName);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  // Focus the step's first field when it opens (or its first field with a problem).
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const first = body.current?.querySelector<HTMLElement>('[aria-invalid="true"], input:not([type=radio]):not([type=checkbox]), select');
+    first?.focus({ preventScroll: true });
+  }, [current, problems]);
+
+  const department = (value: string) => {
+    const template = templateForDepartment(value);
+    const patch: Partial<NewUserForm> = { department: value };
+    if (template && !appsTouched) patch.apps = applyTemplate(template, form.apps, grantable.filter((id) => available(id)));
+    set(patch);
+  };
+
+  const next = () => {
+    const found = stepProblems(step.id, form, ctx);
+    setProblems(found);
+    if (Object.keys(found).length) return;
+    setProblemSteps((list) => list.filter((id) => id !== step.id));
+    let i = current + 1;
+    while (steps[i]?.skipped) i++;
+    go(i);
+  };
+  const back = () => {
+    setProblems({});
+    let i = current - 1;
+    while (i > 0 && steps[i]?.skipped) i--;
+    go(Math.max(0, i));
+  };
+
+  const submit = async () => {
+    const wrong = firstStepWithProblems(steps, form, ctx);
+    if (wrong) {
+      setProblemSteps([wrong]);
+      setProblems(stepProblems(wrong, form, ctx));
+      goTo(wrong);
+      return;
+    }
+    // The last word before anything is made (owner's request of 14.12.2026): what happens, in one window.
+    const mailbox = makesMailbox(form, ctx);
+    const email = form.email.trim().toLowerCase();
+    const doorCount = doorCodesToSave(form.doorCodes).reduce((n, o) => n + o.codes.length, 0);
+    const what = [
+      form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
+      form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
+      mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
+      doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
+    ].filter(Boolean);
+    const final = form.invite ? (mailbox ? 'The invitation and the mailbox cannot be taken back.' : 'The invitation cannot be taken back.') : mailbox ? 'The mailbox cannot be taken back.' : '';
+    const ok = await askConfirm(`Create the account for ${form.fullName.trim()}?\n\n${[...what, final].filter(Boolean).join('\n')}`, {
+      confirmLabel: form.invite ? 'Yes, send the invitation' : 'Yes, create the account',
+      cancelLabel: 'Back to the summary',
+    });
+    if (!ok) return;
     setBusy(true);
     try {
-      const { ictLevel, mailbox, phone, mailboxDescription, mailboxSize, ...fields } = form;
-      const body = {
-        ...fields,
-        password: form.invite ? undefined : form.password,
-        managerId: isAdmin ? form.managerId || null : undefined,
-        mailbox: offersMailbox && mailbox ? { phone: phone.trim() || undefined, description: mailboxDescription.trim() || undefined, size: mailboxSize } : undefined,
-      };
-      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer }>('/api/admin/users', { method: 'POST', body });
-      toast.success(form.invite ? 'Invitation sent' : 'Account created');
+      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer }>('/api/admin/users', {
+        method: 'POST',
+        body: {
+          email: form.email.trim(),
+          fullName: form.fullName.trim(),
+          role: isAdmin ? form.role : 'user',
+          apps: form.apps,
+          invite: form.invite,
+          password: form.invite ? undefined : form.password,
+          managerId: form.managerId || null,
+          profile: { department: form.department, jobTitle: form.jobTitle, mobile: form.mobile, officeId: form.officeId || null },
+          mailbox: mailbox
+            ? { phone: form.phone.trim() || undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
+            : undefined,
+        },
+      });
+      const id = answer?.user?.id ?? null;
+      const later: string[] = [];
       // The position lives in the sales reports (central database), saved right after the account exists.
-      if (setsLevel && ictLevel && answer?.user?.id) {
-        try {
-          await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: answer.user.id, level: ictLevel } } });
-        } catch (levelError) {
-          toast.error('The account was created, but the position was not saved', `${(levelError as Error).message} Set it under Edit.`);
+      if (setsLevel && form.ictLevel && id) {
+        await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: id, level: form.ictLevel } } }).catch((e: Error) =>
+          later.push(`The position was not saved (${e.message}). Set it under Edit.`),
+        );
+      }
+      if (setsDoorCodes && id) {
+        for (const { officeId, codes } of doorCodesToSave(form.doorCodes)) {
+          await api(DOOR_CODES_URL, { method: 'PUT', body: { officeId, userId: id, codes } }).catch((e: Error) =>
+            later.push(`The door codes of ${offices.find((o) => o.id === officeId)?.name ?? 'an office'} were not saved (${e.message}). Enter them under Edit.`),
+          );
         }
       }
-      setCreated({ id: answer?.user?.id ?? null, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null });
+      toast.success(form.invite ? 'Invitation sent' : 'Account created');
+      setCreated({ id, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null, knowledgeBase: answer?.knowledgeBase ?? null, later });
       setForm(emptyForm());
+      setReached(0);
+      setAppsTouched(false);
+      setParams({});
     } catch (err) {
-      toast.error('Could not create the account', (err as Error).message);
+      const message = (err as Error).message;
+      const at = stepOfServerError(message);
+      toast.error('Could not create the account', message);
+      if (at !== 'summary' && steps.some((s) => s.id === at)) {
+        setProblemSteps([at]);
+        goTo(at);
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const offersMailbox = isAdmin && inCompanyDomain(form.email, mailboxDomains);
+  const backLink = isAdmin ? { to: '/users', label: 'Users' } : { to: '/', label: 'Home' };
+  const officeName = (id: string) => offices.find((o) => o.id === id)?.name ?? '';
+  const managerName = (id: string) => people?.find((p) => p.id === id)?.name ?? people?.find((p) => p.id === id)?.email ?? '';
+  const template = matchingTemplate(form.apps, grantable.filter((id) => available(id)));
+  const departments = [...new Set([...(people ?? []).map((p) => p.department).filter((d): d is string => !!d), 'Trade', 'Administration', 'Logistics'])].sort();
+  const offersMailbox = inCompanyDomain(form.email, mailboxDomains);
+  const doorsToSave = doorCodesToSave(form.doorCodes);
 
-  const back = isAdmin ? { to: '/users', label: 'Users' } : { to: '/', label: 'Home' };
+  const hints: Partial<Record<StepId, string>> = {
+    person: form.fullName.trim() || form.email,
+    team: [form.department, form.managerId && `Manager: ${managerName(form.managerId)}`].filter(Boolean).join(' · ') || (form.role === 'admin' ? 'Administrator' : 'User'),
+    access: form.role === 'admin' ? 'Every app' : template ? `${template.label} template` : `${form.apps.length} apps`,
+    mailbox: makesMailbox(form, ctx) ? `${form.mailboxSize === 'unlimited' ? 'Unlimited' : `${form.mailboxSize} GB`}` : 'No mailbox',
+    doors: doorsToSave.length ? doorsToSave.map((o) => officeName(o.officeId)).join(', ') : 'Later',
+    signin: form.invite ? 'Invitation' : 'Start password',
+  };
+
+  const indicator = steps.map((s) => ({ ...s, title: STEP_TITLES[s.id], hint: hints[s.id], problem: problemSteps.includes(s.id) }));
 
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="Add user" back={back}>
-        {isAdmin
-          ? 'The person gets an e-mail with a link to set their password, and then sees only the apps you choose. You can change everything later under Edit.'
-          : 'Invite a new colleague: they get an e-mail with a link to set their password, and then see only the apps you choose (from the ones you have). Administrators change existing accounts.'}
+      <PageHeader title="Add user" back={backLink}>
+        {created
+          ? undefined
+          : isAdmin
+            ? 'Step by step. You can go back to any finished step; nothing is saved until the last one.'
+            : 'Step by step. The new colleague gets only apps you have yourself; nothing is saved until the last step.'}
       </PageHeader>
 
       {created ? (
@@ -168,132 +365,357 @@ export function NewUserPage() {
                   </div>
                 )}
                 {created.mailbox?.status === 'exists' && <p className="mt-3">The company mailbox already existed, so it was left as it is.</p>}
+                {created.knowledgeBase?.status === 'connected' && <p className="mt-3">The mailbox is connected to the knowledge base.</p>}
+                {created.knowledgeBase?.status === 'failed' && (
+                  <p className="mt-3 text-amber-700">The mailbox was not connected to the knowledge base: {created.knowledgeBase.message} Connect it under Edit.</p>
+                )}
+                {created.later.map((line) => (
+                  <p key={line} className="mt-3 text-amber-700">
+                    {line}
+                  </p>
+                ))}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              {setsDoorCodes && created.id && (
-                <Link to={`/users/${created.id}`} className="inline-flex items-center gap-2 min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium bg-[#CC1F1F] text-white hover:bg-[#B01B1B]">
-                  <KeyRound size={16} /> Set their door codes
-                </Link>
-              )}
-              <Button variant={setsDoorCodes && created.id ? 'secondary' : 'primary'} onClick={() => setCreated(null)}>
+              <Button onClick={() => setCreated(null)}>
                 <UserPlus size={16} /> Add another user
               </Button>
-              <Link to={back.to} className="inline-flex items-center min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">
-                Back to {back.label.toLowerCase()}
+              {created.id && (isAdmin || (me && me.apps.includes('edit-users'))) && (
+                <Link to={`/users/${created.id}`} className="inline-flex items-center min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium border border-gray-200 text-gray-700 hover:bg-gray-50">
+                  Open their account
+                </Link>
+              )}
+              <Link to={backLink.to} className="inline-flex items-center min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">
+                Back to {backLink.label.toLowerCase()}
               </Link>
             </div>
           </CardBody>
         </Card>
       ) : (
-        <form onSubmit={submit} className="space-y-6">
-          <Section icon={<UserRound size={16} />} title="Person">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="E-mail" type="email" required autoComplete="off" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              <Input label="Full name" autoComplete="off" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-              {isAdmin && <ManagerSelect id="new-manager" value={form.managerId} onChange={(managerId) => setForm({ ...form, managerId })} people={people} />}
-              {setsLevel && <IctLevelSelect id="new-ict-level" value={form.ictLevel} onChange={(ictLevel) => setForm({ ...form, ictLevel })} />}
-            </div>
-          </Section>
+        <>
+          <Stepper steps={indicator} current={current} reached={reached} onSelect={(i) => { setProblems({}); go(i); }} />
 
-          {/* Only administrators may create administrators or set a start password (newAccountProblem). */}
-          {isAdmin && (
-            <Section icon={<ShieldCheck size={16} />} title="Role">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Choice name="role" checked={form.role === 'user'} onSelect={() => setForm({ ...form, role: 'user' })} title="User">
-                  Uses the apps chosen below.
-                </Choice>
-                <Choice name="role" checked={form.role === 'admin'} onSelect={() => setForm({ ...form, role: 'admin' })} title="Administrator">
-                  Manages users and can use every app.
-                </Choice>
-              </div>
-            </Section>
-          )}
+          <Card>
+            <form
+              className="p-5 sm:p-6"
+              aria-label={STEP_TITLES[step.id]}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (step.id === 'summary') void submit();
+                else next();
+              }}
+              noValidate
+            >
+              <div key={step.id} ref={body} className="animate-[wizard-in_200ms_ease-out] motion-reduce:animate-none space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold text-gray-900">{STEP_TITLES[step.id]}</h2>
+                  <p className="mt-0.5 text-sm text-gray-500">
+                    {
+                      {
+                        person: 'Who is joining. The e-mail is the address they sign in with; type it twice to be sure it is right.',
+                        team: 'Where the person works. The department suggests the access in the next step.',
+                        access: form.role === 'admin' ? 'Administrators use every app.' : 'What the person may use. Templates tick a typical set by department.',
+                        mailbox: offersMailbox ? 'Their mailbox on dhosting, made before the account.' : 'Only addresses in the company domains get a mailbox on dhosting.',
+                        doors: 'Their own PINs to the office doors. Only they see them, after Face ID / fingerprint. You can also add them later under Edit.',
+                        signin: 'How the person gets their password.',
+                        summary: 'Nothing is saved yet. Edit takes you back to a step; your answers stay.',
+                      }[step.id]
+                    }
+                  </p>
+                </div>
 
-          {offersMailbox && (
-            <Section icon={<Inbox size={16} />} title="Company mailbox">
-              <div className="space-y-3">
-                <label className="flex cursor-pointer items-start gap-3 min-h-11">
-                  <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={form.mailbox} onChange={(e) => setForm({ ...form, mailbox: e.target.checked })} />
-                  <span>
-                    <span className="block text-sm font-medium text-gray-900">Create the mailbox on dhosting</span>
-                    <span className="block text-xs text-gray-500">
-                      Made before the account, with a generated password shown once after saving. If it already exists, it is left as it is.
-                    </span>
-                  </span>
-                </label>
-                {form.mailbox && (
+                {step.id === 'person' && (
                   <div className="grid gap-4 sm:grid-cols-2">
+                    <Input label="E-mail" type="email" autoComplete="off" value={form.email} error={problems.email} aria-invalid={!!problems.email} onChange={(e) => set({ email: e.target.value })} />
+                    {/* Typed twice to catch typos (owner's request of 14.12.2026); pasting is off so it is really typed again. */}
                     <Input
-                      label="Mailbox description"
+                      id="email-confirm"
+                      label="Repeat e-mail"
+                      type="email"
                       autoComplete="off"
-                      maxLength={100}
-                      placeholder={form.fullName.trim() || 'Full name'}
-                      value={form.mailboxDescription}
-                      onChange={(e) => setForm({ ...form, mailboxDescription: e.target.value })}
+                      value={form.emailConfirm}
+                      error={problems.emailConfirm}
+                      aria-invalid={!!problems.emailConfirm}
+                      onPaste={(e) => e.preventDefault()}
+                      onDrop={(e) => e.preventDefault()}
+                      onChange={(e) => set({ emailConfirm: e.target.value })}
                     />
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="mailbox-size" className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                        Mailbox size
-                      </label>
-                      <select
-                        id="mailbox-size"
-                        className="w-full min-h-11 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#CC1F1F]"
-                        value={form.mailboxSize}
-                        onChange={(e) => setForm({ ...form, mailboxSize: e.target.value as MailboxSize })}
-                      >
-                        {MAILBOX_SIZES.map((size) => (
-                          <option key={size} value={size}>
-                            {size === 'unlimited' ? 'Unlimited (within the plan)' : `${size} GB`}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <Input
-                      label="Mobile for the password text message (optional)"
-                      type="tel"
-                      autoComplete="off"
-                      placeholder="+48 600 100 200"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    />
+                    <Input label="Full name" autoComplete="off" value={form.fullName} error={problems.fullName} aria-invalid={!!problems.fullName} onChange={(e) => set({ fullName: e.target.value })} />
                   </div>
                 )}
-              </div>
-            </Section>
-          )}
 
-          <Section icon={<KeyRound size={16} />} title="Apps and access">
-            <AppPicker value={form.apps} onChange={(apps) => setForm({ ...form, apps })} admin={form.role === 'admin'} options={grantable} />
-          </Section>
+                {step.id === 'team' && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <Input label="Department" list="new-user-departments" autoComplete="off" value={form.department} error={problems.department} aria-invalid={!!problems.department} onChange={(e) => department(e.target.value)} />
+                        <datalist id="new-user-departments">
+                          {departments.map((d) => (
+                            <option key={d} value={d} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <ManagerSelect id="new-manager" value={form.managerId} onChange={(managerId) => set({ managerId })} people={(people ?? []).map((p) => ({ id: p.id, email: p.email, full_name: p.name }))} />
+                      <Input label="Job title" autoComplete="off" value={form.jobTitle} error={problems.jobTitle} aria-invalid={!!problems.jobTitle} onChange={(e) => set({ jobTitle: e.target.value })} />
+                      {setsLevel && <IctLevelSelect id="new-ict-level" value={form.ictLevel} onChange={(ictLevel) => set({ ictLevel })} />}
+                      <Select id="new-office" label="Office" value={form.officeId} onChange={(e) => set({ officeId: e.target.value })}>
+                        <option value="">No office</option>
+                        {offices.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <Input label="Mobile" type="tel" autoComplete="off" placeholder="+48 600 100 200" value={form.mobile} error={problems.mobile} aria-invalid={!!problems.mobile} onChange={(e) => set({ mobile: e.target.value })} />
+                    </div>
+                    {isAdmin && (
+                      <fieldset>
+                        <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500">Role</legend>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Choice name="role" checked={form.role === 'user'} onSelect={() => set({ role: 'user' })} title="User">
+                            Uses the apps chosen in the next step.
+                          </Choice>
+                          <Choice name="role" checked={form.role === 'admin'} onSelect={() => set({ role: 'admin' })} title="Administrator">
+                            Manages users and can use every app.
+                          </Choice>
+                        </div>
+                      </fieldset>
+                    )}
+                  </>
+                )}
 
-          {isAdmin && (
-            <Section icon={<Mail size={16} />} title="Sign-in">
-              <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Choice name="signin" checked={form.invite} onSelect={() => setForm({ ...form, invite: true })} title="Send an e-mail invitation">
-                    Recommended. The person sets their own password with the link.
-                  </Choice>
-                  <Choice name="signin" checked={!form.invite} onSelect={() => setForm({ ...form, invite: false })} title="Set a start password">
-                    You pass the password on yourself.
-                  </Choice>
-                </div>
-                {!form.invite && (
-                  <Input label="Start password" required minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                {step.id === 'access' && (
+                  <>
+                    {template && form.department && !appsTouched && form.role !== 'admin' && (
+                      <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">Ticked from the department: the {template.label} template. Change anything you need.</p>
+                    )}
+                    <AppPicker
+                      value={form.apps}
+                      onChange={(apps) => {
+                        setAppsTouched(true);
+                        set({ apps });
+                      }}
+                      admin={form.role === 'admin'}
+                      options={grantable}
+                    />
+                  </>
+                )}
+
+                {step.id === 'mailbox' &&
+                  (offersMailbox ? (
+                    <div className="space-y-4">
+                      <Check checked={form.mailbox} onChange={(mailbox) => set({ mailbox })} title="Create the mailbox on dhosting">
+                        With a generated password shown once after saving. If it already exists, it is left as it is.
+                      </Check>
+                      {form.mailbox && (
+                        <>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Input
+                              label="Mailbox description"
+                              autoComplete="off"
+                              maxLength={100}
+                              placeholder={`${form.fullName.trim() || 'Name'}${form.department ? `, ${form.department}` : ''}`}
+                              value={form.mailboxDescription}
+                              error={problems.mailboxDescription}
+                              onChange={(e) => set({ mailboxDescription: e.target.value })}
+                            />
+                            <Select id="mailbox-size" label="Mailbox size" value={form.mailboxSize} onChange={(e) => set({ mailboxSize: e.target.value as MailboxSize })}>
+                              {MAILBOX_SIZES.map((size) => (
+                                <option key={size} value={size}>
+                                  {size === 'unlimited' ? 'Unlimited' : `${size} GB`}
+                                </option>
+                              ))}
+                            </Select>
+                            <Input
+                              label="Mobile for the password text message (optional)"
+                              type="tel"
+                              autoComplete="off"
+                              placeholder={form.mobile || '+48 600 100 200'}
+                              value={form.phone}
+                              error={problems.phone}
+                              aria-invalid={!!problems.phone}
+                              onChange={(e) => set({ phone: e.target.value })}
+                            />
+                          </div>
+                          {form.mobile && !form.phone && (
+                            <button type="button" className="text-xs font-semibold text-[#CC1F1F] hover:underline" onClick={() => set({ phone: form.mobile })}>
+                              Use their mobile ({form.mobile})
+                            </button>
+                          )}
+                          {knowledgeBaseOn && (
+                            <Check checked={form.knowledgeBase} onChange={(knowledgeBase) => set({ knowledgeBase })} title="Connect to the knowledge base">
+                              The new mailbox goes to the knowledge base right away, with its new password (as Edit → Mailbox in the knowledge base). Untick it for mailboxes that stay out.
+                            </Check>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-600">{form.email || 'This address'} is not a company address, so there is no mailbox to make. Go on to the next step.</p>
+                  ))}
+
+                {step.id === 'doors' && (
+                  <div className="space-y-5">
+                    {!offices.length && <p className="text-sm text-gray-600">Add the offices first (User management → Offices).</p>}
+                    {offices.map((office) => {
+                      const rows = form.doorCodes[office.id] ?? (doors[office.id] ?? []).map((label) => ({ label, code: '' }));
+                      const setRows = (list: { label: string; code: string }[]) => set({ doorCodes: { ...form.doorCodes, [office.id]: list } });
+                      return (
+                        <fieldset key={office.id} className="space-y-3">
+                          <legend className="text-sm font-semibold text-gray-900">{office.name}</legend>
+                          {problems[`doors:${office.id}`] && <p className="text-xs text-red-600">{problems[`doors:${office.id}`]}</p>}
+                          {!rows.length && <p className="text-sm text-gray-500">No doors yet.</p>}
+                          <ul className="space-y-3">
+                            {rows.map((row, i) => (
+                              <li key={i} className="flex items-end gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <Input id={`new-door-${office.id}-${i}`} label="Door" maxLength={LABEL_MAX} placeholder="e.g. Downstairs door" value={row.label} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))} />
+                                </div>
+                                <div className="w-28 shrink-0">
+                                  <Input
+                                    id={`new-code-${office.id}-${i}`}
+                                    label="Code"
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    maxLength={16}
+                                    placeholder="Later"
+                                    value={row.code}
+                                    aria-invalid={row.code !== '' && !CODE_PATTERN.test(row.code.replace(/\s+/g, ''))}
+                                    onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, code: e.target.value.toUpperCase() } : r)))}
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                                  className="mb-1 rounded-lg p-2 pointer-coarse:p-3 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                                  aria-label={`Remove ${row.label || 'this door'}`}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                          {rows.length < MAX_CODES_PER_OFFICE && (
+                            <Button type="button" variant="secondary" onClick={() => setRows([...rows, { label: '', code: '' }])}>
+                              <Plus size={14} /> Add door
+                            </Button>
+                          )}
+                        </fieldset>
+                      );
+                    })}
+                    <p className="text-xs text-gray-500">Doors without a code are skipped. After saving, the person gets a notification without the code; you will not see it again.</p>
+                  </div>
+                )}
+
+                {step.id === 'signin' && (
+                  <div className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Choice name="signin" checked={form.invite} onSelect={() => set({ invite: true })} title="Send an e-mail invitation">
+                        Recommended. The person sets their own password with the link.
+                      </Choice>
+                      <Choice name="signin" checked={!form.invite} onSelect={() => set({ invite: false })} title="Set a start password">
+                        You pass the password on yourself.
+                      </Choice>
+                    </div>
+                    {!form.invite && <Input label="Start password" minLength={10} value={form.password} error={problems.password} aria-invalid={!!problems.password} onChange={(e) => set({ password: e.target.value })} />}
+                  </div>
+                )}
+
+                {step.id === 'summary' && (
+                  <ol className="space-y-2">
+                    {steps
+                      .filter((s) => s.id !== 'summary')
+                      .map((s, i) => (
+                        <SummaryRow key={s.id} number={i + 1} title={STEP_TITLES[s.id]} onEdit={() => goTo(s.id)}>
+                          {s.id === 'person' && (
+                            <>
+                              {form.fullName} · {form.email.trim().toLowerCase()}
+                            </>
+                          )}
+                          {s.id === 'team' && (
+                            <>
+                              {[form.department, form.jobTitle, form.ictLevel].filter(Boolean).join(' · ') || 'No department'}
+                              <br />
+                              {[`Manager: ${form.managerId ? managerName(form.managerId) : 'none'}`, form.officeId && `Office: ${officeName(form.officeId)}`, form.mobile, `Role: ${form.role === 'admin' ? 'Administrator' : 'User'}`]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </>
+                          )}
+                          {s.id === 'access' &&
+                            (form.role === 'admin' ? (
+                              'Every app (administrator)'
+                            ) : form.apps.length ? (
+                              <span className="flex flex-wrap gap-1">
+                                {template && <span className="mr-1 font-medium">{template.label} template:</span>}
+                                {form.apps.map((id) => (
+                                  <span key={id} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
+                                    {APP_NAMES[id]}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              'No apps'
+                            ))}
+                          {s.id === 'mailbox' &&
+                            (makesMailbox(form, ctx) ? (
+                              <>
+                                Create {form.email.trim().toLowerCase()} · {form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`}
+                                {form.mailboxDescription.trim() && ` · "${form.mailboxDescription.trim()}"`}
+                                <br />
+                                {form.phone.trim() ? `Password by text message to ${form.phone.trim()}` : 'Password shown after saving'}
+                                {knowledgeBaseOn && ` · ${form.knowledgeBase ? 'connected to the knowledge base' : 'not in the knowledge base'}`}
+                              </>
+                            ) : (
+                              'No mailbox'
+                            ))}
+                          {s.id === 'doors' && (doorsToSave.length ? doorsToSave.map((o) => `${officeName(o.officeId)}: ${o.codes.map((c) => c.label).join(', ')}`).join(' · ') : 'None now (can be added under Edit)')}
+                          {s.id === 'signin' && (form.invite ? 'E-mail invitation (the person sets the password)' : 'Start password you pass on yourself')}
+                        </SummaryRow>
+                      ))}
+                  </ol>
                 )}
               </div>
-            </Section>
-          )}
 
-          <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-4 sm:flex-row sm:justify-end">
-            <Link to={back.to} className="inline-flex items-center justify-center min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">
-              Cancel
-            </Link>
-            <Button type="submit" isLoading={busy}>
-              {form.invite ? 'Send invitation' : 'Create account'}
-            </Button>
-          </div>
-        </form>
+              <div className="sticky bottom-0 -mx-5 sm:-mx-6 mt-6 flex items-center justify-between gap-2 border-t border-gray-100 bg-white px-5 sm:px-6 pt-4 pb-1 safe-bottom">
+                {discarding ? (
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                    Discard this new user?
+                    <Link to={backLink.to} className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 inline-flex items-center font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5">
+                      Discard
+                    </Link>
+                    <button type="button" className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 font-medium text-gray-700 hover:bg-gray-100" onClick={() => setDiscarding(false)}>
+                      Keep editing
+                    </button>
+                  </span>
+                ) : dirty ? (
+                  <button type="button" className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 text-sm font-medium text-gray-600 hover:bg-gray-100" onClick={() => setDiscarding(true)}>
+                    Cancel
+                  </button>
+                ) : (
+                  <Link to={backLink.to} className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 inline-flex items-center text-sm font-medium text-gray-600 hover:bg-gray-100">
+                    Cancel
+                  </Link>
+                )}
+                <div className="flex gap-2">
+                  {current > 0 && (
+                    <Button type="button" variant="secondary" onClick={back} aria-label="Back">
+                      <ArrowLeft size={16} /> <span className="hidden sm:inline">Back</span>
+                    </Button>
+                  )}
+                  <Button type="submit" isLoading={busy}>
+                    {step.id === 'summary' ? (
+                      form.invite ? 'Send invitation' : 'Create account'
+                    ) : (
+                      <>
+                        Next<span className="hidden sm:inline">: {STEP_TITLES[steps.slice(current + 1).find((s) => !s.skipped)?.id ?? 'summary']}</span> <ArrowRight size={16} />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </Card>
+        </>
       )}
     </div>
   );

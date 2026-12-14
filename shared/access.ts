@@ -148,17 +148,17 @@ export function canEditProfiles(person: { role: Role; apps: readonly string[] })
 
 /**
  * Why a person may not create this account, or null when they may. Administrators create any account; a person
- * with "Create user accounts" only sends invitations (no start password they would know) to users (not
- * administrators) with apps they have themselves, so nobody gets more access through an account they set up.
+ * with "Create user accounts" goes through the whole Add user wizard (manager, mailbox, start password; owner's
+ * decision of 13.12.2026), but only for users (not administrators) with apps they have themselves, so nobody gets
+ * more access through an account they set up.
  */
 export function newAccountProblem(
   creator: { role: Role; apps: readonly string[] },
-  account: { role: Role; apps: readonly AppId[]; invite: boolean },
+  account: { role: Role; apps: readonly AppId[] },
 ): string | null {
   if (creator.role === 'admin') return null;
   if (!creator.apps.includes('create-users')) return 'Only administrators and people allowed to create user accounts can do this.';
   if (account.role === 'admin') return 'Only administrators can create administrator accounts.';
-  if (!account.invite) return 'New accounts get an e-mail invitation; only administrators can set a start password.';
   const extra = account.apps.filter((id) => !grantableApps(creator).includes(id));
   if (extra.length) return `You can only give apps you have yourself (not: ${extra.map((id) => APP_NAMES[id]).join(', ')}).`;
   return null;
