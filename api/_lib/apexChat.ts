@@ -368,7 +368,9 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
   const { data: rows, error } = await db()
     .from('apex_messages')
     .insert([
-      { conversation_id: conversation.id, user_id: user.id, role: 'user', text: question, created_at: now },
+      // Both rows name every column: in a bulk insert a column missing from one row is sent as NULL, not its default
+      // (production error 14.12.2026: null "sources").
+      { conversation_id: conversation.id, user_id: user.id, role: 'user', text: question, sources: [], model: null, input_tokens: 0, output_tokens: 0, cost_usd: 0, created_at: now },
       {
         conversation_id: conversation.id,
         user_id: user.id,
@@ -381,7 +383,7 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
         cost_usd: cost,
         created_at: new Date(Date.parse(now) + 1).toISOString(),
       },
-    ])
+    ], { defaultToNull: false })
     .select('id, role, text, sources, rating, created_at');
   if (error) throw error;
   const { data: updated, error: updateError } = await db().from('apex_conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation.id).select('id, title, updated_at').single();
