@@ -18,7 +18,8 @@ const posted = () => backend.accountChanges.find((c) => c.url === '/api/admin/us
 
 async function person(page: Page, email: string, name = 'Anna Nowak') {
   await page.goto('/users/new');
-  await page.getByRole('textbox', { name: 'E-mail' }).fill(email);
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill(email);
+  await page.getByLabel('Repeat e-mail').fill(email);
   await page.getByLabel('Full name').fill(name);
   await next(page);
 }
@@ -33,8 +34,13 @@ test('an administrator goes through every step and creates the account with its 
   await next(page);
   await expect(page.getByText('Enter the e-mail address the person will sign in with.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'E-mail' }).fill('anna.nowak@example.com');
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('anna.nowak@example.com');
+  await page.getByLabel('Repeat e-mail').fill('anna.nowak@exmaple.com');
   await page.getByLabel('Full name').fill('Anna Nowak');
+  await next(page);
+  // The address is typed twice: a typo in either stops the wizard.
+  await expect(page.getByText('The two addresses differ. Type the address again.')).toBeVisible();
+  await page.getByLabel('Repeat e-mail').fill('anna.nowak@example.com');
   await next(page);
 
   // Team and role: the department ticks its template in Access.
@@ -76,7 +82,16 @@ test('an administrator goes through every step and creates the account with its 
   await page.getByRole('button', { name: 'Edit Team and role' }).click();
   await expect(page.getByLabel('Job title')).toHaveValue('International Commodity Trader');
   await steps(page).getByRole('button', { name: /7\. Summary/ }).click();
+
+  // The final confirmation says what will happen; going back to the summary creates nothing.
   await page.getByRole('button', { name: 'Send invitation' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Create the account for Anna Nowak?')).toBeVisible();
+  await expect(dialog.getByText(/mailbox anna.nowak@example.com is created on dhosting \(5 GB\) and connected to the knowledge base/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to the summary' }).click();
+  expect(posted()).toBeUndefined();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: 'Yes, send the invitation' }).click();
 
   await expect(page.getByText('Company mailbox created')).toBeVisible();
   await expect(page.getByTestId('mailbox-password')).toHaveText('Mbx-Test-Pass-42');
@@ -102,6 +117,7 @@ test('the mailbox step is passed over for an address outside the company domains
   await next(page);
   await next(page);
   await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByText(/Invitation sent to/)).toBeVisible();
   expect(posted()?.mailbox).toBeUndefined();
 });
@@ -111,6 +127,7 @@ test('a refusal from the server takes the wizard back to the step it is about', 
   await person(page, TRADER.email, TRADER.name);
   for (let i = 0; i < 4; i++) await next(page);
   await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
   await expect(page.getByText('A user with this address already exists.').first()).toBeVisible();
 });
@@ -129,6 +146,7 @@ test('with "Create user accounts" the whole wizard is there, without the adminis
   await page.getByText('Set a start password').click();
   await next(page);
   await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByText('Account created. Pass on the sign-in details:')).toBeVisible();
   expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'] });
 });
@@ -140,6 +158,6 @@ test('@phone the wizard fits a phone and its list of steps opens', async ({ page
   await expect(steps(page).getByText('Step 2 of')).toBeVisible();
   await steps(page).getByRole('button', { name: /Team and role/ }).click();
   await steps(page).getByRole('button', { name: /Person/ }).last().click();
-  await expect(page.getByRole('textbox', { name: 'E-mail' })).toHaveValue('phone.person@example.com');
+  await expect(page.getByRole('textbox', { name: 'E-mail', exact: true })).toHaveValue('phone.person@example.com');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });

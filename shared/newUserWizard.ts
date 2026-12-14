@@ -39,6 +39,8 @@ export interface DoorRow {
 
 export interface NewUserForm {
   email: string;
+  /** The address typed a second time, to catch typos (owner's request of 14.12.2026). */
+  emailConfirm: string;
   fullName: string;
   department: string;
   jobTitle: string;
@@ -107,7 +109,7 @@ const MIN_PASSWORD = 10;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
- * What is wrong in one step, by field (empty: the step is fine). Fields: email, fullName, jobTitle, department,
+ * What is wrong in one step, by field (empty: the step is fine). Fields: email, emailConfirm, fullName, jobTitle, department,
  * mobile, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
  */
 export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext): Record<string, string> {
@@ -123,6 +125,7 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
   switch (step) {
     case 'person':
       if (!EMAIL.test(form.email.trim())) problems.email = 'Enter the e-mail address the person will sign in with.';
+      else if (form.emailConfirm.trim().toLowerCase() !== form.email.trim().toLowerCase()) problems.emailConfirm = 'The two addresses differ. Type the address again.';
       if (!form.fullName.trim()) problems.fullName = 'Enter the first name and surname.';
       else profile('fullName', () => profileChanges({ name: form.fullName }));
       break;

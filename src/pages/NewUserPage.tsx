@@ -33,6 +33,7 @@ import { useAuth } from '../lib/auth';
 import { randomPassword } from '../lib/password';
 import { usePeople } from '../lib/people';
 import { useToast } from '../lib/toast';
+import { askConfirm } from '../lib/confirm';
 
 type MailboxAnswer = { status: 'created'; password: string; sms: boolean } | { status: 'exists' } | null;
 type KnowledgeBaseAnswer = { status: 'connected' } | { status: 'failed'; message: string } | { status: 'unavailable' } | null;
@@ -122,6 +123,7 @@ export function NewUserPage() {
   const { people, offices, load: loadPeople } = usePeople();
   const emptyForm = (): NewUserForm => ({
     email: '',
+    emailConfirm: '',
     fullName: '',
     department: '',
     jobTitle: '',
@@ -235,9 +237,24 @@ export function NewUserPage() {
       goTo(wrong);
       return;
     }
+    // The last word before anything is made (owner's request of 14.12.2026): what happens, in one window.
+    const mailbox = makesMailbox(form, ctx);
+    const email = form.email.trim().toLowerCase();
+    const doorCount = doorCodesToSave(form.doorCodes).reduce((n, o) => n + o.codes.length, 0);
+    const what = [
+      form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
+      form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
+      mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
+      doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
+    ].filter(Boolean);
+    const final = form.invite ? (mailbox ? 'The invitation and the mailbox cannot be taken back.' : 'The invitation cannot be taken back.') : mailbox ? 'The mailbox cannot be taken back.' : '';
+    const ok = await askConfirm(`Create the account for ${form.fullName.trim()}?\n\n${[...what, final].filter(Boolean).join('\n')}`, {
+      confirmLabel: form.invite ? 'Yes, send the invitation' : 'Yes, create the account',
+      cancelLabel: 'Back to the summary',
+    });
+    if (!ok) return;
     setBusy(true);
     try {
-      const mailbox = makesMailbox(form, ctx);
       const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer }>('/api/admin/users', {
         method: 'POST',
         body: {
@@ -395,7 +412,7 @@ export function NewUserPage() {
                   <p className="mt-0.5 text-sm text-gray-500">
                     {
                       {
-                        person: 'Who is joining. The e-mail is the address they sign in with.',
+                        person: 'Who is joining. The e-mail is the address they sign in with; type it twice to be sure it is right.',
                         team: 'Where the person works. The department suggests the access in the next step.',
                         access: form.role === 'admin' ? 'Administrators use every app.' : 'What the person may use. Templates tick a typical set by department.',
                         mailbox: offersMailbox ? 'Their mailbox on dhosting, made before the account.' : 'Only addresses in the company domains get a mailbox on dhosting.',
@@ -410,6 +427,19 @@ export function NewUserPage() {
                 {step.id === 'person' && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Input label="E-mail" type="email" autoComplete="off" value={form.email} error={problems.email} aria-invalid={!!problems.email} onChange={(e) => set({ email: e.target.value })} />
+                    {/* Typed twice to catch typos (owner's request of 14.12.2026); pasting is off so it is really typed again. */}
+                    <Input
+                      id="email-confirm"
+                      label="Repeat e-mail"
+                      type="email"
+                      autoComplete="off"
+                      value={form.emailConfirm}
+                      error={problems.emailConfirm}
+                      aria-invalid={!!problems.emailConfirm}
+                      onPaste={(e) => e.preventDefault()}
+                      onDrop={(e) => e.preventDefault()}
+                      onChange={(e) => set({ emailConfirm: e.target.value })}
+                    />
                     <Input label="Full name" autoComplete="off" value={form.fullName} error={problems.fullName} aria-invalid={!!problems.fullName} onChange={(e) => set({ fullName: e.target.value })} />
                   </div>
                 )}

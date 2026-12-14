@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { doorCodesToSave, firstStepWithProblems, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
-  email: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', ictLevel: '',
+  email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', ictLevel: '',
   role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, invite: true, password: '', doorCodes: {},
   ...patch,
 });
@@ -25,8 +25,10 @@ describe('wizardSteps', () => {
 
 describe('stepProblems', () => {
   it('needs an address and a name', () => {
-    expect(stepProblems('person', form({ email: 'anna', fullName: ' ' }), ctx)).toEqual({ email: expect.any(String), fullName: expect.any(String) });
+    expect(stepProblems('person', form({ email: 'anna', emailConfirm: 'anna', fullName: ' ' }), ctx)).toEqual({ email: expect.any(String), fullName: expect.any(String) });
     expect(stepProblems('person', form(), ctx)).toEqual({});
+    expect(stepProblems('person', form({ emailConfirm: 'ana@example.com' }), ctx).emailConfirm).toMatch(/differ/);
+    expect(stepProblems('person', form({ emailConfirm: ' Anna@Example.com ' }), ctx)).toEqual({});
   });
 
   it('checks the mobile like My profile and the text-message number like dhosting', () => {
