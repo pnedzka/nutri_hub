@@ -14,6 +14,7 @@ import { ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
 import { uploadPhotos } from './images';
 import { DraftBadge, FormattedText, PageHeader } from './ui';
+import { HOME } from '../../lib/breadcrumbs';
 
 function PhotoGrid({ images, onChange, coverChosen }: { images: ShownImage[]; onChange: (images: ShownImage[]) => void; coverChosen: boolean }) {
   const move = (from: number, to: number) => {
@@ -390,10 +391,12 @@ function EditExisting({ id }: { id: string }) {
   return <EditorForm post={post} />;
 }
 
+const NEWS = { to: '/news', label: 'News' };
+
 export function PostEditor({ id }: { id?: string }) {
   return (
     <div className="space-y-6">
-      <PageHeader back={id ? { to: `/news/${id}`, label: 'Post' } : { to: '/news/manage', label: 'Manager' }} title={id ? 'Edit post' : 'New post'} />
+      <PageHeader trail={id ? [HOME, NEWS, { to: `/news/${id}`, label: 'Post' }] : [HOME, NEWS, { to: '/news/manage', label: 'Manager' }]} title={id ? 'Edit post' : 'New post'} />
       {id ? <EditExisting id={id} /> : <EditorForm />}
     </div>
   );

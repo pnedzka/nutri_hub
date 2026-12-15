@@ -519,10 +519,17 @@ test.describe('archive (intranet)', () => {
     await page.getByText('Old Client SARL').click();
     await expect(page).toHaveURL(/\/contracts\/archive\/13-S-TT-2026$/);
     await expect(page.getByText('From the old intranet, read only')).toBeVisible();
+    // Breadcrumbs: the whole path on a computer, back to the archive list in one click.
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link')).toHaveText(['Home', 'Contracts', 'Archive (intranet)']);
     await expect(page.getByText(money(4700, 'EUR')).first()).toBeVisible();
     await expect(page.getByText('25 Nov 2026')).toBeVisible();
     await expect(page.getByRole('link', { name: 'signed contract.pdf' })).toHaveAttribute('href', 'http://files.test/signed.pdf');
     await expect(page.getByRole('button', { name: /^(Sign the contract|Accept the contract|Correct the contract)$/ })).toHaveCount(0);
+
+    await crumbs.getByRole('link', { name: 'Contracts' }).click();
+    await expect(page).toHaveURL(/\/contracts$/);
+    await expect(crumbs.getByRole('link')).toHaveText(['Home']);
 
     await page.goto('/contracts/archive/40-P-AA-2025');
     await expect(page.getByText(/belongs to another trader/)).toBeVisible();

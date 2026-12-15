@@ -96,7 +96,6 @@ export function NewsList() {
   return (
     <div className="space-y-6">
       <PageHeader
-        back={{ to: '/', label: 'Home' }}
         title="News"
         actions={
           <>

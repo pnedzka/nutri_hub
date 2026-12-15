@@ -14,6 +14,7 @@ import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States
 import { useApi } from '../leave/useApi';
 import { formatDay } from './format';
 import { DraftBadge, PageHeader } from './ui';
+import { HOME } from '../../lib/breadcrumbs';
 import { useDebounced } from './useDebounced';
 import { askConfirm } from '../../lib/confirm';
 
@@ -181,7 +182,7 @@ export function Manager() {
   return (
     <div className="space-y-6">
       <PageHeader
-        back={{ to: '/news', label: 'News' }}
+        trail={[HOME, { to: '/news', label: 'News' }]}
         title="News manager"
         actions={
           <>

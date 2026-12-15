@@ -16,6 +16,7 @@ import { Gallery, Thumbnails } from './Gallery';
 import { uploadPhotos } from './images';
 import { formatWhen } from './format';
 import { DraftBadge, FormattedText, PageHeader, RichText } from './ui';
+import { HOME } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
 
 const interact = (body: NewsInteraction) => api('/api/news/post', { method: 'POST', body });
@@ -241,11 +242,11 @@ export function PostView({ id }: { id: string }) {
     }
   };
 
-  const back = { to: '/news', label: 'News' };
+  const trail = [HOME, { to: '/news', label: 'News' }];
   if (!post) {
     return (
       <div className="space-y-6">
-        <PageHeader back={back} title="News" />
+        <PageHeader trail={trail} title="News" />
         {error ? <ErrorNote>{error}</ErrorNote> : <Loading />}
       </div>
     );
@@ -253,7 +254,7 @@ export function PostView({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        back={back}
+        trail={trail}
         title={post.title}
         actions={
           post.canEdit && (

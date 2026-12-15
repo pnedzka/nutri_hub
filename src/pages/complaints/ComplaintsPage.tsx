@@ -10,6 +10,7 @@ import { ComplaintForm } from './ComplaintForm';
 import { ComplaintList } from './ComplaintList';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
+import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
 
 /**
@@ -35,10 +36,12 @@ export function ComplaintsPage() {
     ...(admin ? [{ to: '/complaints/all', label: 'All complaints' }] : []),
   ];
 
+  const { trail, setExtra } = useModuleTrail({ to: '/complaints', label: 'Complaints' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader
         title="Complaints"
+        trail={trail}
         actions={
           setup && (
             <Button className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5" onClick={() => navigate('/complaints/new')}>
@@ -52,14 +55,16 @@ export function ComplaintsPage() {
       {setup && (
         <SetupContext.Provider value={setup}>
           <ModuleTabs label="Complaints" tabs={tabs} />
-          <Routes>
-            <Route index element={<ComplaintList key="index" scope={admin ? 'open' : 'mine'} />} />
-            <Route path="mine" element={<ComplaintList key="mine" scope="mine" />} />
-            {admin && <Route path="open" element={<ComplaintList key="open" scope="open" />} />}
-            {admin && <Route path="all" element={<ComplaintList scope="all" />} />}
-            <Route path="new" element={<ComplaintForm />} />
-            <Route path=":id" element={<ComplaintDetail />} />
-          </Routes>
+          <CrumbsContext.Provider value={setExtra}>
+            <Routes>
+              <Route index element={<ComplaintList key="index" scope={admin ? 'open' : 'mine'} />} />
+              <Route path="mine" element={<ComplaintList key="mine" scope="mine" />} />
+              {admin && <Route path="open" element={<ComplaintList key="open" scope="open" />} />}
+              {admin && <Route path="all" element={<ComplaintList scope="all" />} />}
+              <Route path="new" element={<ComplaintForm />} />
+              <Route path=":id" element={<ComplaintDetail />} />
+            </Routes>
+          </CrumbsContext.Provider>
         </SetupContext.Provider>
       )}
     </div>
