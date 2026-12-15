@@ -54,6 +54,15 @@ function usePost() {
   };
 }
 
+/** The coloured top edge of each column, so the columns stand out from the page background (Paweł, 15.12.2026). */
+const COLUMN_ACCENT: Record<BidStage, string> = {
+  new: 'border-t-sky-500',
+  sourcing: 'border-t-amber-500',
+  offered: 'border-t-violet-500',
+  won: 'border-t-emerald-500',
+  lost: 'border-t-gray-400',
+};
+
 /** "Move to" on a card: every column except its own. */
 function MoveTo({ card, onMove, className = '' }: { card: BoardCard; onMove: (to: BidStage) => void; className?: string }) {
   return (
@@ -506,9 +515,9 @@ export function Board() {
                     e.preventDefault();
                     drop(stage);
                   }}
-                  className={`min-w-0 rounded-xl p-2 transition-colors ${stage === column ? '' : 'hidden lg:block'} ${
-                    over === stage ? 'bg-red-50 ring-2 ring-[#CC1F1F]' : 'bg-gray-100'
-                  }`}
+                  className={`min-w-0 rounded-xl border border-t-4 border-gray-200 p-2 transition-colors ${COLUMN_ACCENT[stage]} ${
+                    stage === column ? '' : 'hidden lg:block'
+                  } ${over === stage ? 'bg-red-50 ring-2 ring-[#CC1F1F]' : 'bg-slate-200/70'}`}
                 >
                   <header className="flex items-center justify-between px-1.5 pt-1">
                     <h2 className="text-sm font-semibold text-gray-900">{STAGE_NAMES[stage]}</h2>

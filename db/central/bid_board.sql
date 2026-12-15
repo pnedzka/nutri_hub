@@ -250,7 +250,7 @@ as $$
                           join core.offers so on so.id = o.supplier_offer_id
                           left join core.companies sc on sc.id = o.supplier_company_id
                           where o.id = p.chosen_option_id),
-               'sold', (select case when bool_or(d.match_method = 'explicit') then 'certain' else 'probable' end
+               'sold', (select case when count(*) = 0 then null when bool_or(d.match_method = 'explicit') then 'certain' else 'probable' end
                         from core.deals d where d.source = 'apex_bid' and d.bid_buy_offer_id = p.bid_buy_offer_id),
                'notes', (select count(*) from core.bid_proposal_events e where e.proposal_id = p.id and e.kind = 'note'))
              order by p.stage_changed_at desc, p.id desc)
