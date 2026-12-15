@@ -51,6 +51,7 @@ async function moduleStubs(page: Page) {
     if (url.pathname === '/api/news/editors') return json(route, { people: people.map((p, i) => ({ ...p, isAdmin: i === 0, isEditor: i === 1 })) });
     if (resource === 'purchase') {
       if (view === 'proposals') return json(route, { total: 0, counts: {}, items: [] });
+      if (view === 'board') return json(route, { days: 30, items: [], older: {} });
       if (view === 'summary') return json(route, { open: 0, newProducts: 0, mappings: 0, decidedToday: 0, approvedProducts: 1700, categories: [], openByCategory: {} });
       if (view === 'review') return json(route, { total: 0, items: [] });
       if (view === 'lastDecision') return json(route, { last: null });

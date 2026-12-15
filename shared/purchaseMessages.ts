@@ -32,6 +32,12 @@ const RULES: [RegExp, (...parts: string[]) => string][] = [
   [/^Nie ma decyzji do cofnięcia$/, () => 'There is no decision to undo.'],
   [/^Ta decyzja jest już cofnięta$/, () => 'This decision is already undone.'],
   [/^Te produkty zmieniła już późniejsza decyzja\. Cofnij najpierw ją\.$/, () => 'A later decision has changed these products. Undo that one first.'],
+  [new RegExp(`^Nieznany etap ${ANY}$`), (stage) => `Unknown column ${stage}.`],
+  [/^Nieznany etap $/, () => 'Unknown column.'],
+  [/^Wybierz ofertę, która poszła do tradera$/, () => 'Choose the offer that went to the trader first.'],
+  [/^Wybierz powód zamknięcia karty$/, () => 'Choose why the card is lost.'],
+  [/^Napisz, dlaczego karta jest zamknięta$/, () => 'Write why the card is lost.'],
+  [/^Notatka jest pusta$/, () => 'The note is empty.'],
   [/^Brak decided_by$/, () => 'Who decided is missing. Sign in again.'],
 ];
 

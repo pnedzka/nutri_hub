@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Mail, MessageSquare, Search } from 'lucide-react';
+import { Copy, ExternalLink, Link2, Mail, MessageSquare, Search } from 'lucide-react';
 import { sparkLink } from '../../../shared/spark.ts';
 import { eurAtNbp, formatPrice, type EmailOf, type PriceLike, type ProductHit } from '../../../shared/purchaseApi.ts';
 import { Button } from '../../components/Button';
@@ -216,5 +216,61 @@ export function Price({ price, className = 'font-medium text-gray-900' }: { pric
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * The card's ticket number (BID-0587) with a copy button (decision of 15.12.2026): copies "BID-0587 · product · trader",
+ * to paste into WhatsApp or an e-mail.
+ */
+export function TicketCopy({ ticket, line }: { ticket: string; line: string }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(line);
+      toast.success(`${ticket} copied`, line);
+    } catch {
+      toast.error('Could not copy', line);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        void copy();
+      }}
+      title={`Copy “${line}”`}
+      aria-label={`Copy ticket ${ticket}`}
+      className="inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 font-mono text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-900 sm:min-h-6"
+    >
+      {ticket}
+      <Copy className="h-3 w-3" aria-hidden />
+    </button>
+  );
+}
+
+/** Copies the address that opens the card on the board (/purchase?card=BID-0587). */
+export function CopyCardLink({ ticket }: { ticket: string }) {
+  const toast = useToast();
+  const url = `${window.location.origin}/purchase?card=${ticket}`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copied', url);
+    } catch {
+      toast.error('Could not copy', url);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      title={`Copy the link to ${ticket}`}
+      className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 sm:min-h-7"
+    >
+      <Link2 className="h-3.5 w-3.5" aria-hidden />
+      Copy link
+    </button>
   );
 }

@@ -1,4 +1,5 @@
 import type { ProductRegulatory } from './regulatory.js';
+import { isBidStage, isPickableLostReason, type BidStage, type LostReason } from './bidBoard.js';
 // The API of Purchase Manager (/api/admin/users?resource=purchase, people with the `purchase` app), shared by the
 // server and the browser. The data lives in the central database (Supabase nutri-central-db, schema purchase_api,
 // see db/central/purchase_api.sql); the hub's server is the only one that talks to it.
@@ -9,6 +10,9 @@ import type { ProductRegulatory } from './regulatory.js';
 //   GET  ?resource=purchase&view=lastDecision                              → { last: LastDecision | null }
 //   GET  ?resource=purchase&view=proposals&status&page                     → ProposalPage
 //   GET  ?resource=purchase&view=offerSearch&proposal&q                    → OfferSearchResult
+//   GET  ?resource=purchase&view=board&q                                   → BidBoard (shared/bidBoard.ts)
+//   GET  ?resource=purchase&view=card&proposal                             → { card: Proposal | null }
+//   GET  ?resource=purchase&view=history&proposal                          → { history: BoardHistoryEntry[] }
 //   POST ?resource=purchase  body PurchaseAction                           → { result }
 //
 // Purchase prices only: suggested sell prices and margins are out of scope (decision of 28.10.2026).
@@ -333,7 +337,7 @@ export function eurAtNbp(p: PriceLike, rates: NbpRates | null): string | null {
  * "BID SELL", the product, quantity, purchase price, terms and lead time, one per line. No supplier name: the group
  * does not name suppliers. Lines without data are left out.
  */
-export function bidSellMessage(option: ProposalOption, product: string): string {
+export function bidSellMessage(option: ProposalOption, product: string, ticket?: string): string {
   const kg = (value: number) => `${Math.round(value).toLocaleString('en-GB')} kg`;
   return [
     'BID SELL',
@@ -342,6 +346,8 @@ export function bidSellMessage(option: ProposalOption, product: string): string 
     formatPrice(option),
     [option.incoterms, option.location].filter(Boolean).join(' '),
     option.leadTime && `LT ${option.leadTime}`,
+    // The card's ticket (15.12.2026), so an answer about this offer can be found on the board.
+    ticket && `Ref ${ticket}`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -471,7 +477,9 @@ export type PurchaseAction =
   | { action: 'chooseOffer'; proposalId: number; offerId: number; note?: string }
   | { action: 'assignOffer'; proposalId: number; offerId: number }
   | { action: 'undo' }
-  | { action: 'refreshBids' };
+  | { action: 'refreshBids' }
+  | { action: 'move'; proposalId: number; stage: BidStage; optionId?: number; lostReason?: LostReason; note?: string }
+  | { action: 'note'; proposalId: number; note: string };
 
 /** What "Check Apex Bid now" did (POST refreshBids): the cards after reading Apex Bid again. */
 export interface BidRefresh {
@@ -581,6 +589,26 @@ export function purchaseAction(body: unknown): PurchaseAction {
       return { action: 'undo' };
     case 'refreshBids':
       return { action: 'refreshBids' };
+    case 'move': {
+      if (!isBidStage(b.stage)) throw new PurchaseInputError('Unknown column.');
+      const lostReason = b.stage === 'lost' ? b.lostReason : undefined;
+      if (b.stage === 'lost' && !isPickableLostReason(lostReason)) throw new PurchaseInputError('Choose why the card is lost.');
+      const note = text(b.note, 1000);
+      if (lostReason === 'other' && !note) throw new PurchaseInputError('Write why the card is lost.');
+      return {
+        action: 'move',
+        proposalId: id(b.proposalId, 'Card'),
+        stage: b.stage,
+        optionId: b.stage === 'offered' ? (positiveInt(b.optionId) ?? undefined) : undefined,
+        lostReason: lostReason as LostReason | undefined,
+        note,
+      };
+    }
+    case 'note': {
+      const note = typeof b.note === 'string' ? b.note.trim().slice(0, 2000) : '';
+      if (!note) throw new PurchaseInputError('The note is empty.');
+      return { action: 'note', proposalId: id(b.proposalId, 'Card'), note };
+    }
     default:
       throw new PurchaseInputError('Unknown action.');
   }
