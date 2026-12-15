@@ -7,9 +7,15 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { canUse, isAvailable, toApps, type Role } from '../../shared/access.js';
 import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
 import { centralDb } from './central.js';
-import { CALENDAR_MAX_DAYS, canSeeWidget, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
+import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
+import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
+import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, deliverySearch, deliveryWindow, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
+import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
+import { plainText } from '../../shared/news.js';
+import { contractsBetween } from './intranetContracts.js';
+import { searchPattern } from './news.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { db } from './supabase.js';
 
@@ -67,6 +73,47 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
       },
     },
   },
+  {
+    name: 'deliveries',
+    description:
+      'The delivery plan from Contracts → Deliveries: outgoing goods (sales contracts) and incoming goods (purchase contracts) with the delivery window, place, incoterm, products, how much has shipped and tracking. The asker\'s own contracts, or all for people who see every contract. Use it for "what ships this week", "which deliveries are late", "when does the order for X arrive".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        when: { type: 'string', enum: ['open', ...DELIVERY_GROUPS], description: 'open (default) = everything not yet delivered; overdue; week = this week; next = next week; later; undated; done.' },
+        kind: { type: 'string', enum: ['sale', 'purchase'], description: 'Optional: only outgoing (sale) or incoming (purchase) goods.' },
+        query: str('Optional words to look for: contract number, client or supplier, product, place, enova order, tracking.'),
+        limit: int('How many, 1–50 (default 25), by delivery date.'),
+      },
+    },
+  },
+  {
+    name: 'complaints',
+    description:
+      'Complaints from the Complaints module: number, status (open, investigating, with supplier, resolved, closed, cancelled), type, client, supplier, product, sales and purchase contract, who handles it. The complaints that concern the asker; the complaint administration can ask for all.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', enum: ['mine', 'open', 'all'], description: 'mine (default) = those that concern the asker; open = all still open, all = every one (both only for the complaint administration).' },
+        query: str('Optional words to look for: number, client, supplier, product, contract number.'),
+        limit: int('How many, 1–50 (default 20), newest first.'),
+      },
+    },
+  },
+  {
+    name: 'company_news',
+    description: 'Published posts from News (company news, welcomes of new people), newest first: title, date, author and the text. Use it for "what is new in the company", "who joined", "what was written about X".',
+    input_schema: {
+      type: 'object',
+      properties: { query: str('Optional words to look for in the title and text.'), limit: int('How many posts, 1–10 (default 5).') },
+    },
+  },
+  {
+    name: 'sales_results',
+    description:
+      'Contract results in a month, as on the Intranet home page: the asker\'s own number of sales (S) and purchase (P) contracts with the value in EUR; the sales leaderboard (number of contracts per person, for people who see it); the company totals (only for people who see the Contracts widget). Cancelled contracts do not count.',
+    input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month).') } },
+  },
 ];
 
 /** Contract statuses that still need someone (not signed by the client, not cancelled). */
@@ -102,7 +149,12 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (!person) return false;
   if (name === 'my_leave') return leaveModule && canUse(person, 'leave');
   if (name === 'company_calendar') return canSeeWidget(person, 'calendar', leaveModule);
-  if (name === 'my_contracts') return isAvailable('contracts', process.env.VITE_HUB_MODULES) && usesContracts(person);
+  const modules = process.env.VITE_HUB_MODULES;
+  if (name === 'my_contracts') return isAvailable('contracts', modules) && usesContracts(person);
+  if (name === 'deliveries') return isAvailable('contracts', modules) && seesDeliveries(person);
+  if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
+  if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
+  if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
   return false;
 }
 
@@ -137,10 +189,18 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       my_leave: 'This person has no access to Leave in the Intranet.',
       company_calendar: 'This person does not see the company calendar in the Intranet.',
       my_contracts: 'This person has no access to Contracts in the Intranet.',
+      deliveries: 'This person does not see Deliveries in the Intranet.',
+      complaints: 'This person has no access to Complaints in the Intranet.',
+      company_news: 'This person has no access to News in the Intranet.',
+      sales_results: 'This person does not see contract results in the Intranet.',
     };
     return { text: why[name] ?? 'Not available.', isError: true };
   }
   if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
+  if (name === 'deliveries') return { text: JSON.stringify(await deliveriesOf(person!, input)), isError: false };
+  if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
+  if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
+  if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
   const today = todayInPoland();
   if (name === 'my_leave') {
     const thisYear = Number(today.slice(0, 4));
@@ -213,4 +273,174 @@ async function contractsOf(person: IntranetPerson, input: Record<string, unknown
       lastChange: c.updatedAt,
     })),
   };
+}
+
+const limitOf = (value: unknown, fallback: number, max: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 1), max) : fallback;
+const queryOf = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 100) : null);
+
+/** The numbers of the contracts the person sees in Contracts (own, and made for others), as Deliveries filters them. */
+async function ownContractIds(person: IntranetPerson, createdBy: boolean): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (let offset = 0; offset < 2000; offset += 200) {
+    const { data, error } = await centralDb().schema('contracts_api').rpc('list', {
+      p_owner: person.email,
+      ...(createdBy ? { p_created_by: person.email } : {}),
+      p_statuses: null, p_q: null, p_limit: 200, p_offset: offset,
+    });
+    if (error) throw new Error(`contracts_api.list failed (${error.code ?? 'unknown'})`);
+    const page = data as ContractList;
+    page.items.forEach((c) => ids.add(c.id));
+    if (page.items.length < 200) break;
+  }
+  return ids;
+}
+
+/** Which deliveries the person sees: every contract's (as in Deliveries for administration and logistics) or own. */
+export function deliveryScope(p: IntranetPerson): 'all' | 'own' {
+  return p.role === 'admin' || contractScope(p).all ? 'all' : 'own';
+}
+
+/** deliveries: Contracts → Deliveries with the same rule (contracts_api.deliveries; traders only their own contracts). */
+async function deliveriesOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const { data, error } = await centralDb().schema('contracts_api').rpc('deliveries', {});
+  if (error) throw new Error(`contracts_api.deliveries failed (${error.code ?? 'unknown'})`);
+  let items = (data ?? []) as DeliveryItem[];
+  const scope = deliveryScope(person);
+  if (scope === 'own') {
+    const ids = await ownContractIds(person, contractScope(person).createdBy);
+    items = items.filter((i) => ids.has(i.id));
+  }
+  const today = todayInPoland();
+  const when = typeof input.when === 'string' && (DELIVERY_GROUPS as readonly string[]).includes(input.when) ? (input.when as DeliveryGroup) : 'open';
+  const kind = input.kind === 'sale' ? 'S' : input.kind === 'purchase' ? 'P' : null;
+  const q = queryOf(input.query);
+  const found = items
+    .map((item) => ({ item, group: deliveryGroup(item, today) }))
+    .filter(({ item, group }) => (when === 'open' ? group !== 'done' : group === when) && (!kind || item.type === kind) && (!q || deliverySearch(item, q).hit))
+    .sort((a, b) => (a.item.delivery.dateFrom || '9999').localeCompare(b.item.delivery.dateFrom || '9999'));
+  const limit = limitOf(input.limit, 25, 50);
+  return {
+    scope: scope === 'all' ? 'all contracts' : 'own contracts',
+    today,
+    total: found.length,
+    items: found.slice(0, limit).map(({ item, group }) => {
+      const shipped = shippedShare(item);
+      return {
+        contract: item.id,
+        kind: item.type === 'S' ? 'sale (outgoing)' : 'purchase (incoming)',
+        when: DELIVERY_GROUP_LABELS[group],
+        window: deliveryWindow(item.delivery),
+        incoterm: item.delivery.incoterm,
+        place: [item.delivery.city, item.delivery.country].filter(Boolean).join(', '),
+        party: item.companyName,
+        ...(scope === 'all' ? { trader: item.ownerName } : {}),
+        products: item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
+        ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100) } : {}),
+        ...(item.enovaOrder ? { enovaOrder: item.enovaOrder } : {}),
+        ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
+        ...(item.shipping?.notes ? { shippingNotes: item.shipping.notes.slice(0, 300) } : {}),
+      };
+    }),
+  };
+}
+
+/** complaints: the same list as the Complaints module (complaints_api.list; open/all only for complaints-admin). */
+async function complaintsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const admin = canUse(person, 'complaints-admin');
+  const asked = input.scope === 'open' || input.scope === 'all' ? input.scope : 'mine';
+  const scope = admin ? asked : 'mine';
+  const { data, error } = await centralDb().schema('complaints_api').rpc('list', {
+    p_email: scope === 'mine' ? person.email : null,
+    p_statuses: scope === 'open' ? ACTIVE_STATUSES : null,
+    p_q: queryOf(input.query),
+    p_limit: limitOf(input.limit, 20, 50),
+    p_offset: 0,
+  });
+  if (error) throw new Error(`complaints_api.list failed (${error.code ?? 'unknown'})`);
+  const found = data as ComplaintList;
+  return {
+    scope: scope === 'mine' ? 'complaints that concern the asker' : scope === 'open' ? 'all open complaints' : 'all complaints',
+    ...(asked !== scope ? { note: 'Only the complaint administration sees every complaint; these are the ones that concern the asker.' } : {}),
+    total: found.total,
+    items: found.items.map((c) => ({
+      number: c.id,
+      status: COMPLAINT_STATUS_LABELS[c.status as ComplaintStatus] ?? c.status,
+      type: COMPLAINT_TYPE_LABELS[c.type as ComplaintType] ?? c.type,
+      client: c.clientName,
+      supplier: c.supplierName,
+      product: c.productName,
+      salesContract: c.salesContractId,
+      ...(c.purchaseContractId ? { purchaseContract: c.purchaseContractId } : {}),
+      handler: c.handler?.name ?? null,
+      opened: c.createdAt,
+      lastChange: c.updatedAt,
+    })),
+  };
+}
+
+/** company_news: published posts of News, newest first (everyone with News sees all of them). */
+async function newsOf(input: Record<string, unknown>) {
+  const limit = limitOf(input.limit, 5, 10);
+  let query = db()
+    .from('news_posts')
+    .select('title, summary, body, published_at, author_id, legacy_author')
+    .eq('status', 'published')
+    .order('published_at', { ascending: false })
+    .limit(limit);
+  const pattern = searchPattern(queryOf(input.query));
+  if (pattern) query = query.or(`title.ilike.${pattern},summary.ilike.${pattern},body.ilike.${pattern}`);
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = data ?? [];
+  const ids = [...new Set(rows.map((r) => r.author_id).filter(Boolean).map(String))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const { data: people, error: peopleError } = await db().from('profiles').select('id, full_name').in('id', ids);
+    if (peopleError) throw peopleError;
+    (people ?? []).forEach((p) => names.set(String(p.id), (p.full_name as string | null)?.trim() || ''));
+  }
+  return {
+    posts: rows.map((r) => ({
+      title: String(r.title),
+      published: r.published_at ? String(r.published_at).slice(0, 10) : null,
+      author: (r.author_id && names.get(String(r.author_id))) || (r.legacy_author as string | null) || null,
+      ...(r.summary ? { summary: String(r.summary) } : {}),
+      text: plainText(String(r.body ?? '')).slice(0, limit > 3 ? 800 : 2500),
+    })),
+  };
+}
+
+const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The person's own contracts in the rows: count and EUR of sales and purchases. */
+export function ownTotals(rows: ContractRow[], name: string) {
+  const mine = rows.filter((r) => r.owner_name && nameKey(r.owner_name) === nameKey(name));
+  const of = (type: 'S' | 'P') => {
+    const list = mine.filter((r) => r.contract_type === type);
+    return { contracts: list.length, eur: Math.round(list.reduce((s, r) => s + (Number(r.value_eur) || 0), 0)) };
+  };
+  return { sales: of('S'), purchases: of('P') };
+}
+
+/** sales_results: the home page's numbers for a month, each part only for who sees it there. */
+async function resultsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const thisMonth = monthOf(new Date());
+  const month = typeof input.month === 'string' && isMonth(input.month) && input.month <= thisMonth ? input.month : thisMonth;
+  const rows = await contractsBetween(monthStart(month), monthStart(shiftMonth(month, 1)));
+  const result: Record<string, unknown> = { month, mine: { person: person.name, ...ownTotals(rows, person.name) } };
+  if (canSeeWidget(person, 'leaderboard')) {
+    const { data, error } = await db().from('profiles').select('id, full_name, department, job_title').is('deactivated_at', null);
+    if (error) throw error;
+    const people = (data ?? [])
+      .filter((r) => typeof r.full_name === 'string' && r.full_name.trim())
+      .map((r) => ({ id: String(r.id), name: String(r.full_name).trim(), department: (r.department as string | null) || null, jobTitle: (r.job_title as string | null) || null, avatarUrl: null }));
+    // The same ranking as the widget: numbers of contracts only, no values or clients of other people.
+    result.leaderboard = rank(people, rows, person.role === 'admin', month).entries.map((e, i) => ({ place: i + 1, name: e.name, contracts: e.contracts }));
+  }
+  if (canSeeWidget(person, 'contracts')) {
+    const previous = await contractsBetween(monthStart(shiftMonth(month, -1)), monthStart(month));
+    result.company = summarize(month, rows, previous);
+  }
+  return result;
 }

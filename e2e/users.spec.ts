@@ -148,7 +148,7 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await page.getByRole('button', { name: 'Save apps' }).click();
   await expect
     .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
-    .toEqual(['news', 'leave', 'contracts-view']);
+    .toEqual(['news', 'leave', 'contracts-view', 'apex-chat']);
 });
 
 test('the Save apps bar keeps its padding at the bottom of the card', async ({ page }) => {

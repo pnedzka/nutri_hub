@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarArgs, compactItem, contractScope, contractStatuses, intranetToolAllowed, OPEN_CONTRACT_STATUSES, type IntranetPerson } from './apexIntranet';
+import { calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
 
 const person = (role: 'admin' | 'user', apps: string[], department: string | null = 'Trade'): IntranetPerson => ({ id: 'p', name: 'Tom', email: 'tom@example.com', role, apps, department });
 
@@ -64,5 +64,42 @@ describe('AI Assistant: contract statuses', () => {
     expect(contractStatuses('returned', [])).toEqual(['returned']);
     expect(contractStatuses('anything', [])).toBeNull();
     expect(contractStatuses(undefined, [])).toBeNull();
+  });
+});
+
+describe('AI Assistant: deliveries, complaints, news and results', () => {
+  it('follows the modules and widgets', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'contracts,complaints,news';
+    try {
+      const trader = person('user', ['apex-chat', 'contracts', 'complaints', 'news']);
+      for (const tool of ['deliveries', 'complaints', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, trader)).toBe(true);
+      const basic = person('user', ['apex-chat', 'leave'], 'Finances');
+      for (const tool of ['deliveries', 'complaints', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, basic)).toBe(false);
+      expect(intranetToolAllowed('company_news', person('user', ['news'], 'Finances'))).toBe(true);
+      expect(intranetToolAllowed('deliveries', person('user', ['contracts-view'], 'Logistics'))).toBe(true);
+      process.env.VITE_HUB_MODULES = 'leave';
+      expect(intranetToolAllowed('complaints', trader)).toBe(false);
+      expect(intranetToolAllowed('company_news', trader)).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+
+  it('shows traders only the deliveries of their own contracts', () => {
+    expect(deliveryScope(person('user', ['contracts']))).toBe('own');
+    expect(deliveryScope(person('user', ['contracts', 'contracts-for-others']))).toBe('own');
+    expect(deliveryScope(person('user', ['contracts-view']))).toBe('all');
+    expect(deliveryScope(person('user', ['contracts-sign']))).toBe('all');
+    expect(deliveryScope(person('admin', []))).toBe('all');
+  });
+
+  it("counts only the person's own contracts", () => {
+    const rows = [
+      { contract_id: 'S1', contract_type: 'S', status: 'signed', owner_name: 'Tom  Smith', created_at: '2026-12-01', value_eur: '1000.4' },
+      { contract_id: 'S2', contract_type: 'S', status: 'signed', owner_name: 'Ann Lee', created_at: '2026-12-02', value_eur: 5000 },
+      { contract_id: 'P1', contract_type: 'P', status: 'signed', owner_name: 'tom smith', created_at: '2026-12-03', value_eur: null },
+    ];
+    expect(ownTotals(rows, 'Tom Smith')).toEqual({ sales: { contracts: 1, eur: 1000 }, purchases: { contracts: 1, eur: 0 } });
   });
 });

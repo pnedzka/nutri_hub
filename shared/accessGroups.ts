@@ -75,7 +75,7 @@ export interface AccessTemplate {
 }
 
 // Traders do not make their own e-mail signatures (administration does, decision of 1.12.2026).
-const TRADE: AppId[] = ['contracts', 'complaints', 'leave', 'news', 'neutralizer', 'owner-lookup'];
+const TRADE: AppId[] = ['contracts', 'complaints', 'leave', 'news', 'neutralizer', 'owner-lookup', 'apex-chat'];
 
 /**
  * Typical sets by department (decision of the owner of 1.12.2026). Applying one replaces the ticks; they can be changed
@@ -83,7 +83,7 @@ const TRADE: AppId[] = ['contracts', 'complaints', 'leave', 'news', 'neutralizer
  * (only Jadwiga Woźny, decision of 25.11.2026).
  */
 export const TEMPLATES: AccessTemplate[] = [
-  { id: 'trade', label: 'Trade', description: 'Traders: contracts, complaints, leave, news, the neutralizer and HubSpot owner lookup.', apps: TRADE },
+  { id: 'trade', label: 'Trade', description: 'Traders: contracts, complaints, leave, news, the neutralizer, HubSpot owner lookup and the AI Assistant.', apps: TRADE },
   {
     id: 'administration',
     label: 'Administration',
@@ -91,8 +91,8 @@ export const TEMPLATES: AccessTemplate[] = [
     apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
   // Logistics looks at every contract without files (Paweł, 9.12.2026); packing lists are ticked by hand.
-  { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave and news.', apps: ['contracts-view', 'leave', 'news'] },
-  { id: 'basic', label: 'Basic', description: 'Leave and news only (e.g. Finances).', apps: ['leave', 'news'] },
+  { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave, news and the AI Assistant.', apps: ['contracts-view', 'leave', 'news', 'apex-chat'] },
+  { id: 'basic', label: 'Basic', description: 'Leave, news and the AI Assistant (e.g. Finances).', apps: ['leave', 'news', 'apex-chat'] },
 ];
 
 /**
