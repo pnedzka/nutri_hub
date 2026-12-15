@@ -100,7 +100,7 @@ test('an administrator goes through every step and creates the account with its 
     email: 'anna.nowak@example.com',
     fullName: 'Anna Nowak',
     role: 'user',
-    apps: ['neutralizer', 'owner-lookup', 'news', 'leave', 'contracts', 'complaints'],
+    apps: ['neutralizer', 'owner-lookup', 'news', 'leave', 'contracts', 'complaints', 'apex-chat'],
     profile: { department: 'Trade', jobTitle: 'International Commodity Trader', mobile: '600 100 200', officeId: RZESZOW },
     mailbox: { phone: '600 100 200', description: 'Anna Nowak, Trade', size: '5', knowledgeBase: true },
   });

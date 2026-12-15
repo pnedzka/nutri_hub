@@ -285,6 +285,9 @@ How to answer:
 - Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
   for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
   prices per client: client_history.
+- Deliveries (what ships or arrives, late deliveries, tracking): deliveries. Complaints: complaints. Company news and
+  new people: company_news. Number of contracts in a month, the leaderboard and company totals: sales_results (it
+  gives other people only what the home page shows them: never invent values of other traders).
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
   move cards or add notes: that is done on the board.
