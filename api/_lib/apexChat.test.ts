@@ -1,25 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { askAs, cleanContext, scopeFor, sourceOf, toolCall, TOOLS } from './apexChat';
+import { askAs, cleanContext, knowledgeOf, scopeFor, sourceOf, toolCall, TOOLS } from './apexChat';
 
 const trader = { id: 't', email: 'tom@np.test', name: 'Tom', isAdmin: false, apps: ['apex-chat' as const] };
 const admin = { ...trader, id: 'a', email: 'boss@np.test', isAdmin: true };
+const TRADER_PERSON = { role: 'user' as const, apps: ['apex-chat', 'contracts', 'leave'] };
+const ADMIN_PERSON = { role: 'admin' as const, apps: [] };
 
 describe('the chat sees only what the asker may see', () => {
   it('a trader asks for their own portfolio, whatever the model puts in the tool call', () => {
-    const scope = scopeFor(trader, null);
-    expect(scope).toEqual({ email: 'tom@np.test', all: false, mail: true });
+    const scope = scopeFor(trader, null, TRADER_PERSON);
+    expect(scope).toMatchObject({ email: 'tom@np.test', all: false, clients: false, mail: true });
     const call = toolCall('client_history', { companyId: 7, p_email: 'other@np.test', p_all: true }, scope);
     expect(call).toEqual({ fn: 'client_history', args: { p_email: 'tom@np.test', p_all: false, p_company_id: 7, p_months: 24 } });
     // Only administrators may name another trader's portfolio.
     expect(toolCall('my_clients', { trader: 'Ann' }, scope)).toMatchObject({ args: { p_trader: null, p_email: 'tom@np.test', p_all: false } });
-    expect(toolCall('my_clients', { trader: 'Ann' }, scopeFor(admin, null))).toMatchObject({ args: { p_trader: 'Ann', p_all: true } });
+    expect(toolCall('my_clients', { trader: 'Ann' }, scopeFor(admin, null, ADMIN_PERSON))).toMatchObject({ args: { p_trader: 'Ann', p_all: true } });
   });
 
   it('the mailbox is always the asker’s own, and not in "Ask as"', () => {
-    expect(toolCall('my_mail', { query: 'acme', email: 'x@np.test' }, scopeFor(trader, null))).toEqual({ fn: 'my_mail', args: { p_email: 'tom@np.test', p_q: 'acme', p_days: 30 } });
-    const asTrader = scopeFor(admin, askAs(admin, 'Tom@NP.test'));
-    expect(asTrader).toEqual({ email: 'tom@np.test', all: false, mail: false });
+    expect(toolCall('my_mail', { query: 'acme', email: 'x@np.test' }, scopeFor(trader, null, TRADER_PERSON))).toEqual({ fn: 'my_mail', args: { p_email: 'tom@np.test', p_q: 'acme', p_days: 30 } });
+    const asTrader = scopeFor(admin, askAs(admin, 'Tom@NP.test'), TRADER_PERSON);
+    expect(asTrader).toMatchObject({ email: 'tom@np.test', all: false, clients: false, mail: false });
     expect(toolCall('my_mail', {}, asTrader)).toHaveProperty('error');
+  });
+
+  it('follows the Intranet permissions (Paweł 15.12.2026)', () => {
+    // A trader: own portfolio, offers, BIDs, regulatory; never another trader's client in full.
+    const t = knowledgeOf(TRADER_PERSON);
+    expect(t).toMatchObject({ all: false, clients: false });
+    expect(t.tools).toEqual(expect.arrayContaining(['my_clients', 'client_history', 'supplier_offers', 'apex_bids', 'product_regulatory']));
+    // Administration with every contract and the archive: any one client, but no summaries across portfolios.
+    const office = knowledgeOf({ role: 'user', apps: ['apex-chat', 'contracts', 'contracts-admin', 'contracts-archive'] });
+    expect(office).toMatchObject({ all: false, clients: true });
+    const scope = scopeFor({ ...trader, email: 'jo@np.test' }, null, { role: 'user', apps: ['contracts-admin', 'contracts-archive'] });
+    expect(toolCall('client_history', { companyId: 3 }, scope)).toMatchObject({ args: { p_all: true } });
+    expect(toolCall('product_buyers', { query: 'whey' }, scope)).toMatchObject({ args: { p_all: false } });
+    expect(toolCall('my_clients', { trader: 'Ann' }, scope)).toMatchObject({ args: { p_all: false, p_trader: null } });
+    // Every contract without the archive (View contracts): still only their own clients in full.
+    expect(knowledgeOf({ role: 'user', apps: ['contracts-view'] }).clients).toBe(false);
+    // Action-only permissions and no business permission: only the catalogue and the own mailbox.
+    // (Sign packing lists still opens the Regulatory page, so it keeps that one.)
+    expect(knowledgeOf({ role: 'user', apps: ['contracts-packing-sign'] }).tools.sort()).toEqual(['find_products', 'my_mail', 'product_regulatory']);
+    expect(knowledgeOf({ role: 'user', apps: ['news', 'leave', 'create-users'] }).tools.sort()).toEqual(['find_products', 'my_mail']);
+    const plain = scopeFor({ ...trader, email: 'n@np.test' }, null, { role: 'user', apps: ['news'] });
+    expect(toolCall('supplier_offers', { query: 'whey' }, plain)).toHaveProperty('error');
+    expect(toolCall('client_history', { companyId: 1 }, plain)).toHaveProperty('error');
+    // Purchase Manager: offers and BIDs, regulatory; own (empty) portfolio.
+    expect(knowledgeOf({ role: 'user', apps: ['purchase'] }).tools).toEqual(expect.arrayContaining(['supplier_offers', 'apex_bids', 'product_regulatory']));
+    // "Ask as" an administration person: their permissions, but never across portfolios.
+    expect(scopeFor(admin, 'jo@np.test', { role: 'user', apps: ['contracts-admin', 'contracts-archive'] })).toMatchObject({ all: false, clients: true, mail: false });
+    expect(knowledgeOf(null).tools).toEqual(['find_products', 'my_mail']);
   });
 
   it('only administrators ask as someone else', () => {
@@ -30,9 +60,9 @@ describe('the chat sees only what the asker may see', () => {
   });
 
   it('every tool has a call, unknown ones and missing ids are errors', () => {
-    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1 }, scopeFor(admin, null))).toHaveProperty('fn');
-    expect(toolCall('drop_tables', {}, scopeFor(admin, null))).toHaveProperty('error');
-    expect(toolCall('client_history', {}, scopeFor(admin, null))).toHaveProperty('error');
+    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1 }, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('fn');
+    expect(toolCall('drop_tables', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
+    expect(toolCall('client_history', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
   });
 
   it('names sources and keeps only a clean context', () => {
