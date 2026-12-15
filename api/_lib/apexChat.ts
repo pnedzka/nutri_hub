@@ -15,7 +15,7 @@
 // Cost: each answer's tokens and USD are saved; a person may spend APEX_CHAT_DAILY_LIMIT_USD (default 0.50) per 24 h.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { isAvailable } from '../../shared/access.js';
+import { isAvailable, seesRegulatory, type Role } from '../../shared/access.js';
 import {
   cleanQuestion,
   conversationTitle,
@@ -60,12 +60,45 @@ function claude(): Anthropic {
 
 // --- tools ----------------------------------------------------------------------------------------------------------
 
-/** Whose data a tool call may see: the asker's e-mail and whether they see every portfolio (administrators). */
+/** Whose data a tool call may see: the asker's e-mail and what their Intranet permissions let them see. */
 export interface Scope {
   email: string;
+  /** Across portfolios (another trader's portfolio, buyers of a product among all clients): administrators only. */
   all: boolean;
+  /** Any one client's card and contract history, like the screens of people who see every contract and the archive. */
+  clients: boolean;
   /** False in "Ask as": an administrator does not read a trader's mailbox. */
   mail: boolean;
+  /** The tools this person may use (knowledgeOf). */
+  tools: string[];
+}
+
+/** Permissions that show contracts with prices (sales and purchase) on the person's screens. */
+const CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others'];
+/** Permissions that show every contract (not only the person's own). */
+const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'];
+
+/**
+ * What the chat may tell a person (Paweł 15.12.2026: "spiąć z uprawnieniami"): each tool follows a permission the
+ * person already has in the Intranet, with no settings of its own.
+ * - Clients, portfolio, proposals: people who work with contracts or purchases; their own portfolio only. Any one
+ *   client's history: administrators and people who see every contract and the whole intranet archive
+ *   (contracts-admin / contracts-sign / contracts-view with contracts-archive), as on their screens.
+ * - Across portfolios (another trader's portfolio, all buyers of a product): administrators only, so traders never
+ *   learn about the trade of other traders and nobody else builds summaries the screens do not show.
+ * - Supplier offers and Apex BIDs (purchase prices): Purchase Manager and people who see contracts with prices.
+ * - Regulatory status: as the Regulatory page (seesRegulatory). Catalogue: everyone. Mailbox: the person's own.
+ * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
+ */
+export function knowledgeOf(person: { role: Role; apps: readonly string[] } | null): { all: boolean; clients: boolean; tools: string[] } {
+  if (!person) return { all: false, clients: false, tools: ['find_products', 'my_mail'] };
+  const admin = person.role === 'admin';
+  const has = (apps: string[]) => admin || apps.some((a) => person.apps.includes(a));
+  const business = has([...CONTRACT_APPS, 'purchase']);
+  const tools = ['find_products', 'my_mail'];
+  if (business) tools.push('find_companies', 'client_history', 'my_clients', 'product_buyers', 'my_signals', 'supplier_offers', 'apex_bids');
+  if (seesRegulatory(person)) tools.push('product_regulatory');
+  return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && person.apps.includes('contracts-archive')), tools };
 }
 
 const str = (description: string) => ({ type: 'string', description });
@@ -138,13 +171,16 @@ const n = (value: unknown) => (typeof value === 'number' && Number.isFinite(valu
 
 /** The function in apex_chat_api and its arguments for a tool call; the scope always comes from the server. */
 export function toolCall(name: string, input: Record<string, unknown>, scope: Scope): { fn: string; args: Record<string, unknown> } | { error: string } {
+  if (!scope.tools.includes(name)) return { error: TOOLS.some((t) => t.name === name) ? 'This person may not use this tool (Intranet permissions).' : `Unknown tool ${name}.` };
   const who = { p_email: scope.email, p_all: scope.all };
+  // One client at a time: also people who see every contract and the archive (knowledgeOf).
+  const oneClient = { p_email: scope.email, p_all: scope.all || scope.clients };
   switch (name) {
     case 'find_companies':
-      return { fn: 'find_companies', args: { ...who, p_q: s(input.query) } };
+      return { fn: 'find_companies', args: { ...oneClient, p_q: s(input.query) } };
     case 'client_history':
       if (n(input.companyId) === null) return { error: 'companyId is required (use find_companies first).' };
-      return { fn: 'client_history', args: { ...who, p_company_id: n(input.companyId), p_months: n(input.months) ?? 24 } };
+      return { fn: 'client_history', args: { ...oneClient, p_company_id: n(input.companyId), p_months: n(input.months) ?? 24 } };
     case 'my_clients':
       return { fn: 'my_clients', args: { ...who, p_min_days_since: n(input.minDaysSinceLastPurchase) ?? 0, p_trader: scope.all ? s(input.trader) : null } };
     case 'find_products':
@@ -224,7 +260,7 @@ How to answer:
 function personNote(user: AppUser, scope: Scope, context: ApexContext | null): string {
   const today = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', dateStyle: 'full' }).format(new Date());
   const who = scope.email === user.email
-    ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : ', sees only their own clients (portfolio)'}`
+    ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : scope.clients ? ', sees any one client and its contracts, but not summaries across portfolios' : ', sees only their own clients (portfolio)'}`
     : `an administrator testing the view of ${scope.email}: answer as if that person asked (their portfolio only, no mailbox)`;
   return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null].filter(Boolean).join('\n');
 }
@@ -279,8 +315,12 @@ export function askAs(user: AppUser, value: unknown): string | null {
   return email === user.email ? null : email;
 }
 
-export function scopeFor(user: AppUser, as: string | null): Scope {
-  return as ? { email: as, all: false, mail: false } : { email: user.email, all: user.isAdmin, mail: true };
+export function scopeFor(user: AppUser, as: string | null, person: { role: Role; apps: readonly string[] } | null): Scope {
+  // "Ask as": the chosen person's permissions, never across portfolios, no mailbox.
+  const knowledge = knowledgeOf(person);
+  return as
+    ? { email: as, all: false, clients: knowledge.clients, mail: false, tools: knowledge.tools }
+    : { email: user.email, ...knowledge, mail: true };
 }
 
 async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAskResult> {
@@ -307,14 +347,15 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
     if (error) throw error;
     conversation = data;
   }
-  const scope = scopeFor(user, (conversation.as_email as string | null) ?? null);
+  const as = (conversation.as_email as string | null) ?? null;
+  // The tools answer for the asker, or for the person an administrator asks as, with that person's permissions.
+  const person = await intranetPerson(as ?? user.email);
+  const scope = scopeFor(user, as, person);
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: question }];
   const sources: ApexSource[] = [];
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
-  // The Intranet tools answer for the asker, or for the person an administrator asks as (their Leave and calendar).
-  const person = await intranetPerson(scope.email);
-  const tools = [...TOOLS.filter((t) => scope.mail || t.name !== 'my_mail'), ...INTRANET_TOOLS.filter((t) => intranetToolAllowed(t.name, person))].map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
+  const tools = [...TOOLS.filter((t) => scope.tools.includes(t.name) && (scope.mail || t.name !== 'my_mail')), ...INTRANET_TOOLS.filter((t) => intranetToolAllowed(t.name, person))].map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t));
   let answer = '';
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let response: Anthropic.Message;
