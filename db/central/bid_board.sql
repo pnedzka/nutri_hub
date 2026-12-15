@@ -58,7 +58,7 @@ revoke all on core.bid_proposal_events from public, anon, authenticated;
 -- card in Offer sent (it has the chosen offer); older open cards without a chosen offer stay in New.
 update core.bid_proposals p set
   stage = case
-    when p.status = 'approved' and exists (select 1 from core.deals d where d.source = 'apex_bid'
+    when p.status in ('pending_review', 'approved', 'sent') and exists (select 1 from core.deals d where d.source = 'apex_bid'
            and d.match_method = 'explicit' and d.bid_buy_offer_id = p.bid_buy_offer_id) then 'won'
     when p.status in ('approved', 'sent') then 'offered'
     when p.status in ('rejected', 'expired') then 'lost'
