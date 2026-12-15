@@ -35,6 +35,7 @@ import {
 } from '../../../shared/salesApi.ts';
 import { Card, CardBody, CardHeader } from '../../components/Card';
 import { PageHeader } from '../../components/PageHeader';
+import { CrumbsContext, HOME, useModuleTrail } from '../../lib/breadcrumbs';
 import { Pill } from '../../components/Pill';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
@@ -692,7 +693,7 @@ function TraderReport() {
   const { data, error } = useApi<SalesTrader>(`${SALES_API}&trader=${id ?? 'x'}${apiQuery}`);
   const header = (name?: string, sub?: ReactNode) => (
     <>
-      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} back={{ to: withQuery('/sales', query), label: 'Sales performance' }}>
+      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} trail={[HOME, { to: withQuery('/sales', query), label: 'Sales performance' }]}>
         {sub}
       </PageHeader>
       <PeriodPicker shown={data?.period ?? null} />
@@ -1044,13 +1045,14 @@ const TABS = [
 ];
 
 function WithTabs({ children }: { children: ReactNode }) {
+  const { trail, setExtra } = useModuleTrail({ to: '/sales', label: 'Sales performance' }, TABS.map((t) => t.to));
   return (
     <div className="space-y-6">
-      <PageHeader title="Sales performance" icon={BarChart3}>
+      <PageHeader title="Sales performance" icon={BarChart3} trail={trail}>
         The sales team at a glance. Board only (pilot).
       </PageHeader>
       <ModuleTabs label="Sales performance" tabs={TABS} />
-      {children}
+      <CrumbsContext.Provider value={setExtra}>{children}</CrumbsContext.Provider>
     </div>
   );
 }

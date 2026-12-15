@@ -6,6 +6,7 @@ import type { EditorsResponse } from '../../../shared/newsApi';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
 import { PageHeader } from './ui';
+import { HOME } from '../../lib/breadcrumbs';
 
 export function Editors() {
   const toast = useToast();
@@ -27,7 +28,7 @@ export function Editors() {
 
   return (
     <div className="space-y-6">
-      <PageHeader back={{ to: '/news/manage', label: 'Manager' }} title="News editors" />
+      <PageHeader trail={[HOME, { to: '/news', label: 'News' }, { to: '/news/manage', label: 'Manager' }]} title="News editors" />
       <p className="text-sm text-gray-600">Editors publish news and edit their own posts. Administrators can always publish and edit every post.</p>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}

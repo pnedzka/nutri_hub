@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Archive as ArchiveIcon, Paperclip, Search } from 'lucide-react';
+import { Archive as ArchiveIcon, Paperclip, Search } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useExtraCrumbs } from '../../lib/breadcrumbs';
 import { money } from '../../../shared/contractsApi.ts';
 import {
   archiveDate,
@@ -184,20 +185,15 @@ export function ArchiveDetail() {
     return () => controller.abort();
   }, [id]);
 
-  const back = (
-    <Link to="/contracts/archive" className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-sm text-gray-500 hover:text-gray-800">
-      <ArrowLeft size={16} /> Archive (intranet)
-    </Link>
-  );
-  if (error) return <div className="space-y-3">{back}<p className="text-sm text-red-600">{error}</p></div>;
-  if (!contract) return <div className="space-y-3">{back}<Loading /></div>;
+  useExtraCrumbs([{ to: '/contracts/archive', label: 'Archive (intranet)' }]);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!contract) return <Loading />;
 
   const c = contract;
   const pay = c.paymentTerms;
   const party = c.type === 'P' ? 'Seller' : 'Buyer';
   return (
     <div className="space-y-4">
-      {back}
       <div className="flex flex-wrap items-center gap-3">
         <ArchiveIcon size={18} className="text-gray-400" />
         <h2 className="text-lg font-semibold text-gray-900">{c.id}</h2>
