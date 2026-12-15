@@ -47,6 +47,14 @@ describe('the chat sees only what the asker may see', () => {
     expect(toolCall('client_history', { companyId: 1 }, plain)).toHaveProperty('error');
     // Purchase Manager: offers and BIDs, regulatory; own (empty) portfolio.
     expect(knowledgeOf({ role: 'user', apps: ['purchase'] }).tools).toEqual(expect.arrayContaining(['supplier_offers', 'apex_bids', 'product_regulatory']));
+    // The BID BUY board (15.12.2026): Purchase Manager and administrators, never traders.
+    expect(knowledgeOf({ role: 'user', apps: ['purchase'] }).tools).toEqual(expect.arrayContaining(['bid_cards', 'bid_card', 'bid_board_stats']));
+    expect(knowledgeOf({ role: 'user', apps: ['contracts'] }).tools).not.toContain('bid_cards');
+    const buyer = scopeFor({ ...trader, email: 'mr@np.test' }, null, { role: 'user', apps: ['purchase'] });
+    expect(toolCall('bid_cards', { column: 'sourcing', overdueOnly: true }, buyer)).toEqual({ fn: 'bid_cards', args: { p_q: null, p_stage: 'sourcing', p_overdue: true, p_limit: 40 } });
+    expect(toolCall('bid_cards', { column: 'drop' }, buyer)).toMatchObject({ args: { p_stage: null, p_overdue: false } });
+    expect(toolCall('bid_card', {}, buyer)).toHaveProperty('error');
+    expect(toolCall('bid_cards', {}, scopeFor({ ...trader, email: 't@np.test' }, null, { role: 'user', apps: ['contracts'] }))).toHaveProperty('error');
     // "Ask as" an administration person: their permissions, but never across portfolios.
     expect(scopeFor(admin, 'jo@np.test', { role: 'user', apps: ['contracts-admin', 'contracts-archive'] })).toMatchObject({ all: false, clients: true, mail: false });
     expect(knowledgeOf(null).tools).toEqual(['find_products', 'my_mail']);
@@ -60,7 +68,7 @@ describe('the chat sees only what the asker may see', () => {
   });
 
   it('every tool has a call, unknown ones and missing ids are errors', () => {
-    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1 }, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('fn');
+    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1, ticket: 'BID-40722' }, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('fn');
     expect(toolCall('drop_tables', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
     expect(toolCall('client_history', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
   });
