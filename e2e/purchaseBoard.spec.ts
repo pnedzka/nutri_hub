@@ -32,6 +32,7 @@ function proposal(c: BoardCard): Proposal {
 }
 
 interface Fake {
+  backend: Awaited<ReturnType<typeof startBackend>>;
   cards: BoardCard[];
   history: Map<number, BoardHistoryEntry[]>;
   posts: Record<string, unknown>[];
@@ -41,6 +42,7 @@ async function startBoard(page: Page): Promise<Fake> {
   const backend = await startBackend(page);
   await backend.as(BOARD);
   const fake: Fake = {
+    backend,
     cards: [
       card(587, 'new', { product: 'Creatine monohydrate', salesRep: 'Tom Trader' }),
       card(588, 'sourcing', { product: 'Beta-Alanine', salesRep: 'Tia Trade', stageChangedAt: ago(60) }),
@@ -155,4 +157,18 @@ test('@phone on a phone one column at a time and Move to…', async ({ page }) =
     await expect(column(page, 'Sourcing').locator('li[data-ticket="BID-0587"]')).toBeVisible();
   }
   expect(fake.posts).toContainEqual({ action: 'move', proposalId: 587, stage: 'sourcing' });
+});
+
+test('a board notification in the bell opens its card (B1, 15.12.2026)', async ({ page }) => {
+  const fake = await startBoard(page);
+  fake.backend.notifications.push({
+    id: 'b1', module: 'purchase', kind: 'purchase.bid.new', title: 'New card BID-0588 · Beta-Alanine · Tia Trade',
+    body: 'New BID BUY from Apex Bid, 3 supplier offers on the card.', link: '/purchase?card=BID-0588', created_at: ago(0.1),
+    read_at: null, action: true, subject: 'bid:BID-0588', resolved_at: null, resolved_by: null,
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await page.getByRole('dialog', { name: 'Notifications' }).getByText('New card BID-0588').click();
+  await expect(page).toHaveURL(/\/purchase\?card=BID-0588/);
+  await expect(page.getByRole('dialog', { name: /BID-0588/ })).toBeVisible();
 });
