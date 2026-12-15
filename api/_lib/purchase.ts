@@ -28,6 +28,8 @@ import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { productStatuses } from './regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
+import { ticketId, type BidBoard, type BoardHistoryEntry } from '../../shared/bidBoard.js';
+import type { Proposal } from '../../shared/purchaseApi.js';
 
 export const isPurchaseRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'purchase';
 
@@ -97,6 +99,27 @@ export function purchaseGet(request: Request): Promise<Response> {
         const q = params.get('q')?.trim().replace(/\s+/g, ' ').slice(0, 100) ?? '';
         if (q.length < OFFER_SEARCH_MIN) return json({ q, total: 0, offers: [], contractsTotal: 0, contracts: [] });
         return json(await call('offer_search', { p_proposal_id: proposal, p_q: q, p_limit: 50 }));
+      }
+      case 'board': {
+        // The BID BUY board (db/central/bid_board.sql): open cards and the last 30 days of Won and Lost.
+        const q = params.get('q')?.trim().replace(/\s+/g, ' ').slice(0, 100) ?? '';
+        return json(await call<BidBoard>('bid_board', { p_q: q || null, p_days: 30 }));
+      }
+      case 'card': {
+        // One full card for the board's panel and the card's link: the list searched by the ticket, which only that
+        // card carries (core.bid_proposal_matches), so no second copy of the card's query in SQL.
+        const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
+        if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
+        const list = await call<ProposalPage>('bid_proposal_list', { p_status: null, p_limit: 5, p_offset: 0, p_q: ticketId(proposal) });
+        const card = (list?.items ?? []).find((p) => p.id === proposal) ?? null;
+        if (!card) return json({ card: null });
+        const [status] = await productStatuses([card.productId]);
+        return json({ card: { ...card, regulatory: status ?? null } satisfies Proposal });
+      }
+      case 'history': {
+        const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
+        if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
+        return json({ history: await call<BoardHistoryEntry[]>('bid_proposal_history', { p_id: proposal }) });
       }
       case 'proposals': {
         const status = params.get('status');
@@ -213,6 +236,17 @@ function run(action: PurchaseAction, by: string): Promise<unknown> {
       return call('offer_assign_product', { p_proposal_id: action.proposalId, p_offer_id: action.offerId, p_by: by });
     case 'refreshBids':
       return refreshBids(by);
+    case 'move':
+      return call('bid_proposal_move', {
+        p_id: action.proposalId,
+        p_stage: action.stage,
+        p_by: by,
+        p_option_id: action.optionId ?? null,
+        p_lost_reason: action.lostReason ?? null,
+        p_note: action.note ?? null,
+      });
+    case 'note':
+      return call('bid_proposal_note', { p_id: action.proposalId, p_by: by, p_note: action.note });
     case 'decide':
       return call('bid_proposal_decide', {
         p_id: action.proposalId,
