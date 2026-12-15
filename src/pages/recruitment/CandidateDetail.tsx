@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ExternalLink, Merge, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, Merge, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useExtraCrumbs } from '../../lib/breadcrumbs';
 import {
   MAX_FILE_MB,
   RECRUITMENT_API,
@@ -93,6 +94,7 @@ export function CandidateDetail() {
   const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
+  useExtraCrumbs(c?.kind === 'other' ? [{ to: '/recruitment/other', label: 'Other e-mails' }] : [{ to: '/recruitment', label: 'Candidates' }]);
 
   const load = useCallback(
     () =>
@@ -177,15 +179,9 @@ export function CandidateDetail() {
 
   const positions = new Map(setup.positions.map((p) => [p.id, p.title]));
   const left = c.deleteAfter ? daysLeft(c.deleteAfter) : null;
-  const back = c.kind === 'other' ? '/recruitment/other' : '/recruitment';
 
   return (
     <div className="space-y-4">
-      <Link to={back} className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-sm text-gray-500 hover:text-gray-800">
-        <ArrowLeft size={16} />
-        {c.kind === 'other' ? 'Other e-mails' : 'Candidates'}
-      </Link>
-
       {c.duplicates.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">May be the same person</p>

@@ -26,6 +26,7 @@ import { Input } from '../components/Input';
 import { IctLevelSelect } from '../components/IctLevelSelect';
 import { ManagerSelect } from '../components/ManagerSelect';
 import { PageHeader } from '../components/PageHeader';
+import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
 import { available } from '../apps';
 import { api } from '../lib/api';
@@ -305,7 +306,8 @@ export function NewUserPage() {
     }
   };
 
-  const backLink = isAdmin ? { to: '/users', label: 'Users' } : { to: '/', label: 'Home' };
+  const backLink = isAdmin ? { to: '/users', label: 'Users' } : HOME;
+  const trail = isAdmin ? [HOME, { to: '/users', label: 'User management' }] : [HOME];
   const officeName = (id: string) => offices.find((o) => o.id === id)?.name ?? '';
   const managerName = (id: string) => people?.find((p) => p.id === id)?.name ?? people?.find((p) => p.id === id)?.email ?? '';
   const template = matchingTemplate(form.apps, grantable.filter((id) => available(id)));
@@ -326,7 +328,7 @@ export function NewUserPage() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="Add user" back={backLink}>
+      <PageHeader title="Add user" trail={trail}>
         {created
           ? undefined
           : isAdmin

@@ -5,6 +5,7 @@ import type { FetchResult, RecruitmentSetup } from '../../../shared/recruitment.
 import { Button } from '../../components/Button';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
+import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
@@ -60,10 +61,12 @@ export function RecruitmentPage() {
     ...(admin ? [{ to: '/recruitment/settings', label: 'Settings' }] : []),
   ];
 
+  const { trail, setExtra } = useModuleTrail({ to: '/recruitment', label: 'Recruitment' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader
         title="Recruitment"
+        trail={trail}
         icon={UserRoundSearch}
         actions={
           setup && (
@@ -89,14 +92,16 @@ export function RecruitmentPage() {
       {setup && (
         <SetupContext.Provider value={{ setup, reload }}>
           <ModuleTabs label="Recruitment" tabs={tabs} />
-          <Routes>
-            <Route index element={<CandidateList key="application" kind="application" />} />
-            <Route path="other" element={<CandidateList key="other" kind="other" />} />
-            <Route path="positions" element={<PositionsPage />} />
-            {admin && <Route path="settings" element={<RecruitmentSettingsPage />} />}
-            <Route path="new" element={<CandidateForm />} />
-            <Route path=":id" element={<CandidateDetail />} />
-          </Routes>
+          <CrumbsContext.Provider value={setExtra}>
+            <Routes>
+              <Route index element={<CandidateList key="application" kind="application" />} />
+              <Route path="other" element={<CandidateList key="other" kind="other" />} />
+              <Route path="positions" element={<PositionsPage />} />
+              {admin && <Route path="settings" element={<RecruitmentSettingsPage />} />}
+              <Route path="new" element={<CandidateForm />} />
+              <Route path=":id" element={<CandidateDetail />} />
+            </Routes>
+          </CrumbsContext.Provider>
         </SetupContext.Provider>
       )}
     </div>

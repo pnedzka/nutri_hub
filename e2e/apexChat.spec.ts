@@ -141,6 +141,10 @@ test('administrators read the team history; only rated bad filters the list', as
   await backend.as({ ...BOARD, apps: ['apex-chat'] });
   await page.goto('/apex');
   await page.getByRole('link', { name: 'Team history' }).click();
+  // One way back at the top (15.12.2026: there used to be "← AI Assistant" and "← Home" one above the other).
+  const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(crumbs).toHaveCount(1);
+  await expect(crumbs.getByRole('link')).toHaveText(['Home', 'AI Assistant']);
   const list = page.getByRole('list', { name: 'Team conversations' });
   await expect(list.getByText('Tom Trader')).toBeVisible();
   await page.getByLabel('Only rated bad').check();

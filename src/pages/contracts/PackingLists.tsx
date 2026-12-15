@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileText, Pencil, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useExtraCrumbs } from '../../lib/breadcrumbs';
 import { countryName, type Contract } from '../../../shared/contractsApi.ts';
 import {
   PACKAGE_NAMES,
@@ -278,6 +279,7 @@ export function PackingListPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<'return' | 'cancel' | null>(null);
   const [comment, setComment] = useState('');
+  useExtraCrumbs([{ to: `/contracts/${encodeURIComponent(contractId)}`, label: `Contract ${contract?.id ?? contractId}` }]);
 
   const load = useCallback(
     () =>

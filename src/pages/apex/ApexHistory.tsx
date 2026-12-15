@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, History, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { History, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { ApexConversation, ApexTeamList } from '../../../shared/apexChat.ts';
 import { Card } from '../../components/Card';
 import { PageHeader } from '../../components/PageHeader';
+import { HOME } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
 import { Message } from '../../components/apex/ApexChat';
 import { api } from '../../lib/api';
@@ -43,10 +43,7 @@ export function ApexHistory() {
 
   return (
     <div className="space-y-5">
-      <Link to="/apex" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-[#CC1F1F]">
-        <ArrowLeft size={14} /> AI Assistant
-      </Link>
-      <PageHeader title="Team history" icon={History}>
+      <PageHeader title="Team history" icon={History} trail={[HOME, { to: '/apex', label: 'AI Assistant' }]}>
         Conversations of everyone with the AI Assistant, read only. Conversations are kept for 90 days; one the person deleted is gone here too.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}

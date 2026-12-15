@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Download, FileText, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { CheckCircle2, Download, FileText, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import {
   monthChoices,
   monthNameEn,
@@ -479,11 +480,12 @@ export function ReportView() {
   const [draft, setDraft] = useState<SalesReport['report'] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState<SalesReport | null>(null);
+  const month = data?.month;
+  useExtraCrumbs(month ? [{ to: `/sales/reports?month=${month}`, label: `Reports of ${monthNameEn(month)}` }] : [{ to: '/sales/reports', label: 'Reports' }]);
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
   const report = shown && shown.id === data.id ? shown : data;
-  const back = `/sales/reports?month=${report.month}`;
 
   const run = async (key: string, fn: () => Promise<SalesReport>, done: string) => {
     setBusy(key);
@@ -537,9 +539,6 @@ export function ReportView() {
   const editing = draft != null;
   return (
     <div className="space-y-4">
-      <Link to={back} className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-[#CC1F1F]">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All reports of {monthNameEn(report.month)}
-      </Link>
       <Card>
         <CardHeader className="flex flex-wrap items-center gap-3">
           <div className="min-w-0">

@@ -26,6 +26,7 @@ import { Empty, ErrorNote, Loading } from './leave/ui';
 import type { UserRow } from './UsersPage';
 import { Pill } from '../components/Pill';
 import { PageHeader } from '../components/PageHeader';
+import { HOME } from '../lib/breadcrumbs';
 
 const appList = (value: unknown) =>
   Array.isArray(value) && value.length ? value.map((id) => (isAppId(id) ? APP_NAMES[id] : String(id))).join(', ') : 'none';
@@ -376,7 +377,7 @@ export function UserEditPage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} back={{ to: '/users', label: 'User management' }}>
+      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]}>
         {user && (
           <>
             {user.email} · last sign-in {formatDateTime(user.last_sign_in_at)}

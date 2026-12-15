@@ -14,6 +14,7 @@ import { Deliveries } from './Deliveries';
 import { PackingListPage } from './PackingLists';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
+import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
 
 /**
@@ -56,10 +57,12 @@ export function ContractsPage() {
     ...(settings ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
 
+  const { trail, setExtra } = useModuleTrail({ to: '/contracts', label: 'Contracts' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader
         title="Contracts"
+        trail={trail}
         actions={
           trader && (
             <Button className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5" onClick={() => navigate('/contracts/new')}>
@@ -73,22 +76,24 @@ export function ContractsPage() {
       {setup && (
         <SetupContext.Provider value={setup}>
           <ModuleTabs label="Contracts" tabs={tabs} />
-          <Routes>
-            <Route index element={readOnly ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
-            {(seesAll || trader) && <Route path="deliveries" element={<Deliveries />} />}
-            <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
-            {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
-            {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}
-            <Route path="all" element={<ContractList key="all" scope={seesAll ? 'all' : 'mine'} />} />
-            {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
-            {settings && <Route path="settings" element={<ContractSettings />} />}
-            <Route path="archive" element={<ArchiveList />} />
-            <Route path="archive/:id" element={<ArchiveDetail />} />
-            <Route path="new" element={<ContractForm key={location.search} />} />
-            <Route path=":id/edit" element={<ContractForm />} />
-            <Route path=":id/packing-lists/:plId" element={<PackingListPage key={location.pathname} />} />
-            <Route path=":id" element={<ContractDetail />} />
-          </Routes>
+          <CrumbsContext.Provider value={setExtra}>
+            <Routes>
+              <Route index element={readOnly ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
+              {(seesAll || trader) && <Route path="deliveries" element={<Deliveries />} />}
+              <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
+              {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}
+              {/* The home page's Contracts widget links here; people who do not see all contracts get their own. */}
+              <Route path="all" element={<ContractList key="all" scope={seesAll ? 'all' : 'mine'} />} />
+              {packing && <Route path="shipping" element={<ContractList key="shipping" scope="shipping" />} />}
+              {settings && <Route path="settings" element={<ContractSettings />} />}
+              <Route path="archive" element={<ArchiveList />} />
+              <Route path="archive/:id" element={<ArchiveDetail />} />
+              <Route path="new" element={<ContractForm key={location.search} />} />
+              <Route path=":id/edit" element={<ContractForm />} />
+              <Route path=":id/packing-lists/:plId" element={<PackingListPage key={location.pathname} />} />
+              <Route path=":id" element={<ContractDetail />} />
+            </Routes>
+          </CrumbsContext.Provider>
         </SetupContext.Provider>
       )}
     </div>
