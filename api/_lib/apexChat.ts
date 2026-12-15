@@ -87,6 +87,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Across portfolios (another trader's portfolio, all buyers of a product): administrators only, so traders never
  *   learn about the trade of other traders and nobody else builds summaries the screens do not show.
  * - Supplier offers and Apex BIDs (purchase prices): Purchase Manager and people who see contracts with prices.
+ * - The BID BUY board (tickets, columns, overdue, notes; 15.12.2026): Purchase Manager and administrators, who see
+ *   the board; traders do not (decision of 15.12.2026).
  * - Regulatory status: as the Regulatory page (seesRegulatory). Catalogue: everyone. Mailbox: the person's own.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
@@ -97,6 +99,7 @@ export function knowledgeOf(person: { role: Role; apps: readonly string[] } | nu
   const business = has([...CONTRACT_APPS, 'purchase']);
   const tools = ['find_products', 'my_mail'];
   if (business) tools.push('find_companies', 'client_history', 'my_clients', 'product_buyers', 'my_signals', 'supplier_offers', 'apex_bids');
+  if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
   return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && person.apps.includes('contracts-archive')), tools };
 }
@@ -145,6 +148,29 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'bid_cards',
+    description:
+      'Cards on the BID BUY board in Purchase (one card per BID BUY from Apex, ticket BID-12345): column (new, sourcing, offered = Offer sent, won, lost), hours in the column, overdue (New 4 h, Sourcing 48 h, Offer sent 5 days), product, trader, chosen offer. Open columns plus Won and Lost of the last 30 days; overdue and longest waiting first.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: str('Ticket number, product, customer or trader (optional).'),
+        column: { type: 'string', enum: ['new', 'sourcing', 'offered', 'won', 'lost'], description: 'Only one column (optional).' },
+        overdueOnly: { type: 'boolean', description: 'Only cards past their time in the column.' },
+      },
+    },
+  },
+  {
+    name: 'bid_card',
+    description: 'One card of the BID BUY board by its ticket (BID-12345): the request, the 5 best supplier offers (and the chosen one), a sale from Apex Bid, and the history of moves and internal notes.',
+    input_schema: { type: 'object', properties: { ticket: str('Ticket number, e.g. BID-40722.') }, required: ['ticket'] },
+  },
+  {
+    name: 'bid_board_stats',
+    description: 'The BID BUY board in numbers: open cards per column, overdue now, Won and Lost (with reasons) and median hours in each column over a period.',
+    input_schema: { type: 'object', properties: { days: int('How many days back, default 30.') } },
+  },
+  {
     name: 'product_buyers',
     description: "Which of the asker's clients bought a product: contracts, kg, last purchase and last price.",
     input_schema: { type: 'object', properties: { query: str('Product name, in English.'), months: int('How many months back, default 24.') }, required: ['query'] },
@@ -189,6 +215,15 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       return { fn: 'supplier_offers', args: { p_q: s(input.query), p_days: n(input.days) ?? 90 } };
     case 'apex_bids':
       return { fn: 'apex_bids', args: { p_q: s(input.query), p_side: input.side === 'bid_sell' || input.side === 'bid_buy' ? input.side : null, p_days: n(input.days) ?? 30 } };
+    case 'bid_cards': {
+      const column = typeof input.column === 'string' && ['new', 'sourcing', 'offered', 'won', 'lost'].includes(input.column) ? input.column : null;
+      return { fn: 'bid_cards', args: { p_q: s(input.query), p_stage: column, p_overdue: input.overdueOnly === true, p_limit: 40 } };
+    }
+    case 'bid_card':
+      if (!s(input.ticket)) return { error: 'ticket is required, e.g. BID-40722.' };
+      return { fn: 'bid_card', args: { p_ticket: s(input.ticket) } };
+    case 'bid_board_stats':
+      return { fn: 'bid_board_stats', args: { p_days: n(input.days) ?? 30 } };
     case 'product_buyers':
       return { fn: 'product_buyers', args: { ...who, p_q: s(input.query), p_months: n(input.months) ?? 24 } };
     case 'my_mail':
@@ -246,6 +281,9 @@ How to answer:
 - Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
   for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
   prices per client: client_history.
+- BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
+  (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
+  move cards or add notes: that is done on the board.
 - Leave: when the calendar shows someone only as "Absent", do not guess the reason. Do not tell anyone else's leave
   balance or requests: my_leave is only the asker's own.
 - Product names in the database are in English: translate Polish product names before calling a tool (e.g. "białko

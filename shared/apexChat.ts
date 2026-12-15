@@ -59,7 +59,7 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
     ];
   }
   if (p.startsWith('/purchase')) {
-    return [s('What are the cheapest supplier offers for whey protein in the last 90 days?'), s('Show the newest BID BUY from Apex.'), s('Which suppliers offered L-citrulline this month?')];
+    return [s('Which cards on the BID board are overdue, and since when?'), s('What are the cheapest supplier offers for whey protein in the last 90 days?'), s('How did the BID board go in the last 30 days: won, lost and why?')];
   }
   if (p.startsWith('/regulatory')) {
     return [s('May cordyceps extract be sold in Poland (novel food)?'), s('Is NMN allowed in food supplements in the EU?'), s('Which of my clients bought products with a novel food warning?')];
@@ -149,6 +149,9 @@ export const TOOL_LABELS: Record<string, string> = {
   company_calendar: 'Company calendar',
   my_contracts: 'Contract statuses',
   product_regulatory: 'Regulatory status',
+  bid_cards: 'BID board',
+  bid_card: 'BID card',
+  bid_board_stats: 'BID board in numbers',
 };
 
 export interface ApexMessage {
