@@ -3,6 +3,8 @@
 //   GET  /api/daily (rewritten to GET /api/sso?job=daily) → { reminders, teamAway }: Vercel Cron, api/_lib/daily.ts
 //   POST /api/recruitment-fetch (rewritten to POST /api/sso?job=recruitment) → FetchResult: n8n every 2 hours on
 //        working days reads join@ into Recruitment (api/_lib/recruitment.ts)
+//   POST /api/bid-notices (rewritten to POST /api/sso?job=bid-notices) → BidNoticesResult: n8n after every Apex Bid
+//        sync, the notifications of the BID BUY board (api/_lib/bidNotices.ts)
 //
 // One sign-in for all our apps. The hub (signed in) asks for a one-time Supabase token for an app the person may
 // use and passes it to the app in the address (#sso=…, see src/lib/sso.ts); the app turns it into its own session
@@ -13,6 +15,7 @@ import { requireUser } from './_lib/auth.js';
 import { appUrl, HttpError, handle, json, readJson } from './_lib/http.js';
 import { checkCron, runDaily } from './_lib/daily.js';
 import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
+import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
@@ -23,6 +26,12 @@ export function POST(request: Request): Promise<Response> {
     return handle(async () => {
       checkFetchSecret(request);
       return json(await fetchApplications(appUrl(request)));
+    });
+  }
+  if (new URL(request.url).searchParams.get('job') === 'bid-notices') {
+    return handle(async () => {
+      checkBidSecret(request);
+      return json(await runBidNotices(appUrl(request)));
     });
   }
   return handle(async () => {
