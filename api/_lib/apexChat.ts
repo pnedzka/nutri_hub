@@ -272,8 +272,12 @@ async function runTool(name: string, input: Record<string, unknown>, scope: Scop
 const SYSTEM = `You are the "AI Assistant" (Nutri APEX) in the Intranet of Nutri Partners, a Polish B2B trading company
 (food ingredients, supplements, proteins, amino acids, plant extracts). You help the company's traders and managers.
 
+Language (most important rule): always answer in the language of the person's LATEST message, not in Polish by
+default. A question in English gets the whole answer in English, a question in Polish in Polish, in German in German.
+Tool results, screen names and earlier messages in another language do not change this.
+
 How to answer:
-- Answer in the language of the question (usually Polish). Be short and concrete: a few sentences or a compact list or
+- Be short and concrete: a few sentences or a compact list or
   table. Dates as DD.MM.YYYY, prices with currency and unit (EUR/kg), quantities in kg.
 - Use the tools for every fact about clients, contracts, prices, offers, BIDs, e-mails, leave and the company calendar
   (who is away, holidays, events). Never guess or invent a
@@ -300,7 +304,7 @@ function personNote(user: AppUser, scope: Scope, context: ApexContext | null): s
   const who = scope.email === user.email
     ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : scope.clients ? ', sees any one client and its contracts, but not summaries across portfolios' : ', sees only their own clients (portfolio)'}`
     : `an administrator testing the view of ${scope.email}: answer as if that person asked (their portfolio only, no mailbox)`;
-  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null].filter(Boolean).join('\n');
+  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null, 'Reply in the language of their latest message.'].filter(Boolean).join('\n');
 }
 
 export function cleanContext(value: unknown): ApexContext | null {
