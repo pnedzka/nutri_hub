@@ -22,9 +22,12 @@ import {
   type PurchaseAction,
   type ReviewSummary,
 } from '../../shared/purchaseApi.js';
-import { requireApp } from './auth.js';
+import { requireApp, type AppUser } from './auth.js';
+import { notifyBoardChange } from './bidNotices.js';
+import { resolveTodos } from './notifications.js';
+import { cardSubject } from '../../shared/bidNotices.js';
 import { centralDb } from './central.js';
-import { HttpError, handle, json, readJson } from './http.js';
+import { appUrl, HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { productStatuses } from './regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
@@ -268,6 +271,22 @@ export function purchasePost(request: Request): Promise<Response> {
       if (error instanceof PurchaseInputError) throw new HttpError(400, error.message);
       throw error;
     }
-    return json({ result: await run(action, person.email) });
+    const result = await run(action, person.email);
+    await afterBoardChange(appUrl(request), person, action, result);
+    return json({ result });
   });
+}
+
+/**
+ * After a card moved or got a note (B7, shared/bidNotices.ts): the owners of the queue hear about someone else's
+ * change, and a move closes the open to-dos about the card (new card, overdue, maybe sold). Never fails the request.
+ */
+async function afterBoardChange(baseUrl: string, person: AppUser, action: PurchaseAction, result: unknown): Promise<void> {
+  if (action.action !== 'move' && action.action !== 'note' && action.action !== 'decide') return;
+  if ((result as { unchanged?: boolean } | null)?.unchanged) return;
+  const ticket = ticketId(action.proposalId);
+  const by = { name: person.name?.trim() || person.email };
+  if (action.action !== 'note') await resolveTodos(cardSubject(ticket), by);
+  if (action.action === 'decide') return;
+  await notifyBoardChange(baseUrl, person, { ticket, to: action.action === 'move' ? action.stage : null, note: action.note ?? null });
 }

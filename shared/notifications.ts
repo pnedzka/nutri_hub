@@ -59,6 +59,11 @@ export const ACTION_KINDS: readonly string[] = [
   'recruitment.candidate_reschedule',
   // Administration asks for a mailbox bigger than 10 GB (14.12.2026): an administrator approves or rejects.
   'mailbox.size-request',
+  // The BID BUY board (15.12.2026): a new card, a card overdue in its column, a sale that may belong to a card. Done
+  // when the card moves (api/_lib/purchase.ts).
+  'purchase.bid.new',
+  'purchase.bid.overdue',
+  'purchase.bid.maybe-sold',
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */
