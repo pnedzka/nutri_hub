@@ -195,3 +195,27 @@ describe('original prices and NBP', () => {
     expect(bidSellMessage({ id: 1, rank: 1, supplier: 'X', priceEurPerKg: 2.7, price: 3, currency: 'USD', priceUnit: 'kg', incoterms: null, location: null, leadTime: null, quantityKg: null, offeredAt: null, source: null, productName: 'Taurine' } as never, 'Taurine')).toBe('BID SELL\nTaurine\n3.00 USD/kg');
   });
 });
+
+describe('board actions (15.12.2026)', () => {
+  it('moves a card and keeps only what the column needs', () => {
+    expect(purchaseAction({ action: 'move', proposalId: '7', stage: 'sourcing', lostReason: 'price', optionId: 3 })).toEqual({
+      action: 'move', proposalId: 7, stage: 'sourcing', optionId: undefined, lostReason: undefined, note: undefined,
+    });
+    expect(purchaseAction({ action: 'move', proposalId: 7, stage: 'offered', optionId: 3 })).toMatchObject({ stage: 'offered', optionId: 3 });
+    expect(purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'price', note: ' too  high ' })).toMatchObject({ lostReason: 'price', note: 'too high' });
+  });
+  it('refuses unknown columns, Lost without a reason and Other without a note', () => {
+    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'done' })).toThrow(PurchaseInputError);
+    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost' })).toThrow('Choose why');
+    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'expired' })).toThrow('Choose why');
+    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'other' })).toThrow('Write why');
+  });
+  it('adds a note, keeping its lines', () => {
+    expect(purchaseAction({ action: 'note', proposalId: 7, note: ' line 1\nline 2 ' })).toEqual({ action: 'note', proposalId: 7, note: 'line 1\nline 2' });
+    expect(() => purchaseAction({ action: 'note', proposalId: 7, note: '  ' })).toThrow('empty');
+  });
+  it('puts the ticket at the end of the BID SELL message', () => {
+    const option = { id: 1, rank: 1, supplier: 'X', priceEurPerKg: 3, price: 3, currency: 'EUR', priceUnit: 'kg', incoterms: null, location: null, leadTime: null, quantityKg: null, offeredAt: null, source: null, productName: 'Taurine' } as never;
+    expect(bidSellMessage(option, 'Taurine', 'BID-0587')).toBe('BID SELL\nTaurine\n3.00 EUR/kg\nRef BID-0587');
+  });
+});

@@ -1,0 +1,158 @@
+/// <reference lib="dom" />
+import { expect, test, type Page, type Route } from '@playwright/test';
+import type { BidBoard, BidStage, BoardCard, BoardHistoryEntry } from '../shared/bidBoard.ts';
+import type { Proposal } from '../shared/purchaseApi.ts';
+import { BOARD, startBackend } from './backend';
+
+// The BID BUY board in Purchase (15.12.2026): columns New → Sourcing → Offer sent → Won / Lost, moving a card by
+// dragging or with "Move to…", Lost with a reason, Offer sent only with the chosen offer, the ticket ID and the link
+// to a card, notes. The purchase API is answered here, as purchase_api.bid_board / bid_proposal_move would.
+
+const HOUR = 3_600_000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+
+function card(id: number, stage: BidStage, extra: Partial<BoardCard> = {}): BoardCard {
+  return {
+    id, ticket: `BID-${String(id).padStart(4, '0')}`, stage, status: stage === 'offered' ? 'approved' : 'pending_review',
+    stageChangedAt: ago(1), stageChangedBy: 'system', lostReason: null, productId: id, product: `Product ${id}`, category: null,
+    bidBuyAt: ago(2), openUntil: null, salesRep: 'Tom Trader', customer: null, requestedKg: 1000, requestedIncoterms: 'DAP',
+    requestedLocation: 'PL', targetPriceEurPerKg: null, targetPrice: null, targetCurrency: null, targetPriceUnit: null,
+    optionsCount: 3, chosen: null, sold: null, notes: 0, ...extra,
+  };
+}
+
+function proposal(c: BoardCard): Proposal {
+  return {
+    id: c.id, status: c.status, generatedAt: c.bidBuyAt, productId: c.productId, product: c.product, category: null, bidBuyAt: c.bidBuyAt,
+    salesRep: c.salesRep, customer: null, requestedKg: c.requestedKg, targetPriceEurPerKg: null, requestedIncoterms: 'DAP', requestedLocation: 'PL',
+    bidBuyText: 'BID BUY test', reviewedBy: null, reviewedAt: null, reviewNote: null, chosenOptionId: null, rejected: [],
+    options: [{ id: 900 + c.id, rank: 1, supplier: 'Supplier A', priceEurPerKg: 5, incoterms: 'FCA', location: 'CN', leadTime: '2 weeks', quantityKg: 1000,
+      offeredAt: ago(5), source: 'airtable', productName: c.product }],
+  } as Proposal;
+}
+
+interface Fake {
+  cards: BoardCard[];
+  history: Map<number, BoardHistoryEntry[]>;
+  posts: Record<string, unknown>[];
+}
+
+async function startBoard(page: Page): Promise<Fake> {
+  const backend = await startBackend(page);
+  await backend.as(BOARD);
+  const fake: Fake = {
+    cards: [
+      card(587, 'new', { product: 'Creatine monohydrate', salesRep: 'Tom Trader' }),
+      card(588, 'sourcing', { product: 'Beta-Alanine', salesRep: 'Tia Trade', stageChangedAt: ago(60) }),
+      card(589, 'offered', { product: 'Whey protein 80%', chosen: { optionId: 1, supplier: 'Supplier B', priceEurPerKg: 7, price: 7, currency: 'EUR', priceUnit: 'kg' } }),
+    ],
+    history: new Map(),
+    posts: [],
+  };
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/admin/users?*resource=purchase*', async (route) => {
+    const url = new URL(route.request().url());
+    const view = url.searchParams.get('view');
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      fake.posts.push(body);
+      const c = fake.cards.find((x) => x.id === body.proposalId);
+      if (!c) return json(route, { error: 'Not found' }, 404);
+      const log = fake.history.get(c.id) ?? [];
+      if (body.action === 'move') {
+        log.unshift({ id: log.length + 1, kind: 'stage', fromStage: c.stage, toStage: body.stage as BidStage, lostReason: (body.lostReason as never) ?? null, note: (body.note as string) ?? null, by: BOARD.name, at: new Date().toISOString() });
+        Object.assign(c, { stage: body.stage, stageChangedAt: new Date().toISOString(), lostReason: body.lostReason ?? null });
+      }
+      if (body.action === 'note') {
+        log.unshift({ id: log.length + 1, kind: 'note', fromStage: null, toStage: null, lostReason: null, note: body.note as string, by: BOARD.name, at: new Date().toISOString() });
+        c.notes += 1;
+      }
+      fake.history.set(c.id, log);
+      return json(route, { ok: true });
+    }
+    if (view === 'board') {
+      const board: BidBoard = { days: 30, items: fake.cards.map((c) => ({ ...c })), older: { lost: 4 } };
+      return json(route, board);
+    }
+    if (view === 'card') {
+      const c = fake.cards.find((x) => x.id === Number(url.searchParams.get('proposal')));
+      return json(route, { card: c ? proposal(c) : null });
+    }
+    if (view === 'history') return json(route, { history: fake.history.get(Number(url.searchParams.get('proposal'))) ?? [] });
+    if (view === 'lastDecision') return json(route, { last: null });
+    return json(route, {});
+  });
+  return fake;
+}
+
+const column = (page: Page, name: string) => page.locator('section[data-stage]').filter({ has: page.getByRole('heading', { name, exact: true }) });
+const ticket = (page: Page, id: string) => page.locator(`li[data-ticket="${id}"]`);
+
+test('cards stand in their columns, overdue ones are marked, a card is dragged to the next column', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase');
+  await expect(column(page, 'New').locator('li[data-ticket]')).toHaveCount(1);
+  await expect(column(page, 'Sourcing').getByText(/overdue/)).toBeVisible();
+  await expect(column(page, 'Lost')).toContainText('4 older in the list');
+
+  await ticket(page, 'BID-0587').dragTo(column(page, 'Sourcing'));
+  await expect(column(page, 'Sourcing').locator('li[data-ticket="BID-0587"]')).toBeVisible();
+  expect(fake.posts).toContainEqual({ action: 'move', proposalId: 587, stage: 'sourcing' });
+});
+
+test('Lost needs a reason, Offer sent without a chosen offer opens the card', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase');
+
+  await page.getByRole('combobox', { name: 'Move BID-0588 to' }).selectOption('lost');
+  const dialog = page.getByRole('dialog', { name: 'Close BID-0588 as lost' });
+  await dialog.getByLabel('Other').check();
+  await expect(dialog.getByText('Note (required)')).toBeVisible();
+  await dialog.getByLabel('Price').check();
+  await dialog.getByRole('button', { name: 'Move to Lost' }).click();
+  await expect(column(page, 'Lost').locator('li[data-ticket="BID-0588"]')).toBeVisible();
+  expect(fake.posts).toContainEqual({ action: 'move', proposalId: 588, stage: 'lost', lostReason: 'price' });
+
+  await page.getByRole('combobox', { name: 'Move BID-0587 to' }).selectOption('offered');
+  await expect(page).toHaveURL(/card=BID-0587/);
+  const panel = page.getByRole('dialog', { name: /BID-0587/ });
+  await expect(panel.getByRole('note')).toContainText('Choose the offer that went to the trader');
+  expect(fake.posts.some((p) => p.proposalId === 587)).toBe(false);
+});
+
+test('the ticket ID and the link to a card are copied, a note goes to the history', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await startBoard(page);
+  await page.goto('/purchase');
+  await page.getByRole('button', { name: 'Copy ticket BID-0587' }).first().click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('BID-0587 · Creatine monohydrate · Tom Trader');
+
+  // The link opens the card straight away.
+  await page.goto('/purchase?card=BID-0589');
+  const panel = page.getByRole('dialog', { name: /BID-0589/ });
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Copy link' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/purchase\?card=BID-0589$/);
+
+  await panel.getByLabel('New note').fill('Supplier confirmed the price until Friday');
+  await panel.getByRole('button', { name: 'Add note' }).click();
+  await expect(panel.getByText('Supplier confirmed the price until Friday')).toBeVisible();
+});
+
+test('@phone on a phone one column at a time and Move to…', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase');
+  const chips = page.getByRole('navigation', { name: 'Columns' });
+  if (await chips.isVisible()) {
+    await expect(column(page, 'Sourcing')).toBeHidden();
+    await page.getByRole('combobox', { name: 'Move BID-0587 to' }).selectOption('sourcing');
+    await chips.getByRole('button', { name: /Sourcing/ }).click();
+    await expect(column(page, 'Sourcing').locator('li[data-ticket="BID-0587"]')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  } else {
+    await page.getByRole('combobox', { name: 'Move BID-0587 to' }).selectOption('sourcing');
+    await expect(column(page, 'Sourcing').locator('li[data-ticket="BID-0587"]')).toBeVisible();
+  }
+  expect(fake.posts).toContainEqual({ action: 'move', proposalId: 587, stage: 'sourcing' });
+});

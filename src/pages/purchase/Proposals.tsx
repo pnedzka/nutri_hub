@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_OPTION_SORT,
@@ -10,7 +10,6 @@ import {
   nextOptionSort,
   sortOptions,
   topOptions,
-  type BidRefresh,
   type OptionSort,
   type OptionSortKey,
   type Proposal,
@@ -30,7 +29,9 @@ import { reasons, sourceLine, warns } from '../../../shared/regulatory.ts';
 import { PURCHASE_API, dateAgo, day, money, kg, sourceName } from './format';
 import { OfferSearch } from './OfferSearch';
 import { useNbpRates } from './nbp';
-import { CopyBidSell, CopyEmail, OpenInSpark, Pager, Pill, Price } from './ui';
+import { CopyBidSell, CopyEmail, OpenInSpark, Pager, Pill, Price, TicketCopy } from './ui';
+import { ticketId, ticketLine } from '../../../shared/bidBoard.ts';
+import { CheckApexBid } from './CheckApexBid';
 
 type Filter = ProposalStatus | 'all';
 const FILTERS: Filter[] = ['pending_review', 'approved', 'rejected', 'expired', 'all'];
@@ -65,7 +66,8 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
   );
 }
 
-function ProposalCard({ proposal: p, onDecide }: { proposal: Proposal; onDecide: (action: PurchaseAction, done: string) => Promise<boolean> }) {
+/** A full BID BUY card with its offers; also the panel of a card opened on the board (Board.tsx). */
+export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal: Proposal; onDecide: (action: PurchaseAction, done: string) => Promise<boolean>; bare?: boolean }) {
   const [option, setOption] = useState<number | null>(p.chosenOptionId ?? p.options[0]?.id ?? null);
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -107,10 +109,14 @@ function ProposalCard({ proposal: p, onDecide }: { proposal: Proposal; onDecide:
     .filter(Boolean)
     .join(' · ');
 
+  const ticket = ticketId(p.id);
+  const Wrapper = bare ? 'div' : Card;
+
   return (
-    <Card className="p-4 sm:p-5">
+    <Wrapper className={bare ? '' : 'p-4 sm:p-5'}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
+          <TicketCopy ticket={ticket} line={ticketLine({ ticket, product: p.product, salesRep: p.salesRep })} />
           <h3 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">{p.product}</h3>
           <p className="mt-0.5 text-xs text-gray-500">
             {[p.category, `BID BUY ${dateAgo(p.bidBuyAt)}`, open && p.openUntil && `open until ${day(p.openUntil)}`].filter(Boolean).join(' · ')}
@@ -259,7 +265,7 @@ function ProposalCard({ proposal: p, onDecide }: { proposal: Proposal; onDecide:
                     <div className="-ml-2 flex flex-wrap">
                       <CopyEmail email={o.email} of={o.emailOf} />
                       <OpenInSpark mailbox={o.mailbox} messageId={o.messageId} />
-                      <CopyBidSell text={bidSellMessage(o, p.product)} />
+                      <CopyBidSell text={bidSellMessage(o, p.product, ticket)} />
                     </div>
                   </td>
                   <td className={td}>
@@ -396,7 +402,7 @@ function ProposalCard({ proposal: p, onDecide }: { proposal: Proposal; onDecide:
           </Button>
         </div>
       )}
-    </Card>
+    </Wrapper>
   );
 }
 
@@ -430,23 +436,6 @@ export function Proposals() {
     }
   };
 
-  const [checking, setChecking] = useState(false);
-  const [checked, setChecked] = useState<BidRefresh | null>(null);
-  // Reads Apex Bid right now instead of waiting for the next scheduled run (about ten seconds), then shows the cards again.
-  const checkApex = async () => {
-    setChecking(true);
-    try {
-      const { result } = await api<{ result: BidRefresh }>(PURCHASE_API, { method: 'POST', body: { action: 'refreshBids' } satisfies PurchaseAction });
-      setChecked(result);
-      if (result.recent) toast.success('Apex Bid checked a moment ago', 'The cards are up to date.');
-      else toast.success('Apex Bid checked', result.new > 0 ? `${result.new} new BID BUY ${result.new === 1 ? 'card' : 'cards'}.` : 'No new BID BUY.');
-      reload();
-    } catch (e) {
-      toast.error('Apex Bid not checked', (e as Error).message);
-    }
-    setChecking(false);
-  };
-
   const count = (f: Filter) => (f === 'all' ? Object.values(data?.counts ?? {}).reduce((a, b) => a + (b ?? 0), 0) : (data?.counts[f] ?? 0));
 
   return (
@@ -469,19 +458,7 @@ export function Proposals() {
           </ul>
         </details>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" isLoading={checking} onClick={() => void checkApex()}>
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Check Apex Bid now
-        </Button>
-        <p className="text-xs text-gray-500" aria-live="polite">
-          {checking
-            ? 'Reading BID BUY and offers from Apex Bid, about ten seconds…'
-            : checked
-              ? `Checked ${formatDateTime(checked.checkedAt)}.`
-              : 'Apex Bid is read every 10 minutes on weekdays from 9:00 to 16:00, otherwise every hour (weekends once, at 18:00). Check now if you expect a new BID BUY.'}
-        </p>
-      </div>
+      <CheckApexBid onChecked={reload} />
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
         <input
