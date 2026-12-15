@@ -181,7 +181,8 @@ create or replace function core.bid_ticket(p_id bigint)
 returns text
 language sql
 immutable
-as $$ select 'BID-' || lpad(p_id::text, 4, '0') $$;
+-- At least 4 digits (BID-0587); longer ids stay whole (lpad would cut BID-40722 to BID-4072).
+as $$ select 'BID-' || case when p_id >= 1000 then p_id::text else lpad(p_id::text, 4, '0') end $$;
 
 create or replace function core.bid_proposal_matches(p_id bigint, p_q text)
 returns boolean
