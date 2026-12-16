@@ -5,7 +5,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import { canUse, isAvailable, toApps, type Role } from '../../shared/access.js';
-import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
+import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type Contract, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
 import { centralDb } from './central.js';
 import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
@@ -15,6 +15,7 @@ import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, deliverySearch, 
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
 import { contractsBetween } from './intranetContracts.js';
+import { archiveDate, archiveViewerName, filled, type ArchiveContract, type ArchiveList } from '../../shared/contractsArchive.js';
 import { searchPattern } from './news.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { db } from './supabase.js';
@@ -88,6 +89,19 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'delivery_details',
+    description:
+      'Full delivery details of contracts found by contract number (e.g. 34-S-MK-2026) or client / supplier name: delivery address, delivery window, incoterm, instructions, delivery contact, goods with quantities, enova order, tracking and packing lists. Covers the Contract generator (from 1.12.2026) and the old intranet archive (older contracts). The asker\'s own contracts, or all for people who see every contract (logistics, contract administration). Use it whenever someone asks for the details of one contract or one client\'s deliveries.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: str('Contract number (full or part, e.g. 34-S-MK) or client / supplier name, at least 2 characters.'),
+        limit: int('How many contracts, 1–10 (default 5), newest first.'),
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'complaints',
     description:
       'Complaints from the Complaints module: number, status (open, investigating, with supplier, resolved, closed, cancelled), type, client, supplier, product, sales and purchase contract, who handles it. The complaints that concern the asker; the complaint administration can ask for all.',
@@ -151,7 +165,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'company_calendar') return canSeeWidget(person, 'calendar', leaveModule);
   const modules = process.env.VITE_HUB_MODULES;
   if (name === 'my_contracts') return isAvailable('contracts', modules) && usesContracts(person);
-  if (name === 'deliveries') return isAvailable('contracts', modules) && seesDeliveries(person);
+  if (name === 'deliveries' || name === 'delivery_details') return isAvailable('contracts', modules) && seesDeliveries(person);
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
@@ -190,6 +204,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       company_calendar: 'This person does not see the company calendar in the Intranet.',
       my_contracts: 'This person has no access to Contracts in the Intranet.',
       deliveries: 'This person does not see Deliveries in the Intranet.',
+      delivery_details: 'This person does not see Deliveries in the Intranet.',
       complaints: 'This person has no access to Complaints in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
@@ -198,6 +213,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
   if (name === 'deliveries') return { text: JSON.stringify(await deliveriesOf(person!, input)), isError: false };
+  if (name === 'delivery_details') return { text: JSON.stringify(await deliveryDetailsOf(person!, input)), isError: false };
   if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
@@ -342,6 +358,128 @@ async function deliveriesOf(person: IntranetPerson, input: Record<string, unknow
         ...(item.shipping?.notes ? { shippingNotes: item.shipping.notes.slice(0, 300) } : {}),
       };
     }),
+  };
+}
+
+/** The words of a query in lower case without separators, to match contract numbers typed as "34 s mk" or "34-S-MK". */
+const numberKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Whether a contract of the Contract generator matches the query: its number, or any field Deliveries searches. */
+export function generatorMatches(item: DeliveryItem, q: string): boolean {
+  const key = numberKey(q);
+  return (key.length >= 2 && numberKey(item.id).includes(key)) || deliverySearch(item, q).hit;
+}
+
+const joined = (...parts: unknown[]) => parts.map(filled).filter(Boolean).join(', ');
+
+/** One contract of the Contract generator with its full delivery (contracts_api.get) and shipments. */
+export function generatorDetails(item: DeliveryItem, contract: Contract | null, all: boolean) {
+  const d = contract?.data.delivery;
+  const shipped = shippedShare(item);
+  return {
+    contract: item.id,
+    source: 'Contract generator',
+    kind: item.type === 'S' ? 'sale (outgoing)' : 'purchase (incoming)',
+    status: STATUS_LABELS[item.status] ?? item.status,
+    ...(all ? { trader: item.ownerName } : {}),
+    party: item.companyName,
+    incoterm: d?.incoterm ?? item.delivery.incoterm,
+    ...(d?.byAir ? { byAir: true } : {}),
+    address: d ? joined(d.street, d.postalCode, d.city, d.country) : joined(item.delivery.city, item.delivery.country),
+    window: deliveryWindow(item.delivery),
+    ...(filled(d?.instructions) ? { instructions: filled(d?.instructions).slice(0, 500) } : {}),
+    ...(d && joined(d.contactName, d.contactEmail, d.contactPhone) ? { deliveryContact: joined(d.contactName, d.contactEmail, d.contactPhone) } : {}),
+    goods: item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
+    ...(item.enovaOrder ? { enovaOrder: item.enovaOrder } : {}),
+    ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100) } : {}),
+    ...(item.packingLists.length ? { packingLists: item.packingLists.map((l) => `${l.id} (${l.status})`) } : {}),
+    ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
+    ...(item.shipping?.trackingLink ? { trackingLink: item.shipping.trackingLink } : {}),
+    ...(item.shipping?.notes ? { shippingNotes: item.shipping.notes.slice(0, 500) } : {}),
+  };
+}
+
+/** One contract of the old intranet archive with its delivery, as Contracts → Archive (intranet) shows it. */
+export function archiveDetails(c: ArchiveContract, all: boolean) {
+  const d = c.delivery;
+  const from = archiveDate(d?.dateFrom);
+  const to = archiveDate(d?.dateTo);
+  const contact = d ? joined([filled(d.contactPersonFirstName), filled(d.contactPersonLastName)].filter(Boolean).join(' '), d.contactPersonEmail, d.contactPersonPhone) : '';
+  return {
+    contract: c.id,
+    source: 'old intranet archive',
+    kind: c.type === 'S' ? 'sale (outgoing)' : c.type === 'P' ? 'purchase (incoming)' : c.type,
+    status: c.status,
+    ...(all ? { trader: c.ownerName } : {}),
+    party: c.companyName,
+    incoterm: filled(d?.deliveryBasis),
+    ...(d?.byAir ? { byAir: true } : {}),
+    address: d ? joined(d.street, d.postalCode, d.city, d.countryCode) : '',
+    window: from || to ? [from, to].filter(Boolean).join(' – ') : 'no delivery date',
+    ...(filled(d?.instructions) ? { instructions: filled(d?.instructions).slice(0, 500) } : {}),
+    ...(contact ? { deliveryContact: contact } : {}),
+    goods: c.lines.map((l) => [filled(l.productName), filled(l.quantity), filled(l.unit)].filter(Boolean).join(' ')),
+    ...(archiveDate(c.shipmentDate) ? { shipmentDate: archiveDate(c.shipmentDate) } : {}),
+    ...(filled(c.proformaInvoiceNumber) ? { proformaInvoice: filled(c.proformaInvoiceNumber) } : {}),
+    ...(filled(c.vatInvoiceNumber) ? { vatInvoice: filled(c.vatInvoiceNumber) } : {}),
+    ...(c.packingLists?.length
+      ? { packingLists: c.packingLists.map((l) => [filled(l.number), archiveDate(l.shipmentDate)].filter(Boolean).join(' ') || 'packing list') }
+      : {}),
+  };
+}
+
+/**
+ * delivery_details (Paweł 16.12.2026: logistics needs the full delivery details of every contract): one contract or
+ * one client's contracts from the Contract generator and the old intranet archive. People who see every contract's
+ * deliveries (deliveryScope 'all': administrators, View contracts, contract administration, signers) get every
+ * contract; traders only their own, as in Deliveries and in Archive (intranet).
+ */
+async function deliveryDetailsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const q = queryOf(input.query);
+  if (!q || q.length < 2) return { error: 'Give a contract number or a client name (at least 2 characters).' };
+  const limit = limitOf(input.limit, 5, 10);
+  const scope = deliveryScope(person);
+  const all = scope === 'all';
+  const { data, error } = await centralDb().schema('contracts_api').rpc('deliveries', {});
+  if (error) throw new Error(`contracts_api.deliveries failed (${error.code ?? 'unknown'})`);
+  let items = ((data ?? []) as DeliveryItem[]).filter((i) => generatorMatches(i, q));
+  if (!all) {
+    const ids = await ownContractIds(person, contractScope(person).createdBy);
+    items = items.filter((i) => ids.has(i.id));
+  }
+  items = items.sort((a, b) => (b.submissionDate || '').localeCompare(a.submissionDate || '')).slice(0, limit);
+  const generator = await Promise.all(
+    items.map(async (item) => {
+      const { data: c, error: e } = await centralDb().schema('contracts_api').rpc('get', { p_id: item.id });
+      if (e) throw new Error(`contracts_api.get failed (${e.code ?? 'unknown'})`);
+      return generatorDetails(item, (c ?? null) as Contract | null, all);
+    }),
+  );
+  // The archive: everyone's for people who see every contract, else (as Archive (intranet)) the person's own.
+  const viewer = all ? null : archiveViewerName(person);
+  const ask = (p_q: string) =>
+    centralDb().schema('contracts_api').rpc('archive_list', { p_viewer_name: viewer, p_q, p_type: null, p_owner: null, p_year: null, p_limit: limit, p_offset: 0 });
+  let list = await ask(q);
+  if (list.error) throw new Error(`contracts_api.archive_list failed (${list.error.code ?? 'unknown'})`);
+  // "34 s mk 2026" or "34/S/MK" find the archive's "34-S-MK-2026" too.
+  if (!(list.data as ArchiveList).items.length && /\d/.test(q) && /[\s/_.]/.test(q.trim())) {
+    list = await ask(q.trim().replace(/[\s/_.]+/g, '-'));
+    if (list.error) throw new Error(`contracts_api.archive_list failed (${list.error.code ?? 'unknown'})`);
+  }
+  const archiveItems = (list.data as ArchiveList).items.slice(0, Math.max(limit - generator.length, 0));
+  const archive = await Promise.all(
+    archiveItems.map(async (a) => {
+      const { data: c, error: e } = await centralDb().schema('contracts_api').rpc('archive_get', { p_id: a.id, p_viewer_name: viewer });
+      if (e) throw new Error(`contracts_api.archive_get failed (${e.code ?? 'unknown'})`);
+      return c ? archiveDetails(c as ArchiveContract, all) : null;
+    }),
+  );
+  const found = [...generator, ...archive.filter((c) => c !== null)];
+  return {
+    scope: all ? 'all contracts' : 'own contracts',
+    found: found.length,
+    contracts: found,
+    ...(!found.length ? { note: all ? 'No contract matches. Check the number or the client name.' : 'No contract of the asker matches; contracts of other traders are not shown.' } : {}),
   };
 }
 
