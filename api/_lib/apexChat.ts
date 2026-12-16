@@ -152,13 +152,14 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'bid_cards',
     description:
-      'Cards on the BID BUY board in Purchase (one card per BID BUY from Apex, ticket BID-12345): column (new, sourcing, offered = Offer sent, won, lost), hours in the column, overdue (New 4 h, Sourcing 48 h, Offer sent 5 days), product, trader, chosen offer. Open columns plus Won and Lost of the last 30 days; overdue and longest waiting first.',
+      'Cards on the BID BUY board in Purchase (one card per BID BUY from Apex, ticket BID-12345): column (new, sourcing, offered = Offer sent, won, lost), hours in the column, overdue (New 4 h, Sourcing 48 h, Offer sent 5 days), product, trader, chosen offer. Open columns plus Won and Lost of the last 30 days; overdue and longest waiting first, or newest BID BUY first with newest.',
     input_schema: {
       type: 'object',
       properties: {
         query: str('Ticket number, product, customer or trader (optional).'),
         column: { type: 'string', enum: ['new', 'sourcing', 'offered', 'won', 'lost'], description: 'Only one column (optional).' },
         overdueOnly: { type: 'boolean', description: 'Only cards past their time in the column.' },
+        newest: { type: 'boolean', description: 'Newest BID BUY first (use for "new today", "latest BIDs").' },
       },
     },
   },
@@ -219,7 +220,9 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       return { fn: 'apex_bids', args: { p_q: s(input.query), p_side: input.side === 'bid_sell' || input.side === 'bid_buy' ? input.side : null, p_days: n(input.days) ?? 30 } };
     case 'bid_cards': {
       const column = typeof input.column === 'string' && ['new', 'sourcing', 'offered', 'won', 'lost'].includes(input.column) ? input.column : null;
-      return { fn: 'bid_cards', args: { p_q: s(input.query), p_stage: column, p_overdue: input.overdueOnly === true, p_limit: 40 } };
+      const args: Record<string, unknown> = { p_q: s(input.query), p_stage: column, p_overdue: input.overdueOnly === true, p_limit: 40 };
+      if (input.newest === true) args.p_newest = true;
+      return { fn: 'bid_cards', args };
     }
     case 'bid_card':
       if (!s(input.ticket)) return { error: 'ticket is required, e.g. BID-40722.' };

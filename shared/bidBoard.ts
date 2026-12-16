@@ -141,7 +141,8 @@ export function timeInStage(card: Pick<BoardCard, 'stageChangedAt'>, now = Date.
 /** The queue columns show the longest waiting first; the others the latest first. */
 export function sortColumn(stage: BidStage, cards: BoardCard[]): BoardCard[] {
   const at = (c: BoardCard) => new Date(c.stageChangedAt).getTime();
-  const oldestFirst = stage === 'new' || stage === 'sourcing';
+  // Sourcing is a queue (longest waiting first); New shows the latest BID BUY on top (Paweł, 16.12.2026).
+  const oldestFirst = stage === 'sourcing';
   return [...cards].sort((a, b) => (oldestFirst ? at(a) - at(b) : at(b) - at(a)) || b.id - a.id);
 }
 
