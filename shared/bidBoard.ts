@@ -77,7 +77,8 @@ export interface BoardCard {
   stageChangedAt: string;
   stageChangedBy: string | null;
   lostReason: LostReason | null;
-  productId: number;
+  /** Null for a BID BUY not matched to a product yet: the card's name then comes from the BID text (16.12.2026). */
+  productId: number | null;
   product: string;
   category: string | null;
   bidBuyAt: string | null;

@@ -358,7 +358,8 @@ export interface Proposal {
   id: number;
   status: ProposalStatus;
   generatedAt: string | null;
-  productId: number;
+  /** Null for a BID BUY not matched to a product yet (16.12.2026). */
+  productId: number | null;
   product: string;
   category: string | null;
   bidBuyAt: string | null;
