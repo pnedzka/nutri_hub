@@ -15,7 +15,7 @@ import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, deliverySearch, 
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
 import { contractsBetween } from './intranetContracts.js';
-import { archiveDate, archiveViewerName, filled, type ArchiveContract, type ArchiveList } from '../../shared/contractsArchive.js';
+import { archiveDate, archiveLineTotal, archiveViewerName, filled, seesWholeArchive, type ArchiveContract, type ArchiveList } from '../../shared/contractsArchive.js';
 import { searchPattern } from './news.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { db } from './supabase.js';
@@ -64,7 +64,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'my_contracts',
     description:
-      'Contracts from the Intranet Contract generator (from 1.12.2026; older ones are in client_history) with their status: waiting for administration, waiting for signature, waiting for the board, signed by Nutri Partners, signed by the client, returned for corrections, cancelled. The asker\'s own contracts, or all for people who see every contract. Use it for "where is my contract", "what is waiting for signature", "which contracts were returned". The query searches every field (number, client, product, enova order).',
+      'Contracts from the Intranet Contract generator (from 1.12.2026; older ones are in contract_archive) with their status: waiting for administration, waiting for signature, waiting for the board, signed by Nutri Partners, signed by the client, returned for corrections, cancelled. The asker\'s own contracts, or all for people who see every contract. Use it for "where is my contract", "what is waiting for signature", "which contracts were returned". The query searches every field (number, client, product, enova order).',
     input_schema: {
       type: 'object',
       properties: {
@@ -99,6 +99,21 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
         limit: int('How many contracts, 1–10 (default 5), newest first.'),
       },
       required: ['query'],
+    },
+  },
+  {
+    name: 'contract_archive',
+    description:
+      'Old contracts from the previous intranet (before 1.12.2026), as Contracts → Archive (intranet) shows them: number, type, status, trader, client or supplier, date, value and goods; for up to 3 found contracts also the goods with quantities and prices, payment terms, required documents, delivery and invoice numbers. The asker\'s own old contracts, or all for people who see the whole archive. Use it for old contract numbers (e.g. 14-S-MK-2026) and for "what did we sign with X before December".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: str('Optional words: contract number (full or part), client or supplier, product.'),
+        kind: { type: 'string', enum: ['sale', 'purchase'], description: 'Optional: only sales (S) or purchase (P) contracts.' },
+        trader: str('Optional: the trader\'s full name (only for people who see the whole archive).'),
+        year: int('Optional: the year of the contract.'),
+        limit: int('How many, 1–25 (default 10), newest first.'),
+      },
     },
   },
   {
@@ -164,7 +179,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'my_leave') return leaveModule && canUse(person, 'leave');
   if (name === 'company_calendar') return canSeeWidget(person, 'calendar', leaveModule);
   const modules = process.env.VITE_HUB_MODULES;
-  if (name === 'my_contracts') return isAvailable('contracts', modules) && usesContracts(person);
+  if (name === 'my_contracts' || name === 'contract_archive') return isAvailable('contracts', modules) && usesContracts(person);
   if (name === 'deliveries' || name === 'delivery_details') return isAvailable('contracts', modules) && seesDeliveries(person);
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
@@ -203,6 +218,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       my_leave: 'This person has no access to Leave in the Intranet.',
       company_calendar: 'This person does not see the company calendar in the Intranet.',
       my_contracts: 'This person has no access to Contracts in the Intranet.',
+      contract_archive: 'This person has no access to Contracts in the Intranet.',
       deliveries: 'This person does not see Deliveries in the Intranet.',
       delivery_details: 'This person does not see Deliveries in the Intranet.',
       complaints: 'This person has no access to Complaints in the Intranet.',
@@ -213,6 +229,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
   if (name === 'deliveries') return { text: JSON.stringify(await deliveriesOf(person!, input)), isError: false };
+  if (name === 'contract_archive') return { text: JSON.stringify(await archiveOf(person!, input)), isError: false };
   if (name === 'delivery_details') return { text: JSON.stringify(await deliveryDetailsOf(person!, input)), isError: false };
   if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
@@ -480,6 +497,108 @@ async function deliveryDetailsOf(person: IntranetPerson, input: Record<string, u
     found: found.length,
     contracts: found,
     ...(!found.length ? { note: all ? 'No contract matches. Check the number or the client name.' : 'No contract of the asker matches; contracts of other traders are not shown.' } : {}),
+  };
+}
+
+/** One old contract with what Archive (intranet) shows: goods with prices, payment, documents, delivery, invoices. */
+export function archiveContractDetails(c: ArchiveContract, all: boolean) {
+  const pay = c.paymentTerms;
+  const payment = pay
+    ? [
+        filled(pay.paymentType),
+        pay.usesFactoring ? 'factoring' : '',
+        archiveDate(pay.prepaymentDetails?.prepaymentDueDate) ? `prepayment due ${archiveDate(pay.prepaymentDetails?.prepaymentDueDate)}` : '',
+        archiveDate(pay.deferredPaymentDetails?.paymentDueDate) ? `payment due ${archiveDate(pay.deferredPaymentDetails?.paymentDueDate)}` : '',
+        filled(pay.deferredPaymentDetails?.daysFromInvoiceDate) ? `${filled(pay.deferredPaymentDetails?.daysFromInvoiceDate)} days from the invoice` : '',
+        filled(pay.additionalPaymentNotes).slice(0, 300),
+      ].filter(Boolean).join('; ')
+    : '';
+  const delivery = archiveDetails(c, all);
+  return {
+    contract: c.id,
+    kind: delivery.kind,
+    status: c.status,
+    ...(c.archived ? { archived: true } : {}),
+    ...(all ? { trader: c.ownerName } : {}),
+    party: c.companyName,
+    date: c.submissionDate,
+    value: `${c.amount} ${c.currency} net`,
+    goods: c.lines.map((l) => {
+      const total = archiveLineTotal(l);
+      return [
+        filled(l.productName),
+        filled(l.productGrade),
+        [filled(l.quantity), filled(l.unit)].filter(Boolean).join(' '),
+        filled(l.unitPrice) ? `${filled(l.unitPrice)} ${filled(l.currency) || c.currency}/${filled(l.priceUnit) || filled(l.unit)}` : '',
+        total !== null ? `= ${total} ${filled(l.currency) || c.currency}` : '',
+      ].filter(Boolean).join(', ');
+    }),
+    ...(payment ? { payment } : {}),
+    ...(c.requiredDocuments?.length ? { documents: c.requiredDocuments.map(filled).filter(Boolean) } : {}),
+    ...(filled(c.linkedContractId) ? { linkedContract: filled(c.linkedContractId) } : {}),
+    delivery: { incoterm: delivery.incoterm, address: delivery.address, window: delivery.window },
+    ...(delivery.shipmentDate ? { shipmentDate: delivery.shipmentDate } : {}),
+    ...(delivery.proformaInvoice ? { proformaInvoice: delivery.proformaInvoice } : {}),
+    ...(delivery.vatInvoice ? { vatInvoice: delivery.vatInvoice } : {}),
+  };
+}
+
+/**
+ * contract_archive (Paweł 16.12.2026: "wgląd w archiwalne kontrakty ze starego intranetu"): Contracts → Archive
+ * (intranet) with the same rule: a trader sees only their own old contracts (by name), the whole archive only
+ * administrators and contracts-archive (archiveViewerName).
+ */
+async function archiveOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const viewer = archiveViewerName(person);
+  const whole = seesWholeArchive(person);
+  const limit = limitOf(input.limit, 10, 25);
+  const year = typeof input.year === 'number' && input.year >= 2000 && input.year <= 2100 ? Math.round(input.year) : null;
+  const ask = (p_q: string | null) =>
+    centralDb().schema('contracts_api').rpc('archive_list', {
+      p_viewer_name: viewer,
+      p_q,
+      p_type: input.kind === 'sale' ? 'S' : input.kind === 'purchase' ? 'P' : null,
+      p_owner: whole ? queryOf(input.trader) : null,
+      p_year: year,
+      p_limit: limit,
+      p_offset: 0,
+    });
+  const q = queryOf(input.query);
+  let list = await ask(q);
+  if (list.error) throw new Error(`contracts_api.archive_list failed (${list.error.code ?? 'unknown'})`);
+  if (q && !(list.data as ArchiveList).items.length && /\d/.test(q) && /[\s/_.]/.test(q)) {
+    list = await ask(q.replace(/[\s/_.]+/g, '-'));
+    if (list.error) throw new Error(`contracts_api.archive_list failed (${list.error.code ?? 'unknown'})`);
+  }
+  const found = list.data as ArchiveList;
+  const details =
+    found.items.length && found.items.length <= 3
+      ? await Promise.all(
+          found.items.map(async (a) => {
+            const { data, error } = await centralDb().schema('contracts_api').rpc('archive_get', { p_id: a.id, p_viewer_name: viewer });
+            if (error) throw new Error(`contracts_api.archive_get failed (${error.code ?? 'unknown'})`);
+            return data ? archiveContractDetails(data as ArchiveContract, whole) : null;
+          }),
+        )
+      : null;
+  return {
+    scope: whole ? 'the whole archive' : 'the asker\'s own old contracts',
+    total: found.total,
+    ...(details
+      ? { contracts: details.filter((c) => c !== null) }
+      : {
+          contracts: found.items.map((a) => ({
+            contract: a.id,
+            kind: a.type === 'S' ? 'sale' : a.type === 'P' ? 'purchase' : a.type,
+            status: a.status,
+            ...(whole ? { trader: a.ownerName } : {}),
+            party: a.companyName,
+            date: a.submissionDate,
+            value: `${a.amount} ${a.currency} net`,
+            goods: a.products,
+          })),
+        }),
+    ...(!found.total && !whole ? { note: 'Only the asker\'s own old contracts are shown; contracts of other traders are not.' } : {}),
   };
 }
 

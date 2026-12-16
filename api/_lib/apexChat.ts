@@ -283,8 +283,8 @@ How to answer:
   (who is away, holidays, events). Never guess or invent a
   number, a client, a price or a date. If the tools return nothing, say that you found nothing and suggest how to ask.
 - Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
-  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
-  prices per client: client_history.
+  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts (the old
+  intranet, before 1.12.2026, by number, client or product): contract_archive; prices per client: client_history.
 - Deliveries (what ships or arrives, late deliveries, tracking): deliveries. The details of one contract or one
   client's deliveries (address, contact, goods, packing lists; also old intranet contracts): delivery_details. Complaints: complaints. Company news and
   new people: company_news. Number of contracts in a month, the leaderboard and company totals: sales_results (it
