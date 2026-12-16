@@ -480,7 +480,8 @@ export type PurchaseAction =
   | { action: 'undo' }
   | { action: 'refreshBids' }
   | { action: 'move'; proposalId: number; stage: BidStage; optionId?: number; lostReason?: LostReason; note?: string }
-  | { action: 'note'; proposalId: number; note: string };
+  | { action: 'note'; proposalId: number; note: string }
+  | { action: 'regulatory'; proposalId: number; latinName: string; plantPart?: string; standardisation?: string };
 
 /** What "Check Apex Bid now" did (POST refreshBids): the cards after reading Apex Bid again. */
 export interface BidRefresh {
@@ -612,6 +613,18 @@ export function purchaseAction(body: unknown): PurchaseAction {
       const note = typeof b.note === 'string' ? b.note.trim().slice(0, 2000) : '';
       if (!note) throw new PurchaseInputError('The note is empty.');
       return { action: 'note', proposalId: id(b.proposalId, 'Card'), note };
+    }
+    case 'regulatory': {
+      // Regulatory details on the ticket (db/central/bid_board_regulatory.sql): the Latin name is the one required.
+      const latinName = text(b.latinName, 200);
+      if (!latinName || latinName.length < 3) throw new PurchaseInputError('Write the Latin name (at least 3 characters).');
+      return {
+        action: 'regulatory',
+        proposalId: id(b.proposalId, 'Card'),
+        latinName,
+        plantPart: text(b.plantPart, 200),
+        standardisation: text(b.standardisation, 300),
+      };
     }
     default:
       throw new PurchaseInputError('Unknown action.');

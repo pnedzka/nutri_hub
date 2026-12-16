@@ -34,6 +34,7 @@ import { useApi } from '../leave/useApi';
 import { CheckApexBid } from './CheckApexBid';
 import { PURCHASE_API, kg, money } from './format';
 import { ProposalCard } from './ProposalCard';
+import { TicketRegulatorySection } from './TicketRegulatory';
 import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
 
 const field =
@@ -416,6 +417,15 @@ function CardPanel({
               onDecide={onDecide}
               onLost={() => card && onMove(card, 'lost')}
               bare
+            />
+          )}
+          {data?.card && (
+            <TicketRegulatorySection
+              proposalId={id}
+              onChanged={() => {
+                setVersion((v) => v + 1);
+                onChanged();
+              }}
             />
           )}
           {data?.card && <History proposalId={id} version={version} onNote={onChanged} />}

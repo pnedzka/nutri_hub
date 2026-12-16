@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badge, cleanQuery, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, warns, type ProductRegulatory, type RegItem } from './regulatory';
+import { badge, cleanQuery, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
 import { seesRegulatory } from './access';
 
 const item = (patch: Partial<RegItem>): RegItem => ({
@@ -93,5 +93,18 @@ describe('Check tab', () => {
   });
   it('a product banned only by the Polish list says Poland', () => {
     expect(badge({ status: 'forbidden', items: [{ substance: 'Kava', part: '', status: 'forbidden', note: null, source: 'pl_national', confidence: null, reason: null }] }).label).toBe('Not allowed in Poland');
+  });
+});
+
+describe('BID BUY ticket check', () => {
+  it('sends Claude the product and every detail, saying which are missing', () => {
+    expect(ticketQuery('Ashwagandha extract', { latinName: ' Withania somnifera ', plantPart: 'root', standardisation: null })).toBe(
+      'Product (as the trader named it): Ashwagandha extract\nLatin name: Withania somnifera\nPart of the plant or organism: root\nStandardisation, form or process: not given',
+    );
+  });
+  it('labels the check, and a missing one as not checked', () => {
+    expect(ticketBadge('forbidden')).toEqual({ label: 'Not allowed', tone: 'red' });
+    expect(ticketBadge('pending').label).toBe('Unclear');
+    expect(ticketBadge(null)).toEqual({ label: 'Not checked', tone: 'gray' });
   });
 });
