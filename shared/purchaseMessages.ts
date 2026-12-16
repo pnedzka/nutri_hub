@@ -36,6 +36,7 @@ const RULES: [RegExp, (...parts: string[]) => string][] = [
   [/^Nieznany etap $/, () => 'Unknown column.'],
   [/^Wybierz ofertę, która poszła do tradera$/, () => 'Choose the offer that went to the trader first.'],
   [/^Wybierz powód zamknięcia karty$/, () => 'Choose why the card is lost.'],
+  [/^Nieznany powód zamknięcia karty/, () => 'Unknown reason for a lost card.'],
   [/^Napisz, dlaczego karta jest zamknięta$/, () => 'Write why the card is lost.'],
   [/^Notatka jest pusta$/, () => 'The note is empty.'],
   [/^Brak decided_by$/, () => 'Who decided is missing. Sign in again.'],

@@ -268,7 +268,7 @@ as $$
 $$;
 
 -- Moves a card to another column. Offer sent needs the offer that went to the trader (the one chosen on the card,
--- or p_option_id); Lost needs a reason. Back to New or Sourcing undoes the choice and works the offers out again.
+-- or p_option_id); Lost may carry a reason. Back to New or Sourcing undoes the choice and works the offers out again.
 create or replace function purchase_api.bid_proposal_move(
   p_id bigint, p_stage text, p_by text,
   p_option_id bigint default null, p_lost_reason text default null, p_note text default null)
@@ -298,9 +298,9 @@ begin
       raise exception 'Opcja % nie należy do propozycji %', v_option, p_id;
     end if;
   end if;
-  if p_stage = 'lost' and (p_lost_reason is null
-      or p_lost_reason not in ('price', 'no_offer', 'customer_silent', 'bought_elsewhere', 'lead_time', 'quality', 'other')) then
-    raise exception 'Wybierz powód zamknięcia karty';
+  if p_stage = 'lost' and p_lost_reason is not null
+      and p_lost_reason not in ('price', 'no_offer', 'customer_silent', 'bought_elsewhere', 'lead_time', 'quality', 'other') then
+    raise exception 'Nieznany powód zamknięcia karty %', p_lost_reason;
   end if;
   if p_stage = 'lost' and p_lost_reason = 'other' and v_note is null then
     raise exception 'Napisz, dlaczego karta jest zamknięta';

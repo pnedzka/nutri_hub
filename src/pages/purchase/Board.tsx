@@ -237,14 +237,13 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
 const LIST_PAGE = 50;
 type ListStage = BidStage | 'all';
 
-/** Asks why a card is lost (decision of 15.12.2026: every lost card has a reason, "Other" with a note). */
-function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () => void; onSave: (reason: LostReason, note: string) => Promise<boolean> }) {
+/** Asks why a card is lost. The reason is optional (Paweł, 16.12.2026); "Other" needs a note. */
+function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () => void; onSave: (reason: LostReason | null, note: string) => Promise<boolean> }) {
   const [reason, setReason] = useState<LostReason | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const ready = reason !== null && (reason !== 'other' || note.trim() !== '');
+  const ready = reason !== 'other' || note.trim() !== '';
   const save = async () => {
-    if (!reason) return;
     setBusy(true);
     const ok = await onSave(reason, note.trim());
     setBusy(false);
@@ -267,11 +266,11 @@ function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () =>
     >
       <p className="text-gray-900">{card.product}</p>
       <fieldset className="mt-3">
-        <legend className="text-xs font-medium text-gray-500">Why?</legend>
+        <legend className="text-xs font-medium text-gray-500">Why? (optional)</legend>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
           {PICKABLE_LOST_REASONS.map((r) => (
             <label key={r} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-gray-50 sm:min-h-9">
-              <input type="radio" name="lost-reason" className="h-4 w-4 accent-[#CC1F1F]" checked={reason === r} onChange={() => setReason(r)} />
+              <input type="radio" name="lost-reason" className="h-4 w-4 accent-[#CC1F1F]" checked={reason === r} onChange={() => setReason(r)} onClick={() => reason === r && setReason(null)} />
               {LOST_REASON_NAMES[r]}
             </label>
           ))}
@@ -736,7 +735,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
         <LostDialog
           card={losing}
           onClose={() => setLosing(null)}
-          onSave={(reason, note) => move(losing, 'lost', { lostReason: reason, note: note || undefined })}
+          onSave={(reason, note) => move(losing, 'lost', { lostReason: reason ?? undefined, note: note || undefined })}
         />
       )}
     </div>
