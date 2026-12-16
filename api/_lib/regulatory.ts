@@ -187,7 +187,8 @@ async function compactList(): Promise<string> {
 const statusOf = (value: unknown): RegulatoryAssessment['status'] =>
   value === 'forbidden' || value === 'conditional' || value === 'allowed' || value === 'not_applicable' ? value : 'pending';
 
-async function assess(query: string): Promise<RegulatoryAssessment> {
+/** Claude's reading of an ingredient (Check's "Ask Claude", and the check on a BID BUY ticket in Purchase). */
+export async function assess(query: string): Promise<RegulatoryAssessment> {
   if (query.length < 3) throw new HttpError(400, 'Type at least 3 characters.');
   const lines = await compactList();
   const byId = new Map(lines.split('\n').map(parseCompactLine).filter((i) => i !== null).map((i) => [i.id, i]));
