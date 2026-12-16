@@ -118,7 +118,7 @@ export function purchaseGet(request: Request): Promise<Response> {
         const list = await call<ProposalPage>('bid_proposal_list', { p_status: null, p_limit: 5, p_offset: 0, p_q: ticketId(proposal) });
         const card = (list?.items ?? []).find((p) => p.id === proposal) ?? null;
         if (!card) return json({ card: null });
-        const [status] = await productStatuses([card.productId]);
+        const [status] = card.productId ? await productStatuses([card.productId]) : [];
         return json({ card: { ...card, regulatory: status ?? null } satisfies Proposal });
       }
       case 'history': {
@@ -139,9 +139,9 @@ export function purchaseGet(request: Request): Promise<Response> {
           ...(q ? { p_q: q } : {}),
         });
         // Regulatory status of each card's product (novel food, 11.12.2026): a badge and a warning on the card.
-        const statuses = await productStatuses((list?.items ?? []).map((p) => p.productId));
+        const statuses = await productStatuses((list?.items ?? []).flatMap((p) => (p.productId ? [p.productId] : [])));
         const byId = new Map(statuses.map((s) => [s.productId, s]));
-        return json({ ...list, items: (list?.items ?? []).map((p) => ({ ...p, regulatory: byId.get(p.productId) ?? null })) });
+        return json({ ...list, items: (list?.items ?? []).map((p) => ({ ...p, regulatory: (p.productId && byId.get(p.productId)) || null })) });
       }
       default:
         throw new HttpError(400, 'Unknown view.');
