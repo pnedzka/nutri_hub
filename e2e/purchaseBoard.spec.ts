@@ -2,6 +2,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { BidBoard, BidStage, BoardCard, BoardHistoryEntry } from '../shared/bidBoard.ts';
 import type { Proposal } from '../shared/purchaseApi.ts';
+import type { TicketRegulatory } from '../shared/regulatory.ts';
 import { BOARD, startBackend } from './backend';
 
 // The BID BUY board in Purchase (15.12.2026): columns New → Sourcing → Offer sent → Won / Lost, moving a card by
@@ -35,6 +36,7 @@ interface Fake {
   backend: Awaited<ReturnType<typeof startBackend>>;
   cards: BoardCard[];
   history: Map<number, BoardHistoryEntry[]>;
+  regulatory: Map<number, TicketRegulatory>;
   posts: Record<string, unknown>[];
   days: (string | null)[];
 }
@@ -50,6 +52,7 @@ async function startBoard(page: Page): Promise<Fake> {
       card(589, 'offered', { product: 'Whey protein 80%', chosen: { optionId: 1, supplier: 'Supplier B', priceEurPerKg: 7, price: 7, currency: 'EUR', priceUnit: 'kg' } }),
     ],
     history: new Map(),
+    regulatory: new Map(),
     posts: [],
     days: [],
   };
@@ -71,7 +74,20 @@ async function startBoard(page: Page): Promise<Fake> {
         log.unshift({ id: log.length + 1, kind: 'note', fromStage: null, toStage: null, lostReason: null, note: body.note as string, by: BOARD.name, at: new Date().toISOString() });
         c.notes += 1;
       }
+      if (body.action === 'regulatory') {
+        // As the server: Claude's check of the exact form, saved on the ticket with a note in its history.
+        const banned = /yohimbe/i.test(String(body.latinName));
+        fake.regulatory.set(c.id, {
+          latinName: String(body.latinName), plantPart: (body.plantPart as string) || null, standardisation: (body.standardisation as string) || null,
+          status: banned ? 'forbidden' : 'pending',
+          summary: banned ? 'Yohimbe bark is banned in food in the EU.' : 'No source lists this form: ask the supplier.',
+          askSupplier: banned ? [] : ['Which part of the plant is used?'],
+          matches: [], checkedAt: new Date().toISOString(), updatedBy: BOARD.email, updatedAt: new Date().toISOString(),
+        });
+        log.unshift({ id: log.length + 1, kind: 'note', fromStage: null, toStage: null, lostReason: null, note: `Regulatory details: ${String(body.latinName)}.`, by: BOARD.name, at: new Date().toISOString() });
+      }
       fake.history.set(c.id, log);
+      if (body.action === 'regulatory') return json(route, { result: { ...fake.regulatory.get(c.id), checked: true } });
       return json(route, { ok: true });
     }
     if (view === 'board') {
@@ -85,6 +101,7 @@ async function startBoard(page: Page): Promise<Fake> {
     }
     if (view === 'history') return json(route, { history: fake.history.get(Number(url.searchParams.get('proposal'))) ?? [] });
     if (view === 'lastDecision') return json(route, { last: null });
+    if (view === 'regulatory') return json(route, { ready: true, regulatory: fake.regulatory.get(Number(url.searchParams.get('proposal'))) ?? null });
     return json(route, {});
   });
   return fake;
@@ -201,4 +218,22 @@ test('the ticket list shows the board tickets by stage, and Lost from a card ask
   await expect(dialog).toBeHidden();
   expect(fake.posts).toContainEqual({ action: 'move', proposalId: 588, stage: 'lost' });
   expect(fake.posts.some((p) => p.action === 'decide')).toBe(false);
+});
+
+test('regulatory details on a ticket: saved, checked and noted in the history (16.12.2026)', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase?card=BID-0588');
+  const panel = page.getByRole('dialog', { name: /BID-0588/ });
+  const section = panel.getByRole('region', { name: 'Regulatory check' });
+  await expect(section.getByRole('button', { name: 'Save and check' })).toBeDisabled();
+  await section.getByLabel('Latin name').fill('Pausinystalia yohimbe');
+  await section.getByLabel('Part of the plant or organism').fill('bark');
+  await section.getByRole('button', { name: 'Save and check' }).click();
+  await expect(page.getByText('Saved and checked')).toBeVisible();
+  await expect(section.getByTestId('ticket-regulatory')).toContainText('Not allowed');
+  await expect(section.getByTestId('ticket-regulatory')).toContainText('Yohimbe bark is banned');
+  await expect(section.getByRole('link', { name: /Open in Check/ })).toHaveAttribute('href', '/regulatory?q=Pausinystalia%20yohimbe');
+  await expect(panel.getByText('Regulatory details: Pausinystalia yohimbe.')).toBeVisible();
+  expect(fake.posts.at(-1)).toMatchObject({ action: 'regulatory', proposalId: 588, latinName: 'Pausinystalia yohimbe', plantPart: 'bark' });
+  await expect(section.getByRole('button', { name: 'Save and check again' })).toBeVisible();
 });

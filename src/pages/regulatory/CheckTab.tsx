@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ExternalLink, Search, Sparkles } from 'lucide-react';
 import {
   asStatus,
@@ -23,7 +24,7 @@ import { useApi } from '../leave/useApi';
 
 const API = '/api/people?resource=regulatory';
 
-function Entry({ item, why }: { item: RegSearchItem; why?: string }) {
+export function Entry({ item, why }: { item: RegSearchItem; why?: string }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-2 p-4 text-sm">
       <div className="min-w-0 flex-1">
@@ -112,7 +113,9 @@ function Assessment({ query }: { query: string }) {
 }
 
 export function CheckTab() {
-  const [typed, setTyped] = useState('');
+  // ?q= opens Check with a name already typed (the link from a BID BUY ticket in Purchase).
+  const [params] = useSearchParams();
+  const [typed, setTyped] = useState(() => params.get('q')?.slice(0, 100) ?? '');
   const [q, setQ] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setQ(typed.replace(/\s+/g, ' ').trim()), 400);

@@ -216,6 +216,10 @@ describe('board actions (15.12.2026)', () => {
   it('adds a note, keeping its lines', () => {
     expect(purchaseAction({ action: 'note', proposalId: 7, note: ' line 1\nline 2 ' })).toEqual({ action: 'note', proposalId: 7, note: 'line 1\nline 2' });
     expect(() => purchaseAction({ action: 'note', proposalId: 7, note: '  ' })).toThrow('empty');
+    expect(purchaseAction({ action: 'regulatory', proposalId: 7, latinName: ' Withania  somnifera ', plantPart: 'root', standardisation: ' ' })).toEqual({
+      action: 'regulatory', proposalId: 7, latinName: 'Withania somnifera', plantPart: 'root', standardisation: undefined,
+    });
+    expect(() => purchaseAction({ action: 'regulatory', proposalId: 7, latinName: 'ab' })).toThrow('Latin name');
   });
   it('puts the ticket at the end of the BID SELL message', () => {
     const option = { id: 1, rank: 1, supplier: 'X', priceEurPerKg: 3, price: 3, currency: 'EUR', priceUnit: 'kg', incoterms: null, location: null, leadTime: null, quantityKg: null, offeredAt: null, source: null, productName: 'Taurine' } as never;

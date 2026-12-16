@@ -283,3 +283,54 @@ export function sourceLine(r: Pick<ProductRegulatory, 'items' | 'checkedAt'>) {
   const sources = [...new Set(r.items.filter((i) => i.status !== 'allowed').map((i) => sourceName(i.source)))];
   return [sources.join(', '), r.checkedAt ? `checked ${day(r.checkedAt)}` : ''].filter(Boolean).join(' · ');
 }
+
+// --- Regulatory details on a BID BUY ticket (16.12.2026, db/central/bid_board_regulatory.sql) ---
+
+/** What the Purchase Manager knows of the ingredient before the RFQ, and Claude's check of exactly that form. */
+export interface TicketRegulatory {
+  latinName: string;
+  plantPart: string | null;
+  standardisation: string | null;
+  /** Null when the check could not run (Claude did not answer, or Regulatory status is off). */
+  status: RegulatoryAssessment['status'] | null;
+  summary: string | null;
+  askSupplier: string[];
+  matches: (RegSearchItem & { why: string })[];
+  checkedAt: string | null;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** The ticket's section: its details, or null; ready false while the SQL above is not in the database. */
+export interface TicketRegulatoryView {
+  ready: boolean;
+  regulatory: TicketRegulatory | null;
+}
+
+/** The text Claude checks for a ticket: the product as the trader named it and the details the Purchase Manager filled in. */
+export function ticketQuery(product: string, d: Pick<TicketRegulatory, 'latinName' | 'plantPart' | 'standardisation'>): string {
+  return [
+    `Product (as the trader named it): ${product.trim() || 'unknown'}`,
+    `Latin name: ${d.latinName.trim()}`,
+    d.plantPart?.trim() ? `Part of the plant or organism: ${d.plantPart.trim()}` : 'Part of the plant or organism: not given',
+    d.standardisation?.trim() ? `Standardisation, form or process: ${d.standardisation.trim()}` : 'Standardisation, form or process: not given',
+  ].join('\n');
+}
+
+/** The badge of a ticket's check (the same labels as Claude's reading in Check). */
+export function ticketBadge(status: TicketRegulatory['status']): { label: string; tone: Tone } {
+  switch (status) {
+    case 'forbidden':
+      return { label: 'Not allowed', tone: 'red' };
+    case 'conditional':
+      return { label: 'Conditional', tone: 'amber' };
+    case 'pending':
+      return { label: 'Unclear', tone: 'amber' };
+    case 'allowed':
+      return { label: 'Allowed', tone: 'green' };
+    case 'not_applicable':
+      return { label: 'Not a novel food', tone: 'gray' };
+    default:
+      return { label: 'Not checked', tone: 'gray' };
+  }
+}

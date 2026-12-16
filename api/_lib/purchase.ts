@@ -29,7 +29,8 @@ import { cardSubject } from '../../shared/bidNotices.js';
 import { centralDb } from './central.js';
 import { appUrl, HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { productStatuses } from './regulatory.js';
+import { assess, productStatuses, regulatoryOn } from './regulatory.js';
+import { ticketQuery, type TicketRegulatory, type TicketRegulatoryView } from '../../shared/regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
 import { ticketId, type BidBoard, type BoardHistoryEntry } from '../../shared/bidBoard.js';
 import type { Proposal } from '../../shared/purchaseApi.js';
@@ -115,11 +116,15 @@ export function purchaseGet(request: Request): Promise<Response> {
         // card carries (core.bid_proposal_matches), so no second copy of the card's query in SQL.
         const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
         if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
-        const list = await call<ProposalPage>('bid_proposal_list', { p_status: null, p_limit: 5, p_offset: 0, p_q: ticketId(proposal) });
-        const card = (list?.items ?? []).find((p) => p.id === proposal) ?? null;
+        const card = await cardOf(proposal);
         if (!card) return json({ card: null });
         const [status] = card.productId ? await productStatuses([card.productId]) : [];
         return json({ card: { ...card, regulatory: status ?? null } satisfies Proposal });
+      }
+      case 'regulatory': {
+        const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
+        if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
+        return json(await ticketRegulatory(proposal));
       }
       case 'history': {
         const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
@@ -217,6 +222,57 @@ async function refreshBids(by: string): Promise<BidRefresh> {
   return { new: Number(result.cards?.new ?? 0), expired: Number(result.cards?.expired ?? 0), checkedAt: result.checkedAt ?? new Date().toISOString() };
 }
 
+/** One full card (the list searched by its ticket, see view=card), or null. */
+async function cardOf(proposal: number): Promise<Proposal | null> {
+  const list = await call<ProposalPage>('bid_proposal_list', { p_status: null, p_limit: 5, p_offset: 0, p_q: ticketId(proposal) });
+  return (list?.items ?? []).find((p) => p.id === proposal) ?? null;
+}
+
+/**
+ * The ticket's regulatory details (db/central/bid_board_regulatory.sql). Before that SQL is run the section says so
+ * instead of failing the whole card (PGRST202: the function does not exist yet).
+ */
+async function ticketRegulatory(proposal: number): Promise<TicketRegulatoryView> {
+  const { data, error } = await centralDb().schema('purchase_api').rpc('bid_regulatory', { p_id: proposal });
+  if (error?.code === 'PGRST202') return { ready: false, regulatory: null };
+  if (error) {
+    logError('purchase.bid_regulatory', new Error(`purchase_api.bid_regulatory failed (${error.code ?? 'unknown'})`), { code: error.code });
+    throw new HttpError(500, 'The central database did not answer. Try again in a moment.');
+  }
+  return { ready: true, regulatory: (data as TicketRegulatory | null) ?? null };
+}
+
+/**
+ * Saves the ticket's Latin name, part and standardisation and checks exactly that form with Claude against the
+ * sources of Regulatory status. The details are saved even when the check cannot run (status null: "Not checked").
+ */
+async function saveTicketRegulatory(action: Extract<PurchaseAction, { action: 'regulatory' }>, by: string): Promise<unknown> {
+  const card = await cardOf(action.proposalId);
+  if (!card) throw new HttpError(404, `${ticketId(action.proposalId)} was not found.`);
+  const details = { latinName: action.latinName, plantPart: action.plantPart ?? null, standardisation: action.standardisation ?? null };
+  let check: Awaited<ReturnType<typeof assess>> | null = null;
+  if (regulatoryOn()) {
+    try {
+      check = await assess(ticketQuery(card.product, details));
+    } catch (error) {
+      // assess() already logged Claude's failure; the details still count.
+      if (!(error instanceof HttpError)) logError('purchase.regulatory_check', error);
+    }
+  }
+  const saved = await call<TicketRegulatory>('bid_regulatory_save', {
+    p_id: action.proposalId,
+    p_by: by,
+    p_latin: details.latinName,
+    p_part: details.plantPart,
+    p_std: details.standardisation,
+    p_status: check?.status ?? null,
+    p_summary: check?.summary ?? null,
+    p_ask: check?.askSupplier ?? [],
+    p_matches: check?.items ?? [],
+  });
+  return { ...saved, checked: check !== null };
+}
+
 function run(action: PurchaseAction, by: string): Promise<unknown> {
   switch (action.action) {
     case 'approve':
@@ -250,6 +306,8 @@ function run(action: PurchaseAction, by: string): Promise<unknown> {
         p_lost_reason: action.lostReason ?? null,
         p_note: action.note ?? null,
       });
+    case 'regulatory':
+      return saveTicketRegulatory(action, by);
     case 'note':
       return call('bid_proposal_note', { p_id: action.proposalId, p_by: by, p_note: action.note });
     case 'decide':
