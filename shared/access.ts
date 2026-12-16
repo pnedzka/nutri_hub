@@ -86,10 +86,10 @@ export const APP_NAMES: Record<AppId, string> = {
  * /calls without the administrator's role; administrators have it anyway.
  * "Recruitment" and "Recruitment administration" (Paweł, 12.12.2026: candidates' CVs from join@, personal data) are
  * ticked by hand; at the start only administrators use the module.
- * "Your personal Nutri APEX" (Paweł, 14.12.2026: the chat assistant; prototype for Paweł, then a pilot of 2–3 traders)
- * is ticked by hand.
+ * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
+ * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin', 'apex-chat'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';

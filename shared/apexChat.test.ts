@@ -38,7 +38,7 @@ describe('Your personal Nutri APEX', () => {
 
   it('is a module of its own, ticked by hand and only where switched on', () => {
     expect(APP_IDS).toContain('apex-chat');
-    expect(DEFAULT_APPS).not.toContain('apex-chat');
+    expect(DEFAULT_APPS).toContain('apex-chat');
     expect(GROUPS.some((g) => g.ids.includes('apex-chat'))).toBe(true);
     expect(SHORT_NAMES['apex-chat']).toBeTruthy();
     expect(isAvailable('apex-chat', 'news,contracts')).toBe(false);
