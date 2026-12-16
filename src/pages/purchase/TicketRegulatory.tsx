@@ -46,7 +46,9 @@ function Result({ r }: { r: TicketRegulatory }) {
           </div>
         )}
         <p className="text-xs text-gray-500">
-          {r.updatedBy}, {formatDateTime(r.updatedAt)} · checked automatically, not a legal opinion; when in doubt, treat it as not allowed.
+          {r.updatedBy}, {formatDateTime(r.updatedAt)}
+          {r.checkedAt && r.checkedAt !== r.updatedAt && ` · checked ${formatDateTime(r.checkedAt)}`} · checked automatically, not a legal
+          opinion; when in doubt, treat it as not allowed.
         </p>
       </div>
       {r.matches.length > 0 && (
@@ -70,8 +72,12 @@ function Form({ proposalId, saved, onSaved }: { proposalId: number; saved: Ticke
   const save = async () => {
     setBusy(true);
     try {
-      await api(PURCHASE_API, { method: 'POST', body: { action: 'regulatory', proposalId, latinName, plantPart, standardisation } });
-      toast.success('Saved and checked');
+      const res = await api<{ result: { checked?: boolean } | null }>(PURCHASE_API, {
+        method: 'POST',
+        body: { action: 'regulatory', proposalId, latinName, plantPart, standardisation },
+      });
+      if (res.result?.checked) toast.success('Saved and checked');
+      else toast.error('Saved, but not checked', 'Claude did not answer. Try “Save and check again” in a moment.');
       onSaved();
     } catch (e) {
       toast.error('Not saved', (e as Error).message);

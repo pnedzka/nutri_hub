@@ -53,6 +53,7 @@ declare
   v_part text := left(nullif(trim(coalesce(p_part, '')), ''), 200);
   v_std text := left(nullif(trim(coalesce(p_std, '')), ''), 300);
   v_label text;
+  v_keep boolean;
 begin
   if p_by is null or trim(p_by) = '' then raise exception 'Brak decided_by'; end if;
   if v_latin is null then raise exception 'Nazwa łacińska jest pusta'; end if;
@@ -61,19 +62,32 @@ begin
     raise exception 'Nieznany status %', p_status;
   end if;
 
+  select p_status is null and r.status is not null and r.latin_name = v_latin
+         and r.plant_part is not distinct from v_part and r.standardisation is not distinct from v_std
+    into v_keep
+  from core.bid_proposal_regulatory r where r.proposal_id = p_id;
+  v_keep := coalesce(v_keep, false);
+
   insert into core.bid_proposal_regulatory as r (proposal_id, latin_name, plant_part, standardisation, status, summary,
                                                   ask_supplier, matches, checked_at, updated_by, updated_at)
   values (p_id, v_latin, v_part, v_std, p_status, left(p_summary, 800), coalesce(p_ask, '[]'::jsonb),
           coalesce(p_matches, '[]'::jsonb), case when p_status is not null then now() end, trim(p_by), now())
   on conflict (proposal_id) do update set
     latin_name = excluded.latin_name, plant_part = excluded.plant_part, standardisation = excluded.standardisation,
-    status = excluded.status, summary = excluded.summary, ask_supplier = excluded.ask_supplier,
-    matches = excluded.matches, checked_at = excluded.checked_at, updated_by = excluded.updated_by,
+    -- A check that could not run keeps the previous one while the details are the same (a "Not allowed" must not
+    -- turn into "Not checked" because Claude timed out); new details without a check clear the old result.
+    status = case when v_keep then r.status else excluded.status end,
+    summary = case when v_keep then r.summary else excluded.summary end,
+    ask_supplier = case when v_keep then r.ask_supplier else excluded.ask_supplier end,
+    matches = case when v_keep then r.matches else excluded.matches end,
+    checked_at = case when v_keep then r.checked_at else excluded.checked_at end,
+    updated_by = excluded.updated_by,
     updated_at = excluded.updated_at;
 
   v_label := case p_status
     when 'forbidden' then 'not allowed' when 'conditional' then 'conditional' when 'pending' then 'unclear'
-    when 'allowed' then 'allowed' when 'not_applicable' then 'not a novel food' else 'not checked' end;
+    when 'allowed' then 'allowed' when 'not_applicable' then 'not a novel food'
+    else case when v_keep then 'not run again, the previous result stays' else 'not checked' end end;
   insert into core.bid_proposal_events(proposal_id, kind, note, created_by)
   values (p_id, 'note', left('Regulatory details: ' || v_latin
             || coalesce(', part: ' || v_part, '') || coalesce(', standardisation: ' || v_std, '')

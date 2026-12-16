@@ -259,7 +259,7 @@ async function saveTicketRegulatory(action: Extract<PurchaseAction, { action: 'r
       if (!(error instanceof HttpError)) logError('purchase.regulatory_check', error);
     }
   }
-  return call('bid_regulatory_save', {
+  const saved = await call<TicketRegulatory>('bid_regulatory_save', {
     p_id: action.proposalId,
     p_by: by,
     p_latin: details.latinName,
@@ -270,6 +270,7 @@ async function saveTicketRegulatory(action: Extract<PurchaseAction, { action: 'r
     p_ask: check?.askSupplier ?? [],
     p_matches: check?.items ?? [],
   });
+  return { ...saved, checked: check !== null };
 }
 
 function run(action: PurchaseAction, by: string): Promise<unknown> {

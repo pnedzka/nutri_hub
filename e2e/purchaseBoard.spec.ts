@@ -87,6 +87,7 @@ async function startBoard(page: Page): Promise<Fake> {
         log.unshift({ id: log.length + 1, kind: 'note', fromStage: null, toStage: null, lostReason: null, note: `Regulatory details: ${String(body.latinName)}.`, by: BOARD.name, at: new Date().toISOString() });
       }
       fake.history.set(c.id, log);
+      if (body.action === 'regulatory') return json(route, { result: { ...fake.regulatory.get(c.id), checked: true } });
       return json(route, { ok: true });
     }
     if (view === 'board') {
@@ -228,6 +229,7 @@ test('regulatory details on a ticket: saved, checked and noted in the history (1
   await section.getByLabel('Latin name').fill('Pausinystalia yohimbe');
   await section.getByLabel('Part of the plant or organism').fill('bark');
   await section.getByRole('button', { name: 'Save and check' }).click();
+  await expect(page.getByText('Saved and checked')).toBeVisible();
   await expect(section.getByTestId('ticket-regulatory')).toContainText('Not allowed');
   await expect(section.getByTestId('ticket-regulatory')).toContainText('Yohimbe bark is banned');
   await expect(section.getByRole('link', { name: /Open in Check/ })).toHaveAttribute('href', '/regulatory?q=Pausinystalia%20yohimbe');
