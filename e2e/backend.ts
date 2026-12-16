@@ -31,6 +31,13 @@ import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
+
+/** A few regulatory entries for the Check tab (core.reg_items). */
+const REG_ENTRIES = [
+  { id: 11, substance: 'Kava (Piper methysticum)', part: '', status: 'forbidden', note: 'Prohibited in food in Poland', source: 'pl_national', legalBasis: 'Dz.U. 2024 poz. 420, annex item 9', url: 'https://eli.gov.pl/eli/DU/2024/420/ogl', aliases: ['kava', 'piper methysticum', 'pieprz metystynowy'] },
+  { id: 12, substance: 'Cordyceps militaris', part: 'fruiting body', status: 'forbidden', note: null, source: 'eu_catalogue', legalBasis: null, url: null, aliases: [] },
+  { id: 13, substance: 'Ophiocordyceps sinensis', part: 'mycelium', status: 'conditional', note: 'Not novel in food supplements only', source: 'eu_catalogue', legalBasis: null, url: null, aliases: ['cordyceps sinensis'] },
+];
 import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
@@ -634,7 +641,30 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'regulatory') {
       const view = url.searchParams.get('view') ?? 'board';
       if (view === 'changes') return json(route, { changes: [] });
-      if (view === 'restrictions') return json(route, { restrictions: [{ id: 1, substance: 'Yohimbe bark (Pausinystalia yohimbe)', status: 'forbidden', note: 'Banned in food', legalBasis: 'Reg. (EU) 2019/650' }] });
+      if (view === 'restrictions') {
+        return json(route, {
+          restrictions: [
+            { id: 1, substance: 'Yohimbe bark and its preparations (Pausinystalia yohimbe)', status: 'forbidden', note: 'Prohibited in food (Annex III Part A)', legalBasis: 'Reg. (EC) 1925/2006 Annex III Part A, added by Reg. (EU) 2019/650', source: 'eu_annex3', url: 'https://eur-lex.europa.eu/eli/reg/2006/1925' },
+            { id: 2, substance: 'Kava (Piper methysticum)', status: 'forbidden', note: 'Prohibited in food in Poland', legalBasis: 'Dz.U. 2024 poz. 420, annex item 9', source: 'pl_national', url: 'https://eli.gov.pl/eli/DU/2024/420/ogl' },
+          ],
+        });
+      }
+      if (view === 'search' || view === 'assess') {
+        const q = (url.searchParams.get('q') ?? '').trim();
+        const entries = REG_ENTRIES.filter((e) => q.length >= 2 && [e.substance, ...e.aliases].some((n) => n.toLowerCase().includes(q.toLowerCase())));
+        const items = entries.map((e) => ({ id: e.id, substance: e.substance, part: e.part, status: e.status, note: e.note, source: e.source, legalBasis: e.legalBasis, url: e.url, direct: true }));
+        if (view === 'search') {
+          const products = [...regulatory.values()].filter((r) => q.length >= 2 && r.product.toLowerCase().includes(q.toLowerCase())).map((r) => ({ ...r, category: 'Tea & Botanicals', enovaCode: null, cnCode: null }));
+          return json(route, { query: q, items, products, updatedAt: '2026-12-11T14:45:00Z' });
+        }
+        return json(route, {
+          query: q,
+          status: 'pending',
+          summary: 'The sources do not list this name. Treat it as not allowed until the supplier confirms the species and the part used.',
+          items: [],
+          askSupplier: ['What is the Latin name of the species?', 'Which part of the plant is used?'],
+        });
+      }
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
       const status = url.searchParams.get('status');
       const all = [...regulatory.values()].filter((r) => !q || r.product.toLowerCase().includes(q));

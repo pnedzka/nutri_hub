@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Search, ShieldCheck } from 'lucide-react';
-import { badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
+import { asStatus, badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { RegulatoryBadge } from '../../components/Regulatory';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
+import { CheckTab } from './CheckTab';
 
 // Regulatory status (/regulatory, 11.12.2026): may a product be sold in Poland (EU novel food). The status of each
 // catalogue product is set by the automation (n8n matches products to the EU Novel Food status Catalogue, the Union
 // list and a few restrictions entered by hand); nobody confirms it (Paweł's decision). Tabs: Products, Changes in
-// sources, Restrictions. API: api/_lib/regulatory.ts, rules: shared/regulatory.ts.
+// sources, Restrictions; since 16.12.2026 the first tab is Check (any ingredient, CheckTab.tsx). API: api/_lib/regulatory.ts, rules: shared/regulatory.ts.
 
 const API = '/api/people?resource=regulatory';
 const PAGE = 50;
@@ -48,11 +49,11 @@ function Products() {
   return (
     <div className="space-y-4">
       <Card className="p-4 sm:p-5 space-y-3">
-        <label htmlFor="reg-search" className="block text-sm font-semibold text-gray-900">Can I sell this in Poland?</label>
+        <label htmlFor="reg-search" className="block text-sm font-semibold text-gray-900">Status of our products</label>
         <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
           <input id="reg-search" type="search" value={typed} onChange={(e) => { setTyped(e.target.value); setLimit(PAGE); }}
-            placeholder="Search a product, e.g. cordyceps"
+            placeholder="Search our products, e.g. cordyceps"
             className="w-full min-h-11 rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F]/30" />
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
@@ -166,33 +167,52 @@ function Changes() {
   );
 }
 
+const RESTRICTION_GROUPS: { title: string; sources: string[] }[] = [
+  { title: 'Poland: substances banned in food (Dz.U. 2024 poz. 420 as amended)', sources: ['pl_national'] },
+  { title: 'EU: Annex III of Reg. (EC) 1925/2006 (banned, restricted, under scrutiny)', sources: ['eu_annex3', 'manual'] },
+];
+
 function Restrictions() {
   const { data, error } = useApi<{ restrictions: RegulatoryRestriction[] }>(`${API}&view=restrictions`);
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
   if (!data.restrictions.length) return <EmptyState card>No restrictions entered.</EmptyState>;
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-gray-600">Bans and limits from EU regulations that the Novel Food catalogue does not cover.</p>
-      <Card className="divide-y divide-gray-100">
-        {data.restrictions.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 p-4 text-sm">
-            <div className="min-w-0">
-              <p className="font-medium text-gray-900">{r.substance}</p>
-              {r.note && <p className="text-gray-600">{r.note}</p>}
-              {r.legalBasis && <p className="text-xs text-gray-500">{r.legalBasis}</p>}
-            </div>
-            <RegulatoryBadge status={{ status: r.status === 'forbidden' ? 'forbidden' : r.status === 'conditional' ? 'conditional' : 'allowed', items: [] }} />
-          </div>
-        ))}
-      </Card>
+    <div className="space-y-4">
+      <p className="text-sm text-gray-600">Bans and limits that the Novel Food catalogue does not cover. They apply whatever the novel food status is.</p>
+      {RESTRICTION_GROUPS.map((g) => {
+        const rows = data.restrictions.filter((r) => g.sources.includes(r.source));
+        if (!rows.length) return null;
+        return (
+          <section key={g.title} className="space-y-2">
+            <h2 className="text-sm font-semibold text-gray-900">{g.title}</h2>
+            <Card className="divide-y divide-gray-100">
+              {rows.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 p-4 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-gray-900">{r.substance}</p>
+                    {r.note && <p className="text-gray-600">{r.note}</p>}
+                    {r.legalBasis && (
+                      <p className="text-xs text-gray-500">
+                        {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="hover:underline">{r.legalBasis}</a> : r.legalBasis}
+                      </p>
+                    )}
+                  </div>
+                  <RegulatoryBadge status={asStatus({ status: r.status, source: r.source, note: r.note, substance: r.substance, part: '' })} />
+                </div>
+              ))}
+            </Card>
+          </section>
+        );
+      })}
     </div>
   );
 }
 
 export function RegulatoryPage() {
   const tabs = [
-    { to: '/regulatory', label: 'Products' },
+    { to: '/regulatory', label: 'Check' },
+    { to: '/regulatory/products', label: 'Our products' },
     { to: '/regulatory/changes', label: 'Changes in sources' },
     { to: '/regulatory/restrictions', label: 'Restrictions' },
   ];
@@ -201,7 +221,8 @@ export function RegulatoryPage() {
       <PageHeader title="Regulatory status" icon={ShieldCheck}>May a product be sold as food in Poland and the EU (novel food).</PageHeader>
       <ModuleTabs label="Regulatory status" tabs={tabs} />
       <Routes>
-        <Route index element={<Products />} />
+        <Route index element={<CheckTab />} />
+        <Route path="products" element={<Products />} />
         <Route path="changes" element={<Changes />} />
         <Route path="restrictions" element={<Restrictions />} />
       </Routes>

@@ -80,17 +80,52 @@ test('an allowed product shows a green badge and no warning', async ({ page }) =
   await expect(goods.getByRole('alert')).toHaveCount(0);
 });
 
-test('Regulatory status: search and the reason for each product', async ({ page }) => {
+test('Regulatory status: our products with the reason for each', async ({ page }) => {
   backend.regulatory.set(11, FORBIDDEN);
   backend.regulatory.set(12, { ...FORBIDDEN, productId: 12, product: 'Pea protein isolate', status: 'not_applicable', items: [] });
   await backend.as(TRADER);
-  await page.goto('/regulatory');
+  await page.goto('/regulatory/products');
   await expect(page.getByRole('heading', { name: 'Regulatory status' })).toBeVisible();
   const rows = page.getByRole('row');
   await expect(rows.filter({ hasText: 'Whey protein concentrate 80%' })).toContainText('Not allowed in EU');
   await expect(rows.filter({ hasText: 'Pea protein isolate' })).toContainText('Allowed');
-  await page.getByLabel('Can I sell this in Poland?').fill('pea');
+  await page.getByLabel('Status of our products').fill('pea');
   await expect(rows.filter({ hasText: 'Whey protein' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Restrictions' }).click();
-  await expect(page.getByText('Yohimbe bark (Pausinystalia yohimbe)')).toBeVisible();
+  await expect(page.getByText('Yohimbe bark and its preparations (Pausinystalia yohimbe)')).toBeVisible();
+  await expect(page.getByText('Kava (Piper methysticum)')).toBeVisible();
+  await expect(page.getByText('Not allowed in Poland')).toBeVisible();
+});
+
+test('Check: any ingredient against the sources, banned only in Poland', async ({ page }) => {
+  await backend.as(TRADER);
+  await page.goto('/regulatory');
+  await page.getByLabel('Can I sell this in Poland?').fill('kava');
+  const head = page.getByTestId('reg-headline');
+  await expect(head).toContainText('Not allowed in Poland');
+  await expect(page.getByText('Dz.U. 2024 poz. 420, annex item 9')).toBeVisible();
+  // A ban decides it: no need to ask Claude.
+  await expect(head.getByRole('button', { name: /Ask Claude/ })).toHaveCount(0);
+});
+
+test('Check: a name no source lists is not "allowed" and Claude can read it', async ({ page }) => {
+  await backend.as(TRADER);
+  await page.goto('/regulatory');
+  await page.getByLabel('Can I sell this in Poland?').fill('moringa');
+  const head = page.getByTestId('reg-headline');
+  await expect(head).toContainText('No entry found');
+  await expect(head).toContainText('does not mean it is allowed');
+  await head.getByRole('button', { name: /Ask Claude/ }).click();
+  const reading = page.getByTestId('reg-assessment');
+  await expect(reading).toContainText('Unclear');
+  await expect(reading).toContainText('Which part of the plant is used?');
+});
+
+test('Check: a species with different parts shows each entry', async ({ page }) => {
+  await backend.as(TRADER);
+  await page.goto('/regulatory');
+  await page.getByLabel('Can I sell this in Poland?').fill('cordyceps');
+  await expect(page.getByTestId('reg-headline')).toContainText('Not allowed in EU');
+  await expect(page.getByText('Ophiocordyceps sinensis')).toBeVisible();
+  await expect(page.getByText('Not novel in food supplements only')).toBeVisible();
 });
