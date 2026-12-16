@@ -13,7 +13,8 @@ returns numeric language sql immutable set search_path = '' as $$
 $$;
 
 create or replace function apex_chat_api.bid_cards(p_q text default null, p_stage text default null,
-                                                   p_overdue boolean default false, p_limit int default 40)
+                                                   p_overdue boolean default false, p_limit int default 40,
+                                                   p_newest boolean default false)
 returns jsonb language sql stable security definer set search_path = '' as $$
   with cards as (
     select c, round(extract(epoch from now() - (c->>'stageChangedAt')::timestamptz) / 3600, 1) as hours
@@ -35,7 +36,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
           'chosenOffer', c->'chosen', 'soldInApex', c->>'sold', 'lostReason', c->>'lostReason', 'notes', c->'notes') as x
         from picked
         where not p_overdue or overdue
-        order by overdue desc, hours desc
+        order by case when p_newest then (c->>'bidBuyAt')::timestamptz end desc nulls last, overdue desc, hours desc
         limit least(greatest(coalesce(p_limit, 40), 1), 60)) t), '[]'::jsonb))
 $$;
 

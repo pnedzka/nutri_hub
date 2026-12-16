@@ -53,6 +53,7 @@ describe('the chat sees only what the asker may see', () => {
     const buyer = scopeFor({ ...trader, email: 'mr@np.test' }, null, { role: 'user', apps: ['purchase'] });
     expect(toolCall('bid_cards', { column: 'sourcing', overdueOnly: true }, buyer)).toEqual({ fn: 'bid_cards', args: { p_q: null, p_stage: 'sourcing', p_overdue: true, p_limit: 40 } });
     expect(toolCall('bid_cards', { column: 'drop' }, buyer)).toMatchObject({ args: { p_stage: null, p_overdue: false } });
+    expect(toolCall('bid_cards', { newest: true }, buyer)).toMatchObject({ args: { p_newest: true } });
     expect(toolCall('bid_card', {}, buyer)).toHaveProperty('error');
     expect(toolCall('bid_cards', {}, scopeFor({ ...trader, email: 't@np.test' }, null, { role: 'user', apps: ['contracts'] }))).toHaveProperty('error');
     // "Ask as" an administration person: their permissions, but never across portfolios.

@@ -73,10 +73,11 @@ describe('overdue', () => {
 });
 
 describe('columns', () => {
-  it('shows the longest waiting first in the queues and the latest first elsewhere', () => {
+  it('shows the longest waiting first in Sourcing and the latest first elsewhere, New included (16.12.2026)', () => {
     const old = card({ id: 1, stageChangedAt: hoursAgo(10) });
     const fresh = card({ id: 2, stageChangedAt: hoursAgo(1) });
-    expect(sortColumn('new', [fresh, old]).map((c) => c.id)).toEqual([1, 2]);
+    expect(sortColumn('sourcing', [fresh, old]).map((c) => c.id)).toEqual([1, 2]);
+    expect(sortColumn('new', [old, fresh]).map((c) => c.id)).toEqual([2, 1]);
     expect(sortColumn('won', [old, fresh]).map((c) => c.id)).toEqual([2, 1]);
   });
   it('filters by trader and overdue, and lists the traders once', () => {
