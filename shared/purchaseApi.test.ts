@@ -55,10 +55,10 @@ describe('purchaseAction', () => {
     expect(purchaseAction({ action: 'approveBulk', itemIds: [3, 3, '4', -1, 'x'] })).toEqual({ action: 'approveBulk', itemIds: [3, 4] });
     expect(purchaseAction({ action: 'undo', itemId: 5 })).toEqual({ action: 'undo' });
     expect(purchaseAction({ action: 'refreshBids', url: 'x' })).toEqual({ action: 'refreshBids' });
-    expect(purchaseAction({ action: 'decide', proposalId: 5, status: 'rejected', note: ' too old ' })).toEqual({
+    expect(purchaseAction({ action: 'decide', proposalId: 5, status: 'pending_review', note: ' too old ' })).toEqual({
       action: 'decide',
       proposalId: 5,
-      status: 'rejected',
+      status: 'pending_review',
       optionId: undefined,
       note: 'too old',
     });
@@ -80,6 +80,8 @@ describe('purchaseAction', () => {
     expect(() => purchaseAction({ action: 'approveBulk', itemIds: Array.from({ length: 101 }, (_, i) => i + 1) })).toThrow('at most 100');
     expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'approved' })).toThrow('supplier option');
     expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'sent' })).toThrow('Unknown decision');
+    // Lost always has a reason (16.12.2026): a rejection goes through "move" with lostReason.
+    expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'rejected', note: 'x' })).toThrow('choose why');
     expect(() => purchaseAction({ action: 'rejectOption' })).toThrow('Offer is missing');
     expect(() => purchaseAction({ action: 'chooseOffer', proposalId: 5 })).toThrow('Offer is missing');
     expect(() => purchaseAction({ action: 'assignOffer', offerId: 9 })).toThrow('Proposal is missing');

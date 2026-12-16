@@ -104,9 +104,11 @@ export function purchaseGet(request: Request): Promise<Response> {
         return json(await call('offer_search', { p_proposal_id: proposal, p_q: q, p_limit: 50 }));
       }
       case 'board': {
-        // The BID BUY board (db/central/bid_board.sql): open cards and the last 30 days of Won and Lost.
+        // The BID BUY board (db/central/bid_board.sql): open cards and the last 30 days of Won and Lost; the list of
+        // tickets asks for a year (days=365, the most bid_board gives), so closed tickets stay findable there.
         const q = params.get('q')?.trim().replace(/\s+/g, ' ').slice(0, 100) ?? '';
-        return json(await call<BidBoard>('bid_board', { p_q: q || null, p_days: 30 }));
+        const days = Math.min(365, Math.max(1, Number.parseInt(params.get('days') ?? '30', 10) || 30));
+        return json(await call<BidBoard>('bid_board', { p_q: q || null, p_days: days }));
       }
       case 'card': {
         // One full card for the board's panel and the card's link: the list searched by the ticket, which only that
