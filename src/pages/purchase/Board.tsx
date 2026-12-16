@@ -33,8 +33,8 @@ import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 import { CheckApexBid } from './CheckApexBid';
 import { PURCHASE_API, kg, money } from './format';
-import { ProposalCard } from './Proposals';
-import { CopyCardLink, Pill, TicketCopy } from './ui';
+import { ProposalCard } from './ProposalCard';
+import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
 
 const field =
   'min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent';
@@ -159,6 +159,83 @@ function TicketCard({
     </li>
   );
 }
+
+/** The offer part of a ticket: the chosen offer, or how many offers the card has while it is still open. */
+function OfferPill({ card }: { card: BoardCard }) {
+  if (card.chosen) {
+    return (
+      <Pill tone="green" title={card.chosen.supplier ?? undefined}>
+        {money(card.chosen)}
+      </Pill>
+    );
+  }
+  if (card.stage !== 'new' && card.stage !== 'sourcing') return null;
+  return <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? `${card.optionsCount} offers` : 'no offers yet'}</Pill>;
+}
+
+const STAGE_TONE: Record<BidStage, 'blue' | 'amber' | 'green' | 'red' | 'gray'> = {
+  new: 'blue',
+  sourcing: 'amber',
+  offered: 'blue',
+  won: 'green',
+  lost: 'red',
+};
+
+/** One ticket in the list (16.12.2026, Paweł: the list shows the board's tickets, not the old proposal statuses). */
+function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number; onOpen: () => void; onMove: (to: BidStage) => void }) {
+  const overdue = isOverdue(card, now);
+  const request = [kg(card.requestedKg), [card.requestedIncoterms, card.requestedLocation].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  return (
+    <li
+      data-ticket={card.ticket}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button, select, a')) onOpen();
+      }}
+      className={`cursor-pointer border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-gray-50 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:items-center lg:gap-3 ${
+        overdue ? 'bg-red-50/40' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 lg:block">
+        <TicketCopy ticket={card.ticket} line={ticketLine(card)} />
+        <span className="lg:hidden">
+          <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
+        </span>
+      </div>
+      <button type="button" onClick={onOpen} className="mt-1 block min-w-0 text-left lg:mt-0">
+        <span className="block font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</span>
+        {(card.customer || request) && (
+          <span className="block text-xs text-gray-500 [overflow-wrap:anywhere]">{[card.customer, request].filter(Boolean).join(' · ')}</span>
+        )}
+      </button>
+      <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere] lg:mt-0">{card.salesRep ?? '—'}</p>
+      <p className="hidden lg:block">
+        <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5 lg:mt-0">
+        <Pill tone={overdue ? 'red' : 'gray'} title={`In ${STAGE_NAMES[card.stage]} since ${formatDateTime(card.stageChangedAt)}`}>
+          {overdue ? `overdue · ${timeInStage(card, now)}` : timeInStage(card, now)}
+        </Pill>
+      </div>
+      <div className="mt-1 flex flex-wrap gap-1.5 lg:mt-0">
+        <OfferPill card={card} />
+        {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
+        {card.stage === 'lost' && card.lostReason && <Pill tone={card.lostReason === 'archived' ? 'gray' : 'red'}>{LOST_REASON_NAMES[card.lostReason]}</Pill>}
+        {card.notes > 0 && (
+          <Pill title={`${card.notes} ${card.notes === 1 ? 'note' : 'notes'}`}>
+            <StickyNote className="mr-0.5 inline h-3 w-3" aria-hidden />
+            {card.notes}
+          </Pill>
+        )}
+      </div>
+      <div className="mt-2 flex justify-end lg:mt-0">
+        <MoveTo card={card} onMove={onMove} />
+      </div>
+    </li>
+  );
+}
+
+const LIST_PAGE = 50;
+type ListStage = BidStage | 'all';
 
 /** Asks why a card is lost (decision of 15.12.2026: every lost card has a reason, "Other" with a note). */
 function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () => void; onSave: (reason: LostReason, note: string) => Promise<boolean> }) {
@@ -333,7 +410,15 @@ function CardPanel({
           {error && <ErrorNote>{error}</ErrorNote>}
           {!data && !error && <Loading />}
           {data && !data.card && <EmptyState>{ticket} was not found. It may have been removed when its BID BUY lost all offers.</EmptyState>}
-          {data?.card && <ProposalCard key={`${data.card.id}-${data.card.status}`} proposal={data.card} onDecide={onDecide} bare />}
+          {data?.card && (
+            <ProposalCard
+              key={`${data.card.id}-${data.card.status}`}
+              proposal={data.card}
+              onDecide={onDecide}
+              onLost={() => card && onMove(card, 'lost')}
+              bare
+            />
+          )}
           {data?.card && <History proposalId={id} version={version} onNote={onChanged} />}
         </div>
       </div>
@@ -345,7 +430,8 @@ function CardPanel({
  * The BID BUY board (decisions of 15.12.2026): five columns, cards dragged between them on a computer and moved with
  * "Move to…" anywhere (phones show one column at a time). Only the Purchase Manager and admins use it.
  */
-export function Board() {
+export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
+  const list = layout === 'list';
   const post = usePost();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -354,7 +440,10 @@ export function Board() {
     const timer = setTimeout(() => setQ(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
-  const { data, error, reload } = useApi<BidBoard>(`${PURCHASE_API}&view=board${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+  // The list also shows Won and Lost of the last year, so closed tickets stay findable (the board: 30 days).
+  const { data, error, reload } = useApi<BidBoard>(`${PURCHASE_API}&view=board${list ? '&days=365' : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+  const [listStage, setListStage] = useState<ListStage>('all');
+  const [page, setPage] = useState(1);
   const [rep, setRep] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [column, setColumn] = useState<BidStage>('new');
@@ -396,6 +485,12 @@ export function Board() {
   const reps = salesReps(cards);
   const byStage = (stage: BidStage) => sortColumn(stage, shown.filter((c) => c.stage === stage));
   const openCard = openId ? (cards.find((c) => c.id === openId) ?? null) : null;
+  const listed = listStage === 'all' ? shown : shown.filter((c) => c.stage === listStage);
+  const listPage = Math.min(page, Math.max(1, Math.ceil(listed.length / LIST_PAGE)));
+  const pick = (stage: ListStage) => {
+    setListStage(stage);
+    setPage(1);
+  };
 
   const move = async (card: BoardCard, to: BidStage, extra: { lostReason?: LostReason; note?: string } = {}) => {
     if (card.stage === to) return true;
@@ -433,7 +528,9 @@ export function Board() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">
-        Every BID BUY from Apex Bid is a ticket. Drag it to the next column, or use “Move to…”. Click a card to see its offers, history and notes.
+        {list
+          ? 'The same tickets as on the board, as a list, with Won and Lost of the last year. Click a ticket to see its offers, history and notes.'
+          : 'Every BID BUY from Apex Bid is a ticket. Drag it to the next column, or use “Move to…”. Click a card to see its offers, history and notes.'}
       </p>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <div className="relative lg:w-80">
@@ -441,19 +538,30 @@ export function Board() {
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             onKeyDown={(e) => {
               const id = e.key === 'Enter' ? parseTicket(search) : null;
               if (id && /bid/i.test(search)) open(id);
             }}
             placeholder="Search: BID-0587, product, customer, trader…"
-            aria-label="Search the board"
+            aria-label={list ? 'Search the tickets' : 'Search the board'}
             maxLength={100}
             className={`${field} w-full pl-9`}
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={rep} onChange={(e) => setRep(e.target.value)} aria-label="Trader" className={field}>
+          <select
+            value={rep}
+            onChange={(e) => {
+              setRep(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Trader"
+            className={field}
+          >
             <option value="">All traders</option>
             {reps.map((r) => (
               <option key={r} value={r}>
@@ -462,7 +570,12 @@ export function Board() {
             ))}
           </select>
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700">
-            <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />
+            <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={overdueOnly}
+              onChange={(e) => {
+                setOverdueOnly(e.target.checked);
+                setPage(1);
+              }}
+            />
             Only overdue
           </label>
         </div>
@@ -473,7 +586,59 @@ export function Board() {
 
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}
-      {data && (
+      {data && list && (
+        <>
+          <nav className="-mx-4 overflow-x-auto sm:mx-0" aria-label="Stage">
+            <div className="flex gap-2 px-4 sm:flex-wrap sm:px-0">
+              {(['all', ...BID_STAGES] as ListStage[]).map((s) => {
+                const active = s === listStage;
+                const count = s === 'all' ? shown.length : shown.filter((c) => c.stage === s).length;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => pick(s)}
+                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium sm:min-h-9 ${
+                      active ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                    }`}
+                  >
+                    {s === 'all' ? 'All' : STAGE_NAMES[s]} <span className={active ? 'text-white/70' : 'text-gray-500'}>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+          {listed.length === 0 ? (
+            <EmptyState>{q ? `No tickets match “${q}” here. Try another stage or All.` : 'No tickets here.'}</EmptyState>
+          ) : (
+            <div className="min-w-0 overflow-hidden rounded-xl border border-gray-100 bg-white">
+              <div
+                aria-hidden
+                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:gap-3"
+              >
+                <span>Ticket</span>
+                <span>Product</span>
+                <span>Trader</span>
+                <span>Stage</span>
+                <span>In stage</span>
+                <span>Offer</span>
+                <span />
+              </div>
+              <ul aria-label="Tickets">
+                {listed.slice((listPage - 1) * LIST_PAGE, listPage * LIST_PAGE).map((card) => (
+                  <TicketRow key={card.id} card={card} now={now} onOpen={() => open(card)} onMove={(to) => requestMove(card, to)} />
+                ))}
+              </ul>
+            </div>
+          )}
+          <Pager page={listPage} total={listed.length} size={LIST_PAGE} onPage={setPage} />
+          {(data.older.won ?? 0) + (data.older.lost ?? 0) > 0 && (
+            <p className="text-center text-xs text-gray-500">Won and Lost of the last {data.days} days.</p>
+          )}
+        </>
+      )}
+      {data && !list && (
         <>
           {/* Phones and tablets: one column at a time. */}
           <nav className="-mx-4 overflow-x-auto lg:hidden" aria-label="Columns">

@@ -1,9 +1,8 @@
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
+import { useState } from 'react';
 import {
   DEFAULT_OPTION_SORT,
   bidSellMessage,
-  PROPOSALS_PAGE_SIZE,
   PROPOSAL_STATUS_NAMES,
   TOP_OPTIONS,
   eurAtNbp,
@@ -13,28 +12,19 @@ import {
   type OptionSort,
   type OptionSortKey,
   type Proposal,
-  type ProposalPage,
   type ProposalStatus,
   type PurchaseAction,
 } from '../../../shared/purchaseApi.ts';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
-import { useToast } from '../../lib/toast';
-import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
-import { useApi } from '../leave/useApi';
 import { RegulatoryBadge } from '../../components/Regulatory';
 import { reasons, sourceLine, warns } from '../../../shared/regulatory.ts';
-import { PURCHASE_API, dateAgo, day, money, kg, sourceName } from './format';
+import { dateAgo, day, money, kg, sourceName } from './format';
 import { OfferSearch } from './OfferSearch';
 import { useNbpRates } from './nbp';
-import { CopyBidSell, CopyEmail, OpenInSpark, Pager, Pill, Price, TicketCopy } from './ui';
+import { CopyBidSell, CopyEmail, OpenInSpark, Pill, Price, TicketCopy } from './ui';
 import { ticketId, ticketLine } from '../../../shared/bidBoard.ts';
-import { CheckApexBid } from './CheckApexBid';
-
-type Filter = ProposalStatus | 'all';
-const FILTERS: Filter[] = ['pending_review', 'approved', 'rejected', 'expired', 'all'];
 
 const STATUS_TONE: Record<ProposalStatus, 'amber' | 'green' | 'red' | 'gray' | 'blue'> = {
   pending_review: 'amber',
@@ -67,10 +57,19 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
 }
 
 /** A full BID BUY card with its offers; also the panel of a card opened on the board (Board.tsx). */
-export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal: Proposal; onDecide: (action: PurchaseAction, done: string) => Promise<boolean>; bare?: boolean }) {
+export function ProposalCard({
+  proposal: p,
+  onDecide,
+  onLost,
+  bare = false,
+}: {
+  proposal: Proposal;
+  onDecide: (action: PurchaseAction, done: string) => Promise<boolean>;
+  /** "Move to Lost…": the board's dialog that asks why (every lost card has a reason, Paweł 16.12.2026). */
+  onLost: () => void;
+  bare?: boolean;
+}) {
   const [option, setOption] = useState<number | null>(p.chosenOptionId ?? p.options[0]?.id ?? null);
-  const [note, setNote] = useState('');
-  const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [sort, setSort] = useState<OptionSort>(DEFAULT_OPTION_SORT);
@@ -94,7 +93,6 @@ export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal
     setBusy(true);
     const ok = await onDecide(action, done);
     setBusy(false);
-    if (ok) setRejecting(false);
     return ok;
   };
 
@@ -351,7 +349,7 @@ export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal
         </p>
       )}
 
-      {open && !rejecting && (
+      {open && (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button
             className="min-h-11 sm:min-h-0"
@@ -361,31 +359,8 @@ export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal
           >
             Approve chosen offer
           </Button>
-          <Button variant="ghost" className="min-h-11 sm:min-h-0" disabled={busy} onClick={() => setRejecting(true)}>
-            Reject
-          </Button>
-        </div>
-      )}
-      {open && rejecting && (
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <input
-            autoFocus
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Why? (optional)"
-            maxLength={500}
-            className="min-h-11 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
-          />
-          <Button
-            variant="danger"
-            className="min-h-11"
-            isLoading={busy}
-            onClick={() => void decide({ action: 'decide', proposalId: p.id, status: 'rejected', note: note.trim() || undefined }, 'Proposal rejected')}
-          >
-            Reject proposal
-          </Button>
-          <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setRejecting(false)}>
-            Cancel
+          <Button variant="ghost" className="min-h-11 sm:min-h-0" disabled={busy} onClick={onLost}>
+            Move to Lost…
           </Button>
         </div>
       )}
@@ -403,109 +378,5 @@ export function ProposalCard({ proposal: p, onDecide, bare = false }: { proposal
         </div>
       )}
     </Wrapper>
-  );
-}
-
-export function Proposals() {
-  const toast = useToast();
-  const [filter, setFilter] = useState<Filter>('pending_review');
-  const [page, setPage] = useState(1);
-  // Search over all cards (decision of 18.11.2026): product, BID BUY, customer, sales rep, offers and suppliers.
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setQ(search.trim());
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-  const { data, error, reload } = useApi<ProposalPage>(
-    `${PURCHASE_API}&view=proposals&status=${filter}&page=${page}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
-  );
-
-  const onDecide = async (action: PurchaseAction, done: string) => {
-    try {
-      await api(PURCHASE_API, { method: 'POST', body: action });
-      toast.success(done);
-      reload();
-      return true;
-    } catch (e) {
-      toast.error('Not saved', (e as Error).message);
-      return false;
-    }
-  };
-
-  const count = (f: Filter) => (f === 'all' ? Object.values(data?.counts ?? {}).reduce((a, b) => a + (b ?? 0), 0) : (data?.counts[f] ?? 0));
-
-  return (
-    <div className="space-y-4">
-      {/* One line, and the rest folded (on a phone the full text filled the first screen). */}
-      <div className="text-sm text-gray-600">
-        <p>
-          Each BID BUY from Apex Bid with the {TOP_OPTIONS} best supplier offers for the same product (purchase prices only). Approve the offer you
-          would send to the sales rep, or reject the proposal.
-        </p>
-        <details className="mt-1 group">
-          <summary className="inline-flex min-h-11 sm:min-h-0 cursor-pointer items-center text-sm font-medium text-[#CC1F1F] hover:underline">How it works</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>Offers close in time to the BID BUY, BID SELLs from Apex Bid, low prices and enough quantity rank higher. Show all brings the rest.</li>
-            <li>Click a column header to sort the offers, again to reverse the order.</li>
-            <li>Copy BID SELL puts a ready WhatsApp message for the offer on the clipboard (without the supplier&apos;s name).</li>
-            <li>A green note means Apex Bid recorded a sale for the BID BUY. Last purchases shows what we paid for the product in our latest purchase contracts.</li>
-            <li>If an offer is for a different product, remove it with ✕: offers with that name stop showing up for this product, and the name goes to Products to review.</li>
-            <li>To find an offer the card missed, search all offers and purchase contracts on the card: approve the one you found, or add it to the card&apos;s product.</li>
-          </ul>
-        </details>
-      </div>
-      <CheckApexBid onChecked={reload} />
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search all cards: product, supplier, customer, sales rep…"
-          aria-label="Search all cards"
-          maxLength={100}
-          className="min-h-11 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
-        />
-      </div>
-      <nav className="-mx-4 overflow-x-auto sm:mx-0" aria-label="Status">
-        <div className="flex gap-2 px-4 sm:flex-wrap sm:px-0">
-          {FILTERS.map((f) => {
-            const active = f === filter;
-            return (
-              <button
-                key={f}
-                type="button"
-                aria-current={active ? 'true' : undefined}
-                onClick={() => {
-                  setFilter(f);
-                  setPage(1);
-                }}
-                className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors sm:min-h-9 ${
-                  active ? 'border-[#CC1F1F] bg-[#CC1F1F] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                }`}
-              >
-                {f === 'all' ? 'All' : PROPOSAL_STATUS_NAMES[f]}
-                {data && <span className={active ? 'ml-1.5 text-white/80' : 'ml-1.5 text-gray-500'}>{count(f)}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {!data && !error && <Loading />}
-      {data && data.items.length === 0 && <Empty>{q ? `No cards match “${q}” here. Try another status or All.` : 'No proposals here.'}</Empty>}
-      <ul className="space-y-3">
-        {data?.items.map((p) => (
-          <li key={`${p.id}-${p.status}`}>
-            <ProposalCard proposal={p} onDecide={onDecide} />
-          </li>
-        ))}
-      </ul>
-      {data && <Pager page={page} total={data.total} size={PROPOSALS_PAGE_SIZE} onPage={setPage} />}
-    </div>
   );
 }
