@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import { money } from '../shared/contractsApi.ts';
-import { ADMINISTRATION, ASSISTANT, BOARD, SIGNER, TRADER, startBackend, type Backend } from './backend';
+import { ADMINISTRATION, ASSISTANT, BOARD, SIGNER, TRADER, VIEWER, startBackend, type Backend } from './backend';
 
 // Contract generator: the screens people use, typed and clicked in a real browser (see e2e/backend.ts).
 
@@ -540,6 +540,17 @@ test.describe('archive (intranet)', () => {
     await page.goto('/contracts/archive');
     await expect(page.getByText('No old contracts match.')).toBeVisible();
     await expect(page.getByText('Supplier Ltd')).toHaveCount(0);
+  });
+
+  test('logistics (View contracts) sees every old contract, without files', async ({ page }) => {
+    await backend.as(VIEWER);
+    await page.goto('/contracts/archive');
+    await expect(page.getByText('Supplier Ltd')).toBeVisible();
+    await expect(page.getByText('Old Client SARL')).toBeVisible();
+    await page.goto('/contracts/archive/13-S-TT-2026');
+    await expect(page.getByText('From the old intranet, read only')).toBeVisible();
+    await expect(page.getByText(money(4700, 'EUR')).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'signed contract.pdf' })).toHaveCount(0);
   });
 
   test('Intranet contract archive shows every old contract, which can be filtered', async ({ page }) => {

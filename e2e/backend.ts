@@ -23,7 +23,7 @@ import {
   type ShippingInfo,
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
-import { archiveViewerName, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { archiveViewerName, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
@@ -680,7 +680,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         case 'archiveOne': {
           const viewerName = archiveViewerName(me);
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
-          return c ? json(route, { contract: archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
+          return c ? json(route, { contract: contractsReadOnly(me) ? withoutFiles(archiveContract(c)) : archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
         case 'packingLists': {
           const c = contracts.get(url.searchParams.get('id') ?? '');

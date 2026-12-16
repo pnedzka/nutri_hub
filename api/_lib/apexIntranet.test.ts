@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveDetails, calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import { archiveContractDetails, archiveDetails, calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
 import type { DeliveryItem } from '../../shared/deliveries';
 import type { ArchiveContract } from '../../shared/contractsArchive';
 import type { Contract } from '../../shared/contractsApi';
@@ -168,5 +168,35 @@ describe('AI Assistant: delivery details (logistics, 16.12.2026)', () => {
     expect(d).not.toHaveProperty('instructions');
     expect(d).not.toHaveProperty('vatInvoice');
     expect(archiveDetails(old, false)).not.toHaveProperty('trader');
+  });
+});
+
+describe('AI Assistant: old intranet archive (16.12.2026)', () => {
+  it('is there for everyone who uses Contracts', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'contracts';
+    try {
+      expect(intranetToolAllowed('contract_archive', person('user', ['contracts']))).toBe(true);
+      expect(intranetToolAllowed('contract_archive', person('user', ['contracts-view'], 'Logistics'))).toBe(true);
+      expect(intranetToolAllowed('contract_archive', person('user', ['leave'], 'Finances'))).toBe(false);
+      process.env.VITE_HUB_MODULES = 'leave';
+      expect(intranetToolAllowed('contract_archive', person('user', ['contracts']))).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+
+  it('gives goods with prices, payment and invoices, and the trader only to people who see the whole archive', () => {
+    const old = {
+      id: '14-S-XY-2026', type: 'S', status: 'Approved', archived: false, ownerName: 'Anna Trader', companyName: 'Example Foods',
+      submissionDate: '2026-09-08', currency: 'EUR', amount: 5000, products: 'Creatine',
+      lines: [{ productName: 'Creatine', productGrade: '-', quantity: '1', unit: 'MT', unitPrice: '5', priceUnit: 'KG', currency: 'EUR' }],
+      delivery: { city: 'Warsaw', countryCode: 'PL', deliveryBasis: 'FCA' },
+      paymentTerms: { paymentType: 'Deferred', deferredPaymentDetails: { daysFromInvoiceDate: 30 } },
+      requiredDocuments: ['COA', '-'], shipmentDate: null, proformaInvoiceNumber: null, vatInvoiceNumber: 'FV/1', linkedContractId: null,
+    } as unknown as ArchiveContract;
+    const d = archiveContractDetails(old, true);
+    expect(d).toMatchObject({ contract: '14-S-XY-2026', trader: 'Anna Trader', value: '5000 EUR net', goods: ['Creatine, 1 MT, 5 EUR/KG, = 5000 EUR'], payment: 'Deferred; 30 days from the invoice', documents: ['COA'], vatInvoice: 'FV/1' });
+    expect(archiveContractDetails(old, false)).not.toHaveProperty('trader');
   });
 });

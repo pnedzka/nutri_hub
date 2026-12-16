@@ -110,11 +110,18 @@ export function archiveLineTotal(line: ArchiveProduct): number | null {
 }
 
 /**
- * Who sees every old contract: administrators and people with "Intranet contract archive (all contracts)"
- * (contracts-archive, Paweł 11.12.2026). Accepting or signing contracts no longer opens the whole archive by itself.
+ * Who sees every old contract: administrators, people with "Intranet contract archive (all contracts)"
+ * (contracts-archive, Paweł 11.12.2026) and logistics with "View contracts (read only)" (contracts-view, Paweł
+ * 16.12.2026: "dział Logistyczny musi mieć wgląd w całość"), without files as in View contracts. Accepting or signing
+ * contracts does not open the whole archive by itself.
  */
 export function seesWholeArchive(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
-  return person.role === 'admin' || person.apps.includes('contracts-archive');
+  return person.role === 'admin' || person.apps.includes('contracts-archive') || person.apps.includes('contracts-view');
+}
+
+/** An old contract as a person who only looks at contracts sees it: without files (View contracts). */
+export function withoutFiles<T extends { attachments: unknown[] }>(contract: T): T {
+  return { ...contract, attachments: [] };
 }
 
 /** Who sees which old contracts: a trader only their own (by name, the intranet has no e-mails); null = all. */
