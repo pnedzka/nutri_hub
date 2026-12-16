@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import { archiveDetails, calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import type { DeliveryItem } from '../../shared/deliveries';
+import type { ArchiveContract } from '../../shared/contractsArchive';
+import type { Contract } from '../../shared/contractsApi';
 
 const person = (role: 'admin' | 'user', apps: string[], department: string | null = 'Trade'): IntranetPerson => ({ id: 'p', name: 'Tom', email: 'tom@example.com', role, apps, department });
 
@@ -101,5 +104,69 @@ describe('AI Assistant: deliveries, complaints, news and results', () => {
       { contract_id: 'P1', contract_type: 'P', status: 'signed', owner_name: 'tom smith', created_at: '2026-12-03', value_eur: null },
     ];
     expect(ownTotals(rows, 'Tom Smith')).toEqual({ sales: { contracts: 1, eur: 1000 }, purchases: { contracts: 1, eur: 0 } });
+  });
+});
+
+describe('AI Assistant: delivery details (logistics, 16.12.2026)', () => {
+  const item: DeliveryItem = {
+    id: '3-S-AB-2026',
+    type: 'S',
+    status: 'signed',
+    ownerName: 'Anna Trader',
+    companyName: 'Example Foods',
+    submissionDate: '2026-12-02',
+    enovaOrder: 'ZK/1/2026',
+    delivery: { incoterm: 'DDP', city: 'Milan', country: 'IT', dateFrom: '2026-12-10', dateTo: '2026-12-20' },
+    party: { city: 'Milan', country: 'IT' },
+    products: [{ name: 'Whey protein', quantity: 1000, unit: 'KG' }],
+    packingLists: [],
+    shipping: { trackingNumber: 'TRK1', trackingLink: '', notes: '', updatedBy: null, updatedAt: null },
+  };
+
+  it('is there for everyone who sees Deliveries', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'contracts';
+    try {
+      expect(intranetToolAllowed('delivery_details', person('user', ['contracts-view'], 'Logistics'))).toBe(true);
+      expect(intranetToolAllowed('delivery_details', person('user', ['contracts']))).toBe(true);
+      expect(intranetToolAllowed('delivery_details', person('user', ['leave'], 'Finances'))).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+
+  it('finds a contract by its number however it is typed, or by the client', () => {
+    expect(generatorMatches(item, '3-S-AB')).toBe(true);
+    expect(generatorMatches(item, '3 s ab 2026')).toBe(true);
+    expect(generatorMatches(item, 'example')).toBe(true);
+    expect(generatorMatches(item, '9-S-AB')).toBe(false);
+  });
+
+  it('gives the full delivery of a generator contract, with the trader only for people who see every contract', () => {
+    const contract = {
+      data: {
+        delivery: {
+          incoterm: 'DDP', byAir: false, street: 'Via Roma 1', postalCode: '20100', city: 'Milan', country: 'IT',
+          dateFrom: '2026-12-10', dateTo: '2026-12-20', instructions: 'Call before', contactName: 'Mario', contactEmail: '', contactPhone: '123',
+        },
+      },
+    } as unknown as Contract;
+    const all = generatorDetails(item, contract, true);
+    expect(all).toMatchObject({ contract: '3-S-AB-2026', trader: 'Anna Trader', address: 'Via Roma 1, 20100, Milan, IT', instructions: 'Call before', deliveryContact: 'Mario, 123', tracking: 'TRK1', enovaOrder: 'ZK/1/2026' });
+    expect(generatorDetails(item, contract, false)).not.toHaveProperty('trader');
+  });
+
+  it('reads an old intranet contract, without the "-" the intranet left in empty fields', () => {
+    const old = {
+      id: '34-S-XY-2026', type: 'S', status: 'Approved', archived: false, ownerName: 'Anna Trader', companyName: 'Example Foods',
+      lines: [{ productName: 'Creatine', quantity: '500', unit: 'KG' }],
+      delivery: { street: 'Main 1', postalCode: '00-001', city: 'Warsaw', countryCode: 'PL', deliveryBasis: 'DDP', dateFrom: '2026-12-05', dateTo: '2026-12-17', instructions: '-', contactPersonFirstName: '-', contactPersonLastName: '-', contactPersonPhone: '600' },
+      shipmentDate: null, proformaInvoiceNumber: null, vatInvoiceNumber: '-',
+    } as unknown as ArchiveContract;
+    const d = archiveDetails(old, true);
+    expect(d).toMatchObject({ contract: '34-S-XY-2026', source: 'old intranet archive', incoterm: 'DDP', address: 'Main 1, 00-001, Warsaw, PL', window: '2026-12-05 – 2026-12-17', deliveryContact: '600', goods: ['Creatine 500 KG'] });
+    expect(d).not.toHaveProperty('instructions');
+    expect(d).not.toHaveProperty('vatInvoice');
+    expect(archiveDetails(old, false)).not.toHaveProperty('trader');
   });
 });

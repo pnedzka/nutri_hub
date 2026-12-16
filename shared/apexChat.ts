@@ -149,6 +149,7 @@ export const TOOL_LABELS: Record<string, string> = {
   company_calendar: 'Company calendar',
   my_contracts: 'Contract statuses',
   deliveries: 'Deliveries',
+  delivery_details: 'Delivery details',
   complaints: 'Complaints',
   company_news: 'News',
   sales_results: 'Contract results',
