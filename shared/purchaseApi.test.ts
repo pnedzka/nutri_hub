@@ -80,8 +80,8 @@ describe('purchaseAction', () => {
     expect(() => purchaseAction({ action: 'approveBulk', itemIds: Array.from({ length: 101 }, (_, i) => i + 1) })).toThrow('at most 100');
     expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'approved' })).toThrow('supplier option');
     expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'sent' })).toThrow('Unknown decision');
-    // Lost always has a reason (16.12.2026): a rejection goes through "move" with lostReason.
-    expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'rejected', note: 'x' })).toThrow('choose why');
+    // A rejection goes through "move" to Lost (16.12.2026).
+    expect(() => purchaseAction({ action: 'decide', proposalId: 5, status: 'rejected', note: 'x' })).toThrow('Move the card to Lost');
     expect(() => purchaseAction({ action: 'rejectOption' })).toThrow('Offer is missing');
     expect(() => purchaseAction({ action: 'chooseOffer', proposalId: 5 })).toThrow('Offer is missing');
     expect(() => purchaseAction({ action: 'assignOffer', offerId: 9 })).toThrow('Proposal is missing');
@@ -208,8 +208,9 @@ describe('board actions (15.12.2026)', () => {
   });
   it('refuses unknown columns, Lost without a reason and Other without a note', () => {
     expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'done' })).toThrow(PurchaseInputError);
-    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost' })).toThrow('Choose why');
-    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'expired' })).toThrow('Choose why');
+    // The reason is optional (16.12.2026), but only the pickable ones.
+    expect(purchaseAction({ action: 'move', proposalId: 7, stage: 'lost' })).toMatchObject({ stage: 'lost', lostReason: undefined });
+    expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'expired' })).toThrow('Unknown reason');
     expect(() => purchaseAction({ action: 'move', proposalId: 7, stage: 'lost', lostReason: 'other' })).toThrow('Write why');
   });
   it('adds a note, keeping its lines', () => {

@@ -572,8 +572,8 @@ export function purchaseAction(body: unknown): PurchaseAction {
     }
     case 'decide': {
       const status = b.status;
-      // A rejection is a move to Lost, which always carries a reason (Paweł, 16.12.2026: knowledge for the future).
-      if (status === 'rejected') throw new PurchaseInputError('Move the card to Lost and choose why.');
+      // A rejection is a move to Lost, through the Lost window with its (optional) reason (16.12.2026).
+      if (status === 'rejected') throw new PurchaseInputError('Move the card to Lost.');
       if (status !== 'approved' && status !== 'pending_review') throw new PurchaseInputError('Unknown decision.');
       const optionId = positiveInt(b.optionId) ?? undefined;
       if (status === 'approved' && !optionId) throw new PurchaseInputError('Choose a supplier option.');
@@ -594,7 +594,8 @@ export function purchaseAction(body: unknown): PurchaseAction {
     case 'move': {
       if (!isBidStage(b.stage)) throw new PurchaseInputError('Unknown column.');
       const lostReason = b.stage === 'lost' ? b.lostReason : undefined;
-      if (b.stage === 'lost' && !isPickableLostReason(lostReason)) throw new PurchaseInputError('Choose why the card is lost.');
+      // The reason is optional (Paweł, 16.12.2026); "Other" still needs a note.
+      if (lostReason != null && !isPickableLostReason(lostReason)) throw new PurchaseInputError('Unknown reason.');
       const note = text(b.note, 1000);
       if (lostReason === 'other' && !note) throw new PurchaseInputError('Write why the card is lost.');
       return {
@@ -602,7 +603,7 @@ export function purchaseAction(body: unknown): PurchaseAction {
         proposalId: id(b.proposalId, 'Card'),
         stage: b.stage,
         optionId: b.stage === 'offered' ? (positiveInt(b.optionId) ?? undefined) : undefined,
-        lostReason: lostReason as LostReason | undefined,
+        lostReason: (lostReason ?? undefined) as LostReason | undefined,
         note,
       };
     }
