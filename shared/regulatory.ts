@@ -61,7 +61,124 @@ export interface RegulatoryRestriction {
   status: string;
   note: string | null;
   legalBasis: string | null;
+  /** eu_annex3 | pl_national | manual */
+  source: string;
+  url: string | null;
 }
+
+/** One entry of a source found by the ingredient search (Check tab, contracts_api.regulatory_search). */
+export interface RegSearchItem {
+  id: number;
+  substance: string;
+  part: string;
+  /** forbidden | conditional | allowed | pending */
+  status: string;
+  note: string | null;
+  source: string;
+  legalBasis: string | null;
+  url: string | null;
+  /** The name or a synonym contains the search text (otherwise only similar). */
+  direct: boolean;
+}
+
+export interface RegSearchProduct extends ProductRegulatory {
+  category: string | null;
+  enovaCode: string | null;
+  cnCode: string | null;
+}
+
+export interface RegulatorySearch {
+  query: string;
+  items: RegSearchItem[];
+  products: RegSearchProduct[];
+  updatedAt: string | null;
+}
+
+/** Claude's reading of a name that the sources do not list directly (Check tab, "Ask Claude"). */
+export interface RegulatoryAssessment {
+  query: string;
+  status: Exclude<RegStatus, 'unchecked'>;
+  summary: string;
+  items: (RegSearchItem & { why: string })[];
+  askSupplier: string[];
+}
+
+/** JSON schema of Claude's answer in the assessment. */
+export const ASSESSMENT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['status', 'summary', 'matches', 'askSupplier'],
+  properties: {
+    status: { type: 'string', enum: ['forbidden', 'conditional', 'pending', 'allowed', 'not_applicable'] },
+    summary: { type: 'string' },
+    matches: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'why'],
+        properties: { id: { type: 'integer' }, why: { type: 'string' } },
+      },
+    },
+    askSupplier: { type: 'array', items: { type: 'string' } },
+  },
+} as const;
+
+/** A source entry shown with the same badge as a product that has only this entry. */
+export const asStatus = (i: Pick<RegSearchItem, 'status' | 'source' | 'note' | 'substance' | 'part'>): Pick<ProductRegulatory, 'status' | 'items'> => ({
+  status: regStatus(i.status),
+  items: [{ substance: i.substance, part: i.part, status: i.status, note: i.note, source: i.source, confidence: null, reason: null }],
+});
+
+/** A search text worth sending: trimmed, single spaces, at most 100 characters. */
+export const cleanQuery = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '');
+
+/** One line of core.reg_items_compact(): id | substance | part | status | note | Poland only. */
+export function parseCompactLine(line: string): Omit<RegSearchItem, 'direct' | 'legalBasis' | 'url'> | null {
+  const cells = line.split(' | ');
+  const id = Number(cells[0]);
+  if (!Number.isInteger(id) || id <= 0 || cells.length < 3) return null;
+  const statusAt = cells.findIndex((c, i) => i >= 2 && ['forbidden', 'conditional', 'allowed', 'pending'].includes(c));
+  if (statusAt < 0) return null;
+  const rest = cells.slice(statusAt + 1);
+  const polandOnly = rest[rest.length - 1] === 'Poland only';
+  const note = (polandOnly ? rest.slice(0, -1) : rest).join(' | ') || null;
+  return {
+    id,
+    substance: cells[1],
+    part: statusAt === 3 ? cells[2] : '',
+    status: cells[statusAt],
+    note,
+    source: polandOnly ? 'pl_national' : 'eu',
+  };
+}
+
+/** The headline of a search: the worst status among the entries that name the ingredient directly. */
+export function searchHeadline(items: Pick<RegSearchItem, 'status' | 'source' | 'direct'>[]): { label: string; tone: Tone; text: string } {
+  const direct = items.filter((i) => i.direct);
+  if (!direct.length) {
+    return {
+      label: 'No entry found',
+      tone: 'gray',
+      text: 'No source lists this name. That does not mean it is allowed: ask Claude or check the Latin name, part of the plant and use.',
+    };
+  }
+  const order = ['forbidden', 'pending', 'conditional', 'allowed'];
+  const worst = [...direct].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))[0];
+  switch (worst.status) {
+    case 'forbidden': {
+      const polish = direct.filter((i) => i.status === 'forbidden').every((i) => i.source === 'pl_national');
+      return { label: polish ? 'Not allowed in Poland' : 'Not allowed in EU', tone: 'red', text: 'At least one source bans it. Check the part of the plant and the form below.' };
+    }
+    case 'pending':
+      return { label: 'Unclear', tone: 'amber', text: 'Under consultation or EU scrutiny. Treat it as not allowed until it is decided.' };
+    case 'conditional':
+      return { label: 'Conditional', tone: 'amber', text: 'Allowed only under the conditions below (e.g. food supplements only, maximum dose).' };
+    default:
+      return { label: 'Allowed', tone: 'green', text: 'Listed as allowed for the part and use below. Other parts or forms may still be novel.' };
+  }
+}
+
 
 /** Kept in a sales contract that has products which are not allowed (data.regulatory). */
 export interface RegulatoryNote {
@@ -80,11 +197,17 @@ export const supplementsOnly = (r: Pick<ProductRegulatory, 'status' | 'items'>) 
 
 export type Tone = 'red' | 'amber' | 'green' | 'gray';
 
+/** Banned only by the Polish list (the product may be sold elsewhere in the EU). */
+const polandOnly = (r: Pick<ProductRegulatory, 'items'>) => {
+  const banned = r.items.filter((i) => i.status === 'forbidden');
+  return banned.length > 0 && banned.every((i) => i.source === 'pl_national');
+};
+
 /** The label and colour of the badge. */
 export function badge(r: Pick<ProductRegulatory, 'status' | 'items'>): { label: string; tone: Tone } {
   switch (r.status) {
     case 'forbidden':
-      return { label: 'Not allowed in EU', tone: 'red' };
+      return { label: polandOnly(r) ? 'Not allowed in Poland' : 'Not allowed in EU', tone: 'red' };
     case 'conditional':
       return { label: supplementsOnly(r) ? 'Supplements only' : 'Conditional', tone: 'amber' };
     case 'pending':
@@ -103,6 +226,8 @@ const SOURCE_NAMES: Record<string, string> = {
   eu_catalogue: 'EU Novel Food status Catalogue',
   eu_union_list: 'Union list of novel foods',
   manual: 'EU restriction',
+  eu_annex3: 'EU Annex III (Reg. 1925/2006)',
+  pl_national: 'Polish list of banned substances (MZ)',
 };
 export const sourceName = (source: string) => SOURCE_NAMES[source] ?? source;
 
@@ -117,13 +242,16 @@ export function reasons(r: Pick<ProductRegulatory, 'status' | 'items'>): string[
     .map((i) => {
       const name = `${i.substance.trim()}${partOf(i)}`;
       if (i.status === 'forbidden') {
-        return i.source === 'manual' ? `${name}: banned or restricted in the EU${i.note ? ` (${i.note})` : ''}.` : `${name} is a novel food not authorised in the EU.`;
+        if (i.source === 'pl_national') return `${name} is banned in food in Poland${i.note ? ` (${i.note})` : ''}.`;
+        return i.source === 'manual' || i.source === 'eu_annex3'
+          ? `${name}: banned or restricted in the EU${i.note ? ` (${i.note})` : ''}.`
+          : `${name} is a novel food not authorised in the EU.`;
       }
       if (i.status === 'conditional') {
         if (/supplement/i.test(i.note ?? '')) return `${name} is allowed only in food supplements.`;
         return `${name} is allowed under conditions${i.note ? `: ${i.note}` : ''}.`;
       }
-      if (i.status === 'pending') return `${name}: status under consultation.`;
+      if (i.status === 'pending') return i.source === 'eu_annex3' ? `${name}: under EU scrutiny, may still be banned.` : `${name}: status under consultation.`;
       return `${name} is allowed.`;
     });
 }

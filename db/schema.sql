@@ -192,6 +192,34 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
+-- Signature photos (16.12.2026, owner's decision; migration hub_signature_photos: nutri-dev 16.12.2026, production
+-- with the signature generator's release): profile photo links expire after a day, so the signature generator
+-- (pnedzka/nutri_signatures, src/lib/signaturePhoto.ts) puts a small public copy here, <user id>/<hash>.jpg, and
+-- signatures link to it. Public bucket (mail clients load it without signing in); each person reads and writes only
+-- their own folder.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('signature-photos', 'signature-photos', true, 524288, array['image/jpeg'])
+on conflict (id) do nothing;
+
+do $$ begin
+  create policy signature_photos_own_read on storage.objects for select to authenticated
+    using (bucket_id = 'signature-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create policy signature_photos_own_insert on storage.objects for insert to authenticated
+    with check (bucket_id = 'signature-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create policy signature_photos_own_update on storage.objects for update to authenticated
+    using (bucket_id = 'signature-photos' and (storage.foldername(name))[1] = (select auth.uid())::text)
+    with check (bucket_id = 'signature-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+exception when duplicate_object then null;
+end $$;
+
 -- Profiles (User management, My profile, Team): company contact details of each account. The login e-mail is the
 -- company e-mail. Only the hub's server writes these columns (profiles has no update policy); the person reads
 -- their own row (profiles_read), e.g. the signature generator fills the form from it.
