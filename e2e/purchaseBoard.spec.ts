@@ -36,6 +36,7 @@ interface Fake {
   cards: BoardCard[];
   history: Map<number, BoardHistoryEntry[]>;
   posts: Record<string, unknown>[];
+  days: (string | null)[];
 }
 
 async function startBoard(page: Page): Promise<Fake> {
@@ -50,6 +51,7 @@ async function startBoard(page: Page): Promise<Fake> {
     ],
     history: new Map(),
     posts: [],
+    days: [],
   };
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/admin/users?*resource=purchase*', async (route) => {
@@ -73,6 +75,7 @@ async function startBoard(page: Page): Promise<Fake> {
       return json(route, { ok: true });
     }
     if (view === 'board') {
+      fake.days.push(url.searchParams.get('days'));
       const board: BidBoard = { days: 30, items: fake.cards.map((c) => ({ ...c })), older: { lost: 4 } };
       return json(route, board);
     }
@@ -171,4 +174,30 @@ test('a board notification in the bell opens its card (B1, 15.12.2026)', async (
   await page.getByRole('dialog', { name: 'Notifications' }).getByText('New card BID-0588').click();
   await expect(page).toHaveURL(/\/purchase\?card=BID-0588/);
   await expect(page.getByRole('dialog', { name: /BID-0588/ })).toBeVisible();
+});
+
+test('the ticket list shows the board tickets by stage, and Lost from a card always asks why (16.12.2026)', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase/list');
+  await expect(page.getByRole('link', { name: 'Ticket list' })).toBeVisible();
+  const tickets = page.getByRole('list', { name: 'Tickets' });
+  await expect(tickets.locator('li[data-ticket]')).toHaveCount(3);
+  expect(fake.days).toContain('365');
+
+  const stages = page.getByRole('navigation', { name: 'Stage' });
+  await stages.getByRole('button', { name: /Sourcing/ }).click();
+  await expect(tickets.locator('li[data-ticket]')).toHaveCount(1);
+  await expect(ticket(page, 'BID-0588')).toContainText(/overdue/);
+
+  // The same card as on the board; "Move to Lost…" opens the dialog with the reason, never a lost card without one.
+  await ticket(page, 'BID-0588').getByRole('button', { name: 'Beta-Alanine' }).click();
+  await expect(page).toHaveURL(/\/purchase\/list\?card=BID-0588/);
+  const panel = page.getByRole('dialog', { name: /BID-0588/ });
+  await panel.getByRole('button', { name: 'Move to Lost…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Close BID-0588 as lost' });
+  await expect(dialog.getByRole('button', { name: 'Move to Lost' })).toBeDisabled();
+  await dialog.getByLabel('No supplier offer').check();
+  await dialog.getByRole('button', { name: 'Move to Lost' }).click();
+  expect(fake.posts).toContainEqual({ action: 'move', proposalId: 588, stage: 'lost', lostReason: 'no_offer' });
+  expect(fake.posts.some((p) => p.action === 'decide')).toBe(false);
 });

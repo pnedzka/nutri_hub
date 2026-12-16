@@ -98,7 +98,7 @@ export const APPS: AppTile[] = [
   {
     id: 'purchase',
     name: 'Purchase Manager',
-    description: 'Review AI products and bid sell proposals from supplier offers.',
+    description: 'The BID BUY board and ticket list, and products AI proposed.',
     url: '/purchase',
     icon: PackageSearch,
     audience: 'app',

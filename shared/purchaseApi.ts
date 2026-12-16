@@ -471,7 +471,7 @@ export type PurchaseAction =
   | { action: 'notProduct'; itemId: number }
   | { action: 'remap'; itemId: number; targetId: number }
   | { action: 'approveBulk'; itemIds: number[] }
-  | { action: 'decide'; proposalId: number; status: 'approved' | 'rejected' | 'pending_review'; optionId?: number; note?: string }
+  | { action: 'decide'; proposalId: number; status: 'approved' | 'pending_review'; optionId?: number; note?: string }
   | { action: 'rejectOption'; optionId: number }
   | { action: 'restoreOption'; rejectionId: number }
   | { action: 'chooseOffer'; proposalId: number; offerId: number; note?: string }
@@ -572,7 +572,9 @@ export function purchaseAction(body: unknown): PurchaseAction {
     }
     case 'decide': {
       const status = b.status;
-      if (status !== 'approved' && status !== 'rejected' && status !== 'pending_review') throw new PurchaseInputError('Unknown decision.');
+      // A rejection is a move to Lost, which always carries a reason (Paweł, 16.12.2026: knowledge for the future).
+      if (status === 'rejected') throw new PurchaseInputError('Move the card to Lost and choose why.');
+      if (status !== 'approved' && status !== 'pending_review') throw new PurchaseInputError('Unknown decision.');
       const optionId = positiveInt(b.optionId) ?? undefined;
       if (status === 'approved' && !optionId) throw new PurchaseInputError('Choose a supplier option.');
       return { action: 'decide', proposalId: id(b.proposalId, 'Proposal'), status, optionId, note: text(b.note, 500) };
