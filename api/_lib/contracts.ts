@@ -65,7 +65,7 @@ import { centralDb } from './central.js';
 import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { contractMails, planContractMails, type ContractStep, type FlowPeople } from './contractMails.js';
-import { archiveViewerName, type ArchiveContract } from '../../shared/contractsArchive.js';
+import { archiveViewerName, withoutFiles, type ArchiveContract } from '../../shared/contractsArchive.js';
 import { notify as notifyBell, resolveTodos } from './notifications.js';
 import { logisticsNotice } from './logisticsNotices.js';
 import { contractReminder, FIRST_AFTER, workingDaysSince } from './contractReminders.js';
@@ -580,7 +580,8 @@ export function contractsGet(request: Request): Promise<Response> {
           p_viewer_name: archiveViewerName({ name: me.name, ...accessOf(me) }),
         });
         if (!contract) throw new HttpError(404, 'There is no such contract in the intranet archive, or it belongs to another trader.');
-        return json({ contract });
+        // View contracts: every old contract too (16.12.2026), but without files, as in the Contract generator.
+        return json({ contract: readOnly(me) ? withoutFiles(contract) : contract });
       }
       case 'companies':
         return json({ companies: await call('company_search', { p_q: params.get('q') ?? '', p_limit: 10 }) });

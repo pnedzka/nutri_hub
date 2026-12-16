@@ -16,6 +16,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { isAvailable, seesRegulatory, type Role } from '../../shared/access.js';
+import { seesWholeArchive } from '../../shared/contractsArchive.js';
 import {
   cleanQuestion,
   conversationTitle,
@@ -83,7 +84,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * person already has in the Intranet, with no settings of its own.
  * - Clients, portfolio, proposals: people who work with contracts or purchases; their own portfolio only. Any one
  *   client's history: administrators and people who see every contract and the whole intranet archive
- *   (contracts-admin / contracts-sign / contracts-view with contracts-archive), as on their screens.
+ *   (contracts-admin / contracts-sign with contracts-archive; contracts-view, which sees both: logistics, 16.12.2026),
+ *   as on their screens.
  * - Across portfolios (another trader's portfolio, all buyers of a product): administrators only, so traders never
  *   learn about the trade of other traders and nobody else builds summaries the screens do not show.
  * - Supplier offers and Apex BIDs (purchase prices): Purchase Manager and people who see contracts with prices.
@@ -101,7 +103,7 @@ export function knowledgeOf(person: { role: Role; apps: readonly string[] } | nu
   if (business) tools.push('find_companies', 'client_history', 'my_clients', 'product_buyers', 'my_signals', 'supplier_offers', 'apex_bids');
   if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
-  return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && person.apps.includes('contracts-archive')), tools };
+  return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools };
 }
 
 const str = (description: string) => ({ type: 'string', description });
@@ -283,8 +285,8 @@ How to answer:
   (who is away, holidays, events). Never guess or invent a
   number, a client, a price or a date. If the tools return nothing, say that you found nothing and suggest how to ask.
 - Contract statuses (from 1.12.2026, the Contract generator): my_contracts. "Signed by Nutri Partners" means it waits
-  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts and
-  prices per client: client_history.
+  for the client's signed scan; "Returned for corrections" means the author has to change it. Older contracts (the old
+  intranet, before 1.12.2026, by number, client or product): contract_archive; prices per client: client_history.
 - Deliveries (what ships or arrives, late deliveries, tracking): deliveries. The details of one contract or one
   client's deliveries (address, contact, goods, packing lists; also old intranet contracts): delivery_details. Complaints: complaints. Company news and
   new people: company_news. Number of contracts in a month, the leaderboard and company totals: sales_results (it

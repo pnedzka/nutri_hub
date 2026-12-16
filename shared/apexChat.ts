@@ -150,6 +150,7 @@ export const TOOL_LABELS: Record<string, string> = {
   my_contracts: 'Contract statuses',
   deliveries: 'Deliveries',
   delivery_details: 'Delivery details',
+  contract_archive: 'Intranet archive',
   complaints: 'Complaints',
   company_news: 'News',
   sales_results: 'Contract results',

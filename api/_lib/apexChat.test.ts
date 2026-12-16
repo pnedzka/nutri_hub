@@ -36,8 +36,8 @@ describe('the chat sees only what the asker may see', () => {
     expect(toolCall('client_history', { companyId: 3 }, scope)).toMatchObject({ args: { p_all: true } });
     expect(toolCall('product_buyers', { query: 'whey' }, scope)).toMatchObject({ args: { p_all: false } });
     expect(toolCall('my_clients', { trader: 'Ann' }, scope)).toMatchObject({ args: { p_all: false, p_trader: null } });
-    // Every contract without the archive (View contracts): still only their own clients in full.
-    expect(knowledgeOf({ role: 'user', apps: ['contracts-view'] }).clients).toBe(false);
+    // Logistics (View contracts) sees every contract and the whole archive (Paweł 16.12.2026): any one client too.
+    expect(knowledgeOf({ role: 'user', apps: ['contracts-view'] }).clients).toBe(true);
     // Action-only permissions and no business permission: only the catalogue and the own mailbox.
     // (Sign packing lists still opens the Regulatory page, so it keeps that one.)
     expect(knowledgeOf({ role: 'user', apps: ['contracts-packing-sign'] }).tools.sort()).toEqual(['find_products', 'my_mail', 'product_regulatory']);
