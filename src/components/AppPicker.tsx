@@ -19,7 +19,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-archive': 'Sees every old contract from the intranet in Archive (intranet); without it a trader sees only their own.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Sign packing lists, Contract signing and the board.',
   'contracts-packing-sign': 'Signs and issues packing lists (their signature goes into the PDF) and gets the e-mail when one waits for a signature. Does not sign contracts.',
-  'contracts-view': 'Sees every contract, its stage and shipments, read only and without files (PDFs, scans). For logistics.',
+  'contracts-view': 'Sees every contract and the whole intranet archive, its stage and shipments, read only and without files (PDFs, scans). For logistics.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
   'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",

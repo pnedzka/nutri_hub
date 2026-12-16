@@ -53,7 +53,8 @@ export function ContractsPage() {
     // Traders too, with their own contracts only (Paweł 10.12.2026; the server filters).
     ...((seesAll || trader) && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
-    ...(readOnly ? [] : [{ to: '/contracts/archive', label: 'Archive (intranet)' }]),
+    // Logistics (View contracts) too, the whole archive without files (Paweł 16.12.2026).
+    { to: '/contracts/archive', label: 'Archive (intranet)' },
     ...(settings ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
 

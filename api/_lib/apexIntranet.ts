@@ -546,7 +546,7 @@ export function archiveContractDetails(c: ArchiveContract, all: boolean) {
 /**
  * contract_archive (Paweł 16.12.2026: "wgląd w archiwalne kontrakty ze starego intranetu"): Contracts → Archive
  * (intranet) with the same rule: a trader sees only their own old contracts (by name), the whole archive only
- * administrators and contracts-archive (archiveViewerName).
+ * administrators, contracts-archive and logistics with contracts-view (archiveViewerName, seesWholeArchive).
  */
 async function archiveOf(person: IntranetPerson, input: Record<string, unknown>) {
   const viewer = archiveViewerName(person);

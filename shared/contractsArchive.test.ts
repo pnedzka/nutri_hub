@@ -31,5 +31,7 @@ describe('contracts archive (intranet)', () => {
     // Accepting or signing contracts no longer opens it by itself.
     expect(archiveViewerName({ name: 'Ada Admin', role: 'user', apps: ['contracts', 'contracts-admin'] })).toBe('Ada Admin');
     expect(archiveViewerName({ name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'] })).toBe('Sam Signer');
+    // Logistics (View contracts) sees the whole archive, as administration (Paweł 16.12.2026).
+    expect(archiveViewerName({ name: 'Lou Logistics', role: 'user', apps: ['contracts-view'] })).toBeNull();
   });
 });
