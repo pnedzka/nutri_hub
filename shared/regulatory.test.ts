@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badge, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, warns, type ProductRegulatory, type RegItem } from './regulatory';
+import { badge, cleanQuery, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, warns, type ProductRegulatory, type RegItem } from './regulatory';
 import { seesRegulatory } from './access';
 
 const item = (patch: Partial<RegItem>): RegItem => ({
@@ -66,5 +66,32 @@ describe('regulatory status', () => {
     expect(seesRegulatory({ role: 'user', apps: ['contracts'] })).toBe(true);
     expect(seesRegulatory({ role: 'user', apps: ['purchase'] })).toBe(true);
     expect(seesRegulatory({ role: 'user', apps: ['news', 'leave'] })).toBe(false);
+  });
+});
+
+describe('Check tab', () => {
+  it('no entry is not "allowed"', () => {
+    expect(searchHeadline([]).label).toBe('No entry found');
+    expect(searchHeadline([{ status: 'allowed', source: 'eu_catalogue', direct: false }]).label).toBe('No entry found');
+  });
+  it('the worst direct entry decides, and a Polish-only ban says Poland', () => {
+    expect(searchHeadline([{ status: 'allowed', source: 'eu_catalogue', direct: true }, { status: 'forbidden', source: 'pl_national', direct: true }]).label).toBe('Not allowed in Poland');
+    expect(searchHeadline([{ status: 'forbidden', source: 'eu_catalogue', direct: true }, { status: 'forbidden', source: 'pl_national', direct: true }]).label).toBe('Not allowed in EU');
+    expect(searchHeadline([{ status: 'pending', source: 'eu_annex3', direct: true }, { status: 'conditional', source: 'eu_catalogue', direct: true }]).label).toBe('Unclear');
+  });
+  it('reads the compact lines given to Claude', () => {
+    expect(parseCompactLine('12 | Kava (Piper methysticum) | forbidden | Prohibited in food in Poland | Poland only')).toEqual({
+      id: 12, substance: 'Kava (Piper methysticum)', part: '', status: 'forbidden', note: 'Prohibited in food in Poland', source: 'pl_national',
+    });
+    expect(parseCompactLine('7 | Ganoderma lucidum | Mycelium | forbidden')).toEqual({ id: 7, substance: 'Ganoderma lucidum', part: 'Mycelium', status: 'forbidden', note: null, source: 'eu' });
+    expect(parseCompactLine('nonsense')).toBeNull();
+  });
+  it('cleans the search text', () => {
+    expect(cleanQuery('  green   tea ')).toBe('green tea');
+    expect(cleanQuery(5)).toBe('');
+    expect(cleanQuery('x'.repeat(150))).toHaveLength(100);
+  });
+  it('a product banned only by the Polish list says Poland', () => {
+    expect(badge({ status: 'forbidden', items: [{ substance: 'Kava', part: '', status: 'forbidden', note: null, source: 'pl_national', confidence: null, reason: null }] }).label).toBe('Not allowed in Poland');
   });
 });

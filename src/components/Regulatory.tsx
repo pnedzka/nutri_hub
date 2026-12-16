@@ -13,6 +13,16 @@ const TONES: Record<Tone, string> = {
 
 const ICONS: Record<Tone, typeof ShieldAlert> = { red: ShieldAlert, amber: AlertTriangle, green: CheckCircle2, gray: HelpCircle };
 
+/** A badge with a label and tone of its own (the Check tab headline). */
+export function RegulatoryPill({ label, tone, className = '' }: { label: string; tone: Tone; className?: string }) {
+  const Icon = ICONS[tone];
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${TONES[tone]} ${className}`}>
+      <Icon size={12} aria-hidden /> {label}
+    </span>
+  );
+}
+
 export function RegulatoryBadge({ status, className = '' }: { status: Pick<ProductRegulatory, 'status' | 'items'>; className?: string }) {
   const { label, tone } = badge(status);
   const Icon = ICONS[tone];
