@@ -35,6 +35,7 @@ import {
   type ApexUsage,
 } from '../../shared/apexChat.js';
 import { isUuid } from '../../shared/profile.js';
+import type { TicketRegulatory } from '../../shared/regulatory.js';
 import { requireApp, type AppUser } from './auth.js';
 import { centralDb } from './central.js';
 import { INTRANET_TOOLS, intranetPerson, intranetToolAllowed, isIntranetTool, runIntranetTool, type IntranetPerson } from './apexIntranet.js';
@@ -165,7 +166,7 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'bid_card',
-    description: 'One card of the BID BUY board by its ticket (BID-12345): the request, the 5 best supplier offers (and the chosen one), a sale from Apex Bid, and the history of moves and internal notes.',
+    description: 'One card of the BID BUY board by its ticket (BID-12345): the request, the 5 best supplier offers (and the chosen one), a sale from Apex Bid, the history of moves and internal notes, and the regulatory check of the ticket (Latin name, part, standardisation and whether it may be sold in Poland).',
     input_schema: { type: 'object', properties: { ticket: str('Ticket number, e.g. BID-40722.') }, required: ['ticket'] },
   },
   {
@@ -267,9 +268,40 @@ async function runTool(name: string, input: Record<string, unknown>, scope: Scop
     if (error.code?.startsWith('PGRST')) throw new HttpError(503, 'The central database is not ready for the chat yet (apex_chat_api). Tell your administrator.');
     return { text: 'The database did not answer this query. Say so to the user.', isError: true };
   }
-  const text = JSON.stringify(data ?? null);
+  const text = JSON.stringify(call.fn === 'bid_card' ? await withTicketCheck(data) : (data ?? null));
   // Keep a tool result small: the model needs the facts, not pages of rows.
   return { text: text.length > 24_000 ? `${text.slice(0, 24_000)}… (cut: ask a narrower question)` : text, isError: false };
+}
+
+/** The part of a ticket's regulatory check the chat needs (17.12.2026): the details, Claude's reading and when. */
+export function ticketCheckForChat(check: TicketRegulatory | null): Record<string, unknown> {
+  if (!check) return { filledIn: false };
+  return {
+    latinName: check.latinName,
+    plantPart: check.plantPart,
+    standardisation: check.standardisation,
+    status: check.status ?? 'not checked',
+    summary: check.summary,
+    askSupplier: check.askSupplier,
+    checkedAt: check.checkedAt,
+    by: check.updatedBy,
+  };
+}
+
+/**
+ * bid_card plus the ticket's regulatory check (db/central/bid_board_regulatory.sql, Purchase). Read here and not in
+ * apex_chat_api, so no SQL changes; the card comes without it when the check cannot be read.
+ */
+async function withTicketCheck(card: unknown): Promise<unknown> {
+  const ticket = (card as { ticket?: unknown } | null)?.ticket;
+  const id = typeof ticket === 'string' ? Number.parseInt(ticket.replace(/\D/g, ''), 10) : NaN;
+  if (!(id > 0)) return card ?? null;
+  const { data, error } = await centralDb().schema('purchase_api').rpc('bid_regulatory', { p_id: id });
+  if (error) {
+    if (error.code !== 'PGRST202') logError('apexChat.bid_regulatory', new Error(`failed (${error.code ?? 'unknown'})`), { code: error.code });
+    return card;
+  }
+  return { ...(card as Record<string, unknown>), regulatoryCheck: ticketCheckForChat((data as TicketRegulatory | null) ?? null) };
 }
 
 // --- the conversation -----------------------------------------------------------------------------------------------
