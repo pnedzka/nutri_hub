@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askAs, cleanContext, knowledgeOf, scopeFor, sourceOf, toolCall, TOOLS } from './apexChat';
+import { askAs, cleanContext, knowledgeOf, scopeFor, sourceOf, ticketCheckForChat, toolCall, TOOLS } from './apexChat';
 
 const trader = { id: 't', email: 'tom@np.test', name: 'Tom', isAdmin: false, apps: ['apex-chat' as const] };
 const admin = { ...trader, id: 'a', email: 'boss@np.test', isAdmin: true };
@@ -78,5 +78,21 @@ describe('the chat sees only what the asker may see', () => {
     expect(sourceOf('supplier_offers', { query: 'whey' })).toEqual({ label: 'Supplier offers', detail: 'whey' });
     expect(cleanContext({ label: ' Contract S-1 ', client: 5 })).toEqual({ label: 'Contract S-1', client: null, product: null });
     expect(cleanContext({})).toBeNull();
+  });
+});
+
+describe('the regulatory check of a BID BUY ticket in bid_card (17.12.2026)', () => {
+  it('gives the chat the details and the reading, or says nobody filled them in', () => {
+    expect(ticketCheckForChat(null)).toEqual({ filledIn: false });
+    expect(
+      ticketCheckForChat({
+        latinName: 'Pausinystalia yohimbe', plantPart: 'bark', standardisation: null, status: 'forbidden', summary: 'Banned in food in the EU.',
+        askSupplier: [], matches: [], checkedAt: '2026-12-17T06:00:00Z', updatedBy: 'm@example.com', updatedAt: '2026-12-17T06:00:00Z',
+      }),
+    ).toEqual({
+      latinName: 'Pausinystalia yohimbe', plantPart: 'bark', standardisation: null, status: 'forbidden', summary: 'Banned in food in the EU.',
+      askSupplier: [], checkedAt: '2026-12-17T06:00:00Z', by: 'm@example.com',
+    });
+    expect(ticketCheckForChat({ latinName: 'X y', plantPart: null, standardisation: null, status: null, summary: null, askSupplier: [], matches: [], checkedAt: null, updatedBy: 'm', updatedAt: 'x' }).status).toBe('not checked');
   });
 });
