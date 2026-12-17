@@ -34,7 +34,7 @@ import { useApi } from '../leave/useApi';
 import { CheckApexBid } from './CheckApexBid';
 import { PURCHASE_API, kg, money } from './format';
 import { ProposalCard } from './ProposalCard';
-import { TicketRegulatorySection } from './TicketRegulatory';
+import { TicketCheckPill, TicketRegulatorySection } from './TicketRegulatory';
 import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
 
 const field =
@@ -146,6 +146,7 @@ function TicketCard({
           )
         )}
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
+        {card.regulatory && <TicketCheckPill status={card.regulatory.status} />}
         {card.stage === 'lost' && card.lostReason && <Pill tone={card.lostReason === 'archived' ? 'gray' : 'red'}>{LOST_REASON_NAMES[card.lostReason]}</Pill>}
         {card.notes > 0 && (
           <Pill title={`${card.notes} ${card.notes === 1 ? 'note' : 'notes'}`}>
@@ -220,6 +221,7 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
       <div className="mt-1 flex flex-wrap gap-1.5 lg:mt-0">
         <OfferPill card={card} />
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
+        {card.regulatory && <TicketCheckPill status={card.regulatory.status} />}
         {card.stage === 'lost' && card.lostReason && <Pill tone={card.lostReason === 'archived' ? 'gray' : 'red'}>{LOST_REASON_NAMES[card.lostReason]}</Pill>}
         {card.notes > 0 && (
           <Pill title={`${card.notes} ${card.notes === 1 ? 'note' : 'notes'}`}>

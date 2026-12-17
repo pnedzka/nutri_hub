@@ -3,6 +3,10 @@
 // checks every move again; the rules here are for the screen and the server's input check.
 
 import type { ProposalStatus } from './purchaseApi.js';
+import type { TicketRegulatory } from './regulatory.js';
+
+/** Claude's reading of a ticket's details, as saved on the ticket. */
+export type TicketCheckStatus = NonNullable<TicketRegulatory['status']>;
 
 export type BidStage = 'new' | 'sourcing' | 'offered' | 'won' | 'lost';
 export const BID_STAGES: readonly BidStage[] = ['new', 'sourcing', 'offered', 'won', 'lost'];
@@ -98,6 +102,8 @@ export interface BoardCard {
   /** A sale from Apex Bid for the BID BUY: certain moves the card to Won by itself. */
   sold: 'certain' | 'probable' | null;
   notes: number;
+  /** The ticket's regulatory check (db/central/bid_board_regulatory.sql): undefined when nobody filled in the details. */
+  regulatory?: { status: TicketCheckStatus | null };
 }
 
 export interface BidBoard {

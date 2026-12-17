@@ -48,7 +48,7 @@ async function startBoard(page: Page): Promise<Fake> {
     backend,
     cards: [
       card(587, 'new', { product: 'Creatine monohydrate', salesRep: 'Tom Trader' }),
-      card(588, 'sourcing', { product: 'Beta-Alanine', salesRep: 'Tia Trade', stageChangedAt: ago(60) }),
+      card(588, 'sourcing', { product: 'Beta-Alanine', salesRep: 'Tia Trade', stageChangedAt: ago(60), regulatory: { status: 'pending' } }),
       card(589, 'offered', { product: 'Whey protein 80%', chosen: { optionId: 1, supplier: 'Supplier B', priceEurPerKg: 7, price: 7, currency: 'EUR', priceUnit: 'kg' } }),
     ],
     history: new Map(),
@@ -109,6 +109,15 @@ async function startBoard(page: Page): Promise<Fake> {
 
 const column = (page: Page, name: string) => page.locator('section[data-stage]').filter({ has: page.getByRole('heading', { name, exact: true }) });
 const ticket = (page: Page, id: string) => page.locator(`li[data-ticket="${id}"]`);
+
+test('a ticket with checked regulatory details shows the result on its tile and in the list (17.12.2026)', async ({ page }) => {
+  await startBoard(page);
+  await page.goto('/purchase');
+  await expect(ticket(page, 'BID-0588').getByText('Regulatory: Unclear')).toBeVisible();
+  await expect(ticket(page, 'BID-0587').getByText(/Regulatory:/)).toHaveCount(0);
+  await page.goto('/purchase/list');
+  await expect(ticket(page, 'BID-0588').getByText('Regulatory: Unclear')).toBeVisible();
+});
 
 test('cards stand in their columns, overdue ones are marked, a card is dragged to the next column', async ({ page }) => {
   const fake = await startBoard(page);

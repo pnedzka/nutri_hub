@@ -96,7 +96,22 @@ begin
   return purchase_api.bid_regulatory(p_id);
 end $$;
 
+-- The checks of many tickets at once, for the badges on the board and in the ticket list (17.12.2026).
+create or replace function purchase_api.bid_regulatory_statuses(p_ids bigint[])
+returns jsonb
+language sql
+stable
+security definer
+set search_path = core, extensions, public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', r.proposal_id, 'status', r.status)), '[]'::jsonb)
+  from core.bid_proposal_regulatory r
+  where r.proposal_id = any(p_ids)
+$$;
+
 revoke all on function purchase_api.bid_regulatory(bigint) from public, anon, authenticated;
 revoke all on function purchase_api.bid_regulatory_save(bigint, text, text, text, text, text, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function purchase_api.bid_regulatory(bigint) to service_role;
+revoke all on function purchase_api.bid_regulatory_statuses(bigint[]) from public, anon, authenticated;
+grant execute on function purchase_api.bid_regulatory_statuses(bigint[]) to service_role;
 grant execute on function purchase_api.bid_regulatory_save(bigint, text, text, text, text, text, text, jsonb, jsonb) to service_role;

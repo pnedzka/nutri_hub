@@ -32,7 +32,7 @@ import { logError } from './monitoring.js';
 import { assess, productStatuses, regulatoryOn } from './regulatory.js';
 import { ticketQuery, type TicketRegulatory, type TicketRegulatoryView } from '../../shared/regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
-import { ticketId, type BidBoard, type BoardHistoryEntry } from '../../shared/bidBoard.js';
+import { ticketId, type BidBoard, type BoardHistoryEntry, type TicketCheckStatus } from '../../shared/bidBoard.js';
 import type { Proposal } from '../../shared/purchaseApi.js';
 
 export const isPurchaseRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'purchase';
@@ -109,7 +109,7 @@ export function purchaseGet(request: Request): Promise<Response> {
         // tickets asks for a year (days=365, the most bid_board gives), so closed tickets stay findable there.
         const q = params.get('q')?.trim().replace(/\s+/g, ' ').slice(0, 100) ?? '';
         const days = Math.min(365, Math.max(1, Number.parseInt(params.get('days') ?? '30', 10) || 30));
-        return json(await call<BidBoard>('bid_board', { p_q: q || null, p_days: days }));
+        return json(await withChecks(await call<BidBoard>('bid_board', { p_q: q || null, p_days: days })));
       }
       case 'card': {
         // One full card for the board's panel and the card's link: the list searched by the ticket, which only that
@@ -220,6 +220,22 @@ async function refreshBids(by: string): Promise<BidRefresh> {
     throw failed;
   }
   return { new: Number(result.cards?.new ?? 0), expired: Number(result.cards?.expired ?? 0), checkedAt: result.checkedAt ?? new Date().toISOString() };
+}
+
+/**
+ * The tickets' regulatory checks for the badges on the board and in the list (db/central/bid_board_regulatory.sql).
+ * The board never fails because of them: before that SQL is run, or when the call fails, the cards come without.
+ */
+async function withChecks(board: BidBoard): Promise<BidBoard> {
+  const ids = (board?.items ?? []).map((c) => c.id);
+  if (!ids.length) return board;
+  const { data, error } = await centralDb().schema('purchase_api').rpc('bid_regulatory_statuses', { p_ids: ids });
+  if (error) {
+    if (error.code !== 'PGRST202') logError('purchase.bid_regulatory_statuses', new Error(`failed (${error.code ?? 'unknown'})`), { code: error.code });
+    return board;
+  }
+  const byId = new Map((Array.isArray(data) ? data : []).map((r: { id: number; status: TicketCheckStatus | null }) => [Number(r.id), r.status]));
+  return { ...board, items: board.items.map((c) => (byId.has(c.id) ? { ...c, regulatory: { status: byId.get(c.id) ?? null } } : c)) };
 }
 
 /** One full card (the list searched by its ticket, see view=card), or null. */
