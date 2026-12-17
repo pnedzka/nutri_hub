@@ -49,6 +49,11 @@ describe('AI Assistant: contract statuses', () => {
     } finally {
       process.env.VITE_HUB_MODULES = on;
     }
+    // Client transfers (17.12.2026): people of Contracts, owner lookup or "Hand over own clients".
+    expect(intranetToolAllowed('client_transfers', person('user', ['apex-chat', 'contracts-view']))).toBe(true);
+    expect(intranetToolAllowed('client_transfers', person('user', ['apex-chat', 'owner-lookup']))).toBe(true);
+    expect(intranetToolAllowed('client_transfers', person('user', ['apex-chat', 'client-handover']))).toBe(true);
+    expect(intranetToolAllowed('client_transfers', person('user', ['apex-chat', 'leave']))).toBe(false);
     // A trader sees only their own; administration, signers, View contracts and admins see all.
     expect(contractScope(person('user', ['contracts'])).all).toBe(false);
     expect(contractScope(person('user', ['contracts', 'contracts-for-others'])).createdBy).toBe(true);

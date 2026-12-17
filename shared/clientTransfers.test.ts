@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canDecideTransfer, cleanReason, hubspotIdOf, requestProblem, seesTransfer, type TransferCompany } from './clientTransfers';
+import { canDecideTransfer, cleanHandoverIds, cleanReason, HANDOVER_MAX, hubspotIdOf, requestProblem, seesTransfer, type TransferCompany } from './clientTransfers';
 import type { ClientTransfer } from './contractsApi';
 
 const viewer = (patch: Partial<Parameters<typeof canDecideTransfer>[1]> = {}) => ({ email: 'x@np.co', isAdmin: false, isContractAdmin: false, manages: [], ...patch });
@@ -42,6 +42,9 @@ describe('requestProblem', () => {
     expect(requestProblem(company, { email: 'ANN@np.co' })).toMatch(/already the owner/);
     expect(requestProblem({ ...company, open: t({ toName: 'Tia' }) }, { email: 'tom@np.co' })).toMatch(/Tia already asked/);
   });
+  it('sends the owner who may hand over clients to "Hand over your clients"', () => {
+    expect(requestProblem(company, { email: 'ann@np.co' }, true)).toMatch(/This is your client.*Hand over your clients/);
+  });
 });
 
 describe('cleanReason and hubspotIdOf', () => {
@@ -54,5 +57,17 @@ describe('cleanReason and hubspotIdOf', () => {
     expect(hubspotIdOf('123456789')).toBe(123456789);
     expect(hubspotIdOf(42)).toBe(42);
     for (const bad of ['', '0', '12a', '-5', null, '1'.repeat(19)]) expect(hubspotIdOf(bad)).toBeNull();
+  });
+});
+
+describe('cleanHandoverIds (Hand over own clients, 17.12.2026)', () => {
+  it('takes valid HubSpot ids once each', () => {
+    expect(cleanHandoverIds([77, '77', '88'])).toEqual({ ids: [77, 88] });
+  });
+  it('refuses nothing, bad ids and too many at once', () => {
+    expect(cleanHandoverIds([])).toEqual({ error: 'Choose at least one client.' });
+    expect(cleanHandoverIds('77')).toEqual({ error: 'Choose at least one client.' });
+    expect(cleanHandoverIds([77, 'x'])).toEqual({ error: 'The company link is not valid.' });
+    expect(cleanHandoverIds(Array.from({ length: HANDOVER_MAX + 1 }, (_, i) => i + 1))).toEqual({ error: `Hand over at most ${HANDOVER_MAX} clients at once.` });
   });
 });

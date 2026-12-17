@@ -186,8 +186,9 @@ export interface ClientTransfer {
   id: string;
   /** null for a request from HubSpot owner lookup (7.12.2026, shared/clientTransfers.ts). */
   contractId: string | null;
-  /** Where it was asked: in a contract or in HubSpot owner lookup (db/central/client_transfers_owner_lookup.sql). */
-  source?: 'contract' | 'owner-lookup';
+  /** Where it was asked: in a contract, in HubSpot owner lookup (db/central/client_transfers_owner_lookup.sql) or
+   * handed over by the owner (17.12.2026, db/central/client_transfers_handover.sql). */
+  source?: 'contract' | 'owner-lookup' | 'handover';
   companyId: number;
   companyName: string;
   fromEmail: string;

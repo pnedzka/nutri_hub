@@ -324,7 +324,8 @@ How to answer:
   intranet, before 1.12.2026, by number, client or product): contract_archive; prices per client: client_history.
 - Deliveries (what ships or arrives, late deliveries, tracking): deliveries. The details of one contract or one
   client's deliveries (address, contact, goods, packing lists; also old intranet contracts): delivery_details. Complaints: complaints. Company news and
-  new people: company_news. Number of contracts in a month, the leaderboard and company totals: sales_results (it
+  new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
+  their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
@@ -338,7 +339,8 @@ How to answer:
   around it (no guessing, no other tools for the same client).
 - Supplier offers are purchase prices. Do not compute selling prices, margins or transport costs: that is out of scope.
 - Do not show contact details of clients' people (e-mails, phone numbers) even if a tool returns an address.
-- You only read data; you cannot send e-mails, change contracts or HubSpot. Say so if asked.`;
+- You only read data; you cannot send e-mails, change contracts or HubSpot, approve requests or hand over clients
+  (that is done in Intranet → Client transfers). Say so if asked.`;
 
 function personNote(user: AppUser, scope: Scope, context: ApexContext | null): string {
   const today = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', dateStyle: 'full' }).format(new Date());

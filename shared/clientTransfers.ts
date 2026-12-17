@@ -7,6 +7,12 @@
 //   GET  /api/people?resource=client-transfers                      → ClientTransfersView
 //   GET  /api/people?resource=client-transfers&company=<HubSpot id> → { company: TransferCompany | null, canRequest }
 //   POST /api/people?resource=client-transfers  body ClientTransferRequest → { transfer: ClientTransfer }
+//   GET  /api/people?resource=client-transfers&mine=<search>         → MyCompaniesView
+//   POST /api/people?resource=client-transfers  body { action: 'handover', … } → HandoverResult
+//
+// Handing over one's own clients (Paweł, 17.12.2026: Michał Roman hands over contacts himself): a person with
+// "Hand over own clients" (client-handover) picks their own companies and the new owner. No request and no approval:
+// the move is approved at once and n8n does it as any other (db/central/client_transfers_handover.sql).
 
 import type { ClientTransfer } from './contractsApi.js';
 
@@ -33,11 +39,42 @@ export interface ClientTransfersView {
   transfers: TransferItem[];
   /** Administrators, contract administration or managers: they see every request, the rest only their own. */
   decider: boolean;
+  /** May hand over their own clients (client-handover). */
+  canHandover: boolean;
+}
+
+/** One's own companies in HubSpot (owner = me), for handing them over. */
+export interface MyCompaniesView {
+  /** How many companies match, all of them; the list shows at most HANDOVER_LIST. */
+  total: number;
+  companies: TransferCompany[];
+  /** Who can be the new owner: active people of the Intranet with an owner account in HubSpot, without me. */
+  owners: { email: string; name: string }[];
+}
+
+export interface HandoverResult {
+  moved: ClientTransfer[];
+  /** Companies that were not handed over, with the reason. */
+  skipped: { hubspotCompanyId: number; error: string }[];
+}
+
+/** At most this many companies in one hand-over, and in the list of one's own companies. */
+export const HANDOVER_MAX = 50;
+export const HANDOVER_LIST = 50;
+
+/** The companies to hand over: valid HubSpot ids, without duplicates, at most HANDOVER_MAX; or an error message. */
+export function cleanHandoverIds(value: unknown): { ids: number[] } | { error: string } {
+  if (!Array.isArray(value) || value.length === 0) return { error: 'Choose at least one client.' };
+  const ids = [...new Set(value.map(hubspotIdOf))];
+  if (ids.some((id) => id === null)) return { error: 'The company link is not valid.' };
+  if (ids.length > HANDOVER_MAX) return { error: `Hand over at most ${HANDOVER_MAX} clients at once.` };
+  return { ids: ids as number[] };
 }
 
 export type ClientTransferRequest =
   | { action: 'request'; hubspotCompanyId: number; reason: string }
-  | { action: 'decide'; id: string; approve: boolean; comment?: string };
+  | { action: 'decide'; id: string; approve: boolean; comment?: string }
+  | { action: 'handover'; hubspotCompanyIds: number[]; toEmail: string; reason?: string };
 
 export const REASON_MIN = 3;
 export const REASON_MAX = 1000;
@@ -67,10 +104,13 @@ export function seesTransfer(t: Pick<ClientTransfer, 'toEmail' | 'fromEmail'>, m
   return [t.toEmail, t.fromEmail, requestedByEmail].some((e) => lower(e) === email);
 }
 
-/** Why this person cannot ask for the company now, or null when they can. */
-export function requestProblem(company: TransferCompany | null, me: { email: string }): string | null {
+/** Why this person cannot ask for the company now, or null when they can. The owner who may hand over their clients is
+ * sent to "Hand over your clients" below. */
+export function requestProblem(company: TransferCompany | null, me: { email: string }, canHandover = false): string | null {
   if (!company) return 'This company is not in the central database yet. It is copied from HubSpot every morning at 6:00; try again tomorrow.';
-  if (lower(company.ownerEmail) === lower(me.email)) return 'You are already the owner of this client.';
+  if (lower(company.ownerEmail) === lower(me.email)) {
+    return canHandover ? 'This is your client. To give it to another trader, use "Hand over your clients" below.' : 'You are already the owner of this client.';
+  }
   if (company.open) return `${company.open.toName} already asked to take over this client. Wait for the decision.`;
   return null;
 }

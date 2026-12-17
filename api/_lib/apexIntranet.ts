@@ -17,6 +17,7 @@ import { plainText } from '../../shared/news.js';
 import { contractsBetween } from './intranetContracts.js';
 import { archiveDate, archiveLineTotal, archiveViewerName, filled, seesWholeArchive, type ArchiveContract, type ArchiveList } from '../../shared/contractsArchive.js';
 import { searchPattern } from './news.js';
+import { transfersFor } from './clientTransfers.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { db } from './supabase.js';
 
@@ -130,6 +131,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'client_transfers',
+    description:
+      'Moving clients (a company with its contacts and open tasks) to another trader in HubSpot, from Intranet → Client transfers: requests asked in contracts or in HubSpot owner lookup, approvals, and clients handed over by their owner. Shows the requests this person sees, which wait for their decision, and whether they may hand over their own clients (with how many they own). Read only: handing over and approving happen on the page.',
+    input_schema: { type: 'object', properties: { limit: int('How many requests, 1–50 (default 20), newest first.') } },
+  },
+  {
     name: 'company_news',
     description: 'Published posts from News (company news, welcomes of new people), newest first: title, date, author and the text. Use it for "what is new in the company", "who joined", "what was written about X".',
     input_schema: {
@@ -181,6 +188,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   const modules = process.env.VITE_HUB_MODULES;
   if (name === 'my_contracts' || name === 'contract_archive') return isAvailable('contracts', modules) && usesContracts(person);
   if (name === 'deliveries' || name === 'delivery_details') return isAvailable('contracts', modules) && seesDeliveries(person);
+  if (name === 'client_transfers') return usesContracts(person) || canUse(person, 'owner-lookup') || canUse(person, 'client-handover');
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
@@ -222,6 +230,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       deliveries: 'This person does not see Deliveries in the Intranet.',
       delivery_details: 'This person does not see Deliveries in the Intranet.',
       complaints: 'This person has no access to Complaints in the Intranet.',
+      client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
     };
@@ -232,6 +241,10 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'contract_archive') return { text: JSON.stringify(await archiveOf(person!, input)), isError: false };
   if (name === 'delivery_details') return { text: JSON.stringify(await deliveryDetailsOf(person!, input)), isError: false };
   if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
+  if (name === 'client_transfers') {
+    const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.round(input.limit) : 20;
+    return { text: JSON.stringify(await transfersFor(person!.email, limit)), isError: false };
+  }
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
   const today = todayInPoland();
