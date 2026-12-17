@@ -290,6 +290,10 @@ async function productCard(id: number, profile: { email: string; role: 'admin' |
       };
     }).filter((c) => c.id),
     otherContracts: num(Number(r.otherContracts)) ?? 0,
+    reasons: (Array.isArray(r.reasons) ? r.reasons : []).map((raw) => {
+      const x = (raw ?? {}) as Record<string, unknown>;
+      return { contractId: strings(x.contractId), owner: text(x.owner), date: text(x.date), reason: strings(x.reason).trim() };
+    }).filter((x) => x.contractId && x.reason),
   };
   return { ready: true, card };
 }

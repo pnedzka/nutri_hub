@@ -23,7 +23,8 @@ import { AssessmentResult, Entry } from './CheckTab';
 
 // Product card (17.12.2026, Paweł: a row of "Our products" opens the product's details, with a way to find the Latin
 // name and the list of contracts with the product). The status itself stays the automation's (Paweł 11.12.2026):
-// Claude's reading of the Latin name here is shown, not saved. Server: view=product in api/_lib/regulatory.ts,
+// Claude's reading of the Latin name here is shown, not saved. Since 26.65 also the codes, copyable supplier
+// questions and the reasons traders gave in contracts. Server: view=product in api/_lib/regulatory.ts,
 // SQL db/central/regulatory_product_card.sql.
 
 const API = '/api/people?resource=regulatory';
@@ -110,7 +111,7 @@ function LatinName({ card }: { card: Card_ }) {
         </Link>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
-      {result && <AssessmentResult result={result} />}
+      {result && <AssessmentResult result={result} about={card.product} />}
     </Card>
   );
 }
@@ -167,7 +168,9 @@ export function ProductCard() {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</h2>
-            {card.category && <p className="text-sm text-gray-500">{card.category}</p>}
+            <p className="text-sm text-gray-500" data-testid="product-codes">
+              {[card.category, card.enovaCode ? `enova ${card.enovaCode}` : 'no enova code yet', card.cnCode ? `CN ${card.cnCode}` : 'no CN code yet'].filter(Boolean).join(' · ')}
+            </p>
           </div>
           <RegulatoryBadge status={reg} />
         </div>
@@ -197,6 +200,24 @@ export function ProductCard() {
       )}
 
       <Contracts card={card} />
+
+      {card.reasons.length > 0 && (
+        <section className="space-y-2" data-testid="product-reasons">
+          <h2 className="text-sm font-semibold text-gray-900">Reasons given in contracts</h2>
+          <p className="text-xs text-gray-500">Why traders sold it although it is not allowed in the EU (required in a sales contract).</p>
+          <Card className="divide-y divide-gray-100">
+            {card.reasons.map((r) => (
+              <div key={r.contractId} className="px-4 py-3 text-sm">
+                <p className="text-gray-800 [overflow-wrap:anywhere]">{r.reason}</p>
+                <p className="text-xs text-gray-500">
+                  <Link to={contractLink({ id: r.contractId, inHub: true })} className="text-[#CC1F1F] hover:underline">{r.contractId}</Link>
+                  {[r.owner, day(r.date)].filter(Boolean).map((x) => ` · ${x}`).join('')}
+                </p>
+              </div>
+            ))}
+          </Card>
+        </section>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badge, cleanQuery, contractLink, quantity, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
+import { badge, cleanQuery, contractLink, quantity, supplierQuestions, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
 import { seesRegulatory } from './access';
 
 const item = (patch: Partial<RegItem>): RegItem => ({
@@ -122,5 +122,13 @@ describe('product card (17.12.2026)', () => {
     expect(quantity(7200)).toBe('7.2 t');
     expect(quantity(null)).toBe('');
     expect(quantity(0)).toBe('');
+  });
+});
+
+describe('supplier questions (17.12.2026)', () => {
+  it('numbers the questions under a heading and skips empty ones', () => {
+    expect(supplierQuestions(['Latin name?', ' ', 'Part used?'], 'Ashwagandha 10:1')).toBe('Questions about Ashwagandha 10:1:\n1. Latin name?\n2. Part used?');
+    expect(supplierQuestions(['Latin name?'])).toBe('Questions:\n1. Latin name?');
+    expect(supplierQuestions([])).toBe('');
   });
 });

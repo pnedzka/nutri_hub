@@ -74,6 +74,13 @@ test('a product not allowed in the EU: the sales contract warns, needs a reason 
   expect(sent.contract.regulatoryReason).toBe('Export to the USA');
   await expect(page.getByRole('note').filter({ hasText: 'not allowed in the EU' })).toContainText('Reason from the trader: Export to the USA');
   expect(keyWarnings).toEqual([]);
+
+  // The product card lists the reason with a link to the contract (17.12.2026).
+  const contractUrl = new URL(page.url()).pathname;
+  await page.goto('/regulatory/products/11');
+  const reasons = page.getByTestId('product-reasons');
+  await expect(reasons).toContainText('Export to the USA');
+  await expect(reasons.getByRole('link')).toHaveAttribute('href', contractUrl);
 });
 
 test('an allowed product shows a green badge and no warning', async ({ page }) => {
@@ -166,6 +173,15 @@ test('Our products: a row opens the product card with the Latin name finder, the
   await expect(page.getByTestId('product-suggest-hint')).toContainText('fermentation');
   await latin.getByRole('button', { name: 'Check this form' }).click();
   await expect(page.getByTestId('reg-assessment')).toContainText('Unclear');
+  await expect(page.getByTestId('product-codes')).toContainText('no enova code yet');
+
+  // The supplier questions go to the clipboard in one text (17.12.2026).
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByTestId('supplier-questions').getByRole('button', { name: 'Copy questions' }).click();
+  await expect(page.getByText('Questions copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'Questions about L-Theanine 98%:\n1. What is the Latin name of the species?\n2. Which part of the plant is used?',
+  );
 });
 
 test('Product card: an administrator sees every contract, an old one opens in Archive', async ({ page }) => {

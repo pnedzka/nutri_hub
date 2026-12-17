@@ -320,6 +320,16 @@ export interface ProductCard {
   contracts: ProductCardContract[];
   /** Contracts of other traders the viewer does not see (only counted). */
   otherContracts: number;
+  /** Why traders sold it although it is not allowed (the required reason in a sales contract, data.regulatory). */
+  reasons: ProductCardReason[];
+}
+
+/** A reason a trader gave in a sales contract for selling this product although it is not allowed in the EU. */
+export interface ProductCardReason {
+  contractId: string;
+  owner: string | null;
+  date: string | null;
+  reason: string;
 }
 
 /** The card's answer: ready false while the SQL is not in the database yet. */
@@ -331,6 +341,14 @@ export interface ProductCardView {
 /** Where a contract on the card opens: the contract itself, or its read-only copy in Archive (intranet). */
 export const contractLink = (c: Pick<ProductCardContract, 'id' | 'inHub'>) =>
   c.inHub ? `/contracts/${encodeURIComponent(c.id)}` : `/contracts/archive/${encodeURIComponent(c.id)}`;
+
+/** The supplier questions as one text to paste into an e-mail ("Copy questions", 17.12.2026). */
+export function supplierQuestions(questions: readonly string[], about?: string): string {
+  const list = questions.map((q) => q.trim()).filter(Boolean);
+  if (!list.length) return '';
+  const head = about?.trim() ? `Questions about ${about.trim()}:` : 'Questions:';
+  return [head, ...list.map((q, i) => `${i + 1}. ${q}`)].join('\n');
+}
 
 /** "1,800 kg", "7.2 t" for a contract line. */
 export function quantity(kg: number | null): string {

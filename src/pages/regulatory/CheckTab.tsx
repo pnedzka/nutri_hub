@@ -12,7 +12,7 @@ import {
   type RegulatorySearch,
 } from '../../../shared/regulatory.ts';
 import { Card } from '../../components/Card';
-import { RegulatoryBadge, RegulatoryPill } from '../../components/Regulatory';
+import { RegulatoryBadge, RegulatoryPill, SupplierQuestions } from '../../components/Regulatory';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { useApi } from '../leave/useApi';
@@ -79,11 +79,11 @@ function Assessment({ query }: { query: string }) {
       </div>
     );
   }
-  return <AssessmentResult result={result} />;
+  return <AssessmentResult result={result} about={query} />;
 }
 
 /** Claude's reading: the badge, the summary, the questions for the supplier and the entries it relied on. */
-export function AssessmentResult({ result }: { result: RegulatoryAssessment }) {
+export function AssessmentResult({ result, about }: { result: RegulatoryAssessment; about?: string }) {
   const { label, tone } = badge({ status: result.status, items: result.items.map((i) => asStatus(i).items[0]) });
   return (
     <Card className="overflow-hidden" data-testid="reg-assessment">
@@ -94,16 +94,7 @@ export function AssessmentResult({ result }: { result: RegulatoryAssessment }) {
           <RegulatoryPill label={result.status === 'not_applicable' ? 'Not a novel food' : label} tone={result.status === 'pending' ? 'amber' : tone} />
         </div>
         <p className="text-sm text-gray-700">{result.summary}</p>
-        {result.askSupplier.length > 0 && (
-          <div className="text-sm">
-            <p className="font-medium text-gray-900">Ask the supplier</p>
-            <ul className="list-disc pl-5 text-gray-700">
-              {result.askSupplier.map((q) => (
-                <li key={q}>{q}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <SupplierQuestions questions={result.askSupplier} about={about} />
         <p className="text-xs text-gray-500">Read automatically against the entries below; not a legal opinion. When in doubt, treat it as not allowed.</p>
       </div>
       {result.items.length > 0 && (
