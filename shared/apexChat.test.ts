@@ -13,6 +13,9 @@ describe('Your personal Nutri APEX', () => {
     expect(contract[0].question).toContain('Acme');
     expect(contract[0].question).toContain('L-citrulline');
     expect(suggestionsFor('/contracts/P-1', { label: 'x', client: null, product: 'Whey' })[0].question).toContain('Whey');
+    const productCard = suggestionsFor('/regulatory/products/11', { label: 'Product card · NMN', client: null, product: 'NMN' });
+    expect(productCard).toHaveLength(3);
+    expect(productCard[0].question).toContain('reasons');
   });
 
   it('counts the cost of an answer from the tokens', () => {

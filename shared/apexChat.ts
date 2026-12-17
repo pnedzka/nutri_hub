@@ -40,6 +40,13 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
       s(`Summarise my recent e-mails with ${client}.`),
     ];
   }
+  if (product && path.startsWith('/regulatory')) {
+    return [
+      s(`Who sold ${product}, and what reasons were given in the contracts?`),
+      s(`Why does ${product} have this regulatory status, and since when?`),
+      s(`Which of my clients bought ${product}, and at what price?`),
+    ];
+  }
   if (product) {
     return [
       s(`Which of my clients bought ${product}, and at what price?`),
@@ -155,6 +162,7 @@ export const TOOL_LABELS: Record<string, string> = {
   company_news: 'News',
   sales_results: 'Contract results',
   product_regulatory: 'Regulatory status',
+  product_card: 'Product card',
   bid_cards: 'BID board',
   bid_card: 'BID card',
   bid_board_stats: 'BID board in numbers',

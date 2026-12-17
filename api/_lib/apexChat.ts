@@ -92,7 +92,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Supplier offers and Apex BIDs (purchase prices): Purchase Manager and people who see contracts with prices.
  * - The BID BUY board (tickets, columns, overdue, notes; 15.12.2026): Purchase Manager and administrators, who see
  *   the board; traders do not (decision of 15.12.2026).
- * - Regulatory status: as the Regulatory page (seesRegulatory). Catalogue: everyone. Mailbox: the person's own.
+ * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
+ *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
 export function knowledgeOf(person: { role: Role; apps: readonly string[] } | null): { all: boolean; clients: boolean; tools: string[] } {
@@ -191,7 +192,7 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'product_regulatory',
-    description: 'May a product be sold in Poland: EU novel food status with the substances checked.',
+    description: 'May a product be sold in Poland: EU novel food status with the substances checked (up to 10 products by name). For one product\'s full card (contracts, reasons, status history, tickets) use product_card.',
     input_schema: { type: 'object', properties: { query: str('Product name, in English.') }, required: ['query'] },
   },
 ];

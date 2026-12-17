@@ -322,6 +322,30 @@ export interface ProductCard {
   otherContracts: number;
   /** Why traders sold it although it is not allowed (the required reason in a sales contract, data.regulatory). */
   reasons: ProductCardReason[];
+  /** When and why the status changed, newest first (core.product_regulatory_history, from 17.12.2026). */
+  history: ProductCardHistory[];
+  /** Open BID BUY tickets with this product; null for people who do not see the board (Purchase and admins do). */
+  tickets: ProductCardTicket[] | null;
+}
+
+export interface ProductCardHistory {
+  status: RegStatus;
+  /** Null for the first entry (the status on 17.12.2026 or when first checked). */
+  previousStatus: RegStatus | null;
+  /** The entries behind the status at that moment. */
+  items: RegItem[];
+  note: string | null;
+  at: string;
+}
+
+export interface ProductCardTicket {
+  id: number;
+  stage: 'new' | 'sourcing' | 'offered';
+  createdAt: string | null;
+  customer: string | null;
+  quantityKg: number | null;
+  /** The ticket's own Regulatory check, if it was run. */
+  check: TicketRegulatory['status'];
 }
 
 /** A reason a trader gave in a sales contract for selling this product although it is not allowed in the EU. */
@@ -348,6 +372,11 @@ export function supplierQuestions(questions: readonly string[], about?: string):
   if (!list.length) return '';
   const head = about?.trim() ? `Questions about ${about.trim()}:` : 'Questions:';
   return [head, ...list.map((q, i) => `${i + 1}. ${q}`)].join('\n');
+}
+
+/** One line on why the status became what it is: the worst entry behind it, else the automation's note. */
+export function historyReason(h: Pick<ProductCardHistory, 'status' | 'items' | 'note'>): string {
+  return reasons({ status: h.status, items: h.items })[0] ?? h.note ?? (h.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : '');
 }
 
 /** "1,800 kg", "7.2 t" for a contract line. */
