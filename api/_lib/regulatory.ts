@@ -25,6 +25,7 @@ import {
   type RegulatoryRestriction,
   type RegulatoryRow,
   type ProductCard,
+  type ProductCardTicket,
   type ProductCardView,
 } from '../../shared/regulatory.js';
 import { seesWholeArchive } from '../../shared/contractsArchive.js';
@@ -294,6 +295,30 @@ async function productCard(id: number, profile: { email: string; role: 'admin' |
       const x = (raw ?? {}) as Record<string, unknown>;
       return { contractId: strings(x.contractId), owner: text(x.owner), date: text(x.date), reason: strings(x.reason).trim() };
     }).filter((x) => x.contractId && x.reason),
+    history: (Array.isArray(r.history) ? r.history : []).map((raw) => {
+      const h = (raw ?? {}) as Record<string, unknown>;
+      return {
+        status: regStatus(h.status),
+        previousStatus: h.previousStatus ? regStatus(h.previousStatus) : null,
+        items: Array.isArray(h.items) ? h.items.map(item) : [],
+        note: text(h.note),
+        at: strings(h.at),
+      };
+    }).filter((h) => h.at),
+    tickets: Array.isArray(r.tickets)
+      ? r.tickets.map((raw) => {
+          const t = (raw ?? {}) as Record<string, unknown>;
+          const check = text(t.check);
+          return {
+            id: Number(t.id),
+            stage: (t.stage === 'sourcing' || t.stage === 'offered' ? t.stage : 'new') as ProductCardTicket['stage'],
+            createdAt: text(t.createdAt),
+            customer: text(t.customer),
+            quantityKg: num(t.quantityKg === null || t.quantityKg === undefined ? null : Number(t.quantityKg)),
+            check: check ? statusOf(check) : null,
+          };
+        }).filter((t) => Number.isInteger(t.id) && t.id > 0)
+      : null,
   };
   return { ready: true, card };
 }
