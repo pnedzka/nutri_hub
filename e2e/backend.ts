@@ -657,6 +657,10 @@ export async function startBackend(page: Page): Promise<Backend> {
             items: r.items.map((i, n) => ({ id: 900 + n, substance: i.substance, part: i.part, status: i.status, note: i.note, source: i.source, legalBasis: null, url: null, reason: i.reason })),
             contracts: shown.map((c) => ({ id: c.id, inHub: c.inHub, type: c.type, status: c.status, date: c.date, quantityKg: c.quantityKg, company: c.company, trader: c.trader })),
             otherContracts: all.length - shown.length,
+            reasons: [...contracts.values()]
+              .filter((c) => (c.data as { regulatory?: { products: { productId: number }[] } }).regulatory?.products.some((p) => p.productId === r.productId))
+              .filter((c) => seesWholeArchive(me) || c.ownerEmail === me.email)
+              .map((c) => ({ contractId: c.id, owner: c.ownerName, date: c.submissionDate, reason: (c.data as { regulatory: { reason: string } }).regulatory.reason })),
           },
         });
       }

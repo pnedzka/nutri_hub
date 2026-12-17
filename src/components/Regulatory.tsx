@@ -1,8 +1,9 @@
 // Regulatory status of a product (novel food, 11.12.2026): the badge and the warnings used by Contracts, Purchase
 // Manager and the Regulatory status page. Labels and rules: shared/regulatory.ts.
 
-import { AlertTriangle, CheckCircle2, HelpCircle, ShieldAlert } from 'lucide-react';
-import { badge, reasons, type ProductRegulatory, type Tone } from '../../shared/regulatory.ts';
+import { AlertTriangle, CheckCircle2, Copy, HelpCircle, ShieldAlert } from 'lucide-react';
+import { useToast } from '../lib/toast';
+import { badge, reasons, supplierQuestions, type ProductRegulatory, type Tone } from '../../shared/regulatory.ts';
 
 const TONES: Record<Tone, string> = {
   red: 'border-red-200 bg-red-50 text-red-700',
@@ -44,5 +45,36 @@ export function RegulatoryReasons({ status }: { status: ProductRegulatory }) {
       ))}
       {!lines.length && status.note && <li>{status.note}</li>}
     </ul>
+  );
+}
+
+/** "Ask the supplier": Claude's questions with one button that copies them for an e-mail (17.12.2026). */
+export function SupplierQuestions({ questions, about }: { questions: readonly string[]; about?: string }) {
+  const toast = useToast();
+  if (!questions.length) return null;
+  const text = supplierQuestions(questions, about);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Questions copied', 'Paste them into your e-mail to the supplier.');
+    } catch {
+      toast.error('Could not copy', text);
+    }
+  };
+  return (
+    <div className="text-sm" data-testid="supplier-questions">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium text-gray-900">Ask the supplier</p>
+        <button type="button" onClick={() => void copy()}
+          className="inline-flex min-h-11 sm:min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900">
+          <Copy size={13} aria-hidden /> Copy questions
+        </button>
+      </div>
+      <ul className="list-disc pl-5 text-gray-700">
+        {questions.map((q) => (
+          <li key={q}>{q}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
