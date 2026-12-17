@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, Search, Sparkles } from 'lucide-react';
+import { FileText, History, Search, Sparkles, Ticket } from 'lucide-react';
+import { STAGE_NAMES, ticketId } from '../../../shared/bidBoard.ts';
 import {
   contractLink,
   day,
+  historyReason,
   quantity,
   reasons,
   sourceLine,
@@ -13,8 +15,10 @@ import {
   type RegulatoryAssessment,
   type RegulatorySuggestion,
 } from '../../../shared/regulatory.ts';
+import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { Card } from '../../components/Card';
 import { RegulatoryBadge } from '../../components/Regulatory';
+import { TicketCheckPill } from '../purchase/TicketRegulatory';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { useExtraCrumbs } from '../../lib/breadcrumbs';
@@ -24,7 +28,7 @@ import { AssessmentResult, Entry } from './CheckTab';
 // Product card (17.12.2026, Paweł: a row of "Our products" opens the product's details, with a way to find the Latin
 // name and the list of contracts with the product). The status itself stays the automation's (Paweł 11.12.2026):
 // Claude's reading of the Latin name here is shown, not saved. Since 26.65 also the codes, copyable supplier
-// questions and the reasons traders gave in contracts. Server: view=product in api/_lib/regulatory.ts,
+// questions and the reasons traders gave in contracts; since 26.66 the status history and open BID BUY tickets. Server: view=product in api/_lib/regulatory.ts,
 // SQL db/central/regulatory_product_card.sql.
 
 const API = '/api/people?resource=regulatory';
@@ -149,6 +153,62 @@ function Contracts({ card }: { card: Card_ }) {
   );
 }
 
+/** Open BID BUY tickets with the product (Purchase and admins only; 17.12.2026). */
+function Tickets({ card }: { card: Card_ }) {
+  if (!card.tickets) return null;
+  return (
+    <section className="space-y-2" data-testid="product-tickets">
+      <h2 className="text-sm font-semibold text-gray-900">Open BID BUY tickets</h2>
+      {card.tickets.length === 0 ? (
+        <EmptyState card>No open ticket has this product.</EmptyState>
+      ) : (
+        <Card className="divide-y divide-gray-100">
+          {card.tickets.map((t) => (
+            <Link key={t.id} to={`/purchase?card=${ticketId(t.id)}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-gray-50">
+              <span className="inline-flex items-center gap-1.5 font-medium text-gray-900">
+                <Ticket size={14} className="text-gray-400" aria-hidden /> {ticketId(t.id)}
+              </span>
+              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">{STAGE_NAMES[t.stage]}</span>
+              <span className="min-w-0 flex-1 text-gray-700 [overflow-wrap:anywhere]">{t.customer ?? '—'}</span>
+              <span className="text-gray-500">{[quantity(t.quantityKg), day(t.createdAt)].filter(Boolean).join(' · ')}</span>
+              {t.check && <TicketCheckPill status={t.check} />}
+            </Link>
+          ))}
+        </Card>
+      )}
+    </section>
+  );
+}
+
+/** When and why the status changed (core.product_regulatory_history, recorded from 17.12.2026). */
+function StatusHistory({ card }: { card: Card_ }) {
+  return (
+    <section className="space-y-2" data-testid="product-history">
+      <h2 className="text-sm font-semibold text-gray-900">Status history</h2>
+      {card.history.length === 0 ? (
+        <EmptyState card>No change recorded yet. Changes are recorded from 17 Dec 2026.</EmptyState>
+      ) : (
+        <Card className="divide-y divide-gray-100">
+          {card.history.map((h) => (
+            <div key={`${h.at}-${h.status}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-sm">
+              <History size={14} className="mt-0.5 text-gray-400" aria-hidden />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RegulatoryBadge status={h} />
+                  <span className="text-gray-500">
+                    {h.previousStatus ? 'changed' : 'first recorded'} {day(h.at)}
+                  </span>
+                </div>
+                {historyReason(h) && <p className="text-gray-700 [overflow-wrap:anywhere]">{historyReason(h)}</p>}
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
+    </section>
+  );
+}
+
 export function ProductCard() {
   const { id = '' } = useParams();
   const { data, error } = useApi<ProductCardView>(`${API}&view=product&id=${encodeURIComponent(id)}`);
@@ -164,6 +224,7 @@ export function ProductCard() {
   const why = reasons(reg);
   return (
     <div className="space-y-4">
+      <ApexContextOf context={{ label: `Product card · ${card.product}`, client: null, product: card.product }} />
       <Card className="p-4 sm:p-5 space-y-2" data-testid="product-card">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -201,6 +262,8 @@ export function ProductCard() {
 
       <Contracts card={card} />
 
+      <Tickets card={card} />
+
       {card.reasons.length > 0 && (
         <section className="space-y-2" data-testid="product-reasons">
           <h2 className="text-sm font-semibold text-gray-900">Reasons given in contracts</h2>
@@ -218,6 +281,8 @@ export function ProductCard() {
           </Card>
         </section>
       )}
+
+      <StatusHistory card={card} />
     </div>
   );
 }

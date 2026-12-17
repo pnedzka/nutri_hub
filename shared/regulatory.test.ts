@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badge, cleanQuery, contractLink, quantity, supplierQuestions, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
+import { badge, cleanQuery, contractLink, historyReason, quantity, supplierQuestions, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
 import { seesRegulatory } from './access';
 
 const item = (patch: Partial<RegItem>): RegItem => ({
@@ -130,5 +130,13 @@ describe('supplier questions (17.12.2026)', () => {
     expect(supplierQuestions(['Latin name?', ' ', 'Part used?'], 'Ashwagandha 10:1')).toBe('Questions about Ashwagandha 10:1:\n1. Latin name?\n2. Part used?');
     expect(supplierQuestions(['Latin name?'])).toBe('Questions:\n1. Latin name?');
     expect(supplierQuestions([])).toBe('');
+  });
+});
+
+describe('status history (17.12.2026)', () => {
+  it('says why with the worst entry, else the note', () => {
+    expect(historyReason({ status: 'forbidden', items: [item({ substance: 'Cordyceps militaris', part: 'Mycelium', status: 'forbidden' })], note: 'x' })).toContain('Cordyceps militaris');
+    expect(historyReason({ status: 'pending', items: [], note: 'Confirm the part.' })).toBe('Confirm the part.');
+    expect(historyReason({ status: 'not_applicable', items: [], note: null })).toBe('Not a novel food (regular food ingredient).');
   });
 });
