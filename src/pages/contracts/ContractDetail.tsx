@@ -675,9 +675,9 @@ export function ContractDetail() {
 
       {detail.path && <ApprovalPath contract={c} people={detail.path} />}
       <Actions detail={detail} onDone={load} />
-      <OrderNumber key={c.enovaOrder ?? ''} detail={detail} onDone={load} />
+      <OrderNumber key={`order-${c.enovaOrder ?? ''}`} detail={detail} onDone={load} />
       {c.status !== 'cancelled' && !detail.viewOnly && <Documents detail={detail} onDone={load} />}
-      <ShippingDetails key={detail.shipping?.updatedAt ?? ''} detail={detail} onDone={load} />
+      <ShippingDetails key={`shipping-${detail.shipping?.updatedAt ?? ''}`} detail={detail} onDone={load} />
       <Shipments contract={c} />
 
       <Section title={sale ? 'Buyer' : 'Supplier'}>
