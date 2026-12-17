@@ -438,6 +438,8 @@ export interface ContractSetup {
     viewsAll?: boolean;
     /** Has only View contracts: no steps, no files, no new contracts. */
     readOnly?: boolean;
+    /** Downloads old contracts of Archive (intranet) as PDF (contracts-archive-pdf, 17.12.2026). */
+    archivePdf?: boolean;
   };
 }
 

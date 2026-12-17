@@ -19,7 +19,7 @@ import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
-const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'recruitment', 'recruitment-admin', 'apex-chat'];
+const HUB_OWN: AppId[] = ['news', 'leave', 'leave-admin', 'purchase', 'contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'recruitment', 'recruitment-admin', 'apex-chat'];
 
 export function POST(request: Request): Promise<Response> {
   if (new URL(request.url).searchParams.get('job') === 'recruitment') {

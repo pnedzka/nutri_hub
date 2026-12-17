@@ -4,7 +4,7 @@
 // everyone" and invitations). In "Ask as" they answer as the chosen person.
 
 import type Anthropic from '@anthropic-ai/sdk';
-import { canUse, isAvailable, toApps, type Role } from '../../shared/access.js';
+import { canUse, isAvailable, seesRegulatory, toApps, type Role } from '../../shared/access.js';
 import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type Contract, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
 import { centralDb } from './central.js';
 import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
@@ -19,7 +19,10 @@ import { archiveDate, archiveLineTotal, archiveViewerName, filled, seesWholeArch
 import { searchPattern } from './news.js';
 import { transfersFor } from './clientTransfers.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
+import { productCard, search as regulatorySearch } from './regulatory.js';
+import { HttpError } from './http.js';
 import { db } from './supabase.js';
+import { contractLink, type ProductCard } from '../../shared/regulatory.js';
 
 /** The person the Intranet tools answer for: the asker, or the person an administrator asks as. */
 export type IntranetPerson = Viewer & { id: string; name: string; email: string };
@@ -145,6 +148,15 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'product_card',
+    description:
+      'The product card from Regulatory status → Our products, for one of our catalogue products: the regulatory status with the matching source entries (legal basis and link to the act), enova and CN code, the contracts with this product (sales and purchase, old intranet and Intranet; the asker\'s own, or all for people who see the whole archive; others are only counted), the reasons traders gave in sales contracts for a product that is not allowed, the history of status changes and the open BID BUY tickets with the product (only for the Purchase Manager and administrators). Give a product name (finds the product) or productId. Use it for "who sold X", "why is X not allowed", "since when", "which contracts have X".',
+    input_schema: {
+      type: 'object',
+      properties: { query: str('Product name (English) or enova / CN code, at least 2 characters.'), productId: int('The product id, when known (from an earlier answer).') },
+    },
+  },
+  {
     name: 'sales_results',
     description:
       'Contract results in a month, as on the Intranet home page: the asker\'s own number of sales (S) and purchase (P) contracts with the value in EUR; the sales leaderboard (number of contracts per person, for people who see it); the company totals (only for people who see the Contracts widget). Cancelled contracts do not count.',
@@ -191,6 +203,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'client_transfers') return usesContracts(person) || canUse(person, 'owner-lookup') || canUse(person, 'client-handover');
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
+  if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
   return false;
 }
@@ -233,6 +246,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
+      product_card: 'This person does not see Regulatory status in the Intranet.',
     };
     return { text: why[name] ?? 'Not available.', isError: true };
   }
@@ -247,6 +261,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
+  if (name === 'product_card') return productCardOf(person!, input);
   const today = todayInPoland();
   if (name === 'my_leave') {
     const thisYear = Number(today.slice(0, 4));
@@ -713,4 +728,55 @@ async function resultsOf(person: IntranetPerson, input: Record<string, unknown>)
     result.company = summarize(month, rows, previous);
   }
   return result;
+}
+
+/**
+ * product_card (17.12.2026, Paweł: "AI Assistant ma mieć zaktualizowane zakresy wiedzy"): the same card as
+ * /regulatory/products/<id>, with the same rules (productCard: contracts of others only counted unless the person sees
+ * the whole archive, tickets only for Purchase and administrators). A name finds the product first; several matches
+ * come back as a list to choose from.
+ */
+async function productCardOf(person: IntranetPerson, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  let id = typeof input.productId === 'number' && Number.isInteger(input.productId) && input.productId > 0 ? input.productId : null;
+  if (id === null) {
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 120) : '';
+    if (query.length < 2) return { text: 'Give a product name (at least 2 characters) or productId.', isError: true };
+    const found = (await regulatorySearch(query)).products;
+    const exact = found.filter((p) => p.product.toLowerCase() === query.toLowerCase());
+    const pick = exact.length === 1 ? exact : found;
+    if (pick.length === 0) return { text: JSON.stringify({ found: 0, note: 'None of our catalogue products matches. product_regulatory or the Regulatory status → Check tab can still check any ingredient.' }), isError: false };
+    if (pick.length > 1) {
+      return { text: JSON.stringify({ found: pick.length, note: 'Several products match: ask which one, or call again with productId.', products: pick.slice(0, 10).map((p) => ({ productId: p.productId, product: p.product, status: p.status, enovaCode: p.enovaCode })) }), isError: false };
+    }
+    id = pick[0].productId;
+  }
+  try {
+    const view = await productCard(id, person);
+    if (!view.ready || !view.card) return { text: 'The product card is not available in the central database yet. Say so to the user.', isError: true };
+    return { text: JSON.stringify(cardForChat(view.card)), isError: false };
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return { text: 'No such product.', isError: true };
+    throw error;
+  }
+}
+
+/** The card as the model needs it: facts and links to the Intranet, no internal ids beyond the product's. */
+export function cardForChat(card: ProductCard): Record<string, unknown> {
+  return {
+    productId: card.productId,
+    product: card.product,
+    link: `/regulatory/products/${card.productId}`,
+    category: card.category,
+    enovaCode: card.enovaCode,
+    cnCode: card.cnCode,
+    status: card.status,
+    note: card.note,
+    checkedAt: card.checkedAt,
+    sources: card.items.map((i) => ({ substance: i.substance, part: i.part || null, status: i.status, note: i.note, source: i.source, legalBasis: i.legalBasis, url: i.url, why: i.reason })),
+    contracts: card.contracts.map((c) => ({ contract: c.id, link: contractLink(c), type: c.type, status: c.status, date: c.date, quantityKg: c.quantityKg, company: c.company, trader: c.trader })),
+    contractsOfOtherTraders: card.otherContracts,
+    reasonsInContracts: card.reasons,
+    statusHistory: card.history,
+    openTickets: card.tickets ?? 'not shown to this person',
+  };
 }

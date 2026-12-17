@@ -17,6 +17,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-sign': 'Signs contracts; board members sign those above 100 000 EUR.',
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
   'contracts-archive': 'Sees every old contract from the intranet in Archive (intranet); without it a trader sees only their own.',
+  'contracts-archive-pdf': 'Downloads the old contracts they see in Archive (intranet) as a PDF.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Sign packing lists, Contract signing and the board.',
   'contracts-packing-sign': 'Signs and issues packing lists (their signature goes into the PDF) and gets the e-mail when one waits for a signature. Does not sign contracts.',
   'contracts-view': 'Sees every contract and the whole intranet archive, its stage and shipments, read only and without files (PDFs, scans). For logistics.',

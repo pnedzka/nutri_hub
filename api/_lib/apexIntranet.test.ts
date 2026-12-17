@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveContractDetails, archiveDetails, calendarArgs, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import { archiveContractDetails, archiveDetails, calendarArgs, cardForChat, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
 import type { DeliveryItem } from '../../shared/deliveries';
 import type { ArchiveContract } from '../../shared/contractsArchive';
 import type { Contract } from '../../shared/contractsApi';
@@ -203,5 +203,36 @@ describe('AI Assistant: old intranet archive (16.12.2026)', () => {
     const d = archiveContractDetails(old, true);
     expect(d).toMatchObject({ contract: '14-S-XY-2026', trader: 'Anna Trader', value: '5000 EUR net', goods: ['Creatine, 1 MT, 5 EUR/KG, = 5000 EUR'], payment: 'Deferred; 30 days from the invoice', documents: ['COA'], vatInvoice: 'FV/1' });
     expect(archiveContractDetails(old, false)).not.toHaveProperty('trader');
+  });
+});
+
+describe('AI Assistant: the product card (17.12.2026)', () => {
+  it('is there for everyone who sees Regulatory status, when the module is on', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'regulatory';
+    try {
+      expect(intranetToolAllowed('product_card', person('user', ['apex-chat', 'contracts']))).toBe(true);
+      expect(intranetToolAllowed('product_card', person('user', ['apex-chat', 'purchase']))).toBe(true);
+      expect(intranetToolAllowed('product_card', person('admin', []))).toBe(true);
+      expect(intranetToolAllowed('product_card', person('user', ['apex-chat', 'leave', 'news']))).toBe(false);
+      process.env.VITE_HUB_MODULES = 'contracts';
+      expect(intranetToolAllowed('product_card', person('admin', []))).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+
+  it('passes the card on with links and keeps hidden tickets hidden', () => {
+    const out = cardForChat({
+      productId: 11, product: 'NMN', category: 'Supplements', enovaCode: null, cnCode: null, status: 'forbidden', note: null, checkedAt: '2026-12-11',
+      items: [{ id: 1, substance: 'NMN', part: '', status: 'forbidden', note: null, source: 'eu_catalogue', legalBasis: null, url: null, reason: 'Same substance' }],
+      contracts: [{ id: '12-S-MK-2026', inHub: false, type: 'S', status: 'signed', date: '2026-03-01', quantityKg: 25, company: 'Acme', trader: 'Tom' }],
+      otherContracts: 2, reasons: [], history: [], tickets: null,
+    });
+    expect(out.link).toBe('/regulatory/products/11');
+    expect(out.contractsOfOtherTraders).toBe(2);
+    expect((out.contracts as { link: string }[])[0].link).toBe('/contracts/archive/12-S-MK-2026');
+    expect((out.sources as { part: string | null }[])[0].part).toBeNull();
+    expect(out.openTickets).toBe('not shown to this person');
   });
 });

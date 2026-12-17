@@ -23,14 +23,14 @@ import {
   type ShippingInfo,
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
-import { archiveViewerName, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
-import { productIds, regulatoryNote, type ProductCardContract, type ProductRegulatory } from '../shared/regulatory.ts';
+import { productIds, regulatoryNote, type ProductCardContract, type ProductCardHistory, type ProductCardTicket, type ProductRegulatory } from '../shared/regulatory.ts';
 
 /** A few regulatory entries for the Check tab (core.reg_items). */
 const REG_ENTRIES = [
@@ -176,6 +176,9 @@ export interface Backend {
   regulatory: Map<number, ProductRegulatory>;
   /** Contracts with a catalogue product (core.deals) and who owns each, for the product card in Regulatory status. */
   productContracts: Map<number, (ProductCardContract & { ownerEmail: string })[]>;
+  /** Status history and open BID BUY tickets of catalogue products, for the product card. */
+  productHistory: Map<number, ProductCardHistory[]>;
+  productTickets: Map<number, ProductCardTicket[]>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
   /** Companies of HubSpot owner lookup by HubSpot id (contracts_api.transfer_company), for /client-transfers. */
@@ -259,6 +262,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const clientOwners: Backend['clientOwners'] = new Map();
   const regulatory: Backend['regulatory'] = new Map();
   const productContracts: Backend['productContracts'] = new Map();
+  const productHistory: Backend['productHistory'] = new Map();
+  const productTickets: Backend['productTickets'] = new Map();
   const transfers: Backend['transfers'] = new Map();
   const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
   const clientTransfers: Backend['clientTransfers'] = [];
@@ -301,7 +306,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me), archivePdf: downloadsArchivePdf(me) },
   } as ContractSetup);
 
   // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
@@ -698,6 +703,9 @@ export async function startBackend(page: Page): Promise<Backend> {
               .filter((c) => (c.data as { regulatory?: { products: { productId: number }[] } }).regulatory?.products.some((p) => p.productId === r.productId))
               .filter((c) => seesWholeArchive(me) || c.ownerEmail === me.email)
               .map((c) => ({ contractId: c.id, owner: c.ownerName, date: c.submissionDate, reason: (c.data as { regulatory: { reason: string } }).regulatory.reason })),
+            history: productHistory.get(r.productId) ?? [],
+            // As the server: the board is for Purchase and administrators only.
+            tickets: me.role === 'admin' || me.apps.includes('purchase') ? productTickets.get(r.productId) ?? [] : null,
           },
         });
       }
@@ -1016,6 +1024,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     clientOwners,
     regulatory,
     productContracts,
+    productHistory,
+    productTickets,
     transfers,
     hubspotCompanies,
     clientTransfers,

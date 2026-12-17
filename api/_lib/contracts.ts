@@ -65,7 +65,7 @@ import { centralDb } from './central.js';
 import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { contractMails, planContractMails, type ContractStep, type FlowPeople } from './contractMails.js';
-import { archiveViewerName, withoutFiles, type ArchiveContract } from '../../shared/contractsArchive.js';
+import { archiveViewerName, downloadsArchivePdf, withoutFiles, type ArchiveContract } from '../../shared/contractsArchive.js';
 import { notify as notifyBell, resolveTodos } from './notifications.js';
 import { logisticsNotice } from './logisticsNotices.js';
 import { contractReminder, FIRST_AFTER, workingDaysSince } from './contractReminders.js';
@@ -617,7 +617,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
         const setup: ContractSetup = {
           numberPreview, owners: list,
-          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), signsPacking: signsPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me) },
+          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), signsPacking: signsPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me), archivePdf: downloadsArchivePdf(accessOf(me)) },
         };
         return json(setup);
       }

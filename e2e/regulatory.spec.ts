@@ -197,3 +197,29 @@ test('Product card: an administrator sees every contract, an old one opens in Ar
   await expect(contracts).toContainText('Purchase');
   await expect(contracts).not.toContainText('not shown');
 });
+
+test('Product card: the status history for everyone, open BID BUY tickets only for Purchase (17.12.2026)', async ({ page }) => {
+  backend.regulatory.set(11, FORBIDDEN);
+  backend.productHistory.set(11, [
+    { status: 'forbidden', previousStatus: 'pending', items: FORBIDDEN.items, note: null, at: '2026-12-16T10:00:00Z' },
+    { status: 'pending', previousStatus: null, items: [], note: 'Confirm the part of the fungus with the supplier.', at: '2026-12-11T10:00:00Z' },
+  ]);
+  backend.productTickets.set(11, [{ id: 587, stage: 'sourcing', createdAt: '2026-12-15T09:00:00Z', customer: 'Acme Foods GmbH', quantityKg: 500, check: 'forbidden' }]);
+
+  await backend.as(TRADER);
+  await page.goto('/regulatory/products/11');
+  const history = page.getByTestId('product-history');
+  await expect(history).toContainText('changed 16 Dec 2026');
+  await expect(history).toContainText('Cordyceps militaris (mycelium and fruiting body) is a novel food not authorised in the EU.');
+  await expect(history).toContainText('first recorded 11 Dec 2026');
+  await expect(history).toContainText('Confirm the part of the fungus with the supplier.');
+  await expect(page.getByTestId('product-tickets')).toHaveCount(0);
+
+  await backend.as(PARTNER);
+  await page.goto('/regulatory/products/11');
+  const tickets = page.getByTestId('product-tickets');
+  await expect(tickets.getByRole('link', { name: /BID-0587/ })).toHaveAttribute('href', '/purchase?card=BID-0587');
+  await expect(tickets).toContainText('Sourcing');
+  await expect(tickets).toContainText('Acme Foods GmbH');
+  await expect(tickets).toContainText('Regulatory: Not allowed');
+});
