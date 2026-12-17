@@ -20,6 +20,12 @@ import { PURCHASE_API } from './format';
 const field =
   'min-h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent';
 
+/** The check on a board tile or a list row: "Regulatory: Not allowed" (17.12.2026). */
+export function TicketCheckPill({ status }: { status: TicketRegulatory['status'] }) {
+  const { label, tone } = ticketBadge(status);
+  return <RegulatoryPill label={`Regulatory: ${label}`} tone={tone} />;
+}
+
 function Result({ r }: { r: TicketRegulatory }) {
   const { label, tone } = ticketBadge(r.status);
   return (
