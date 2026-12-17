@@ -47,6 +47,11 @@ async function fillSale(page: Page) {
 }
 
 test('a product not allowed in the EU: the sales contract warns, needs a reason and keeps it', async ({ page }) => {
+  // React's duplicate key warning (17.12.2026): the contract page had two blocks with the same empty key.
+  const keyWarnings: string[] = [];
+  page.on('console', (m) => {
+    if (m.text().includes('same key')) keyWarnings.push(m.text());
+  });
   backend.regulatory.set(11, FORBIDDEN);
   await backend.as(TRADER);
   await page.goto('/contracts/new');
@@ -68,6 +73,7 @@ test('a product not allowed in the EU: the sales contract warns, needs a reason 
   const sent = backend.posts.find((p) => p.action === 'create') as { contract: { regulatoryReason: string } };
   expect(sent.contract.regulatoryReason).toBe('Export to the USA');
   await expect(page.getByRole('note').filter({ hasText: 'not allowed in the EU' })).toContainText('Reason from the trader: Export to the USA');
+  expect(keyWarnings).toEqual([]);
 });
 
 test('an allowed product shows a green badge and no warning', async ({ page }) => {
