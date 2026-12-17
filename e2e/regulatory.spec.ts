@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import type { ProductRegulatory } from '../shared/regulatory.ts';
-import { TRADER, startBackend, type Backend } from './backend';
+import { PARTNER, TRADER, startBackend, type Backend } from './backend';
 
 // Regulatory status (novel food, 11.12.2026): the warning and the required reason in a sales contract, and the page
 // "Can I sell this in Poland?" (see e2e/backend.ts).
@@ -134,4 +134,50 @@ test('Check: a species with different parts shows each entry', async ({ page }) 
   await expect(page.getByTestId('reg-headline')).toContainText('Not allowed in EU');
   await expect(page.getByText('Ophiocordyceps sinensis')).toBeVisible();
   await expect(page.getByText('Not novel in food supplements only')).toBeVisible();
+});
+
+test('Our products: a row opens the product card with the Latin name finder, the sources and the contracts', async ({ page }) => {
+  backend.regulatory.set(11, { ...FORBIDDEN, product: 'L-Theanine 98%', items: [{ ...FORBIDDEN.items[0], substance: 'L-Theanine', reason: 'L-Theanine listed as forbidden' }] });
+  backend.productContracts.set(11, [
+    { id: '3-S-TT-2026', inHub: true, type: 'S', status: 'client_signed', date: '2026-07-08T10:00:00Z', quantityKg: 75, company: 'Acme Foods GmbH', trader: 'Tom Trader', ownerEmail: TRADER.email },
+    { id: '121-P-MN-2025', inHub: false, type: 'P', status: 'Approved', date: '2025-08-03T10:00:00Z', quantityKg: 1800, company: 'Supplier Ltd', trader: 'Tia Trade', ownerEmail: 'tia.trade@example.com' },
+  ]);
+  await backend.as(TRADER);
+  await page.goto('/regulatory/products');
+  await page.getByRole('row').filter({ hasText: 'L-Theanine 98%' }).getByText('Not allowed in EU').click();
+  await expect(page).toHaveURL(/\/regulatory\/products\/11$/);
+  const card = page.getByTestId('product-card');
+  await expect(card).toContainText('L-Theanine 98%');
+  await expect(card).toContainText('Not allowed in EU');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Our products' })).toBeVisible();
+  await expect(page.getByTestId('product-sources')).toContainText('L-Theanine listed as forbidden');
+
+  // A trader sees only their own contracts; the others are only counted.
+  const contracts = page.getByTestId('product-contracts');
+  await expect(contracts.getByRole('link', { name: /3-S-TT-2026/ })).toHaveAttribute('href', '/contracts/3-S-TT-2026');
+  await expect(contracts).not.toContainText('121-P-MN-2025');
+  await expect(contracts).toContainText('1 contract of other traders with this product is not shown.');
+
+  // Claude suggests the Latin name, then reads exactly that form.
+  const latin = page.getByTestId('product-latin');
+  await latin.getByRole('button', { name: 'Find the Latin name' }).click();
+  await expect(latin.getByLabel('Latin name')).toHaveValue('Camellia sinensis');
+  await expect(latin.getByLabel('Part')).toHaveValue('leaf');
+  await expect(page.getByTestId('product-suggest-hint')).toContainText('fermentation');
+  await latin.getByRole('button', { name: 'Check this form' }).click();
+  await expect(page.getByTestId('reg-assessment')).toContainText('Unclear');
+});
+
+test('Product card: an administrator sees every contract, an old one opens in Archive', async ({ page }) => {
+  backend.regulatory.set(11, FORBIDDEN);
+  backend.productContracts.set(11, [
+    { id: '121-P-MN-2025', inHub: false, type: 'P', status: 'Approved', date: '2025-08-03T10:00:00Z', quantityKg: 1800, company: 'Supplier Ltd', trader: 'Tia Trade', ownerEmail: 'tia.trade@example.com' },
+  ]);
+  await backend.as(PARTNER);
+  await page.goto('/regulatory/products/11');
+  const contracts = page.getByTestId('product-contracts');
+  await expect(contracts.getByRole('link', { name: /121-P-MN-2025/ })).toHaveAttribute('href', '/contracts/archive/121-P-MN-2025');
+  await expect(contracts).toContainText('1.8 t');
+  await expect(contracts).toContainText('Purchase');
+  await expect(contracts).not.toContainText('not shown');
 });

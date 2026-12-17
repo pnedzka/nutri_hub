@@ -24,7 +24,10 @@ import {
   type RegulatorySearch,
   type RegulatoryRestriction,
   type RegulatoryRow,
+  type ProductCard,
+  type ProductCardView,
 } from '../../shared/regulatory.js';
+import { seesWholeArchive } from '../../shared/contractsArchive.js';
 import { requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { handle, HttpError, json } from './http.js';
@@ -240,11 +243,66 @@ const ids = (value: string | null) =>
     .map((v) => Number(v))
     .filter((n) => Number.isInteger(n) && n > 0);
 
+const strings = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/** The card of one product (/regulatory/products/:id, 17.12.2026). Contracts: all for whole-archive readers, else own. */
+async function productCard(id: number, profile: { email: string; role: 'admin' | 'user'; apps: readonly string[] }): Promise<ProductCardView> {
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Unknown product.');
+  const { data, error } = await centralDb().schema('contracts_api').rpc('regulatory_product', {
+    p_id: id,
+    p_email: profile.email,
+    p_all: seesWholeArchive(profile),
+    p_tickets: profile.role === 'admin' || profile.apps.includes('purchase'),
+  });
+  if (error) {
+    // PGRST202: db/central/regulatory_product_card.sql is not in the database yet.
+    if (error.code === 'PGRST202') return { ready: false, card: null };
+    logError('regulatory.regulatory_product', new Error(`regulatory_product failed (${error.code ?? 'unknown'})`), { code: error.code });
+    throw new HttpError(500, 'The central database did not answer. Try again in a moment.');
+  }
+  if (!data) throw new HttpError(404, 'No such product.');
+  const r = data as Record<string, unknown>;
+  const card: ProductCard = {
+    productId: Number(r.productId),
+    product: text(r.product) ?? '',
+    category: text(r.category),
+    enovaCode: text(r.enovaCode),
+    cnCode: text(r.cnCode),
+    status: regStatus(r.status),
+    note: text(r.note),
+    checkedAt: text(r.checkedAt),
+    items: (Array.isArray(r.items) ? r.items : []).map((raw) => {
+      const i = (raw ?? {}) as Record<string, unknown>;
+      const { id, substance, part, status, note, source, legalBasis, url } = toSearchItem(raw);
+      return { id, substance, part, status, note, source, legalBasis, url, reason: text(i.reason) };
+    }),
+    contracts: (Array.isArray(r.contracts) ? r.contracts : []).map((raw) => {
+      const c = (raw ?? {}) as Record<string, unknown>;
+      return {
+        id: strings(c.id),
+        inHub: c.inHub === true,
+        type: strings(c.type) || 'S',
+        status: text(c.status),
+        date: text(c.date),
+        quantityKg: num(c.quantityKg === null || c.quantityKg === undefined ? null : Number(c.quantityKg)),
+        company: text(c.company),
+        trader: text(c.trader),
+      };
+    }).filter((c) => c.id),
+    otherContracts: num(Number(r.otherContracts)) ?? 0,
+  };
+  return { ready: true, card };
+}
+
 export function regulatoryGet(request: Request): Promise<Response> {
   return handle(async () => {
-    await requireRegulatory(request);
+    const profile = await requireRegulatory(request);
     const params = new URL(request.url).searchParams;
     switch (params.get('view') ?? 'board') {
+      case 'product':
+        return json(await productCard(Number(params.get('id')), profile));
+      case 'suggest':
+        return json(await suggestDetails(cleanQuery(params.get('q'))));
       case 'products':
         return json({ products: await productStatuses(ids(params.get('ids'))) });
       case 'search':

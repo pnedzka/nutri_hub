@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { Search, ShieldCheck } from 'lucide-react';
 import { asStatus, badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
 import { Card } from '../../components/Card';
@@ -9,6 +9,8 @@ import { RegulatoryBadge } from '../../components/Regulatory';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
 import { CheckTab } from './CheckTab';
+import { ProductCard } from './ProductCard';
+import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 
 // Regulatory status (/regulatory, 11.12.2026): may a product be sold in Poland (EU novel food). The status of each
 // catalogue product is set by the automation (n8n matches products to the EU Novel Food status Catalogue, the Union
@@ -44,6 +46,7 @@ function Products() {
     const timer = setTimeout(() => setQ(typed.trim()), 300);
     return () => clearTimeout(timer);
   }, [typed]);
+  const navigate = useNavigate();
   const { data, error } = useApi<RegulatoryBoard>(`${API}&view=board&status=${status}&limit=${limit}${q.length >= 2 ? `&q=${encodeURIComponent(q)}` : ''}`);
 
   return (
@@ -90,9 +93,10 @@ function Products() {
               {data.items.map((r) => {
                 const why = reasons(r);
                 return (
-                  <tr key={r.productId} className="grid grid-cols-1 gap-1 px-4 py-3 sm:table-row sm:p-0">
+                  <tr key={r.productId} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navigate(`/regulatory/products/${r.productId}`); }}
+                    className="grid grid-cols-1 gap-1 px-4 py-3 sm:table-row sm:p-0 cursor-pointer hover:bg-gray-50">
                     <td className="sm:px-4 sm:py-3 align-top">
-                      <p className="font-medium text-gray-900 [overflow-wrap:anywhere]">{r.product}</p>
+                      <Link to={`/regulatory/products/${r.productId}`} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline [overflow-wrap:anywhere]">{r.product}</Link>
                       {r.category && <p className="text-xs text-gray-500">{r.category}</p>}
                     </td>
                     <td className="sm:px-4 sm:py-3 align-top"><RegulatoryBadge status={r} /></td>
@@ -216,16 +220,20 @@ export function RegulatoryPage() {
     { to: '/regulatory/changes', label: 'Changes in sources' },
     { to: '/regulatory/restrictions', label: 'Restrictions' },
   ];
+  const { trail, setExtra } = useModuleTrail({ to: '/regulatory', label: 'Regulatory status' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
-      <PageHeader title="Regulatory status" icon={ShieldCheck}>May a product be sold as food in Poland and the EU (novel food).</PageHeader>
+      <PageHeader title="Regulatory status" icon={ShieldCheck} trail={trail}>May a product be sold as food in Poland and the EU (novel food).</PageHeader>
       <ModuleTabs label="Regulatory status" tabs={tabs} />
+      <CrumbsContext.Provider value={setExtra}>
       <Routes>
         <Route index element={<CheckTab />} />
         <Route path="products" element={<Products />} />
         <Route path="changes" element={<Changes />} />
         <Route path="restrictions" element={<Restrictions />} />
+        <Route path="products/:id" element={<ProductCard />} />
       </Routes>
+      </CrumbsContext.Provider>
     </div>
   );
 }

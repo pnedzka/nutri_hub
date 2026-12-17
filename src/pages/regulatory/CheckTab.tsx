@@ -79,6 +79,11 @@ function Assessment({ query }: { query: string }) {
       </div>
     );
   }
+  return <AssessmentResult result={result} />;
+}
+
+/** Claude's reading: the badge, the summary, the questions for the supplier and the entries it relied on. */
+export function AssessmentResult({ result }: { result: RegulatoryAssessment }) {
   const { label, tone } = badge({ status: result.status, items: result.items.map((i) => asStatus(i).items[0]) });
   return (
     <Card className="overflow-hidden" data-testid="reg-assessment">

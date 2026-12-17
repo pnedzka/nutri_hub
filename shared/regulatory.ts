@@ -284,6 +284,61 @@ export function sourceLine(r: Pick<ProductRegulatory, 'items' | 'checkedAt'>) {
   return [sources.join(', '), r.checkedAt ? `checked ${day(r.checkedAt)}` : ''].filter(Boolean).join(' · ');
 }
 
+// --- Product card (/regulatory/products/:id, 17.12.2026, Paweł: a row opens the product's details; SQL
+// db/central/regulatory_product_card.sql, contracts_api.regulatory_product) ---
+
+/** A source entry matched to the product, with the act it comes from. */
+export interface ProductCardItem extends Omit<RegSearchItem, 'direct'> {
+  /** Why the automation matched it to the product. */
+  reason: string | null;
+}
+
+/** A contract with this product (old intranet or the Intranet's own), as core.deals lists it. */
+export interface ProductCardContract {
+  id: string;
+  /** Made in the Intranet's contract generator (otherwise in the old intranet, read-only in Archive). */
+  inHub: boolean;
+  type: 'S' | 'P' | string;
+  status: string | null;
+  date: string | null;
+  quantityKg: number | null;
+  company: string | null;
+  trader: string | null;
+}
+
+export interface ProductCard {
+  productId: number;
+  product: string;
+  category: string | null;
+  enovaCode: string | null;
+  cnCode: string | null;
+  status: RegStatus;
+  note: string | null;
+  checkedAt: string | null;
+  items: ProductCardItem[];
+  /** The contracts the viewer may see: all for administrators and whole-archive readers, otherwise their own. */
+  contracts: ProductCardContract[];
+  /** Contracts of other traders the viewer does not see (only counted). */
+  otherContracts: number;
+}
+
+/** The card's answer: ready false while the SQL is not in the database yet. */
+export interface ProductCardView {
+  ready: boolean;
+  card: ProductCard | null;
+}
+
+/** Where a contract on the card opens: the contract itself, or its read-only copy in Archive (intranet). */
+export const contractLink = (c: Pick<ProductCardContract, 'id' | 'inHub'>) =>
+  c.inHub ? `/contracts/${encodeURIComponent(c.id)}` : `/contracts/archive/${encodeURIComponent(c.id)}`;
+
+/** "1,800 kg", "7.2 t" for a contract line. */
+export function quantity(kg: number | null): string {
+  if (kg === null || !Number.isFinite(kg) || kg <= 0) return '';
+  if (kg >= 1000) return `${(Math.round(kg / 100) / 10).toLocaleString('en-GB')} t`;
+  return `${Math.round(kg * 10) / 10} kg`;
+}
+
 // --- Regulatory details on a BID BUY ticket (16.12.2026, db/central/bid_board_regulatory.sql) ---
 
 /** What the Purchase Manager knows of the ingredient before the RFQ, and Claude's check of exactly that form. */

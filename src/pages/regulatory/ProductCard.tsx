@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { FileText, Search, Sparkles } from 'lucide-react';
+import {
+  contractLink,
+  day,
+  quantity,
+  reasons,
+  sourceLine,
+  ticketQuery,
+  type ProductCard as Card_,
+  type ProductCardView,
+  type RegulatoryAssessment,
+  type RegulatorySuggestion,
+} from '../../../shared/regulatory.ts';
+import { Card } from '../../components/Card';
+import { RegulatoryBadge } from '../../components/Regulatory';
+import { EmptyState, ErrorNote, Loading } from '../../components/States';
+import { api } from '../../lib/api';
+import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { useApi } from '../leave/useApi';
+import { AssessmentResult, Entry } from './CheckTab';
+
+// Product card (17.12.2026, Paweł: a row of "Our products" opens the product's details, with a way to find the Latin
+// name and the list of contracts with the product). The status itself stays the automation's (Paweł 11.12.2026):
+// Claude's reading of the Latin name here is shown, not saved. Server: view=product in api/_lib/regulatory.ts,
+// SQL db/central/regulatory_product_card.sql.
+
+const API = '/api/people?resource=regulatory';
+
+const field =
+  'min-h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F]/30';
+
+const button =
+  'inline-flex min-h-11 sm:min-h-9 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60';
+
+/** The Latin name, part and standardisation: Claude suggests them from the product name, then reads that form. */
+function LatinName({ card }: { card: Card_ }) {
+  const [latinName, setLatin] = useState('');
+  const [plantPart, setPart] = useState('');
+  const [standardisation, setStd] = useState('');
+  const [hint, setHint] = useState<string | null>(null);
+  const [result, setResult] = useState<RegulatoryAssessment | null>(null);
+  const [busy, setBusy] = useState<'suggest' | 'check' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function suggest() {
+    setBusy('suggest');
+    setError(null);
+    try {
+      const s = await api<RegulatorySuggestion>(`${API}&view=suggest&q=${encodeURIComponent(card.product)}`);
+      if (s.latinName) setLatin(s.latinName);
+      if (s.plantPart) setPart(s.plantPart);
+      if (s.standardisation) setStd(s.standardisation);
+      setHint(s.note || (s.latinName ? null : 'Claude could not tell the Latin name from the product name. Ask the supplier.'));
+      setResult(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function check() {
+    setBusy('check');
+    setError(null);
+    try {
+      const q = ticketQuery(card.product, { latinName, plantPart, standardisation });
+      setResult(await api<RegulatoryAssessment>(`${API}&view=assess&q=${encodeURIComponent(q)}`));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card className="p-4 sm:p-5 space-y-3" data-testid="product-latin">
+      <div>
+        <h2 className="text-sm font-semibold text-gray-900">Latin name and form</h2>
+        <p className="text-xs text-gray-500">
+          The status depends on the species, the part of the plant and the process. Claude suggests them from the product name; correct them if
+          the supplier says otherwise, then check that exact form. Nothing here changes the product’s status.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block text-sm">
+          <span className="text-gray-700">Latin name</span>
+          <input className={field} value={latinName} onChange={(e) => { setLatin(e.target.value); setResult(null); }} placeholder="e.g. Withania somnifera" />
+        </label>
+        <label className="block text-sm">
+          <span className="text-gray-700">Part</span>
+          <input className={field} value={plantPart} onChange={(e) => { setPart(e.target.value); setResult(null); }} placeholder="e.g. root" />
+        </label>
+        <label className="block text-sm">
+          <span className="text-gray-700">Standardisation</span>
+          <input className={field} value={standardisation} onChange={(e) => { setStd(e.target.value); setResult(null); }} placeholder="e.g. 5% withanolides" />
+        </label>
+      </div>
+      {hint && <p className="text-sm text-gray-600" data-testid="product-suggest-hint">{hint}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button} onClick={suggest} disabled={busy !== null}>
+          <Sparkles size={15} aria-hidden /> {busy === 'suggest' ? 'Claude is thinking…' : 'Find the Latin name'}
+        </button>
+        <button type="button" className={button} onClick={check} disabled={busy !== null || latinName.trim().length < 3}>
+          <Search size={15} aria-hidden /> {busy === 'check' ? 'Claude is checking…' : 'Check this form'}
+        </button>
+        <Link to={`/regulatory?q=${encodeURIComponent(latinName.trim() || card.product)}`} className={button}>
+          Open in Check
+        </Link>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {result && <AssessmentResult result={result} />}
+    </Card>
+  );
+}
+
+function Contracts({ card }: { card: Card_ }) {
+  return (
+    <section className="space-y-2" data-testid="product-contracts">
+      <h2 className="text-sm font-semibold text-gray-900">Contracts with this product</h2>
+      {card.contracts.length === 0 ? (
+        <EmptyState card>
+          {card.otherContracts > 0 ? 'None of your contracts has this product.' : 'No contract has this product yet.'}
+        </EmptyState>
+      ) : (
+        <Card className="divide-y divide-gray-100">
+          {card.contracts.map((c) => (
+            <Link key={c.id} to={contractLink(c)} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-gray-50">
+              <span className="inline-flex items-center gap-1.5 font-medium text-gray-900">
+                <FileText size={14} className="text-gray-400" aria-hidden /> {c.id}
+              </span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${c.type === 'P' ? 'bg-blue-50 text-blue-700' : 'bg-green-50 text-green-700'}`}>
+                {c.type === 'P' ? 'Purchase' : 'Sale'}
+              </span>
+              <span className="min-w-0 flex-1 text-gray-700 [overflow-wrap:anywhere]">{c.company ?? '—'}</span>
+              <span className="text-gray-500">{[quantity(c.quantityKg), c.trader, day(c.date)].filter(Boolean).join(' · ')}</span>
+            </Link>
+          ))}
+        </Card>
+      )}
+      {card.otherContracts > 0 && (
+        <p className="text-xs text-gray-500">
+          {card.otherContracts} {card.otherContracts === 1 ? 'contract' : 'contracts'} of other traders with this product {card.otherContracts === 1 ? 'is' : 'are'} not shown.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function ProductCard() {
+  const { id = '' } = useParams();
+  const { data, error } = useApi<ProductCardView>(`${API}&view=product&id=${encodeURIComponent(id)}`);
+  useExtraCrumbs([{ to: '/regulatory/products', label: 'Our products' }]);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  if (!data.ready || !data.card) {
+    return <EmptyState card>Product details are not available yet: the central database needs an update. Tell your administrator.</EmptyState>;
+  }
+  const card = data.card;
+  // The card's entries in the shape of a product's status (badge, reasons, source line).
+  const reg = { status: card.status, checkedAt: card.checkedAt, items: card.items.map((i) => ({ ...i, confidence: null })) };
+  const why = reasons(reg);
+  return (
+    <div className="space-y-4">
+      <Card className="p-4 sm:p-5 space-y-2" data-testid="product-card">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</h2>
+            {card.category && <p className="text-sm text-gray-500">{card.category}</p>}
+          </div>
+          <RegulatoryBadge status={reg} />
+        </div>
+        {card.note && <p className="text-sm text-gray-600">{card.note}</p>}
+        {why.map((w) => (
+          <p key={w} className="text-sm text-gray-700">{w}</p>
+        ))}
+        {!why.length && (
+          <p className="text-sm text-gray-600">
+            {card.status === 'unchecked' ? 'Waiting for the automatic check.' : card.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : ''}
+          </p>
+        )}
+        {card.status !== 'unchecked' && <p className="text-xs text-gray-400">{sourceLine(reg)}</p>}
+      </Card>
+
+      <LatinName card={card} />
+
+      {card.items.length > 0 && (
+        <section className="space-y-2" data-testid="product-sources">
+          <h2 className="text-sm font-semibold text-gray-900">In the sources</h2>
+          <Card className="divide-y divide-gray-100">
+            {card.items.map((i) => (
+              <Entry key={i.id} item={{ ...i, direct: true }} why={i.reason ?? undefined} />
+            ))}
+          </Card>
+        </section>
+      )}
+
+      <Contracts card={card} />
+    </div>
+  );
+}
