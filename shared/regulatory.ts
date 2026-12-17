@@ -307,6 +307,14 @@ export interface TicketRegulatoryView {
   regulatory: TicketRegulatory | null;
 }
 
+/** Claude's guess of a ticket's details from the product name ("Suggest", 17.12.2026); empty strings when unsure. */
+export interface RegulatorySuggestion {
+  latinName: string;
+  plantPart: string;
+  standardisation: string;
+  note: string;
+}
+
 /** The text Claude checks for a ticket: the product as the trader named it and the details the Purchase Manager filled in. */
 export function ticketQuery(product: string, d: Pick<TicketRegulatory, 'latinName' | 'plantPart' | 'standardisation'>): string {
   return [

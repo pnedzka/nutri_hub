@@ -101,6 +101,7 @@ async function startBoard(page: Page): Promise<Fake> {
     }
     if (view === 'history') return json(route, { history: fake.history.get(Number(url.searchParams.get('proposal'))) ?? [] });
     if (view === 'lastDecision') return json(route, { last: null });
+    if (view === 'regulatorySuggest') return json(route, { latinName: 'Beta-alanine', plantPart: '', standardisation: '', note: 'Ask for the purity and if it is fermented or synthetic.' });
     if (view === 'regulatory') return json(route, { ready: true, regulatory: fake.regulatory.get(Number(url.searchParams.get('proposal'))) ?? null });
     return json(route, {});
   });
@@ -245,4 +246,17 @@ test('regulatory details on a ticket: saved, checked and noted in the history (1
   await expect(panel.getByText('Regulatory details: Pausinystalia yohimbe.')).toBeVisible();
   expect(fake.posts.at(-1)).toMatchObject({ action: 'regulatory', proposalId: 588, latinName: 'Pausinystalia yohimbe', plantPart: 'bark' });
   await expect(section.getByRole('button', { name: 'Save and check again' })).toBeVisible();
+});
+
+test('Suggest fills the empty details from the product name, without saving (17.12.2026)', async ({ page }) => {
+  const fake = await startBoard(page);
+  await page.goto('/purchase?card=BID-0588');
+  const section = page.getByRole('dialog', { name: /BID-0588/ }).getByRole('region', { name: 'Regulatory check' });
+  await section.getByLabel('Standardisation or form').fill('99% powder');
+  await section.getByRole('button', { name: 'Suggest from the product name' }).click();
+  await expect(section.getByLabel('Latin name')).toHaveValue('Beta-alanine');
+  await expect(section.getByLabel('Standardisation or form')).toHaveValue('99% powder');
+  await expect(section.getByTestId('ticket-suggest-hint')).toHaveText('Ask for the purity and if it is fermented or synthetic.');
+  expect(fake.posts).toHaveLength(0);
+  await expect(section.getByRole('button', { name: 'Save and check' })).toBeEnabled();
 });
