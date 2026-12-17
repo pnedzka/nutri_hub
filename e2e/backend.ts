@@ -23,14 +23,14 @@ import {
   type ShippingInfo,
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
-import { archiveViewerName, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { archiveViewerName, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
-import { productIds, regulatoryNote, type ProductRegulatory } from '../shared/regulatory.ts';
+import { productIds, regulatoryNote, type ProductCardContract, type ProductRegulatory } from '../shared/regulatory.ts';
 
 /** A few regulatory entries for the Check tab (core.reg_items). */
 const REG_ENTRIES = [
@@ -174,6 +174,8 @@ export interface Backend {
   clientOwners: Map<string, { email: string; name: string }>;
   /** Regulatory status of catalogue products by product id (contracts_api.product_regulatory, novel food). */
   regulatory: Map<number, ProductRegulatory>;
+  /** Contracts with a catalogue product (core.deals) and who owns each, for the product card in Regulatory status. */
+  productContracts: Map<number, (ProductCardContract & { ownerEmail: string })[]>;
   /** Requests to move a client in HubSpot, by contract id (contracts_api.transfer_*). */
   transfers: Map<string, ClientTransfer>;
   /** Companies of HubSpot owner lookup by HubSpot id (contracts_api.transfer_company), for /client-transfers. */
@@ -254,6 +256,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const backend = { people: teamOf() };
   const clientOwners: Backend['clientOwners'] = new Map();
   const regulatory: Backend['regulatory'] = new Map();
+  const productContracts: Backend['productContracts'] = new Map();
   const transfers: Backend['transfers'] = new Map();
   const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
   const clientTransfers: Backend['clientTransfers'] = [];
@@ -641,6 +644,25 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'regulatory') {
       const view = url.searchParams.get('view') ?? 'board';
       if (view === 'changes') return json(route, { changes: [] });
+      if (view === 'product') {
+        // As contracts_api.regulatory_product: all contracts for whole-archive readers, otherwise the viewer's own.
+        const r = regulatory.get(Number(url.searchParams.get('id')));
+        if (!r) return json(route, { error: 'No such product.' }, 404);
+        const all = productContracts.get(r.productId) ?? [];
+        const shown = all.filter((c) => seesWholeArchive(me) || c.ownerEmail === me.email);
+        return json(route, {
+          ready: true,
+          card: {
+            productId: r.productId, product: r.product, category: 'Tea & Botanicals', enovaCode: null, cnCode: null, status: r.status, note: r.note, checkedAt: r.checkedAt,
+            items: r.items.map((i, n) => ({ id: 900 + n, substance: i.substance, part: i.part, status: i.status, note: i.note, source: i.source, legalBasis: null, url: null, reason: i.reason })),
+            contracts: shown.map((c) => ({ id: c.id, inHub: c.inHub, type: c.type, status: c.status, date: c.date, quantityKg: c.quantityKg, company: c.company, trader: c.trader })),
+            otherContracts: all.length - shown.length,
+          },
+        });
+      }
+      if (view === 'suggest') {
+        return json(route, { latinName: 'Camellia sinensis', plantPart: 'leaf', standardisation: '98% L-theanine', note: 'Ask whether it is made by fermentation.' });
+      }
       if (view === 'restrictions') {
         return json(route, {
           restrictions: [
@@ -952,6 +974,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     recruitment,
     clientOwners,
     regulatory,
+    productContracts,
     transfers,
     hubspotCompanies,
     clientTransfers,
