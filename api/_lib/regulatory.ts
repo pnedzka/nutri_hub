@@ -128,7 +128,7 @@ function toSearchItem(raw: unknown): RegSearchItem {
 }
 
 /** The Check tab: entries of the sources and our products that match a name, synonym, enova or CN code. */
-async function search(query: string): Promise<RegulatorySearch> {
+export async function search(query: string): Promise<RegulatorySearch> {
   if (query.length < 2) return { query, items: [], products: [], updatedAt: null };
   const raw = await call<Record<string, unknown>>('regulatory_search', { p_q: query });
   return {
@@ -247,7 +247,7 @@ const ids = (value: string | null) =>
 const strings = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /** The card of one product (/regulatory/products/:id, 17.12.2026). Contracts: all for whole-archive readers, else own. */
-async function productCard(id: number, profile: { email: string; role: 'admin' | 'user'; apps: readonly string[] }): Promise<ProductCardView> {
+export async function productCard(id: number, profile: { email: string; role: 'admin' | 'user'; apps: readonly string[] }): Promise<ProductCardView> {
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Unknown product.');
   const { data, error } = await centralDb().schema('contracts_api').rpc('regulatory_product', {
     p_id: id,
