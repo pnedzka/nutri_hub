@@ -23,7 +23,7 @@ import {
   type ShippingInfo,
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
-import { archiveViewerName, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
@@ -302,7 +302,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
     owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me) },
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me), archivePdf: downloadsArchivePdf(me) },
   } as ContractSetup);
 
   // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
