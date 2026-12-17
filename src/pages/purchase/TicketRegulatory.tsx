@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ticketBadge, type RegulatorySuggestion, type TicketRegulatory, type TicketRegulatoryView } from '../../../shared/regulatory.ts';
 import { Button } from '../../components/Button';
-import { RegulatoryPill } from '../../components/Regulatory';
+import { RegulatoryPill, SupplierQuestions } from '../../components/Regulatory';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
@@ -41,16 +41,7 @@ function Result({ r }: { r: TicketRegulatory }) {
         </div>
         {r.summary && <p className="text-sm text-gray-700">{r.summary}</p>}
         {!r.status && <p className="text-sm text-gray-600">The details are saved, but the check did not run. Save again to check.</p>}
-        {r.askSupplier.length > 0 && (
-          <div className="text-sm">
-            <p className="font-medium text-gray-900">Ask the supplier</p>
-            <ul className="list-disc pl-5 text-gray-700">
-              {r.askSupplier.map((q) => (
-                <li key={q}>{q}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <SupplierQuestions questions={r.askSupplier} about={r.latinName} />
         <p className="text-xs text-gray-500">
           {r.updatedBy}, {formatDateTime(r.updatedAt)}
           {r.checkedAt && r.checkedAt !== r.updatedAt && ` · checked ${formatDateTime(r.checkedAt)}`} · checked automatically, not a legal
