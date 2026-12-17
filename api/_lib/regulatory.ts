@@ -19,6 +19,7 @@ import {
   type RegSearchItem,
   type RegSearchProduct,
   type RegulatoryAssessment,
+  type RegulatorySuggestion,
   type RegulatoryChange,
   type RegulatorySearch,
   type RegulatoryRestriction,
@@ -298,4 +299,62 @@ export function regulatoryGet(request: Request): Promise<Response> {
         throw new HttpError(400, 'Unknown view.');
     }
   });
+}
+
+// --- Suggested details for a BID BUY ticket (17.12.2026, Paweł: point 2 of the improvements) ---
+
+const SUGGEST_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['latinName', 'plantPart', 'standardisation', 'note'],
+  properties: {
+    latinName: { type: 'string' },
+    plantPart: { type: 'string' },
+    standardisation: { type: 'string' },
+    note: { type: 'string' },
+  },
+} as const;
+
+const SUGGEST_SYSTEM = `You help the Purchase Manager of Nutri Partners, a Polish B2B distributor of food, supplement and feed
+ingredients, fill in the details of a buy request before asking suppliers. From the product name a trader typed, give:
+- latinName: the botanical or biological Latin name of the species (genus and species, no author), or the chemical
+  name for a single substance (e.g. "L-carnitine tartrate"). Empty when you cannot tell.
+- plantPart: the part of the plant or organism usually traded under that name (root, leaf, fruit body, mycelium,
+  seed...). Empty for single substances or when the name does not say and there is no usual part.
+- standardisation: the standardisation or form the name states (e.g. "10:1 extract", "5% withanolides", "powder").
+  Only what the name says; empty otherwise.
+- note: one short sentence for the Purchase Manager on what to confirm with the supplier (e.g. which part, which
+  species when several are sold under the name). Empty when nothing is unclear.
+Never invent: when the name is ambiguous, leave the field empty and say so in the note.`;
+
+/** Claude's guess of the Latin name, part and standardisation from a product name; the person checks and saves it. */
+export async function suggestDetails(product: string): Promise<RegulatorySuggestion> {
+  const name = product.replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (name.length < 3) throw new HttpError(400, 'The product name is too short to suggest anything.');
+  let answer: Record<string, unknown>;
+  try {
+    const message = await claude().beta.messages.create({
+      model: env('REGULATORY_MODEL') ?? 'claude-haiku-5-5',
+      max_tokens: 4000,
+      output_config: { format: { type: 'json_schema', schema: SUGGEST_SCHEMA as unknown as Record<string, unknown> } },
+      system: SUGGEST_SYSTEM,
+      messages: [{ role: 'user', content: `Product name: ${name}` }],
+    });
+    const textOut = message.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('');
+    answer = JSON.parse(textOut) as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    logError('regulatory.suggest', error);
+    throw new HttpError(502, 'Claude did not answer. Try again in a moment.');
+  }
+  const field = (value: unknown, max: number) => (text(value) ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return {
+    latinName: field(answer.latinName, 200),
+    plantPart: field(answer.plantPart, 200),
+    standardisation: field(answer.standardisation, 300),
+    note: field(answer.note, 300),
+  };
 }

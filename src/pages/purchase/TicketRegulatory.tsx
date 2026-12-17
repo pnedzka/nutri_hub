@@ -3,10 +3,10 @@
 // form against the sources of Regulatory status, and the result stays on the ticket and in its history.
 // Server: view=regulatory and action 'regulatory' in api/_lib/purchase.ts; SQL db/central/bid_board_regulatory.sql.
 
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { ExternalLink, ShieldCheck, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ticketBadge, type TicketRegulatory, type TicketRegulatoryView } from '../../../shared/regulatory.ts';
+import { ticketBadge, type RegulatorySuggestion, type TicketRegulatory, type TicketRegulatoryView } from '../../../shared/regulatory.ts';
 import { Button } from '../../components/Button';
 import { RegulatoryPill } from '../../components/Regulatory';
 import { ErrorNote, Loading } from '../../components/States';
@@ -74,7 +74,25 @@ function Form({ proposalId, saved, onSaved }: { proposalId: number; saved: Ticke
   const [plantPart, setPart] = useState(saved?.plantPart ?? '');
   const [standardisation, setStd] = useState(saved?.standardisation ?? '');
   const [busy, setBusy] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const ok = latinName.trim().length >= 3;
+  // Claude's guess from the product name fills only the empty fields; the person checks it and saves.
+  const suggest = async () => {
+    setSuggesting(true);
+    setHint(null);
+    try {
+      const s = await api<RegulatorySuggestion>(`${PURCHASE_API}&view=regulatorySuggest&proposal=${proposalId}`);
+      if (!latinName.trim() && s.latinName) setLatin(s.latinName);
+      if (!plantPart.trim() && s.plantPart) setPart(s.plantPart);
+      if (!standardisation.trim() && s.standardisation) setStd(s.standardisation);
+      setHint(s.latinName || s.plantPart || s.standardisation ? s.note || 'Suggested from the product name: check it before saving.' : s.note || 'Claude could not tell from the product name.');
+    } catch (e) {
+      toast.error('No suggestion', (e as Error).message);
+    } finally {
+      setSuggesting(false);
+    }
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -105,7 +123,20 @@ function Form({ proposalId, saved, onSaved }: { proposalId: number; saved: Ticke
         Standardisation or form
         <input value={standardisation} onChange={(e) => setStd(e.target.value)} maxLength={300} placeholder="e.g. 5% withanolides, water extract" className={`${field} mt-1`} />
       </label>
+      {hint && (
+        <p className="text-xs text-gray-600 sm:col-span-3" data-testid="ticket-suggest-hint">
+          {hint}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
+        <button
+          type="button"
+          onClick={() => void suggest()}
+          disabled={suggesting}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+        >
+          <Sparkles size={15} aria-hidden /> {suggesting ? 'Suggesting…' : 'Suggest from the product name'}
+        </button>
         <Button className="min-h-11" isLoading={busy} disabled={!ok} onClick={() => void save()}>
           {saved ? 'Save and check again' : 'Save and check'}
         </Button>
