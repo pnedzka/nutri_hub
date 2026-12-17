@@ -128,3 +128,11 @@ export function withoutFiles<T extends { attachments: unknown[] }>(contract: T):
 export function archiveViewerName(person: { name: string; role: 'admin' | 'user'; apps: readonly string[] }): string | null {
   return seesWholeArchive(person) ? null : person.name;
 }
+
+/**
+ * Who downloads an old contract as a PDF (Paweł 17.12.2026: administration, i.e. Jadwiga Woźny and Klaudia Adamek, and
+ * administrators): "Download old contracts as PDF" (contracts-archive-pdf), only for the old contracts they may see.
+ */
+export function downloadsArchivePdf(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role === 'admin' || person.apps.includes('contracts-archive-pdf');
+}

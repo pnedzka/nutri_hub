@@ -20,6 +20,7 @@ export const APP_IDS = [
   'contracts-packing-sign',
   'contracts-view',
   'contracts-archive',
+  'contracts-archive-pdf',
   'complaints',
   'complaints-admin',
   'create-users',
@@ -51,6 +52,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'contracts-packing-sign': 'Sign packing lists',
   'contracts-view': 'View contracts (read only)',
   'contracts-archive': 'Intranet contract archive (all contracts)',
+  'contracts-archive-pdf': 'Download old contracts as PDF',
   complaints: 'Complaints',
   'complaints-admin': 'Complaint administration',
   'create-users': 'Create user accounts',
@@ -80,6 +82,8 @@ export const APP_NAMES: Record<AppId, string> = {
  * "View contracts (read only)" (Paweł, 9.12.2026: logistics, e.g. Marek Wilk) shows every contract without files.
  * "Intranet contract archive (all contracts)" (Paweł, 11.12.2026: Jadwiga Woźny, Klaudia Adamek) shows every old
  * contract in Contracts → Archive (intranet); without it a trader sees only their own.
+ * "Download old contracts as PDF" (Paweł, 17.12.2026: Jadwiga Woźny, Klaudia Adamek; administrators anyway) downloads
+ * an old contract from Archive (intranet) as a PDF; ticked by hand.
  * "Sign packing lists" (Paweł, 14.12.2026: Jadwiga Woźny of administration) signs and issues packing lists like
  * Contract signing and the board, without signing contracts; ticked by hand.
  * "Phone calls analyser" (Paweł, 12.12.2026: Klaudia Adamek of administration imports the T-Mobile invoices) opens
@@ -89,7 +93,7 @@ export const APP_NAMES: Record<AppId, string> = {
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
