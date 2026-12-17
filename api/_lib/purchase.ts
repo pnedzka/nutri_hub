@@ -29,7 +29,7 @@ import { cardSubject } from '../../shared/bidNotices.js';
 import { centralDb } from './central.js';
 import { appUrl, HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { assess, productStatuses, regulatoryOn } from './regulatory.js';
+import { assess, productStatuses, regulatoryOn, suggestDetails } from './regulatory.js';
 import { ticketQuery, type TicketRegulatory, type TicketRegulatoryView } from '../../shared/regulatory.js';
 import { purchaseMessage } from '../../shared/purchaseMessages.js';
 import { ticketId, type BidBoard, type BoardHistoryEntry, type TicketCheckStatus } from '../../shared/bidBoard.js';
@@ -125,6 +125,15 @@ export function purchaseGet(request: Request): Promise<Response> {
         const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
         if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
         return json(await ticketRegulatory(proposal));
+      }
+      case 'regulatorySuggest': {
+        // "Suggest" on the ticket (17.12.2026): Claude's guess from the card's product name; nothing is saved.
+        const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
+        if (!(proposal > 0)) throw new HttpError(400, 'Card is missing.');
+        if (!regulatoryOn()) throw new HttpError(404, 'Regulatory status is not available yet.');
+        const card = await cardOf(proposal);
+        if (!card) throw new HttpError(404, `${ticketId(proposal)} was not found.`);
+        return json(await suggestDetails(card.product));
       }
       case 'history': {
         const proposal = Number.parseInt(params.get('proposal') ?? '', 10);
