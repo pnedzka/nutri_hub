@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badge, cleanQuery, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
+import { badge, cleanQuery, contractLink, quantity, parseCompactLine, searchHeadline, needingReason, productIds, reasons, regStatus, regulatoryNote, sourceLine, supplementsOnly, ticketBadge, ticketQuery, warns, type ProductRegulatory, type RegItem } from './regulatory';
 import { seesRegulatory } from './access';
 
 const item = (patch: Partial<RegItem>): RegItem => ({
@@ -106,5 +106,21 @@ describe('BID BUY ticket check', () => {
     expect(ticketBadge('forbidden')).toEqual({ label: 'Not allowed', tone: 'red' });
     expect(ticketBadge('pending').label).toBe('Unclear');
     expect(ticketBadge(null)).toEqual({ label: 'Not checked', tone: 'gray' });
+  });
+});
+
+describe('product card (17.12.2026)', () => {
+  it('opens an Intranet contract itself and an old one in Archive', () => {
+    expect(contractLink({ id: '40-S-MK-2026', inHub: true })).toBe('/contracts/40-S-MK-2026');
+    expect(contractLink({ id: '19-S-KK-2026', inHub: false })).toBe('/contracts/archive/19-S-KK-2026');
+  });
+
+  it('shows quantities in kg, from a tonne in t', () => {
+    expect(quantity(87.5)).toBe('87.5 kg');
+    expect(quantity(150)).toBe('150 kg');
+    expect(quantity(1800)).toBe('1.8 t');
+    expect(quantity(7200)).toBe('7.2 t');
+    expect(quantity(null)).toBe('');
+    expect(quantity(0)).toBe('');
   });
 });
