@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Archive as ArchiveIcon, Paperclip, Search } from 'lucide-react';
+import { Archive as ArchiveIcon, Download, Paperclip, Search } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useExtraCrumbs } from '../../lib/breadcrumbs';
 import { money } from '../../../shared/contractsApi.ts';
@@ -16,8 +16,9 @@ import {
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
-import { CONTRACTS_API, shortDate } from './common';
+import { CONTRACTS_API, shortDate, useSetup } from './common';
 import { Section } from './ui';
+import { downloadArchivePdf } from './archivePdf';
 import { Loading } from '../../components/States';
 
 // "Archive (intranet)": contracts from the old intranet, read only. They stay in the intranet's shape (see
@@ -176,6 +177,10 @@ export function ArchiveDetail() {
   const { id = '' } = useParams();
   const [contract, setContract] = useState<ArchiveContract | null>(null);
   const [error, setError] = useState('');
+  const [pdfError, setPdfError] = useState('');
+  const [making, setMaking] = useState(false);
+  // Download as PDF (contracts-archive-pdf, Paweł 17.12.2026: administration and administrators).
+  const archivePdf = Boolean(useSetup()?.me.archivePdf);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -191,6 +196,17 @@ export function ArchiveDetail() {
 
   const c = contract;
   const pay = c.paymentTerms;
+  async function downloadPdf() {
+    setMaking(true);
+    setPdfError('');
+    try {
+      await downloadArchivePdf(c);
+    } catch (e) {
+      setPdfError((e as Error).message);
+    } finally {
+      setMaking(false);
+    }
+  }
   const party = c.type === 'P' ? 'Seller' : 'Buyer';
   return (
     <div className="space-y-4">
@@ -199,7 +215,14 @@ export function ArchiveDetail() {
         <h2 className="text-lg font-semibold text-gray-900">{c.id}</h2>
         <OldStatus status={c.status} archived={c.archived} />
         <span className="text-sm text-gray-500">From the old intranet, read only</span>
+        {archivePdf && (
+          <Button variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 sm:ml-auto" isLoading={making} onClick={downloadPdf}>
+            <Download size={16} />
+            Download PDF
+          </Button>
+        )}
       </div>
+      {pdfError && <p className="text-sm text-red-600">{pdfError}</p>}
 
       <Section title="Contract">
         <Rows

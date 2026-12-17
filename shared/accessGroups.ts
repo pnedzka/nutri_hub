@@ -6,7 +6,7 @@ import { APP_IDS, APP_NAMES, type AppId } from './access.ts';
 
 /** The roles of a module, shown under it; they need the module (unticking it unticks them). */
 export const SUB: Partial<Record<AppId, AppId[]>> = {
-  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-archive'],
+  contracts: ['contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-archive', 'contracts-archive-pdf'],
   leave: ['leave-admin'],
   complaints: ['complaints-admin'],
   recruitment: ['recruitment-admin'],
@@ -42,6 +42,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'contracts-packing-sign': 'Sign packing lists',
   'contracts-view': 'View contracts',
   'contracts-archive': 'Archive',
+  'contracts-archive-pdf': 'Archive PDF',
   complaints: 'Complaints',
   'complaints-admin': 'Administration',
   leave: 'Leave',
@@ -88,7 +89,7 @@ export const TEMPLATES: AccessTemplate[] = [
     id: 'administration',
     label: 'Administration',
     description: 'As Trade, plus e-mail signatures, accepting contracts, contracts for others, packing lists, leave administration, calendar events and user accounts.',
-    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
+    apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'contracts-archive-pdf', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
   // Logistics looks at every contract without files (Paweł, 9.12.2026); packing lists are ticked by hand.
   { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave, news and the AI Assistant.', apps: ['contracts-view', 'leave', 'news', 'apex-chat'] },

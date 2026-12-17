@@ -553,6 +553,19 @@ test.describe('archive (intranet)', () => {
     await expect(page.getByRole('link', { name: 'signed contract.pdf' })).toHaveCount(0);
   });
 
+  test('Download old contracts as PDF: administration with the permission saves an old contract as a PDF', async ({ page }) => {
+    await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'contracts-archive'] });
+    await page.goto('/contracts/archive/40-P-AA-2025');
+    await expect(page.getByText('From the old intranet, read only')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download PDF' })).toHaveCount(0);
+
+    await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'contracts-archive', 'contracts-archive-pdf'] });
+    await page.goto('/contracts/archive/40-P-AA-2025');
+    const download = page.waitForEvent('download', { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Download PDF' }).click();
+    expect((await download).suggestedFilename()).toBe('40-P-AA-2025.pdf');
+  });
+
   test('Intranet contract archive shows every old contract, which can be filtered', async ({ page }) => {
     await backend.as({ ...ADMINISTRATION, apps: [...ADMINISTRATION.apps, 'contracts-archive'] });
     await page.goto('/contracts/archive');
