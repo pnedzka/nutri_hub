@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { APP_IDS, APP_NAMES, type AppId } from '../../shared/access.ts';
-import { GROUPS, PARENT, SUB, TEMPLATES, applyTemplate, matchesSearch, matchingTemplate, moduleSummary } from '../../shared/accessGroups.ts';
+import { GROUPS, SUB, TEMPLATES, applyTemplate, matchesSearch, matchingTemplate, moduleSummary, parentsOf, toggleApp } from '../../shared/accessGroups.ts';
 import { APPS, available } from '../apps';
 import { Input } from './Input';
 
@@ -20,7 +20,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-archive-pdf': 'Downloads the old contracts they see in Archive (intranet) as a PDF.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Sign packing lists, Contract signing and the board.',
   'contracts-packing-sign': 'Signs and issues packing lists (their signature goes into the PDF) and gets the e-mail when one waits for a signature. Does not sign contracts.',
-  'contracts-view': 'Sees every contract and the whole intranet archive, its stage and shipments, read only and without files (PDFs, scans). For logistics.',
+  'contracts-view': 'Sees every contract and the whole intranet archive, its stage and shipments, without files (PDFs, scans). For logistics; with the packing lists role (under Contracts) it also prepares packing lists, still without files.',
   'complaints-admin': 'Sees and handles every complaint, assigns who handles it and cancels complaints.',
   'create-users': 'Invites new people, with apps they have themselves.',
   'calendar-events': "Adds events to the company's Google Calendar from the Calendar widget and deletes the ones they added.",
@@ -76,12 +76,11 @@ export function AppPicker({
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (id: AppId) => matchesSearch(id, words, DESCRIPTIONS[id]);
   const toggle = (id: AppId, on: boolean) => {
-    const off = new Set(on ? [] : [id, ...(SUB[id] ?? [])]);
-    onChange(APP_IDS.filter((a) => (a === id ? on : value.includes(a) && !off.has(a))));
+    onChange(toggleApp(value, id, on));
   };
   const row = (id: AppId, nested = false) => {
-    const parent = PARENT[id];
-    const needsParent = parent !== undefined && !value.includes(parent);
+    const parents = parentsOf(id);
+    const needsParent = parents.length > 0 && !parents.some((p) => value.includes(p));
     return (
       <li key={id}>
         <Row id={id} nested={nested} checked={value.includes(id)} disabled={Boolean(disabled) || needsParent} onToggle={(on) => toggle(id, on)} />

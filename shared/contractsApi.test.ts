@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contractFilesHidden,
   cleanShipping,
   editsShipping,
   trackingChanged,
@@ -483,5 +484,21 @@ describe('shipping details', () => {
     expect(trackingChanged(null, { trackingNumber: 'A', trackingLink: '', notes: '' })).toBe(true);
     expect(trackingChanged(before, { ...before, notes: 'x' })).toBe(false);
     expect(trackingChanged(before, { ...before, trackingLink: 'https://x' })).toBe(true);
+  });
+});
+
+describe('contractFilesHidden (logistics preparing packing lists, 18.12.2026)', () => {
+  const user = (apps: string[]) => ({ role: 'user' as const, apps });
+  it('hides the files from View contracts, also with Prepare packing lists', () => {
+    expect(contractFilesHidden(user(['contracts-view']))).toBe(true);
+    expect(contractFilesHidden(user(['contracts-view', 'contracts-packing']))).toBe(true);
+    expect(contractFilesHidden(user(['contracts-view', 'contracts-packing', 'contracts-archive']))).toBe(true);
+  });
+  it('shows them to traders, administration, signers and admins', () => {
+    expect(contractFilesHidden(user(['contracts', 'contracts-view', 'contracts-archive']))).toBe(false);
+    expect(contractFilesHidden(user(['contracts-view', 'contracts-admin']))).toBe(false);
+    expect(contractFilesHidden(user(['contracts-view', 'contracts-packing-sign']))).toBe(false);
+    expect(contractFilesHidden(user(['contracts', 'contracts-packing']))).toBe(false);
+    expect(contractFilesHidden({ role: 'admin', apps: ['contracts-view'] })).toBe(false);
   });
 });

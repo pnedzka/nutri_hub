@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APP_IDS, type AppId } from './access.ts';
-import { GROUPS, SUB, TEMPLATES, accessChanges, applyTemplate, matchesSearch, matchingTemplate, moduleSummary } from './accessGroups.ts';
+import { GROUPS, SUB, TEMPLATES, accessChanges, applyTemplate, matchesSearch, matchingTemplate, moduleSummary, parentsOf, toggleApp } from './accessGroups.ts';
 
 describe('groups of User management', () => {
   it('show every app and permission exactly once', () => {
@@ -22,7 +22,7 @@ describe('templates by department', () => {
   });
   it('give a module role only with its module', () => {
     for (const t of TEMPLATES)
-      for (const [parent, subs] of Object.entries(SUB)) for (const sub of subs ?? []) if (t.apps.includes(sub)) expect(t.apps).toContain(parent);
+      for (const subs of Object.values(SUB)) for (const sub of subs ?? []) if (t.apps.includes(sub)) expect(parentsOf(sub).some((p) => t.apps.includes(p))).toBe(true);
   });
   it('replace the ticks that can be given here and keep the rest', () => {
     const value: AppId[] = ['purchase', 'contracts-sign', 'contracts'];
@@ -47,5 +47,16 @@ describe('summary, changes and search', () => {
     expect(matchesSearch('contracts-packing', ['packing'])).toBe(true);
     expect(matchesSearch('contracts-admin', ['accept'])).toBe(true);
     expect(matchesSearch('leave', ['enova'], 'sick leave')).toBe(false);
+  });
+});
+
+describe('toggleApp', () => {
+  it('takes the roles away with their module', () => {
+    expect(toggleApp(['contracts', 'contracts-admin', 'contracts-packing', 'leave'], 'contracts', false)).toEqual(['leave']);
+  });
+  it('keeps Prepare packing lists with View contracts (logistics, 18.12.2026)', () => {
+    expect(toggleApp(['contracts', 'contracts-view', 'contracts-packing', 'contracts-admin'], 'contracts', false)).toEqual(['contracts-packing', 'contracts-view']);
+    expect(toggleApp(['contracts-view', 'contracts-packing'], 'contracts-view', false)).toEqual([]);
+    expect(toggleApp(['contracts-view'], 'contracts-packing', true)).toEqual(['contracts-packing', 'contracts-view']);
   });
 });

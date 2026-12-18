@@ -437,6 +437,8 @@ export interface ContractSetup {
     viewsAll?: boolean;
     /** Has only View contracts: no steps, no files, no new contracts. */
     readOnly?: boolean;
+    /** Sees contracts without their files (View contracts, also with Prepare packing lists). */
+    filesHidden?: boolean;
     /** Downloads old contracts of Archive (intranet) as PDF (contracts-archive-pdf, 17.12.2026). */
     archivePdf?: boolean;
   };
@@ -909,6 +911,18 @@ export function viewsAllContracts(person: { role: 'admin' | 'user'; apps: readon
 /** Whether the person only looks at contracts (contracts-view and no other permission of Contracts). */
 export function contractsReadOnly(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
   return person.role !== 'admin' && person.apps.includes('contracts-view') && !ACTIVE_CONTRACT_APPS.some((app) => person.apps.includes(app));
+}
+
+/** The permissions of Contracts that open its files (contract PDFs, terms, the client's scan, old contracts' files). */
+const FILE_CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing-sign'];
+
+/**
+ * Whether contracts are shown without their files: View contracts (logistics, Paweł 9.12.2026) keeps them hidden also
+ * with Prepare packing lists (Paweł 18.12.2026: Marek Wilk prepares packing lists, the files stay with the traders and
+ * administration). Packing lists themselves are not files of the contract: their preparers print them.
+ */
+export function contractFilesHidden(person: { role: 'admin' | 'user'; apps: readonly string[] }): boolean {
+  return person.role !== 'admin' && person.apps.includes('contracts-view') && !FILE_CONTRACT_APPS.some((app) => person.apps.includes(app));
 }
 
 /** "21069098" → "2106 90 98" (CN codes are written in pairs after the first four digits). */

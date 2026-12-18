@@ -41,17 +41,19 @@ export function ContractsPage() {
   const settings = reviewer || Boolean(setup?.me.signsPacking);
   // View contracts (read only, 9.12.2026): logistics sees every contract; with nothing else they start there.
   const seesAll = reviewer || Boolean(setup?.me.viewsAll);
-  const readOnly = Boolean(setup?.me.readOnly);
+  // Logistics (View contracts, also with Prepare packing lists, 18.12.2026) makes no contracts: it starts on the
+  // delivery plan instead of an empty My contracts.
+  const deliveriesFirst = Boolean(setup) && !reviewer && !trader && seesAll;
   // People who accept or sign contracts start on what waits for them (S10 of the UI audit, 26.11.2026); their own
   // contracts are one tab further. Everyone else starts on their own contracts.
   const tabs = [
     ...(reviewer ? [{ to: '/contracts', label: 'To do' }] : []),
-    // Logistics with View contracts only starts on the delivery plan (9.12.2026).
-    ...(readOnly ? [{ to: '/contracts', label: 'Deliveries' }] : []),
-    ...(readOnly ? [] : [{ to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' }]),
+    // Logistics starts on the delivery plan (9.12.2026).
+    ...(deliveriesFirst ? [{ to: '/contracts', label: 'Deliveries' }] : []),
+    ...(deliveriesFirst ? [] : [{ to: reviewer ? '/contracts/mine' : '/contracts', label: 'My contracts' }]),
     ...(seesAll ? [{ to: '/contracts/all', label: 'All contracts' }] : []),
     // Traders too, with their own contracts only (Paweł 10.12.2026; the server filters).
-    ...((seesAll || trader) && !readOnly ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
+    ...((seesAll || trader) && !deliveriesFirst ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
     // Logistics (View contracts) too, the whole archive without files (Paweł 16.12.2026).
     { to: '/contracts/archive', label: 'Archive (intranet)' },
@@ -79,7 +81,7 @@ export function ContractsPage() {
           <ModuleTabs label="Contracts" tabs={tabs} />
           <CrumbsContext.Provider value={setExtra}>
             <Routes>
-              <Route index element={readOnly ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
+              <Route index element={deliveriesFirst ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
               {(seesAll || trader) && <Route path="deliveries" element={<Deliveries />} />}
               <Route path="mine" element={<ContractList key="mine" scope="mine" />} />
               {reviewer && <Route path="todo" element={<ContractList key="todo" scope="todo" />} />}

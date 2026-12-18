@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
-import { LOGISTICS, PACKING_SIGNER, SIGNER, TRADER, startBackend, type Backend } from './backend';
+import { LOGISTICS, PACKING_SIGNER, SIGNER, TRADER, VIEW_PACKER, startBackend, type Backend } from './backend';
 
 // Packing lists of sales contracts (Contracts → a contract → Shipments), in a real browser (see e2e/backend.ts).
 
@@ -112,6 +112,24 @@ test('logistics with "Prepare packing lists" finds accepted sales contracts and 
   await expect(page.getByText('Waiting for signature').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Correct' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign and issue' })).toHaveCount(0);
+});
+
+test('logistics with "View contracts" and "Prepare packing lists" prepares packing lists, still without files', async ({ page }) => {
+  backend.seed({ id: '12-S-TT-2026', status: 'signed' });
+  await backend.as(VIEW_PACKER);
+  await page.goto('/contracts');
+  // It makes no contracts: it starts on the delivery plan, without My contracts or New contract.
+  await expect(page.getByRole('link', { name: 'Deliveries' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'My contracts' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New contract' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'To ship' }).click();
+  await expect(page.getByText('12-S-TT-2026')).toBeVisible();
+  await page.goto('/contracts/12-S-TT-2026');
+  await expect(section(page, 'Documents')).toHaveCount(0);
+  await section(page, 'Shipments').getByRole('button', { name: 'New packing list' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Packing list PL-12-S-TT-2026-1' })).toBeVisible();
+  expect(backend.packingLists[0].preparedBy.email).toBe(VIEW_PACKER.email);
 });
 
 test('"Sign packing lists" finds accepted sales contracts and signs their packing lists, not the contracts', async ({ page }) => {

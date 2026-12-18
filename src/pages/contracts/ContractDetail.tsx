@@ -47,6 +47,8 @@ interface Detail {
   transferCan?: { request: boolean; decide: boolean };
   /** View contracts (read only, 9.12.2026): no files and no steps. */
   viewOnly?: boolean;
+  /** Without the contract's files (logistics preparing packing lists, 18.12.2026). */
+  filesHidden?: boolean;
   /** Tracking and notes about the shipment (9.12.2026). */
   shipping?: ShippingInfo | null;
   canEditShipping?: boolean;
@@ -676,7 +678,7 @@ export function ContractDetail() {
       {detail.path && <ApprovalPath contract={c} people={detail.path} />}
       <Actions detail={detail} onDone={load} />
       <OrderNumber key={`order-${c.enovaOrder ?? ''}`} detail={detail} onDone={load} />
-      {c.status !== 'cancelled' && !detail.viewOnly && <Documents detail={detail} onDone={load} />}
+      {c.status !== 'cancelled' && !detail.viewOnly && !detail.filesHidden && <Documents detail={detail} onDone={load} />}
       <ShippingDetails key={`shipping-${detail.shipping?.updatedAt ?? ''}`} detail={detail} onDone={load} />
       <Shipments contract={c} />
 
