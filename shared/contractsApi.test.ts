@@ -461,11 +461,13 @@ describe('similarContract (Create similar, 9.12.2026)', () => {
 describe('shipping details', () => {
   it('trims the fields, adds https to www links and refuses other links', () => {
     expect(cleanShipping({ trackingNumber: ' 1Z9 ', trackingLink: 'www.dhl.com/x', notes: ' Ramp 3 ' })).toEqual({
-      shipping: { trackingNumber: '1Z9', trackingLink: 'https://www.dhl.com/x', notes: 'Ramp 3' }, problem: null,
+      shipping: { trackingNumber: '1Z9', trackingLink: 'https://www.dhl.com/x', notes: 'Ramp 3', customerPickup: false }, problem: null,
     });
     expect(cleanShipping({ trackingLink: 'dhl.com/x' }).problem).toMatch(/web address/);
     expect(cleanShipping({ trackingLink: 'javascript:alert(1)' }).problem).toMatch(/web address/);
-    expect(cleanShipping(null)).toEqual({ shipping: { trackingNumber: '', trackingLink: '', notes: '' }, problem: null });
+    expect(cleanShipping(null)).toEqual({ shipping: { trackingNumber: '', trackingLink: '', notes: '', customerPickup: false }, problem: null });
+    expect(cleanShipping({ customerPickup: true }).shipping.customerPickup).toBe(true);
+    expect(cleanShipping({ customerPickup: 'yes' }).shipping.customerPickup).toBe(false);
   });
   it('is filled in by logistics, contract administration, packing, admins and the author, not on cancelled contracts', () => {
     const signed = { status: 'signed' as const, ownerEmail: 'tom@x.com', createdByEmail: 'kim@x.com' };

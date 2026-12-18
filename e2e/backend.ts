@@ -838,9 +838,9 @@ export async function startBackend(page: Page): Promise<Backend> {
       if (!editsShipping(me, c)) return json(route, { error: 'You cannot change the shipping details of this contract.' }, 403);
       const { shipping: input, problem } = cleanShipping(body.shipping);
       if (problem) return json(route, { error: problem }, 400);
-      const saved: ShippingInfo = { ...input, updatedBy: { email: me.email, name: me.name }, updatedAt: new Date().toISOString() };
+      const saved: ShippingInfo = { ...input, customerPickup: c.type === 'S' && input.customerPickup, updatedBy: { email: me.email, name: me.name }, updatedAt: new Date().toISOString() };
       shipping.set(c.id, saved);
-      c.events = [...(c.events ?? []), event(c, 'shipping', [input.trackingNumber, input.trackingLink, input.notes].filter(Boolean).join(' · '))];
+      c.events = [...(c.events ?? []), event(c, 'shipping', [saved.customerPickup ? 'Customer pickup' : '', input.trackingNumber, input.trackingLink, input.notes].filter(Boolean).join(' · '))];
       return json(route, { shipping: saved });
     }
     if (contractsReadOnly(me)) return json(route, { error: 'You can only view contracts.' }, 403);

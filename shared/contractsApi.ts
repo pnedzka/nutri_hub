@@ -999,6 +999,11 @@ export interface ShippingInput {
   trackingNumber: string;
   trackingLink: string;
   notes: string;
+  /**
+   * The customer collects the goods from our warehouse (Paweł 18.12.2026, sales contracts only): the destination
+   * address does not matter to logistics. Missing in rows saved before db/central/contracts_customer_pickup.sql.
+   */
+  customerPickup?: boolean;
 }
 
 export interface ShippingInfo extends ShippingInput {
@@ -1011,9 +1016,12 @@ export const SHIPPING_LIMITS = { trackingNumber: 120, trackingLink: 500, notes: 
 /** The fields trimmed; a problem when the link is not an http(s) address. */
 export function cleanShipping(input: unknown): { shipping: ShippingInput; problem: string | null } {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const text = (key: keyof ShippingInput) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, SHIPPING_LIMITS[key]) : '');
+  const text = (key: keyof typeof SHIPPING_LIMITS) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, SHIPPING_LIMITS[key]) : '');
   const link = text('trackingLink');
-  const shipping = { trackingNumber: text('trackingNumber'), trackingLink: /^www\./i.test(link) ? `https://${link}` : link, notes: text('notes') };
+  const shipping = {
+    trackingNumber: text('trackingNumber'), trackingLink: /^www\./i.test(link) ? `https://${link}` : link, notes: text('notes'),
+    customerPickup: raw.customerPickup === true,
+  };
   const problem = shipping.trackingLink && !/^https?:\/\/\S+$/i.test(shipping.trackingLink) ? 'Enter the tracking link as a web address (https://…).' : null;
   return { shipping, problem };
 }

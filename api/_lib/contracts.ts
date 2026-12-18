@@ -899,12 +899,19 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
   if (!editsShipping(accessOf(me), contract) || !(maySee(contract, me) || viewsAll(me))) {
     throw new HttpError(403, 'You cannot change the shipping details of this contract.');
   }
-  const { shipping, problem } = cleanShipping(body.shipping);
+  const { shipping: cleaned, problem } = cleanShipping(body.shipping);
   if (problem) throw new HttpError(400, problem);
+  // Customer pickup only on sales contracts (Paweł 18.12.2026).
+  const shipping = { ...cleaned, customerPickup: contract.type === 'S' && cleaned.customerPickup };
   const { before, after } = await call<{ before: ShippingInfo | null; after: ShippingInfo | null }>('shipping_set', {
     p_id: contract.id, p_info: shipping, p_actor: { email: me.email, name: me.name },
   });
-  const changed = !before || before.trackingNumber !== shipping.trackingNumber || before.trackingLink !== shipping.trackingLink || before.notes !== shipping.notes;
+  // Before db/central/contracts_customer_pickup.sql the database does not keep the box: say so instead of losing it.
+  if (shipping.customerPickup && after && after.customerPickup === undefined) {
+    throw new HttpError(503, 'Customer pickup is not available yet: the database update has not been run. The other fields are saved.');
+  }
+  const pickupChanged = Boolean(before?.customerPickup) !== shipping.customerPickup;
+  const changed = !before || pickupChanged || before.trackingNumber !== shipping.trackingNumber || before.trackingLink !== shipping.trackingLink || before.notes !== shipping.notes;
   // The trader and whoever created the contract for them (contracts-for-others); logistics too when someone else wrote it (9.12.2026).
   const traders = tradersOf(contract, people);
   if (changed && traders.length) {
@@ -914,13 +921,14 @@ async function shippingPost(request: Request, body: { id?: unknown; shipping?: u
       ['Klient', contract.companyName],
       ...(shipping.trackingNumber ? [['Numer śledzenia', shipping.trackingNumber] as [string, string]] : []),
       ...(shipping.trackingLink ? [['Link do śledzenia', shipping.trackingLink] as [string, string]] : []),
+      ...(shipping.customerPickup ? [['Odbiór', 'Klient odbiera sam z naszego magazynu'] as [string, string]] : []),
     ];
     await notifyBell(appUrl(request), {
       module: 'contracts',
       kind: tracking ? 'contracts.shipping.tracking' : 'contracts.shipping.notes',
       to: traders.map((p) => ({ id: p.id, email: p.email, name: p.name })),
       actorId: me.id,
-      title: tracking ? `Tracking added: ${contract.id}` : `Shipping details changed: ${contract.id}`,
+      title: tracking ? `Tracking added: ${contract.id}` : pickupChanged && shipping.customerPickup ? `Customer collects from our warehouse: ${contract.id}` : `Shipping details changed: ${contract.id}`,
       body: [contract.companyName, shipping.trackingNumber].filter(Boolean).join(' · '),
       link: `/contracts/${encodeURIComponent(contract.id)}`,
       subject: contractSubject(contract.id),
