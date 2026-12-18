@@ -38,7 +38,7 @@ const REG_ENTRIES = [
   { id: 12, substance: 'Cordyceps militaris', part: 'fruiting body', status: 'forbidden', note: null, source: 'eu_catalogue', legalBasis: null, url: null, aliases: [] },
   { id: 13, substance: 'Ophiocordyceps sinensis', part: 'mycelium', status: 'conditional', note: 'Not novel in food supplements only', source: 'eu_catalogue', legalBasis: null, url: null, aliases: ['cordyceps sinensis'] },
 ];
-import { canDecideTransfer, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
+import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -187,6 +187,8 @@ export interface Backend {
   clientTransfers: ClientTransfer[];
   /** Every POST body sent to /client-transfers, in order. */
   clientTransferPosts: Record<string, unknown>[];
+  /** People with an owner account in HubSpot (contracts_api.transfer_owner_emails), for handing clients over. */
+  hubspotOwners: string[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
   /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
@@ -266,6 +268,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const hubspotCompanies: Backend['hubspotCompanies'] = new Map();
   const clientTransfers: Backend['clientTransfers'] = [];
   const clientTransferPosts: Backend['clientTransferPosts'] = [];
+  const hubspotOwners: Backend['hubspotOwners'] = [];
+  const handsOver = () => me.role === 'admin' || me.apps.includes('client-handover');
   // As the server (api/_lib/clientTransfers.ts): who decides and who sees a request.
   const lookupViewer = (): TransferViewer => {
     const myId = backend.people.find((x) => x.email === me.email)?.id;
@@ -619,11 +623,23 @@ export async function startBackend(page: Page): Promise<Backend> {
         if (id !== null) {
           const company = hubspotCompanies.get(Number(id)) ?? null;
           if (company) company.open = clientTransfers.find((t) => t.companyId === company.companyId && ['pending', 'approved'].includes(t.status)) ?? null;
-          return json(route, { company, problem: requestProblem(company, me) });
+          return json(route, { company, problem: requestProblem(company, me, handsOver()) });
+        }
+        const mine = url.searchParams.get('mine');
+        if (mine !== null) {
+          if (!handsOver()) return json(route, { error: 'You cannot hand over clients. Ask your administrator.' }, 403);
+          // As contracts_api.transfer_my_companies: one's own companies by name, with the open move.
+          const companies = [...hubspotCompanies.values()]
+            .filter((c) => c.ownerEmail === me.email && c.companyName.toLowerCase().includes(mine.trim().toLowerCase()))
+            .map((c) => ({ ...c, open: clientTransfers.find((t) => t.companyId === c.companyId && ['pending', 'approved'].includes(t.status)) ?? null }))
+            .sort((a, b) => a.companyName.localeCompare(b.companyName));
+          const owners = backend.people.filter((p) => p.email !== me.email && hubspotOwners.includes(p.email)).map((p) => ({ email: p.email, name: p.name ?? p.email }));
+          return json(route, { total: companies.length, companies, owners });
         }
         return json(route, {
           transfers: clientTransfers.filter((t) => seesTransfer(t, v)).map((t) => ({ ...t, canDecide: canDecideTransfer(t, v) })),
           decider: v.isAdmin || v.isContractAdmin || v.manages.length > 0,
+          canHandover: handsOver(),
         });
       }
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -640,6 +656,27 @@ export async function startBackend(page: Page): Promise<Backend> {
         };
         clientTransfers.unshift(t);
         return json(route, { transfer: t });
+      }
+      if (body.action === 'handover') {
+        const ids = cleanHandoverIds(body.hubspotCompanyIds);
+        const to = backend.people.find((p) => p.email === body.toEmail && p.email !== me.email && hubspotOwners.includes(p.email));
+        if (!handsOver() || 'error' in ids || !to) return json(route, { error: 'error' in ids ? ids.error : 'Choose the new owner from the list.' }, 400);
+        const moved: ClientTransfer[] = [];
+        const skipped: { hubspotCompanyId: number; error: string }[] = [];
+        for (const id of ids.ids) {
+          const company = hubspotCompanies.get(id);
+          if (!company || company.ownerEmail !== me.email) { skipped.push({ hubspotCompanyId: id, error: 'You can hand over only your own clients.' }); continue; }
+          if (clientTransfers.some((t) => t.companyId === company.companyId && ['pending', 'approved'].includes(t.status))) { skipped.push({ hubspotCompanyId: id, error: 'A request to move this client is already open.' }); continue; }
+          const t: ClientTransfer = {
+            id: `00000000-0000-4000-8000-${String(clientTransfers.length + 1).padStart(12, '0')}`, contractId: null, source: 'handover',
+            companyId: company.companyId, companyName: company.companyName, fromEmail: me.email, fromName: me.name,
+            toEmail: to.email, toName: to.name ?? to.email, reason: String(body.reason ?? '').trim(), status: 'approved', requestedByName: me.name, requestedAt: now(),
+            decidedByName: me.name, decidedAt: now(), decisionComment: null, processedAt: null, error: null,
+          };
+          clientTransfers.unshift(t);
+          moved.push(t);
+        }
+        return json(route, { moved, skipped });
       }
       const t = clientTransfers.find((x) => x.id === body.id);
       if (!t || !canDecideTransfer(t, v)) return json(route, { error: 'Only administration or the trader\'s manager can decide on this request.' }, 403);
@@ -993,6 +1030,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     hubspotCompanies,
     clientTransfers,
     clientTransferPosts,
+    hubspotOwners,
     packingLists,
     drafts,
     posts,

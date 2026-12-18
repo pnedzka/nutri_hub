@@ -159,6 +159,7 @@ export const TOOL_LABELS: Record<string, string> = {
   delivery_details: 'Delivery details',
   contract_archive: 'Intranet archive',
   complaints: 'Complaints',
+  client_transfers: 'Client transfers',
   company_news: 'News',
   sales_results: 'Contract results',
   product_regulatory: 'Regulatory status',

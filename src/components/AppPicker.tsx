@@ -27,6 +27,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'calendar-all': "Sees every event of the company calendar and the type of everyone's leave. Others see only events marked Visible to everyone.",
   'calendar-labels': 'Adds, renames, recolours and deletes the labels people choose for calendar events.',
   'door-codes-admin': 'Enters the shared and personal PINs of the office doors shown on the home page. Never sees anyone\'s personal code.',
+  'client-handover': 'Gives their own clients in HubSpot (the company, its contacts and open tasks) to another trader on Client transfers, without asking for approval.',
   'phone-calls': 'Imports the T-Mobile invoices and sees the phone calls report of every employee (personal data).',
   recruitment: "Sees candidates' applications and CVs from join@, changes their status, rates them and adds notes (personal data).",
   'recruitment-admin': 'Opens and closes positions, deletes candidates on request and sets how long applications are kept.',
