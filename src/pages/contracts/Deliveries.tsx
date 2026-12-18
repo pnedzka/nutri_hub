@@ -5,6 +5,7 @@ import { Match } from './ContractList';
 import { countryName, type SearchMatch } from '../../../shared/contractsApi.ts';
 import {
   DELIVERY_GROUP_LABELS,
+  customerPickup,
   dayLabel,
   deliveryPlan,
   deliveryRoute,
@@ -72,6 +73,9 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
             {item.enovaOrder
               ? <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-800 tabular-nums">Enova {item.enovaOrder}</span>
               : <span className="text-xs text-gray-500">Enova number not entered yet</span>}
+            {customerPickup(item) && (
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">Customer pickup</span>
+            )}
             {item.shipping?.trackingNumber && (
               <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-800 tabular-nums">Tracking {item.shipping.trackingNumber}</span>
             )}

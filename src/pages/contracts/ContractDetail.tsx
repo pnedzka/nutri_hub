@@ -347,7 +347,7 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
   );
 }
 
-const EMPTY_SHIPPING: ShippingInput = { trackingNumber: '', trackingLink: '', notes: '' };
+const EMPTY_SHIPPING: ShippingInput = { trackingNumber: '', trackingLink: '', notes: '', customerPickup: false };
 
 /**
  * Tracking number, tracking link and notes about the shipment (Paweł 9.12.2026): optional, filled in by logistics,
@@ -359,7 +359,9 @@ function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => voi
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<ShippingInput>(saved ?? EMPTY_SHIPPING);
   const [busy, setBusy] = useState(false);
-  const has = Boolean(saved && (saved.trackingNumber || saved.trackingLink || saved.notes));
+  const sale = detail.contract.type === 'S';
+  const pickup = sale && saved?.customerPickup === true;
+  const has = Boolean(saved && (saved.trackingNumber || saved.trackingLink || saved.notes || pickup));
   if (!has && !detail.canEditShipping) return null;
 
   const save = async () => {
@@ -385,6 +387,16 @@ function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => voi
             <Input label="Tracking number" maxLength={120} value={form.trackingNumber} onChange={set('trackingNumber')} className="text-base sm:text-sm" />
             <Input label="Tracking link" type="url" inputMode="url" maxLength={500} placeholder="https://…" value={form.trackingLink} onChange={set('trackingLink')} className="text-base sm:text-sm" />
           </div>
+          {sale && (
+            <label className="flex items-start gap-2 text-sm text-gray-800">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#CC1F1F]" checked={form.customerPickup === true}
+                onChange={(e) => setForm({ ...form, customerPickup: e.target.checked })} />
+              <span>
+                <span className="font-medium">Customer pickup</span>
+                <span className="block text-xs text-gray-500">The customer collects the goods from our warehouse; the delivery address does not matter.</span>
+              </span>
+            </label>
+          )}
           <Textarea id="shipping-notes" label="Notes" hint="Shipment details, delivery notes and the like." rows={3} maxLength={2000} value={form.notes} onChange={set('notes')} className="text-base sm:text-sm" />
           <div className="flex gap-2">
             <Button className="min-h-11" isLoading={busy} onClick={save}>Save</Button>
@@ -400,6 +412,7 @@ function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => voi
       {has && saved ? (
         <div className="space-y-2 text-sm">
           <Rows rows={[
+            ['Delivery', pickup ? 'Customer pickup from our warehouse' : ''],
             ['Tracking number', saved.trackingNumber],
             ['Tracking link', saved.trackingLink && (
               <a href={saved.trackingLink} target="_blank" rel="noreferrer noopener" className="font-medium text-[#CC1F1F] hover:underline break-all">
@@ -418,7 +431,7 @@ function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => voi
       {detail.canEditShipping && (
         <div className="mt-3">
           <Button variant="secondary" className="min-h-11" onClick={() => { setForm(saved ?? EMPTY_SHIPPING); setEditing(true); }}>
-            {has ? 'Edit shipping details' : 'Add tracking or notes'}
+            {has ? 'Edit shipping details' : sale ? 'Add tracking, notes or pickup' : 'Add tracking or notes'}
           </Button>
         </div>
       )}

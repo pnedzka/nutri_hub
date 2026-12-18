@@ -101,7 +101,7 @@ test('logistics adds tracking and notes; the trader sees them in the contract an
 
   const shipping = section(page, 'Shipping details');
   await expect(shipping.getByText('No tracking or notes yet.')).toBeVisible();
-  await shipping.getByRole('button', { name: 'Add tracking or notes' }).click();
+  await shipping.getByRole('button', { name: 'Add tracking, notes or pickup' }).click();
   await shipping.getByLabel('Tracking link').fill('example.com/track');
   await shipping.getByLabel('Tracking number').fill('1Z999AA10123456784');
   await shipping.getByRole('button', { name: 'Save' }).click();
@@ -126,6 +126,34 @@ test('logistics adds tracking and notes; the trader sees them in the contract an
   await page.goto('/contracts/30-S-TT-2026');
   await expect(section(page, 'Shipping details').getByText('Ramp 3, call the driver an hour before.')).toBeVisible();
   await expect(section(page, 'Shipping details').getByRole('button', { name: 'Edit shipping details' })).toBeVisible();
+});
+
+// Customer pickup (Paweł 18.12.2026): the customer collects from our warehouse, so the destination does not matter.
+test('logistics marks a sale as collected by the customer; the delivery plan drops the destination', async ({ page }) => {
+  backend.seed({ id: '33-S-TT-2026', status: 'signed', companyName: 'Pickup Foods', data: withDelivery(dayFromToday(2), dayFromToday(3)) });
+  await backend.as(VIEWER);
+  await page.goto('/contracts/33-S-TT-2026');
+
+  const shipping = section(page, 'Shipping details');
+  await shipping.getByRole('button', { name: 'Add tracking, notes or pickup' }).click();
+  await shipping.getByLabel(/Customer pickup/).check();
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(shipping.getByText('Customer pickup from our warehouse')).toBeVisible();
+  await expect(page.getByText('Signed by Nutri Partners').first()).toBeVisible();
+
+  await page.goto('/contracts');
+  const row = page.getByRole('link', { name: /33-S-TT-2026/ });
+  await expect(row.getByText('Customer pickup', { exact: true })).toBeVisible();
+  await expect(row.getByText('· collects from our warehouse')).toBeVisible();
+  await page.getByLabel('Search deliveries').fill('pickup');
+  await expect(page.getByText('Pickup Foods')).toBeVisible();
+
+  // Unticked, the buyer's address is back.
+  await page.goto('/contracts/33-S-TT-2026');
+  await section(page, 'Shipping details').getByRole('button', { name: 'Edit shipping details' }).click();
+  await section(page, 'Shipping details').getByLabel(/Customer pickup/).uncheck();
+  await section(page, 'Shipping details').getByRole('button', { name: 'Save' }).click();
+  await expect(section(page, 'Shipping details').getByText('No tracking or notes yet.')).toBeVisible();
 });
 
 // Deliveries widget on the home page (Paweł 9.12.2026, "widget dla logistyki").
