@@ -16,6 +16,27 @@ export const PARENT: Partial<Record<AppId, AppId>> = Object.fromEntries(
   Object.entries(SUB).flatMap(([parent, subs]) => (subs ?? []).map((sub) => [sub, parent])),
 );
 
+/**
+ * Roles that also work with another top-level entry (Paweł 18.12.2026: logistics with View contracts prepares packing
+ * lists without being a trader). They stay listed under their module (SUB).
+ */
+export const OTHER_PARENTS: Partial<Record<AppId, AppId[]>> = {
+  'contracts-packing': ['contracts-view'],
+};
+
+/** What a role needs, any one of: its module and the other entries it works with. */
+export const parentsOf = (id: AppId): AppId[] => [...(PARENT[id] ? [PARENT[id]] : []), ...(OTHER_PARENTS[id] ?? [])];
+
+/** The ticks after (un)ticking one entry: unticking takes away the roles that have no other ticked parent left. */
+export function toggleApp(value: readonly AppId[], id: AppId, on: boolean): AppId[] {
+  const next = APP_IDS.filter((a) => (a === id ? on : value.includes(a)));
+  if (on) return next;
+  return next.filter((a) => {
+    const parents = parentsOf(a);
+    return parents.length === 0 || parents.some((p) => next.includes(p));
+  });
+}
+
 export interface AccessGroup {
   title: string;
   /** Top-level entries; a module's roles follow it (SUB). */
@@ -91,8 +112,8 @@ export const TEMPLATES: AccessTemplate[] = [
     description: 'As Trade, plus e-mail signatures, accepting contracts, contracts for others, packing lists, leave administration, calendar events and user accounts.',
     apps: [...TRADE, 'signatures', 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'contracts-archive-pdf', 'leave-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
-  // Logistics looks at every contract without files (Paweł, 9.12.2026); packing lists are ticked by hand.
-  { id: 'logistics', label: 'Logistics', description: 'Every contract read only (without files), leave, news and the AI Assistant.', apps: ['contracts-view', 'leave', 'news', 'apex-chat'] },
+  // Logistics looks at every contract without files (Paweł, 9.12.2026) and prepares packing lists (Paweł 18.12.2026).
+  { id: 'logistics', label: 'Logistics', description: 'Every contract without files, preparing packing lists, leave, news and the AI Assistant.', apps: ['contracts-view', 'contracts-packing', 'leave', 'news', 'apex-chat'] },
   { id: 'basic', label: 'Basic', description: 'Leave, news and the AI Assistant (e.g. Finances).', apps: ['leave', 'news', 'apex-chat'] },
 ];
 
