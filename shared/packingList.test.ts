@@ -5,6 +5,7 @@ import {
   canCreatePacking,
   cleanPackingList,
   intraEu,
+  packingIncoterms,
   lineNetKg,
   newPackingList,
   packagesText,
@@ -72,6 +73,17 @@ describe('newPackingList', () => {
     const pl = newPackingList(contract, {}, [], '2026-11-30');
     expect(pl.consignee).toMatchObject({ name: 'Acme Foods GmbH', street: 'Lager 5', city: 'Hamburg', country: 'DE', contact: 'Jan, +49 1' });
     expect(pl.shipmentDate).toBe('2026-12-01');
+  });
+
+  it('leaves out the delivery address when the customer collects from our warehouse (18.12.2026)', () => {
+    const pl = newPackingList(contract, {}, [], '2026-11-30', true);
+    expect(pl.pickup).toBe(true);
+    expect(pl.consignee).toEqual({ name: 'Acme Foods GmbH', street: '', postalCode: '', city: '', country: '', contact: '' });
+    const checked = cleanPackingList({ ...full({ pickup: true, consignee: pl.consignee }), transport: { ...full().transport, carrier: '', vehiclePlate: '' } }, contract);
+    expect(checked.packingList.pickup).toBe(true);
+    expect(checked.problems.filter((p) => p.field.startsWith('consignee') || p.field.startsWith('transport'))).toEqual([]);
+    expect(packingIncoterms(checked.packingList, { incoterm: 'DAP', city: 'Hamburg' })).toEqual({ term: 'EXW', place: 'Rzeszów' });
+    expect(packingIncoterms(full(), { incoterm: 'DAP', city: 'Hamburg' })).toEqual({ term: 'DAP', place: 'Hamburg' });
   });
 
   it('prefills what is left to ship, with the remembered packaging and origin', () => {

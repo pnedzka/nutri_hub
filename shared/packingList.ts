@@ -88,6 +88,11 @@ export interface PackingLine {
 export interface PackingListData {
   /** yyyy-mm-dd */
   shipmentDate: string;
+  /**
+   * The buyer collects the goods from our warehouse (Paweł 18.12.2026): Incoterms EXW at the place of loading, no
+   * delivery address, the buyer's own transport. Missing in packing lists saved before.
+   */
+  pickup?: boolean;
   loading: Address;
   consignee: Address & { contact: string };
   transport: {
@@ -301,6 +306,8 @@ export function newPackingList(
   defaults: Record<string, ProductShipping>,
   others: Pick<PackingList, 'status' | 'data'>[] = [],
   today = new Date().toISOString().slice(0, 10),
+  /** The contract's Shipping details say the customer collects from our warehouse. */
+  pickup = false,
 ): PackingListData {
   const { party, delivery } = contract.data;
   const progress = shipmentProgress(contract, others);
@@ -319,15 +326,19 @@ export function newPackingList(
     .map(({ line }) => line);
   return {
     shipmentDate: delivery.dateFrom && delivery.dateFrom > today ? delivery.dateFrom : today,
+    pickup,
     loading: emptyAddress(),
-    consignee: {
-      name: party.companyName,
-      street: delivery.street,
-      postalCode: delivery.postalCode,
-      city: delivery.city,
-      country: delivery.country,
-      contact: [delivery.contactName, delivery.contactPhone].filter(Boolean).join(', '),
-    },
+    // With a pickup the delivery address of the contract does not matter: only who collects.
+    consignee: pickup
+      ? { name: party.companyName, street: '', postalCode: '', city: '', country: '', contact: '' }
+      : {
+          name: party.companyName,
+          street: delivery.street,
+          postalCode: delivery.postalCode,
+          city: delivery.city,
+          country: delivery.country,
+          contact: [delivery.contactName, delivery.contactPhone].filter(Boolean).join(', '),
+        },
     transport: { mode: 'road', carrier: '', vehiclePlate: '', trailerPlate: '', driver: '', documentNo: '', monitoringNo: '' },
     invoiceNo: '',
     proformaNo: '',
@@ -393,6 +404,7 @@ export function cleanPackingList(
 
   const data: PackingListData = {
     shipmentDate: text(r.shipmentDate, 10),
+    pickup: r.pickup === true,
     loading: address(r.loading),
     consignee: { ...address(c), contact: text(c.contact, 200) },
     transport: {
@@ -418,11 +430,14 @@ export function cleanPackingList(
   if (!data.loading.city) add('loading.city', 'Enter the place of loading (city).');
   if (!/^[A-Z]{2}$/.test(data.loading.country)) add('loading.country', 'Choose the country of loading.');
   if (!data.consignee.name) add('consignee.name', 'Enter the consignee (company name).');
-  if (!data.consignee.street) add('consignee.street', 'Enter the consignee street.');
-  if (!data.consignee.city) add('consignee.city', 'Enter the consignee city.');
-  if (!/^[A-Z]{2}$/.test(data.consignee.country)) add('consignee.country', 'Choose the consignee country.');
-  if (!data.transport.carrier) add('transport.carrier', 'Enter the carrier.');
-  if (data.transport.mode === 'road' && !data.transport.vehiclePlate && !data.transport.documentNo) {
+  // Customer pickup (18.12.2026): no delivery address and the buyer's own transport, so those are optional.
+  if (!data.pickup) {
+    if (!data.consignee.street) add('consignee.street', 'Enter the consignee street.');
+    if (!data.consignee.city) add('consignee.city', 'Enter the consignee city.');
+    if (!/^[A-Z]{2}$/.test(data.consignee.country)) add('consignee.country', 'Choose the consignee country.');
+    if (!data.transport.carrier) add('transport.carrier', 'Enter the carrier.');
+  } else if (data.consignee.country && !/^[A-Z]{2}$/.test(data.consignee.country)) add('consignee.country', 'Choose the consignee country.');
+  if (!data.pickup && data.transport.mode === 'road' && !data.transport.vehiclePlate && !data.transport.documentNo) {
     add('transport.vehiclePlate', 'Enter the truck plate or the CMR / transport document number.');
   }
 
@@ -478,6 +493,15 @@ export const blocksSaving = (problems: PackingProblem[]) => problems.filter((p) 
 
 /** Whether the consignee is in another EU country than Poland (intra-EU supply: the CMR proves the 0% VAT). */
 export const intraEu = (data: Pick<PackingListData, 'consignee'>) => data.consignee.country !== 'PL' && isEu(data.consignee.country);
+
+/**
+ * Incoterms printed on the packing list: the contract's term at the consignee's city, or with a customer pickup
+ * EXW at the place of loading (Paweł 18.12.2026: the buyer collects, our transport is not part of it).
+ */
+export function packingIncoterms(data: Pick<PackingListData, 'pickup' | 'consignee' | 'loading'>, delivery: { incoterm: string; city: string }): { term: string; place: string } {
+  if (data.pickup) return { term: 'EXW', place: data.loading.city };
+  return { term: delivery.incoterm, place: data.consignee.city || delivery.city };
+}
 
 /** "1 250.5" */
 export const fmt = (n: number, max = 3) => n.toLocaleString('en-GB', { maximumFractionDigits: max }).replace(/,/g, ' ');

@@ -9,6 +9,7 @@ import {
   TRANSPORT_NAMES,
   fmt,
   intraEu,
+  packingIncoterms,
   lineNetKg,
   packagesText,
   packingTotals,
@@ -98,6 +99,7 @@ export function packingListDocument(contract: Contract, pl: PackingList, images:
   const palletText = p.count > 0 ? `${fmt(p.count, 0)} × ${fmt(p.lengthCm, 0)} × ${fmt(p.widthCm, 0)} × ${fmt(p.heightCm, 0)} cm, ${kg(p.weightKg)} (empty pallets)` : 'None (loose packages)';
 
   const t = d.transport;
+  const inco = packingIncoterms(d, delivery);
   const signatureBox = (title: string, lines: string[], image?: string): Content => ({
     stack: [
       { text: title, bold: true },
@@ -141,7 +143,9 @@ export function packingListDocument(contract: Contract, pl: PackingList, images:
             NUTRI_PARTNERS.phone,
           ]),
           block('Buyer', [party.companyName, ...addressLines(party), party.vatId ? `VAT ID ${party.vatId}` : '']),
-          block('Consignee (delivery address)', [d.consignee.name, ...addressLines(d.consignee), d.consignee.contact]),
+          d.pickup
+            ? block('Consignee', [d.consignee.name, 'Collected by the buyer from the place of loading', ...addressLines(d.consignee), d.consignee.contact])
+            : block('Consignee (delivery address)', [d.consignee.name, ...addressLines(d.consignee), d.consignee.contact]),
         ],
         columnGap: 16,
         margin: [0, 16, 0, 0],
@@ -150,7 +154,7 @@ export function packingListDocument(contract: Contract, pl: PackingList, images:
       {
         columns: [
           pairs([
-            ['Incoterms 2020', `${delivery.incoterm} ${d.consignee.city || delivery.city} – ${INCOTERM_NAMES[delivery.incoterm]}`],
+            ['Incoterms 2020', `${inco.term} ${inco.place} – ${INCOTERM_NAMES[inco.term as keyof typeof INCOTERM_NAMES] ?? ''}${d.pickup ? ' (collected by the buyer)' : ''}`],
             ['Place of loading', [d.loading.name, ...addressLines(d.loading)].filter(Boolean).join(', ')],
             ['Country of destination', d.consignee.country ? countryName(d.consignee.country) : ''],
             ['Invoice no.', d.invoiceNo],
@@ -159,7 +163,7 @@ export function packingListDocument(contract: Contract, pl: PackingList, images:
             ['Our order no.', contract.enovaOrder ?? ''],
           ]),
           pairs([
-            ['Transport', TRANSPORT_NAMES[t.mode]],
+            ['Transport', d.pickup ? `Collected by the buyer (${TRANSPORT_NAMES[t.mode].toLowerCase()})` : TRANSPORT_NAMES[t.mode]],
             ['Carrier', t.carrier],
             ['Vehicle / trailer', [t.vehiclePlate, t.trailerPlate].filter(Boolean).join(' / ')],
             ['Driver', t.driver],
