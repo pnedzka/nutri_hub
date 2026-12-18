@@ -45,6 +45,16 @@ describe('packingListDocument', () => {
     expect(text).toContain('Intra-Community supply');
   });
 
+  it('prints EXW at the place of loading and no delivery address when the buyer collects (18.12.2026)', () => {
+    const pickup = { ...pl, data: { ...pl.data, pickup: true, consignee: { name: 'Acme Foods GmbH', street: '', postalCode: '', city: '', country: '', contact: '' } } };
+    const text = JSON.stringify(packingListDocument(contract, pickup, {}).content);
+    expect(text).toContain('EXW Rzeszów – Ex Works (collected by the buyer)');
+    expect(text).not.toContain('DAP Hamburg');
+    expect(text).not.toContain('CONSIGNEE (DELIVERY ADDRESS)');
+    expect(text).toContain('Collected by the buyer from the place of loading');
+    expect(text).toContain('Collected by the buyer (road (truck))');
+  });
+
   it('drops the draft mark and shows the signer once issued', () => {
     const doc = packingListDocument(contract, { ...pl, status: 'issued', signedBy: { email: 'm@e.com', name: 'Marcin Niećko', title: 'Sales Director', at: '2026-11-30T12:00:00Z' } }, {});
     expect(doc.watermark).toBeUndefined();

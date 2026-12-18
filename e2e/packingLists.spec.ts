@@ -157,3 +157,38 @@ test('"Sign packing lists" finds accepted sales contracts and signs their packin
   await expect(page.getByRole('heading', { name: 'Goods' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign the contract' })).toHaveCount(0);
 });
+
+// Customer pickup (Paweł 18.12.2026): the buyer collects from our warehouse, so the packing list says EXW at the place
+// of loading, without the delivery address and our transport.
+test('a packing list of a customer pickup prints EXW at the place of loading, without the delivery address', async ({ page }) => {
+  backend.seed({ id: '12-S-TT-2026', status: 'signed', enovaOrder: 'ZK/1/2026' });
+  await backend.as(TRADER);
+  await page.goto('/contracts/12-S-TT-2026');
+  const shipping = section(page, 'Shipping details');
+  await shipping.getByRole('button', { name: 'Add tracking, notes or pickup' }).click();
+  await shipping.getByLabel(/Customer pickup/).check();
+  await shipping.getByRole('button', { name: 'Save' }).click();
+  await expect(shipping.getByText('Customer pickup from our warehouse')).toBeVisible();
+
+  await section(page, 'Shipments').getByRole('button', { name: 'New packing list' }).click();
+  await expect(section(page, 'Shipment').getByLabel(/Customer pickup/)).toBeChecked();
+  const consignee = section(page, 'Consignee');
+  await expect(consignee.getByLabel('Name')).toHaveValue('Acme Foods GmbH');
+  await expect(consignee.getByLabel('City')).toHaveValue('');
+
+  const loading = section(page, 'Place of loading');
+  await loading.getByLabel('Name').fill('Example Warehouse');
+  await loading.getByLabel('Street').fill('Magazynowa 1');
+  await loading.getByLabel('City').fill('Rzeszów');
+  await loading.getByLabel('Country').selectOption('PL');
+  await expect(section(page, 'Shipment').getByText(/Incoterms 2020: EXW Rzeszów \(collected by the buyer\)/)).toBeVisible();
+  const goods = section(page, 'Goods');
+  await goods.getByLabel('Country of origin').selectOption('NL');
+  await goods.getByLabel('Batch (lot)').fill('LOT-1');
+  await section(page, 'Pallets and marks').getByLabel('Pallets', { exact: true }).fill('0');
+  // No carrier, truck plate or delivery address needed.
+  await expect(page.getByText('Before it can be issued:')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Packing list PL-12-S-TT-2026-1' })).toBeVisible();
+  expect(backend.packingLists[0].data.pickup).toBe(true);
+});
