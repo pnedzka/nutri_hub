@@ -29,6 +29,7 @@ import {
   TERMS_FILE,
   TERMS_TITLE,
   allowedActions,
+  contractFilesHidden,
   contractsReadOnly,
   cleanContract,
   otherTradersClient,
@@ -183,6 +184,7 @@ function maySee(contract: Pick<Contract, 'ownerEmail' | 'type' | 'status'> & { c
 /** View contracts (read only, 9.12.2026). */
 const viewsAll = (m: Member) => viewsAllContracts({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
 const readOnly = (m: Member) => contractsReadOnly({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
+const filesHidden = (m: Member) => contractFilesHidden({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps });
 
 /** Sees the contract only to look at it: no files and no steps (View contracts). */
 const accessOf = (m: Member) => ({ role: m.isAdmin ? ('admin' as const) : ('user' as const), apps: m.apps, email: m.email });
@@ -219,9 +221,12 @@ const safeName = (name: string) =>
 /** Contract administrators and people with contracts-for-others create contracts for other traders. */
 const forOthers = (m: Member) => viewerOf(m).isContractAdmin || uses(m, 'contracts-for-others');
 
-/** The owners a contract may get: the person themselves, or (forOthers) anyone with the app. */
+/**
+ * The owners a contract may get: the person themselves, or (forOthers) anyone with the app. Nobody for people who do
+ * not create contracts (View contracts, also with Prepare packing lists: logistics, 18.12.2026).
+ */
 function owners(me: Member, people: Member[]): OwnerOption[] {
-  if (readOnly(me)) return [];
+  if (readOnly(me) || !(uses(me, 'contracts') || forOthers(me))) return [];
   const list = forOthers(me) ? people.filter((p) => uses(p, 'contracts')) : [me];
   return list
     .map((p) => ({ email: p.email, name: p.name, initials: initialsOf(p.name) }))
@@ -524,6 +529,14 @@ export function contractsGet(request: Request): Promise<Response> {
         }
         if (!maySee(contract, me) && !decidesTransferOf(contract, me, people)) throw new HttpError(403, 'This contract belongs to another trader.');
         const can = allowedActions(contract, viewer);
+        // Logistics preparing packing lists (18.12.2026): the contract without its files, as in View contracts.
+        if (filesHidden(me)) {
+          return json({
+            contract: { ...contract, clientScan: contract.clientScan ? { ...contract.clientScan, path: '' } : null },
+            can, files: { terms: null, signature: null, scan: null }, path: approvalPeople(people),
+            transfer: null, transferCan: { request: false, decide: false }, filesHidden: true, ...shipping,
+          });
+        }
         const signedPerson = contract.signedBy ? contract.signedBy.email : null;
         const [terms, signature, scan] = await Promise.all([
           signedUrl(TERMS_FILE[contract.type]),
@@ -581,7 +594,7 @@ export function contractsGet(request: Request): Promise<Response> {
         });
         if (!contract) throw new HttpError(404, 'There is no such contract in the intranet archive, or it belongs to another trader.');
         // View contracts: every old contract too (16.12.2026), but without files, as in the Contract generator.
-        return json({ contract: readOnly(me) ? withoutFiles(contract) : contract });
+        return json({ contract: filesHidden(me) ? withoutFiles(contract) : contract });
       }
       case 'companies':
         return json({ companies: await call('company_search', { p_q: params.get('q') ?? '', p_limit: 10 }) });
@@ -617,7 +630,7 @@ export function contractsGet(request: Request): Promise<Response> {
         const numberPreview = owner ? await call<string>('preview_number', { p_type: type, p_initials: owner.initials, p_year: year }) : '';
         const setup: ContractSetup = {
           numberPreview, owners: list,
-          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), signsPacking: signsPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me), archivePdf: downloadsArchivePdf(accessOf(me)) },
+          me: { email: me.email, isContractAdmin: viewer.isContractAdmin, canSign: viewer.canSign, preparesPacking: preparesPacking(me), signsPacking: signsPacking(me), viewsAll: viewsAll(me), readOnly: readOnly(me), filesHidden: filesHidden(me), archivePdf: downloadsArchivePdf(accessOf(me)) },
         };
         return json(setup);
       }

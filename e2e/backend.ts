@@ -17,6 +17,7 @@ import {
   searchNorm,
   searchWords,
   type SearchMatch,
+  contractFilesHidden,
   contractsReadOnly,
   cleanShipping,
   editsShipping,
@@ -73,6 +74,8 @@ export const LOGISTICS: TestPerson = { email: 'lou.logistics@example.com', name:
 export const PACKING_SIGNER: TestPerson = { email: 'pat.packing@example.com', name: 'Pat Packing', role: 'user', apps: ['contracts', 'contracts-packing-sign'] };
 /** Logistics looking at contracts read only (View contracts, 9.12.2026: Marek Wilk). */
 export const VIEWER: TestPerson = { email: 'vic.viewer@example.com', name: 'Vic Viewer', role: 'user', apps: ['contracts-view'] };
+/** Logistics with View contracts that also prepares packing lists (18.12.2026: Marek Wilk). */
+export const VIEW_PACKER: TestPerson = { email: 'val.packer@example.com', name: 'Val Packer', role: 'user', apps: ['contracts-view', 'contracts-packing'] };
 export const SIGNER: TestPerson = { email: 'sam.signer@example.com', name: 'Sam Signer', role: 'user', apps: ['contracts', 'contracts-sign'], canSign: true };
 
 /** Administration who creates contracts for traders but does not accept them (Klaudia, contracts-for-others). */
@@ -301,8 +304,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   });
   const setup = (): ContractSetup => ({
     numberPreview: `${seq}-S-TT-2026`,
-    owners: contractsReadOnly(me) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
-    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me), archivePdf: downloadsArchivePdf(me) },
+    owners: contractsReadOnly(me) || !(me.role === 'admin' || me.isContractAdmin || me.apps.includes('contracts') || me.apps.includes('contracts-for-others')) ? [] : me.isContractAdmin || me.apps.includes('contracts-for-others') ? [TRADER, ADMINISTRATION].map((p) => ({ email: p.email, name: p.name, initials: 'TT' })) : [{ email: me.email, name: me.name, initials: 'TT' }],
+    me: { ...viewer(), preparesPacking: me.apps.includes('contracts-packing'), signsPacking: me.apps.includes('contracts-sign') || me.apps.includes('contracts-packing-sign') || Boolean(me.isBoard), viewsAll: viewsAllContracts(me), readOnly: contractsReadOnly(me), filesHidden: contractFilesHidden(me), archivePdf: downloadsArchivePdf(me) },
   } as ContractSetup);
 
   // public.notifications as PostgREST answers it: the filters the bell and the Notifications page use (eq, is, gte,
@@ -744,7 +747,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         case 'archiveOne': {
           const viewerName = archiveViewerName(me);
           const c = ARCHIVE.find((a) => a.id === url.searchParams.get('id') && (viewerName === null || a.ownerName === viewerName));
-          return c ? json(route, { contract: contractsReadOnly(me) ? withoutFiles(archiveContract(c)) : archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
+          return c ? json(route, { contract: contractFilesHidden(me) ? withoutFiles(archiveContract(c)) : archiveContract(c) }) : json(route, { error: 'There is no such contract in the intranet archive, or it belongs to another trader.' }, 404);
         }
         case 'packingLists': {
           const c = contracts.get(url.searchParams.get('id') ?? '');
@@ -809,6 +812,12 @@ export async function startBackend(page: Page): Promise<Backend> {
             return json(route, {
               contract: c, can: [], files: { terms: null, signature: null, scan: null }, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
               transfer: null, transferCan: { request: false, decide: false }, viewOnly: true, ...ship,
+            });
+          }
+          if (contractFilesHidden(me)) {
+            return json(route, {
+              contract: c, can: allowedActions(c, viewer()), files: { terms: null, signature: null, scan: null }, path: { administration: [ADMINISTRATION.name], signers: [SIGNER.name], board: [BOARD.name] },
+              transfer: null, transferCan: { request: false, decide: false }, filesHidden: true, ...ship,
             });
           }
           return json(route, {

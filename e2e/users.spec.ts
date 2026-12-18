@@ -139,6 +139,8 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await expect(changes).toContainText('+ View contracts (read only)');
   await expect(changes).toContainText('+ Leave');
   await expect(changes).toContainText('− Contracts');
+  // and prepares packing lists without Contracts (18.12.2026).
+  await expect(changes).toContainText('+ Prepare packing lists');
 
   // The search finds a role of a folded module.
   await page.getByLabel('Search apps and permissions').fill('sign');
@@ -148,7 +150,7 @@ test('on Edit a template ticks a typical set and the changes are shown before sa
   await page.getByRole('button', { name: 'Save apps' }).click();
   await expect
     .poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users' && 'apps' in c.body)?.body.apps)
-    .toEqual(['news', 'leave', 'contracts-view', 'apex-chat']);
+    .toEqual(['news', 'leave', 'contracts-packing', 'contracts-view', 'apex-chat']);
 });
 
 test('the Save apps bar keeps its padding at the bottom of the card', async ({ page }) => {
