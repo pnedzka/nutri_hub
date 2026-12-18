@@ -11,7 +11,7 @@ import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, typ
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
 import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
-import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, deliverySearch, deliveryWindow, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
+import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, customerPickup, deliverySearch, deliveryWindow, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
 import { contractsBetween } from './intranetContracts.js';
@@ -387,6 +387,7 @@ async function deliveriesOf(person: IntranetPerson, input: Record<string, unknow
         ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100) } : {}),
         ...(item.enovaOrder ? { enovaOrder: item.enovaOrder } : {}),
         ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
+        ...(customerPickup(item) ? { customerPickup: 'the customer collects from our warehouse' } : {}),
         ...(item.shipping?.notes ? { shippingNotes: item.shipping.notes.slice(0, 300) } : {}),
       };
     }),
@@ -427,6 +428,7 @@ export function generatorDetails(item: DeliveryItem, contract: Contract | null, 
     ...(item.packingLists.length ? { packingLists: item.packingLists.map((l) => `${l.id} (${l.status})`) } : {}),
     ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
     ...(item.shipping?.trackingLink ? { trackingLink: item.shipping.trackingLink } : {}),
+    ...(customerPickup(item) ? { customerPickup: 'the customer collects from our warehouse; the delivery address does not matter' } : {}),
     ...(item.shipping?.notes ? { shippingNotes: item.shipping.notes.slice(0, 500) } : {}),
   };
 }

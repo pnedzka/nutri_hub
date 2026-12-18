@@ -80,6 +80,19 @@ describe('where from and where to', () => {
     });
   });
 
+  it('drops the destination when the customer collects from our warehouse (Paweł 18.12.2026)', () => {
+    const shipping = { trackingNumber: '', trackingLink: '', notes: '', customerPickup: true, updatedBy: null, updatedAt: null };
+    expect(deliveryRoute(item({ shipping }))).toEqual({
+      from: { name: 'Nutri Partners', city: '', country: '', note: 'our warehouse' },
+      to: { name: 'Acme', city: '', country: '', note: 'collects from our warehouse' },
+    });
+    const pl = { id: 'PL-1', status: 'draft', data: { shipmentDate: '2026-12-08', loading: { name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' }, lines: [] } } as unknown as DeliveryItem['packingLists'][number];
+    expect(deliveryRoute(item({ shipping, packingLists: [pl] })).from).toEqual({ name: 'Example Warehouse', city: 'Rzeszów', country: 'PL' });
+    expect(deliverySearch(item({ shipping }), 'pickup').hit).toBe(true);
+    // Only sales: a purchase keeps its route.
+    expect(deliveryRoute(item({ type: 'P', companyName: 'Supplier', shipping })).to.name).toBe('Nutri Partners');
+  });
+
   it('draws flags from country codes', () => {
     expect(flagOf('DE')).toBe('🇩🇪');
     expect(flagOf('pl')).toBe('🇵🇱');
