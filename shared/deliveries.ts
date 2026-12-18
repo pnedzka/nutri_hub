@@ -130,8 +130,10 @@ export const collectedAtNamedPlace = (incoterm: string) => AT_ORIGIN.includes(in
  * terms) to the buyer (at the named place with C/D terms; with E/F terms the buyer collects).
  * Incoming: from the supplier (at the named place with E/F terms, else at its address) to Nutri Partners (at the named
  * place with C/D terms; with E/F terms we collect and the contract has no destination).
+ * Customer pickup (Shipping details, Paweł 18.12.2026): the buyer collects from our warehouse, whatever the Incoterms
+ * say, so there is no destination.
  */
-export function deliveryRoute(item: Pick<DeliveryItem, 'type' | 'companyName' | 'delivery' | 'party' | 'packingLists'>): { from: Place; to: Place } {
+export function deliveryRoute(item: Pick<DeliveryItem, 'type' | 'companyName' | 'delivery' | 'party' | 'packingLists' | 'shipping'>): { from: Place; to: Place } {
   const named = { city: item.delivery.city, country: item.delivery.country };
   const atOrigin = collectedAtNamedPlace(item.delivery.incoterm);
   const term = item.delivery.incoterm.toUpperCase();
@@ -141,12 +143,22 @@ export function deliveryRoute(item: Pick<DeliveryItem, 'type' | 'companyName' | 
       : { from: { name: item.companyName, city: item.party.city, country: item.party.country }, to: { name: OUR_NAME, ...named } };
   }
   const loading = [...item.packingLists].reverse().find((l) => l.status !== 'cancelled' && l.data?.loading?.city)?.data.loading;
+  // The customer collects from our warehouse (Paweł 18.12.2026): no destination, and the named place is not ours.
+  if (customerPickup(item)) {
+    return {
+      from: loading ? { name: loading.name || OUR_NAME, city: loading.city, country: loading.country } : { name: OUR_NAME, city: '', country: '', note: 'our warehouse' },
+      to: { name: item.companyName, city: '', country: '', note: 'collects from our warehouse' },
+    };
+  }
   const from: Place = loading
     ? { name: loading.name || OUR_NAME, city: loading.city, country: loading.country }
     : atOrigin ? { name: OUR_NAME, ...named } : { name: OUR_NAME, city: '', country: '', note: 'place of loading not set yet' };
   const to: Place = atOrigin ? { name: item.companyName, city: '', country: '', note: `the buyer collects (${term})` } : { name: item.companyName, ...named };
   return { from, to };
 }
+
+/** Whether the customer collects the goods of a sales contract from our warehouse (Shipping details, 18.12.2026). */
+export const customerPickup = (item: Pick<DeliveryItem, 'type' | 'shipping'>) => item.type === 'S' && item.shipping?.customerPickup === true;
 
 /** 🇩🇪 for "DE" (regional indicator letters); empty for anything that is not a two-letter code. */
 export function flagOf(country: string): string {
@@ -187,6 +199,7 @@ function rowText(item: DeliveryItem): string {
     ...shipments(item).map((s) => dayLabel(s.date)),
     ...item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
     item.shipping?.trackingNumber ?? '',
+    customerPickup(item) ? 'Customer pickup' : '',
   ].join(' ');
 }
 

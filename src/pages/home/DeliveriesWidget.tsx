@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ChevronRight, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { contractsReadOnly } from '../../../shared/contractsApi';
-import { deliveryGroup, deliveryRoute, deliveryWindow, flagOf, shippedShare, type DeliveryGroup, type DeliveryItem, type Place } from '../../../shared/deliveries';
+import { customerPickup, deliveryGroup, deliveryRoute, deliveryWindow, flagOf, shippedShare, type DeliveryGroup, type DeliveryItem, type Place } from '../../../shared/deliveries';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { CONTRACTS_API } from '../contracts/common';
@@ -70,6 +70,7 @@ function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
             {placeText(from)}
             <ArrowRight size={12} className="text-gray-400" aria-label="to" />
             {placeText(to)}
+            {customerPickup(item) && <span className="text-amber-800"> (pickup)</span>}
           </span>
         </span>
         <span className="shrink-0 text-xs text-gray-600 sm:text-right">
