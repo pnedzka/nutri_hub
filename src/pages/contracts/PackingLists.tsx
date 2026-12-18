@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileText, Pencil, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useExtraCrumbs } from '../../lib/breadcrumbs';
-import { countryName, type Contract } from '../../../shared/contractsApi.ts';
+import { countryName, type Contract, type ShippingInfo } from '../../../shared/contractsApi.ts';
 import {
   PACKAGE_NAMES,
   PACKAGE_TYPES,
@@ -14,6 +14,7 @@ import {
   emptyLine,
   fmt,
   intraEu,
+  packingIncoterms,
   lineNetKg,
   newPackingList,
   packagesText,
@@ -283,14 +284,14 @@ export function PackingListPage() {
 
   const load = useCallback(
     () =>
-      Promise.all([api<{ contract: Contract }>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(contractId)}`), loadView(contractId)])
-        .then(([{ contract: c }, v]) => {
+      Promise.all([api<{ contract: Contract; shipping?: ShippingInfo | null }>(`${CONTRACTS_API}&view=one&id=${encodeURIComponent(contractId)}`), loadView(contractId)])
+        .then(([{ contract: c, shipping }, v]) => {
           const pl = v.lists.find((l) => l.id === plId);
           if (isNew && !v.canCreate) throw new Error('You cannot prepare a packing list for this contract now.');
           if (!isNew && !pl) throw new Error(`Packing list ${plId} does not exist.`);
           setContract(c);
           setView(v);
-          setForm(pl ? restore(pl.data) : newPackingList(c, v.defaults, v.lists, today()));
+          setForm(pl ? restore(pl.data) : newPackingList(c, v.defaults, v.lists, today(), shipping?.customerPickup === true));
           setEditing(isNew || (pl?.status === 'draft' && (v.can[pl.id] ?? []).includes('edit')));
           setError('');
         })
@@ -314,6 +315,7 @@ export function PackingListPage() {
   const setLine = (i: number, patch: Partial<PackingLine>) => set('lines', form.lines.map((l, j) => (i === j ? { ...l, ...patch } : l)));
   const totals = packingTotals(form);
   const { delivery, party } = contract.data;
+  const inco = packingIncoterms(form, delivery);
 
   const save = async (): Promise<PackingList | null> => {
     setShowErrors(true);
@@ -476,8 +478,15 @@ export function PackingListPage() {
             <Input id="pl-proforma" label="Proforma no. (optional)" value={form.proformaNo} onChange={(e) => set('proformaNo', e.target.value)} className="text-base sm:text-sm" />
             <Input id="pl-order" label="Buyer's order no. (optional)" value={form.customerOrderNo} onChange={(e) => set('customerOrderNo', e.target.value)} className="text-base sm:text-sm" />
           </div>
+          <label className="mt-4 flex items-start gap-2 text-sm text-gray-800">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#CC1F1F]" checked={form.pickup === true} onChange={(e) => set('pickup', e.target.checked)} />
+            <span>
+              <span className="font-medium">Customer pickup</span>
+              <span className="block text-xs text-gray-500">The buyer collects the goods from our warehouse: Incoterms EXW at the place of loading, no delivery address, carrier optional.</span>
+            </span>
+          </label>
           <p className="mt-3 text-xs text-gray-500">
-            Incoterms 2020: {delivery.incoterm} {form.consignee.city || delivery.city}. Exporter: Nutri Partners Sp. z o.o., Prof. Ludwika Chmaja 6, Rzeszów (VAT ID and EORI on the PDF).
+            Incoterms 2020: {inco.term} {inco.place}{form.pickup ? ' (collected by the buyer)' : ''}. Exporter: Nutri Partners Sp. z o.o., Prof. Ludwika Chmaja 6, Rzeszów (VAT ID and EORI on the PDF).
           </p>
         </Section>
 
@@ -488,7 +497,10 @@ export function PackingListPage() {
 
         <Section title="Consignee">
           <div className="space-y-4">
-            <p className="text-xs text-gray-500">Buyer: {party.companyName}, {party.city}, {countryName(party.country)}. The consignee is who receives the goods, from the delivery address of the contract.</p>
+            <p className="text-xs text-gray-500">
+              Buyer: {party.companyName}, {party.city}, {countryName(party.country)}.{' '}
+              {form.pickup ? 'Customer pickup: the address is optional, the buyer collects from the place of loading.' : 'The consignee is who receives the goods, from the delivery address of the contract.'}
+            </p>
             <AddressFields prefix="consignee" value={form.consignee} errors={errors} onChange={(patch) => set('consignee', { ...form.consignee, ...patch })} />
             <Input id="consignee-contact" label="Contact at delivery (optional)" value={form.consignee.contact} onChange={(e) => set('consignee', { ...form.consignee, contact: e.target.value })} className="text-base sm:text-sm" />
             {intraEu(form) && <p className="text-xs text-gray-500">Intra-EU supply: keep the CMR signed by the consignee, it proves the 0% VAT.</p>}
@@ -500,12 +512,12 @@ export function PackingListPage() {
             <Select id="transport-mode" label="Mode" value={form.transport.mode} className="text-base sm:text-sm" onChange={(e) => set('transport', { ...form.transport, mode: e.target.value as TransportMode })}>
               {TRANSPORT_MODES.map((m) => <option key={m} value={m}>{TRANSPORT_NAMES[m]}</option>)}
             </Select>
-            <Input id="transport-carrier" label="Carrier" value={form.transport.carrier} error={errors['transport.carrier']} onChange={(e) => set('transport', { ...form.transport, carrier: e.target.value })} className="text-base sm:text-sm" />
+            <Input id="transport-carrier" label={form.pickup ? "Buyer's carrier (optional)" : 'Carrier'} value={form.transport.carrier} error={errors['transport.carrier']} onChange={(e) => set('transport', { ...form.transport, carrier: e.target.value })} className="text-base sm:text-sm" />
             <Input id="transport-document" label={form.transport.mode === 'air' ? 'Air waybill' : form.transport.mode === 'sea' ? 'Bill of lading' : form.transport.mode === 'courier' ? 'Tracking no.' : 'CMR / document no.'}
               value={form.transport.documentNo} onChange={(e) => set('transport', { ...form.transport, documentNo: e.target.value })} className="text-base sm:text-sm" />
             {form.transport.mode === 'road' && (
               <>
-                <Input id="transport-plate" label="Truck plate" value={form.transport.vehiclePlate} error={errors['transport.vehiclePlate']} onChange={(e) => set('transport', { ...form.transport, vehiclePlate: e.target.value })} className="text-base sm:text-sm" />
+                <Input id="transport-plate" label={form.pickup ? 'Truck plate (optional)' : 'Truck plate'} value={form.transport.vehiclePlate} error={errors['transport.vehiclePlate']} onChange={(e) => set('transport', { ...form.transport, vehiclePlate: e.target.value })} className="text-base sm:text-sm" />
                 <Input id="transport-trailer" label="Trailer plate (optional)" value={form.transport.trailerPlate} onChange={(e) => set('transport', { ...form.transport, trailerPlate: e.target.value })} className="text-base sm:text-sm" />
                 <Input id="transport-driver" label="Driver (optional)" value={form.transport.driver} onChange={(e) => set('transport', { ...form.transport, driver: e.target.value })} className="text-base sm:text-sm" />
               </>
