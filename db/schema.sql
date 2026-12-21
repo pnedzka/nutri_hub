@@ -868,12 +868,19 @@ alter table public.recruitment_events add constraint recruitment_events_action_c
                     'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer', 'mail_received'));
 
 -- Recruitment: the sender's e-mail signature (21.12.2026, owner's request). E-mails to candidates end with the
--- signature from the sender's profile (name, job title, phone, e-mail, office; api/_lib/recruitment.ts signatureOf),
+-- signature from the sender's profile (since the same day the account's own signature, see profiles.email_signature below),
 -- so the templates no longer sign with "{sender}\nNutri Partners" (only the exact ending is removed; {sender} still
 -- works). Migration hub_recruitment_signature.
 update public.recruitment_templates
 set body = left(body, length(body) - length(E'\n{sender}\nNutri Partners')), updated_at = now()
 where right(body, length(E'\n{sender}\nNutri Partners')) = E'\n{sender}\nNutri Partners';
+
+-- One e-mail signature per account (21.12.2026, owner's decision): made in Add user with a preview, changed in My
+-- profile and User management → Edit, used below the e-mails the Intranet sends as the person (Recruitment). Only the
+-- choices are kept here (layout, colour, switches, fields corrected by hand; shared/signatureProfile.ts), the rest comes
+-- from the profile each time. Written only by the hub's server; the person reads their own row (profiles_read), so the
+-- signature generator can use it too. Migration hub_profile_email_signature.
+alter table public.profiles add column if not exists email_signature jsonb not null default '{}'::jsonb;
 
 -- Company mailbox sizes (14.12.2026, owner's decision): Administration changes the size up to 10 GB; a bigger one (or
 -- unlimited) waits here for a second consent from an administrator (api/_lib/companyMailbox.ts). One open request per

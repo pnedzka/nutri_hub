@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { buildSignature, choicesToKeep, cleanSignatureChoices, type SignatureChoices, type SignaturePerson } from '../shared/signatureProfile';
 import type { Page, Route } from '@playwright/test';
 import {
   BOARD_THRESHOLD_EUR,
@@ -262,6 +263,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
+  const signatures = new Map<string, SignatureChoices>();
   const clientOwners: Backend['clientOwners'] = new Map();
   const regulatory: Backend['regulatory'] = new Map();
   const productContracts: Backend['productContracts'] = new Map();
@@ -392,6 +394,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     ? route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })
     : route.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n' }));
 
+  // Images of e-mail signatures (logo, icons) come from the signature generator in production: a tiny PNG here.
+  await page.route('https://nutri-signatures.vercel.app/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
+
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -505,6 +511,22 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'recruitment') {
       const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
       return json(route, answer.body, answer.status ?? 200);
+    }
+    // E-mail signature (api/_lib/emailSignature.ts): one's own or anyone's, from the Team profile and stored choices.
+    if (url.searchParams.get('resource') === 'signature') {
+      const body = request.method() === 'PUT' ? (request.postDataJSON() as { id?: string; choices?: SignatureChoices }) : null;
+      const target = (body ? body.id : url.searchParams.get('user')) || userId(me);
+      const p = backend.people.find((x) => x.id === target);
+      const person: SignaturePerson = {
+        name: p?.name ?? me.name, email: p?.email ?? me.email, jobTitle: p?.jobTitle ?? null, department: p?.department ?? null, phone: p?.phone ?? null,
+        mobile: p?.mobile ?? null, linkedin: p?.linkedin ?? null, officeAddress: null, photoUrl: null,
+      };
+      if (body) {
+        accountChanges.push({ url: `${url.pathname}?resource=signature`, body: body as Record<string, unknown> });
+        signatures.set(target, choicesToKeep(person, cleanSignatureChoices(body.choices)));
+      }
+      const choices = signatures.get(target) ?? {};
+      return json(route, { person, choices, signature: buildSignature(person, choices), photoMissing: false });
     }
     if (url.searchParams.get('resource') === 'quotes') return json(route, { quotes: [{ text: 'Keep going.', author: 'Test Author' }], source: 'zenquotes' });
     if (url.pathname === '/api/news') {

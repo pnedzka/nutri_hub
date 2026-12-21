@@ -8,12 +8,14 @@ import { dhostingPhone, inCompanyDomain, type MailboxSize } from './companyMailb
 import { cleanDoorCodes, DoorCodeError } from './doorCodes.js';
 import { profileChanges, ProfileError } from './profile.js';
 import type { AppId, Role } from './access.js';
+import { cleanSignatureChoices, SignatureError, type SignatureChoices } from './signatureProfile.js';
 
-export type StepId = 'person' | 'team' | 'access' | 'mailbox' | 'doors' | 'signin' | 'summary';
+export type StepId = 'person' | 'team' | 'signature' | 'access' | 'mailbox' | 'doors' | 'signin' | 'summary';
 
 export const STEP_LABELS: Record<StepId, string> = {
   person: 'Person',
   team: 'Team',
+  signature: 'Signature',
   access: 'Access',
   mailbox: 'Mailbox',
   doors: 'Door codes',
@@ -25,6 +27,7 @@ export const STEP_LABELS: Record<StepId, string> = {
 export const STEP_TITLES: Record<StepId, string> = {
   person: 'Person',
   team: 'Team and role',
+  signature: 'E-mail signature',
   access: 'Apps and access',
   mailbox: 'Company mailbox',
   doors: 'Door codes',
@@ -60,6 +63,11 @@ export interface NewUserForm {
   knowledgeBase: boolean;
   invite: boolean;
   password: string;
+  /**
+   * The e-mail signature: layout, colour, switches and fields corrected by hand (owner's decision of 21.12.2026;
+   * the rest comes from the profile, shared/signatureProfile.ts).
+   */
+  signature: SignatureChoices;
   /** Personal door PINs by office id; rows without a code are left out. */
   doorCodes: Record<string, DoorRow[]>;
 }
@@ -80,7 +88,7 @@ export interface WizardStep {
 
 /** The steps for this form: Mailbox only where mailboxes can be made, Door codes only for who may enter them. */
 export function wizardSteps(form: Pick<NewUserForm, 'email'>, ctx: WizardContext): WizardStep[] {
-  const ids: StepId[] = ['person', 'team', 'access'];
+  const ids: StepId[] = ['person', 'team', 'signature', 'access'];
   if (ctx.mailboxDomains.length) ids.push('mailbox');
   if (ctx.doorCodes) ids.push('doors');
   ids.push('signin', 'summary');
@@ -110,7 +118,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
  * What is wrong in one step, by field (empty: the step is fine). Fields: email, emailConfirm, fullName, jobTitle, department,
- * mobile, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
+ * mobile, signature, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
  */
 export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext): Record<string, string> {
   const problems: Record<string, string> = {};
@@ -133,6 +141,14 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
       profile('department', () => profileChanges({ department: form.department }));
       profile('jobTitle', () => profileChanges({ jobTitle: form.jobTitle }));
       profile('mobile', () => profileChanges({ mobile: form.mobile }));
+      break;
+    case 'signature':
+      try {
+        cleanSignatureChoices(form.signature);
+      } catch (error) {
+        if (error instanceof SignatureError) problems.signature = error.message;
+        else throw error;
+      }
       break;
     case 'mailbox':
       if (makesMailbox(form, ctx)) {
@@ -167,6 +183,7 @@ export function firstStepWithProblems(steps: readonly WizardStep[], form: NewUse
 
 /** The step a message from the server belongs to, so the wizard can go back there. */
 export function stepOfServerError(message: string): StepId {
+  if (/signature/i.test(message)) return 'signature';
   if (/address|e-mail|already exists/i.test(message) && !/mailbox|dhosting/i.test(message)) return 'person';
   if (/mailbox|dhosting|phone number|plan/i.test(message)) return 'mailbox';
   if (/apps|administrator accounts/i.test(message)) return 'access';

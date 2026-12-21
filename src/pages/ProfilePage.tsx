@@ -3,6 +3,7 @@ import { UserRound } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
 import { MailboxCard } from '../components/MailboxCard';
+import { SignatureCard } from '../components/SignatureCard';
 import { TwoStepCard } from '../components/TwoStepCard';
 import { ProfileForm } from '../components/ProfileForm';
 import { RoleBadge } from '../components/AppHeader';
@@ -41,6 +42,7 @@ export function ProfilePage() {
           )}
         </CardBody>
       </Card>
+      {me && <SignatureCard key={JSON.stringify(me)} />}
       <CompanyMailboxCard />
       <TwoStepCard />
       <MailboxCard admin={user?.role === 'admin'} />
