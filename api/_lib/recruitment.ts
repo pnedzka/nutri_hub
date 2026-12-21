@@ -57,6 +57,9 @@ import {
   sameName,
   unfilledFields,
   headline,
+  headerValue,
+  messageIdsIn,
+  replyText,
   isClosedStatus,
   isStatus,
   keptAttachment,
@@ -84,7 +87,7 @@ import {
 import { requireUser, type Profile } from './auth.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { notify, type Recipient } from './notifications.js';
+import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { answerInvite, cancelInterview, conflictsFor, publicInvite, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
 import { db } from './supabase.js';
 
@@ -264,7 +267,7 @@ async function candidate(id: string): Promise<Candidate> {
     run('recruitment.events', db().from('recruitment_events').select('id, actor_id, action, details, created_at').eq('candidate_id', id).order('created_at', { ascending: false }).limit(200)) as Promise<Row[]>,
     positions(),
     settings(),
-    run('recruitment.messages', db().from('recruitment_messages').select('id, to_email, subject, body, sent_by, sent_at').eq('candidate_id', id).order('sent_at', { ascending: false })) as Promise<Row[]>,
+    run('recruitment.messages', db().from('recruitment_messages').select('id, direction, from_email, to_email, subject, body, sent_by, sent_at').eq('candidate_id', id).order('sent_at', { ascending: false })) as Promise<Row[]>,
     row.full_name && row.kind === 'application'
       ? (run(
           'recruitment.namesakes',
@@ -297,6 +300,8 @@ async function candidate(id: string): Promise<Candidate> {
     messages: sent.map(
       (m): SentMessage => ({
         id: String(m.id),
+        direction: m.direction === 'in' ? 'in' : 'out',
+        from: (m.from_email as string | null) ?? null,
         to: String(m.to_email),
         subject: String(m.subject),
         body: String(m.body),
@@ -505,6 +510,9 @@ const FETCH_BUDGET_MS = 150_000;
 const SUMMARY_BUDGET_MS = 240_000;
 /** The first run imports the e-mails of the last 2 months still in the mailbox (owner, 12.12.2026); a large backlog continues in the next runs. */
 const FIRST_RUN_DAYS = 61;
+// Replies of candidates are read from stage 4 (21.12.2026); the first run after it reads the replies skipped before,
+// since the module started (they were left out as "Re:" e-mails).
+const REPLIES_SINCE = new Date('2026-12-12T00:00:00Z');
 
 async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -530,6 +538,43 @@ interface Address {
   address?: string;
 }
 
+/** The text of an e-mail (plain or from HTML), '' when it cannot be read. */
+async function mailText(imap: ImapFlow, uid: number, bodyStructure: BodyNode | undefined): Promise<string> {
+  const chosen = pickBodyPart(bodyStructure);
+  if (!chosen) return '';
+  try {
+    const { content } = await imap.download(String(uid), chosen.part, { uid: true, maxBytes: 256 * 1024 });
+    if (!content) return '';
+    const raw = (await readStream(content)).toString('utf8');
+    return chosen.html ? htmlToText(raw) : raw;
+  } catch {
+    return '';
+  }
+}
+
+/** Saves the files of an e-mail on a candidate's card; returns how many were saved. */
+async function saveAttachments(imap: ImapFlow, uid: number, bodyStructure: BodyNode | undefined, id: string): Promise<number> {
+  let saved = 0;
+  const files = attachmentNodes(bodyStructure).filter((a) => keptAttachment(a.name, a.encodedSize)).slice(0, MAX_FILES);
+  for (const a of files) {
+    try {
+      const { content } = await imap.download(String(uid), a.part, { uid: true, maxBytes: 16 * 1024 * 1024 });
+      if (!content) continue;
+      const bytes = await readStream(content);
+      if (!bytes.length) continue;
+      const mime = fileType(a.name)!;
+      const path = `candidates/${id}/${randomUUID().slice(0, 8)}-${safeFileName(a.name)}`;
+      const { error } = await db().storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+      if (error) throw failed('recruitment.fetch.upload', error as { code?: string });
+      await run('recruitment.fetch.file', db().from('recruitment_files').insert({ candidate_id: id, name: a.name.slice(0, 200), mime, size: bytes.length, path }));
+      saved++;
+    } catch (error) {
+      if (!(error instanceof HttpError)) logError('recruitment.fetch.attachment', new Error('An attachment could not be saved'));
+    }
+  }
+  return saved;
+}
+
 /** Saves one e-mail as a candidate with its files; false when it was saved before (the same Message-ID). */
 async function saveMail(
   imap: ImapFlow,
@@ -542,19 +587,7 @@ async function saveMail(
   const exists = (await run('recruitment.fetch.exists', db().from('recruitment_candidates').select('id').eq('message_id', messageId).maybeSingle())) as Row | null;
   if (exists) return false;
 
-  let text = '';
-  const chosen = pickBodyPart(m.bodyStructure);
-  if (chosen) {
-    try {
-      const { content } = await imap.download(String(uid), chosen.part, { uid: true, maxBytes: 256 * 1024 });
-      if (content) {
-        const raw = (await readStream(content)).toString('utf8');
-        text = chosen.html ? htmlToText(raw) : raw;
-      }
-    } catch {
-      text = '';
-    }
-  }
+  const text = await mailText(imap, uid, m.bodyStructure);
   // A form of the website often sends from its own address with the candidate in Reply-To.
   const from = e.from?.[0];
   const replyTo = e.replyTo?.[0];
@@ -579,23 +612,122 @@ async function saveMail(
   if (!(saved as Row[] | null)?.length) return false;
   await logEvent(id, null, 'created', { source: 'join' });
 
-  const files = attachmentNodes(m.bodyStructure).filter((a) => keptAttachment(a.name, a.encodedSize)).slice(0, MAX_FILES);
-  for (const a of files) {
+  await saveAttachments(imap, uid, m.bodyStructure, id);
+  return true;
+}
+
+const HEADERS = ['auto-submitted', 'in-reply-to', 'references'];
+
+/** Why an e-mail is no application (skippedMail) and the e-mails it answers. */
+function mailFacts(m: { headers?: Buffer; envelope?: { subject?: string; from?: Address[]; inReplyTo?: string } }, employees: Set<string>) {
+  const raw = m.headers ? m.headers.toString('utf8') : '';
+  const auto = headerValue(raw, 'auto-submitted')?.trim().toLowerCase() || null;
+  const refs = messageIdsIn(`${m.envelope?.inReplyTo ?? ''} ${headerValue(raw, 'in-reply-to') ?? ''} ${headerValue(raw, 'references') ?? ''}`);
+  return { skip: skippedMail({ subject: m.envelope?.subject ?? null, from: m.envelope?.from?.[0]?.address ?? null, autoSubmitted: auto, employees }), refs };
+}
+
+type MailOfJoin = {
+  envelope?: { messageId?: string; subject?: string; date?: Date | string; from?: Address[]; replyTo?: Address[]; inReplyTo?: string };
+  internalDate?: Date | string;
+  bodyStructure?: BodyNode;
+};
+
+/** A reply saved on a card: who should hear about it. */
+interface SavedReply {
+  candidateId: string;
+  subject: string;
+}
+
+/**
+ * The card a reply belongs to: the e-mail it answers (In-Reply-To or References name one sent from the Intranet),
+ * otherwise the card with the sender's address. Null when the sender is no candidate.
+ */
+async function replyCandidate(from: string, refs: string[]): Promise<string | null> {
+  if (refs.length) {
+    const ours = (await run('recruitment.reply.thread', db().from('recruitment_messages').select('candidate_id').eq('direction', 'out').in('message_id', refs).limit(1))) as Row[];
+    if (ours.length) return String(ours[0].candidate_id);
+  }
+  if (!from) return null;
+  const cards = (await run(
+    'recruitment.reply.card',
+    db().from('recruitment_candidates').select('id').eq('email', from).order('received_at', { ascending: false }).limit(1),
+  )) as Row[];
+  return cards.length ? String(cards[0].id) : null;
+}
+
+/**
+ * Saves a candidate's reply to join@ on their card (stage 4, 21.12.2026), with its files. 'none' when the sender is no
+ * candidate (then it may still be an application), 'seen' when it was saved before (the same Message-ID).
+ */
+async function saveReply(
+  imap: ImapFlow,
+  uid: number,
+  m: MailOfJoin,
+  refs: string[],
+  employees: Set<string>,
+  mailbox: string,
+): Promise<SavedReply | 'none' | 'seen'> {
+  const e = m.envelope ?? {};
+  const fromAddress = (e.from?.[0]?.address ?? '').toLowerCase();
+  if (!fromAddress || employees.has(fromAddress) || fromAddress === mailbox.toLowerCase()) return 'none';
+  const candidateId = await replyCandidate(fromAddress, refs);
+  if (!candidateId) return 'none';
+  const date = e.date && !Number.isNaN(new Date(e.date).getTime()) ? new Date(e.date) : m.internalDate ? new Date(m.internalDate) : new Date();
+  const messageId = (e.messageId || `join:${uid}:${date.toISOString()}`).toLowerCase().slice(0, 998);
+  const seen = (await run('recruitment.reply.exists', db().from('recruitment_messages').select('id').eq('message_id', messageId).maybeSingle())) as Row | null;
+  if (seen) return 'seen';
+  const subject = (e.subject?.trim() || '(no subject)').slice(0, 200);
+  const text = replyText(await mailText(imap, uid, m.bodyStructure)) || '(no text)';
+  const saved = await run(
+    'recruitment.reply.insert',
+    db().from('recruitment_messages').upsert(
+      { candidate_id: candidateId, direction: 'in', from_email: fromAddress.slice(0, 254), to_email: mailbox.slice(0, 254), subject, body: text, message_id: messageId, sent_at: date.toISOString() },
+      { onConflict: 'message_id', ignoreDuplicates: true },
+    ).select('id'),
+  );
+  if (!(saved as Row[] | null)?.length) return 'seen';
+  const files = await saveAttachments(imap, uid, m.bodyStructure, candidateId);
+  await logEvent(candidateId, null, 'mail_received', { subject, files });
+  await update(candidateId, {});
+  return { candidateId, subject };
+}
+
+/** Tells the people who wrote to the candidate (or Recruitment administration) about the replies: a to-do per card. */
+async function tellAboutReplies(baseUrl: string, replies: SavedReply[]): Promise<void> {
+  if (!replies.length) return;
+  const people = await modulePeople();
+  const managers = await modulePeople(true);
+  const byCard = new Map<string, SavedReply[]>();
+  for (const r of replies) byCard.set(r.candidateId, [...(byCard.get(r.candidateId) ?? []), r]);
+  for (const [candidateId, list] of byCard) {
     try {
-      const { content } = await imap.download(String(uid), a.part, { uid: true, maxBytes: 16 * 1024 * 1024 });
-      if (!content) continue;
-      const bytes = await readStream(content);
-      if (!bytes.length) continue;
-      const mime = fileType(a.name)!;
-      const path = `candidates/${id}/${randomUUID().slice(0, 8)}-${safeFileName(a.name)}`;
-      const { error } = await db().storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
-      if (error) throw failed('recruitment.fetch.upload', error as { code?: string });
-      await run('recruitment.fetch.file', db().from('recruitment_files').insert({ candidate_id: id, name: a.name.slice(0, 200), mime, size: bytes.length, path }));
+      const row = (await run('recruitment.reply.row', db().from('recruitment_candidates').select('full_name, email').eq('id', candidateId).maybeSingle())) as Row | null;
+      if (!row) continue;
+      const writers = (await run('recruitment.reply.writers', db().from('recruitment_messages').select('sent_by').eq('candidate_id', candidateId).eq('direction', 'out'))) as Row[];
+      const ids = new Set(writers.map((w) => String(w.sent_by ?? '')).filter(Boolean));
+      const to = ids.size ? people.filter((p) => ids.has(p.id)) : managers;
+      const who = candidateName({ fullName: (row.full_name as string | null) ?? null, email: (row.email as string | null) ?? null });
+      await notify(baseUrl, {
+        module: 'recruitment',
+        kind: 'recruitment.reply',
+        to: to.length ? to : managers,
+        title: `${who} replied`,
+        body: list.length === 1 ? `"${list[0].subject}". Open the card to read it and answer.` : `${list.length} e-mails. Open the card to read them and answer.`,
+        link: `/recruitment/${candidateId}`,
+        subject: `recruitment-reply:${candidateId}`,
+        email: {
+          module: 'Rekrutacja',
+          title: `Odpowiedź kandydata: ${who}`,
+          lead: list.length === 1 ? `Kandydat ${who} odpisał na join@.` : `Kandydat ${who} wysłał ${list.length} wiadomości na join@.`,
+          details: list.slice(0, 5).map((r): [string, string] => ['Temat', r.subject]),
+          button: 'Otwórz kartę kandydata',
+          footer: ids.size ? 'Dostajesz tę wiadomość, bo pisałeś(-aś) do tego kandydata z Intranetu.' : 'Dostajesz tę wiadomość, bo prowadzisz rekrutację w Intranecie.',
+        },
+      });
     } catch (error) {
-      if (!(error instanceof HttpError)) logError('recruitment.fetch.attachment', new Error('An attachment could not be saved'));
+      logError('recruitment.reply.notify', error instanceof HttpError ? new Error(error.message) : new Error('Telling about a reply failed'));
     }
   }
-  return true;
 }
 
 /**
@@ -608,7 +740,8 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
   const started = Date.now();
   const config = mailboxConfig();
   const state = await readState('mailbox');
-  const result: FetchResult = { imported: 0, skipped: 0, summarised: 0, merged: 0, more: false };
+  const result: FetchResult = { imported: 0, skipped: 0, summarised: 0, merged: 0, replies: 0, more: false };
+  const replies: SavedReply[] = [];
   const imap = new ImapFlow({
     host: config.host,
     port: config.port,
@@ -655,18 +788,43 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
         }
         const batch = uids.slice(i, i + 10);
         const messages = [];
-        for await (const m of imap.fetch(batch, { uid: true, envelope: true, bodyStructure: true, internalDate: true, headers: ['auto-submitted'] }, { uid: true })) messages.push(m);
+        for await (const m of imap.fetch(batch, { uid: true, envelope: true, bodyStructure: true, internalDate: true, headers: HEADERS }, { uid: true })) messages.push(m);
         for (const m of messages.sort((a, b) => a.uid - b.uid)) {
-          const header = m.headers ? m.headers.toString('utf8').replace(/^auto-submitted:\s*/i, '').trim().toLowerCase() : '';
-          const skip = skippedMail({ subject: m.envelope?.subject ?? null, from: m.envelope?.from?.[0]?.address ?? null, autoSubmitted: header || null, employees });
+          const { skip, refs } = mailFacts(m, employees);
           const at = m.internalDate ? new Date(m.internalDate).getTime() : NaN;
           if (readBefore !== null && Number.isFinite(at) && at <= readBefore) result.skipped++;
-          else if (skip) result.skipped++;
-          else if (await saveMail(imap, m.uid, m as never)) result.imported++;
+          else {
+            // A reply ("Re:" or an answer to an e-mail from the Intranet) goes on the candidate's card (stage 4).
+            const reply = skip === 'reply' || (!skip && refs.length) ? await saveReply(imap, m.uid, m as never, refs, employees, config.user) : 'none';
+            if (reply !== 'none' && reply !== 'seen') {
+              result.replies++;
+              replies.push(reply);
+            } else if (skip || reply === 'seen') result.skipped++;
+            else if (await saveMail(imap, m.uid, m as never)) result.imported++;
+          }
           lastUid = m.uid;
           if (Number.isFinite(at) && (!lastMailAt || at > Date.parse(lastMailAt))) lastMailAt = new Date(at).toISOString();
           await writeState('mailbox', { ...state, uidValidity, lastUid, lastMailAt, lastRunAt: new Date().toISOString(), lastError: null, lastImported: result.imported });
         }
+      }
+      // Once: the replies read before stage 4 were skipped as "Re:" e-mails; take them now (by date, only replies).
+      if (!state.repliesFrom && !result.more) {
+        const older = ((await imap.search({ since: REPLIES_SINCE }, { uid: true })) || []).filter((uid) => uid <= lastUid).sort((a, b) => a - b);
+        for (let i = 0; i < older.length && Date.now() - started <= FETCH_BUDGET_MS; i += 10) {
+          const messages = [];
+          for await (const m of imap.fetch(older.slice(i, i + 10), { uid: true, envelope: true, bodyStructure: true, internalDate: true, headers: HEADERS }, { uid: true })) messages.push(m);
+          for (const m of messages.sort((a, b) => a.uid - b.uid)) {
+            const { skip, refs } = mailFacts(m, employees);
+            if (skip !== 'reply' && !(skip === null && refs.length)) continue;
+            const reply = await saveReply(imap, m.uid, m as never, refs, employees, config.user);
+            if (reply !== 'none' && reply !== 'seen') {
+              result.replies++;
+              replies.push(reply);
+            }
+          }
+          if (i + 10 >= older.length) state.repliesFrom = REPLIES_SINCE.toISOString();
+        }
+        if (!older.length) state.repliesFrom = REPLIES_SINCE.toISOString();
       }
     } finally {
       lock.release();
@@ -680,6 +838,7 @@ export async function fetchApplications(baseUrl: string): Promise<FetchResult> {
   } catch (error) {
     logError('recruitment.merge', error instanceof HttpError ? new Error(error.message) : new Error('Merging failed'));
   }
+  await tellAboutReplies(baseUrl, replies);
   if (result.imported > 0) {
     await notify(baseUrl, {
       module: 'recruitment',
@@ -888,7 +1047,10 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   const templateId = isUuid(body.templateId) ? body.templateId : null;
 
   const config = smtpConfig();
+  // Our own Message-ID: a reply names it in In-Reply-To, so it finds this card even from another address.
+  const messageId = `<${randomUUID()}@nutripartners.co>`;
   const message = {
+    messageId,
     from: { name: 'Nutri Partners', address: config.user },
     to,
     subject,
@@ -906,8 +1068,10 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   } finally {
     transport.close();
   }
-  await run('recruitment.send.save', db().from('recruitment_messages').insert({ candidate_id: id, template_id: templateId, to_email: to, subject, body: content, sent_by: person.id }));
+  await run('recruitment.send.save', db().from('recruitment_messages').insert({ candidate_id: id, template_id: templateId, to_email: to, subject, body: content, sent_by: person.id, direction: 'out', message_id: messageId.toLowerCase() }));
   await logEvent(id, person.id, 'mail_sent', { subject });
+  // Answering closes the to-do about the candidate's reply.
+  await resolveTodos(`recruitment-reply:${id}`, { name: person.full_name?.trim() || person.email });
   if (setStatus) {
     await update(id, { status: setStatus, closed_at: isClosedStatus(setStatus) ? new Date().toISOString() : null, warned_at: null });
     await logEvent(id, person.id, 'status', { to: setStatus });

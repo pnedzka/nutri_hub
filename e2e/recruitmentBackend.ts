@@ -85,6 +85,8 @@ export function recruitmentFake(): RecruitmentFake {
     ...candidate,
     id: '00000000-0000-4000-8000-00000000c002',
     email: 'jan.t@example.org',
+    // A reply to join@ (stage 4): the candidate answers an e-mail.
+    messages: [{ id: 'r1', direction: 'in', from: 'jan.t@example.org', to: 'join@nutripartners.co', subject: 'Re: Your application to Nutri Partners', body: 'Thank you, Tuesday at 10 works for me.', sentBy: null, sentAt: '2026-12-14T09:00:00Z' }],
     positionId: null,
     positionTitle: null,
     receivedAt: '2026-12-12T10:00:00Z',
@@ -321,7 +323,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         const missing = unfilledFields(`${subject}\n${text}`);
         if (missing.length) return { body: { error: `Fill in ${missing.join(', ')} before sending.` }, status: 400 };
         fake.sent.push({ to: c.email!, subject, body: text });
-        c.messages.unshift({ id: String(c.messages.length + 1), to: c.email!, subject, body: text, sentBy: me.name, sentAt: new Date().toISOString() });
+        c.messages.unshift({ id: String(c.messages.length + 1), direction: 'out', from: null, to: c.email!, subject, body: text, sentBy: me.name, sentAt: new Date().toISOString() });
         event(c, 'mail_sent', { subject });
         if (isStatus(body.setStatus)) {
           c.status = body.setStatus;

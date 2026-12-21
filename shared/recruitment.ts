@@ -92,7 +92,7 @@ export interface CandidateNote {
   createdAt: string;
 }
 
-export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent', 'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer'] as const;
+export const EVENT_ACTIONS = ['created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent', 'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer', 'mail_received'] as const;
 export type EventAction = (typeof EVENT_ACTIONS)[number];
 
 export interface CandidateEvent {
@@ -114,7 +114,7 @@ export interface Candidate extends CandidateListItem {
   files: CandidateFile[];
   notes: CandidateNote[];
   events: CandidateEvent[];
-  /** E-mails sent to the candidate from join@. */
+  /** E-mails sent to the candidate from join@ and their replies to join@ (stage 4), the newest first. */
   messages: SentMessage[];
   /** Other cards that may be the same person (the same name, another e-mail): a person decides to merge them. */
   duplicates: { id: string; fullName: string | null; email: string | null; receivedAt: string }[];
@@ -124,6 +124,10 @@ export interface Candidate extends CandidateListItem {
 
 export interface SentMessage {
   id: string;
+  /** 'out' = sent from join@ in the Intranet, 'in' = the candidate's reply to join@ (stage 4, 21.12.2026). */
+  direction: 'out' | 'in';
+  /** Who wrote it: the candidate's address for a reply, null for our e-mails. */
+  from: string | null;
   to: string;
   subject: string;
   body: string;
@@ -183,6 +187,8 @@ export interface FetchResult {
   summarised: number;
   /** Cards merged into an earlier card of the same e-mail address. */
   merged: number;
+  /** Candidates' replies saved on their cards (stage 4). */
+  replies: number;
   /** More e-mails wait (the time of one run ran out). */
   more: boolean;
 }
@@ -394,6 +400,55 @@ export function skippedMail(m: MailFacts): string | null {
   if (/^(mailer-daemon|postmaster|no-?reply|do-not-reply)@/.test(from)) return 'automatic';
   if (m.employees.has(from)) return 'employee';
   return null;
+}
+
+/** The Message-IDs named in In-Reply-To or References (lowercase, with the angle brackets). */
+export function messageIdsIn(header: string | null | undefined): string[] {
+  return [...new Set((header ?? '').match(/<[^<>\s]+>/g)?.map((id) => id.toLowerCase()) ?? [])];
+}
+
+/** One header of a raw header block (folded lines joined), or null. */
+export function headerValue(raw: string, name: string): string | null {
+  const lines = raw.replace(/\r/g, '').split('\n');
+  const out: string[] = [];
+  let on = false;
+  for (const line of lines) {
+    if (/^[\t ]/.test(line)) {
+      if (on) out.push(line.trim());
+      continue;
+    }
+    on = line.toLowerCase().startsWith(`${name.toLowerCase()}:`);
+    if (on) out.push(line.slice(name.length + 1).trim());
+  }
+  return out.length ? out.join(' ') : null;
+}
+
+const QUOTE_START = [
+  /^on .{3,200}wrote:\s*$/i,
+  /^w dniu .{3,200}(pisze|napisał\(a\)|napisała|napisał):\s*$/i,
+  /^dnia .{3,200}(pisze|napisał\(a\)|napisała|napisał):\s*$/i,
+  /^am .{3,200}schrieb .{0,200}:\s*$/i,
+  /^-{2,}\s*(original message|wiadomość oryginalna|oryginalna wiadomość|ursprüngliche nachricht)\s*-{2,}\s*$/i,
+  /^_{10,}\s*$/,
+  /^(from|od):\s.*(@|<).*$/i,
+];
+
+/**
+ * The new part of a reply: the quoted e-mail below it (">" lines, "On … wrote:", "W dniu … pisze:", the Outlook header)
+ * is cut off. When nothing would be left, the whole text stays. At most 6000 characters, as in the table.
+ */
+export function replyText(text: string): string {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const kept: string[] = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (QUOTE_START.some((re) => re.test(t))) break;
+    if (t.startsWith('>')) continue;
+    kept.push(line);
+  }
+  const clean = (value: string) => value.replace(/\n{3,}/g, '\n\n').trim();
+  const fresh = clean(kept.join('\n'));
+  return (fresh || clean(text)).slice(0, 6000);
 }
 
 /** The file parts of an e-mail worth keeping for a candidate (by name). */

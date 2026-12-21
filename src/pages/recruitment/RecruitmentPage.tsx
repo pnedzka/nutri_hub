@@ -42,7 +42,9 @@ export function RecruitmentPage() {
     setFetching(true);
     try {
       const r = await post<FetchResult>({ action: 'fetch' });
-      toast.success(r.imported ? `${r.imported} new application${r.imported === 1 ? '' : 's'}` : 'No new applications', r.more ? 'More e-mails wait: they are read in the next run.' : undefined);
+      toast.success(
+        [r.imported ? `${r.imported} new application${r.imported === 1 ? '' : 's'}` : 'No new applications', r.replies ? `${r.replies} ${r.replies === 1 ? 'reply' : 'replies'} from candidates` : ''].filter(Boolean).join(', '),
+        r.more ? 'More e-mails wait: they are read in the next run.' : undefined);
       reload();
       navigate('/recruitment');
     } catch (e) {

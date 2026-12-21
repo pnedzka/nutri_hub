@@ -119,20 +119,20 @@ test('two cards of the same person become one (stage 2)', async ({ page }) => {
 test('an e-mail to the candidate from a template sets the status (stage 2)', async ({ page }) => {
   await backend.as(RECRUITER);
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
-  const mail = section(page, /^E-mails to the candidate/);
+  const mail = section(page, /^E-mails with the candidate/);
   await mail.getByLabel('Template').selectOption({ label: 'Rejection (EN)' });
   await expect(mail.getByLabel('E-mail')).toHaveValue(/^Hi Jan,\n\nThank you for applying for Junior Trader\./);
   await expect(mail.getByLabel('E-mail')).toHaveValue(/Rita Recruiter$/);
   await expect(mail.getByLabel('Then set the status')).toHaveValue('rejected');
   await mail.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
-  await expect(mail).toContainText('E-mails to the candidate (1)');
+  await expect(mail).toContainText('E-mails with the candidate (1)');
   await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Rejected$/ })).toBeVisible();
   expect(backend.recruitment.sent).toEqual([{ to: 'jan.testowy@example.com', subject: 'Your application to Nutri Partners', body: expect.stringContaining('We will not continue this time.') }]);
 
   // Without a position {position} has to be written in before sending.
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c002');
-  const other = section(page, /^E-mails to the candidate/);
+  const other = section(page, /^E-mails with the candidate/);
   await other.getByLabel('Template').selectOption({ label: 'Interview invitation (EN)' });
   await expect(other).toContainText('Fill in {position} before sending.');
   await expect(other.getByRole('button', { name: 'Send' })).toBeDisabled();
@@ -269,4 +269,17 @@ test('the candidate answers from the link and the answer shows on the card', asy
   await page.goto(`/recruitment/${c.id}`);
   await expect(section(page, /^Interviews/).getByRole('article')).toContainText('The candidate confirmed');
   await expect(section(page, 'History')).toContainText('The candidate confirmed the interview');
+});
+
+test('a reply of the candidate to join@ shows on the card and can be answered (stage 4)', async ({ page }) => {
+  await backend.as(RECRUITER);
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c002');
+  const mail = section(page, /^E-mails with the candidate/);
+  await expect(mail).toContainText('E-mails with the candidate (1)');
+  const reply = mail.getByTestId('candidate-reply');
+  await expect(reply).toContainText('Reply from the candidate: Re: Your application to Nutri Partners');
+  await expect(reply).toContainText('Thank you, Tuesday at 10 works for me.');
+  await reply.getByRole('button', { name: 'Reply' }).click();
+  await expect(mail.getByLabel('Subject')).toHaveValue('Re: Your application to Nutri Partners');
+  await expect(mail.getByLabel('E-mail')).toBeFocused();
 });
