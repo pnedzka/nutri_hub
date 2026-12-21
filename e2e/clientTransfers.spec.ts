@@ -79,3 +79,54 @@ test('a company not yet in the central database is explained', async ({ page }) 
   await page.goto('/client-transfers?company=999');
   await expect(page.getByRole('status', { name: 'Request' })).toContainText('not in the central database yet');
 });
+
+// Hand over own clients (Paweł, 17.12.2026: Michał Roman gives his clients to traders himself, without approval).
+test.describe('hand over own clients', () => {
+  const GIVER: TestPerson = { ...TRADER_TWO, apps: ['owner-lookup', 'client-handover'] };
+
+  test.beforeEach(() => {
+    backend.hubspotCompanies.set(778, {
+      companyId: 6, hubspotCompanyId: 778, companyName: 'Acme Proteins GmbH', country: 'DE', ownerEmail: TRADER_TWO.email, ownerName: TRADER_TWO.name, open: null,
+    });
+    backend.hubspotOwners.push(TRADER.email, TRADER_TWO.email);
+  });
+
+  test('the owner picks clients and the new owner; the move is approved at once', async ({ page }) => {
+    await backend.as(GIVER);
+    await page.goto('/client-transfers');
+    const card = page.getByLabel('Hand over your clients');
+    await expect(card.getByText('Puls Nutrition Oy')).toBeVisible();
+    await page.getByLabel('Your clients', { exact: true }).fill('acme');
+    await expect(card.getByText('Puls Nutrition Oy')).toHaveCount(0);
+    await card.getByText('Acme Proteins GmbH').click();
+    await page.getByLabel('Your clients', { exact: true }).fill('');
+    await card.getByText('Puls Nutrition Oy').click();
+    const send = card.getByRole('button', { name: 'Hand over 2 clients' });
+    await expect(send).toBeDisabled();
+    await page.getByLabel('New owner', { exact: true }).selectOption({ label: TRADER.name });
+    await page.getByLabel('Note for the new owner (optional)').fill('They order every quarter');
+    await send.click();
+    await page.getByRole('button', { name: 'Hand over', exact: true }).click();
+    expect(backend.clientTransferPosts.at(-1)).toEqual({ action: 'handover', hubspotCompanyIds: [778, 777], toEmail: TRADER.email, reason: 'They order every quarter' });
+    const row = page.getByRole('listitem', { name: 'Request for Puls Nutrition Oy' });
+    await expect(row).toContainText('Approved, HubSpot within 15 min');
+    await expect(row).toContainText('handed over by the owner');
+    await expect(row).toContainText(`Handed over by ${TRADER_TWO.name}`);
+    // Already moving: it cannot be chosen again.
+    await expect(card.getByText(`Moving to ${TRADER.name}`).first()).toBeVisible();
+  });
+
+  test('without the permission there is no hand-over, and the owner\'s link says so', async ({ page }) => {
+    await backend.as({ ...TRADER_TWO, apps: ['owner-lookup'] });
+    await page.goto('/client-transfers?company=777');
+    await expect(page.getByRole('status', { name: 'Request' })).toContainText('You are already the owner of this client.');
+    await expect(page.getByLabel('New owner', { exact: true })).toHaveCount(0);
+  });
+
+  test('the owner\'s link from HubSpot owner lookup finds the client in the hand-over', async ({ page }) => {
+    await backend.as(GIVER);
+    await page.goto('/client-transfers?company=778');
+    await expect(page.getByRole('status', { name: 'Request' })).toContainText('This is your client');
+    await expect(page.getByLabel('Your clients', { exact: true })).toHaveValue('Acme Proteins GmbH');
+  });
+});

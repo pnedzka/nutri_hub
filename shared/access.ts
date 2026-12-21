@@ -29,6 +29,7 @@ export const APP_IDS = [
   'calendar-all',
   'calendar-labels',
   'door-codes-admin',
+  'client-handover',
   'phone-calls',
   'recruitment',
   'recruitment-admin',
@@ -61,6 +62,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'calendar-all': 'Full calendar',
   'calendar-labels': 'Manage calendar labels',
   'door-codes-admin': 'Manage door codes',
+  'client-handover': 'Hand over own clients',
   'phone-calls': 'Phone calls analyser',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
@@ -90,10 +92,12 @@ export const APP_NAMES: Record<AppId, string> = {
  * /calls without the administrator's role; administrators have it anyway.
  * "Recruitment" and "Recruitment administration" (Paweł, 12.12.2026: candidates' CVs from join@, personal data) are
  * ticked by hand; at the start only administrators use the module.
+ * "Hand over own clients" (Paweł, 17.12.2026: Michał Roman) gives one's own HubSpot companies, their contacts and open
+ * tasks to another trader on Client transfers, without a request and an approval; ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'phone-calls', 'recruitment', 'recruitment-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'recruitment', 'recruitment-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
