@@ -189,3 +189,80 @@ select:disabled {
   from { opacity: 0; transform: translateX(12px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Sign-in screen (21.12.2026, LoginIntro.tsx): a flowing gradient in the company colours behind the page and the card
+   coming out of a blur once the particle logo is in place. Blobs move with `transform` only, so phones keep up. */
+.login-blob {
+  position: absolute;
+  width: 80vmax;
+  height: 80vmax;
+  border-radius: 9999px;
+  will-change: transform;
+}
+.login-blob-a {
+  left: -35vmax;
+  top: -40vmax;
+  background: radial-gradient(circle, rgba(204, 31, 31, 0.26) 0%, rgba(204, 31, 31, 0) 65%);
+  animation: login-drift-a 12s ease-in-out infinite alternate;
+}
+.login-blob-b {
+  right: -40vmax;
+  bottom: -45vmax;
+  background: radial-gradient(circle, rgba(165, 0, 41, 0.22) 0%, rgba(165, 0, 41, 0) 65%);
+  animation: login-drift-b 14s ease-in-out infinite alternate;
+}
+.login-blob-c {
+  left: 10vmax;
+  bottom: -30vmax;
+  width: 60vmax;
+  height: 60vmax;
+  background: radial-gradient(circle, rgba(244, 170, 160, 0.4) 0%, rgba(244, 170, 160, 0) 65%);
+  animation: login-drift-c 10s ease-in-out infinite alternate;
+}
+@keyframes login-drift-a {
+  to { transform: translate3d(30vw, 25vh, 0) scale(1.15); }
+}
+@keyframes login-drift-b {
+  to { transform: translate3d(-30vw, -30vh, 0) scale(1.2); }
+}
+@keyframes login-drift-c {
+  to { transform: translate3d(25vw, -45vh, 0) scale(0.85); }
+}
+@keyframes login-reveal {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+.login-reveal {
+  animation: login-reveal 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.login-reveal-late {
+  animation-delay: 150ms;
+}
+
+/* Forms stay minimal (21.12.2026): the field in focus lights up (Input, Field), a field or form with a new error
+   shakes once. */
+@keyframes field-shake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+.field-shake {
+  animation: field-shake 360ms ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-blob,
+  .login-reveal,
+  .field-shake {
+    animation: none;
+  }
+}
