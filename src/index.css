@@ -203,13 +203,13 @@ select:disabled {
   left: -35vmax;
   top: -40vmax;
   background: radial-gradient(circle, rgba(204, 31, 31, 0.26) 0%, rgba(204, 31, 31, 0) 65%);
-  animation: login-drift-a 22s ease-in-out infinite alternate;
+  animation: login-drift-a 12s ease-in-out infinite alternate;
 }
 .login-blob-b {
   right: -40vmax;
   bottom: -45vmax;
   background: radial-gradient(circle, rgba(165, 0, 41, 0.22) 0%, rgba(165, 0, 41, 0) 65%);
-  animation: login-drift-b 26s ease-in-out infinite alternate;
+  animation: login-drift-b 14s ease-in-out infinite alternate;
 }
 .login-blob-c {
   left: 10vmax;
@@ -217,7 +217,7 @@ select:disabled {
   width: 60vmax;
   height: 60vmax;
   background: radial-gradient(circle, rgba(244, 170, 160, 0.4) 0%, rgba(244, 170, 160, 0) 65%);
-  animation: login-drift-c 18s ease-in-out infinite alternate;
+  animation: login-drift-c 10s ease-in-out infinite alternate;
 }
 @keyframes login-drift-a {
   to { transform: translate3d(30vw, 25vh, 0) scale(1.15); }

@@ -10,8 +10,8 @@ import { useEffect, useRef, useState } from 'react';
 const LOGO_WIDTH = 180;
 const LOGO_HEIGHT = 35;
 
-const ASSEMBLE_MS = 1000;
-const MAX_DELAY_MS = 350;
+const ASSEMBLE_MS = 1400;
+const MAX_DELAY_MS = 450;
 /** After this the real logo replaces the particles, also when the canvas never got a frame (a hidden tab). */
 const DONE_MS = ASSEMBLE_MS + MAX_DELAY_MS + 50;
 
