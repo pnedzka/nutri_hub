@@ -6,6 +6,7 @@
 //   POST ?resource=apex  { action: 'ask', conversationId?, question, context?, as? } → ApexAskResult
 //   POST ?resource=apex  { action: 'rate', messageId, rating }                       → { ok }
 //   POST ?resource=apex  { action: 'delete', conversationId }                        → { ok }
+//   Insights for administrators (view=insights, action review-status): api/_lib/apexInsights.ts.
 //
 // Claude (Haiku 5.5 by default, APEX_CHAT_MODEL) answers with tools that call read-only functions in nutri-central-db
 // (schema apex_chat_api, db/central/apex_chat_api.sql). The portfolio filter is in those functions: the server passes
@@ -15,6 +16,7 @@
 // Cost: each answer's tokens and USD are saved; a person may spend APEX_CHAT_DAILY_LIMIT_USD (default 0.50) per 24 h.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { waitUntil } from '@vercel/functions';
 import { isAvailable, seesRegulatory, type Role } from '../../shared/access.js';
 import { seesWholeArchive } from '../../shared/contractsArchive.js';
 import {
@@ -34,12 +36,14 @@ import {
   type ApexTeamList,
   type ApexUsage,
 } from '../../shared/apexChat.js';
+import { periodOf } from '../../shared/apexInsights.js';
 import { isUuid } from '../../shared/profile.js';
 import type { TicketRegulatory } from '../../shared/regulatory.js';
 import { requireApp, type AppUser } from './auth.js';
 import { centralDb } from './central.js';
 import { INTRANET_TOOLS, intranetPerson, intranetToolAllowed, isIntranetTool, runIntranetTool, type IntranetPerson } from './apexIntranet.js';
-import { handle, HttpError, json, readJson } from './http.js';
+import { insights, reviewAfterAnswer, setReviewStatus } from './apexInsights.js';
+import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { db } from './supabase.js';
 
@@ -430,7 +434,7 @@ export function scopeFor(user: AppUser, as: string | null, person: { role: Role;
     : { email: user.email, ...knowledge, mail: true };
 }
 
-async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAskResult> {
+async function ask(user: AppUser, body: Record<string, unknown>, baseUrl: string): Promise<ApexAskResult> {
   const question = cleanQuestion(body.question);
   if (!question) throw new HttpError(400, 'Write a question.');
   const context = cleanContext(body.context);
@@ -537,6 +541,9 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
   const { data: updated, error: updateError } = await db().from('apex_conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation.id).select('id, title, updated_at').single();
   if (updateError) throw updateError;
   const saved = (rows ?? []).map(toMessage);
+  // Insights (21.12.2026): Claude reviews the answer after the person has it (apexInsights.ts).
+  const answered = saved.find((m) => m.role === 'assistant');
+  if (answered) waitUntil(reviewAfterAnswer(baseUrl, answered.id));
   return {
     conversation: toSummary(updated),
     question: saved.find((m) => m.role === 'user')!,
@@ -604,6 +611,10 @@ export function apexGet(request: Request): Promise<Response> {
   return handle(async () => {
     const user = await requireApp(request, 'apex-chat');
     const params = new URL(request.url).searchParams;
+    if (params.get('view') === 'insights') {
+      if (!user.isAdmin) throw new HttpError(403, 'Only administrators can read the insights.');
+      return json(await insights(periodOf(params.get('days'))));
+    }
     if (params.get('view') === 'team') {
       if (!user.isAdmin) throw new HttpError(403, 'Only administrators can read the team history.');
       const teamId = params.get('id');
@@ -639,7 +650,11 @@ export function apexPost(request: Request): Promise<Response> {
   return handle(async () => {
     const user = await requireApp(request, 'apex-chat');
     const body = await readJson<Record<string, unknown>>(request);
-    if (body.action === 'ask') return json(await ask(user, body));
+    if (body.action === 'ask') return json(await ask(user, body, appUrl(request)));
+    if (body.action === 'review-status') {
+      await setReviewStatus(user, body);
+      return json({ ok: true });
+    }
     if (body.action === 'rate') {
       if (!isUuid(body.messageId)) throw new HttpError(400, 'Message ID is invalid.');
       const rating = body.rating === 1 || body.rating === -1 ? body.rating : 0;

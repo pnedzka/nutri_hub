@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, MessageSquarePlus, Sparkles, Trash2 } from 'lucide-react';
+import { BarChart3, History, MessageSquarePlus, Sparkles, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { suggestionsFor, type ApexConversationSummary, type ApexUsage } from '../../../shared/apexChat.ts';
 import { Card } from '../../components/Card';
@@ -58,9 +58,14 @@ export function ApexPage() {
         Ask about your clients, contracts, supplier offers, BIDs and your e-mails. You see only what you may see in the Intranet.
       </PageHeader>
       {isAdmin && (
-        <Link to="/apex/history" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
-          <History size={16} /> Team history
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/apex/history" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
+            <History size={16} /> Team history
+          </Link>
+          <Link to="/apex/insights" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
+            <BarChart3 size={16} /> Insights
+          </Link>
+        </div>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -81,7 +86,7 @@ export function ApexPage() {
               </div>
             ))}
           </nav>
-          <p className="px-3 pt-2 text-xs text-gray-400">Conversations are kept for 90 days. Administrators can read them to improve the assistant.</p>
+          <p className="px-3 pt-2 text-xs text-gray-400">Conversations are kept for 90 days. Administrators can read them, and every answer is reviewed automatically for quality and safety, to improve the assistant.</p>
         </Card>
         <Card className="min-w-0 flex flex-col p-4 sm:p-5 min-h-[60vh]">
           {isAdmin && !conversationId && (

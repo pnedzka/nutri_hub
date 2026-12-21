@@ -23,6 +23,7 @@ import { db } from './supabase.js';
 import { salesAvailable } from './sales.js';
 import { recruitmentRetention } from './recruitment.js';
 import { apexRetention } from './apexChat.js';
+import { reviewPending, reviewRetention, weeklySummary } from './apexInsights.js';
 import { generateMonth, listReports } from './salesReports.js';
 import { monthNameEn, previousMonth } from '../../shared/salesReports.js';
 
@@ -179,6 +180,10 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
     .catch((error) => (logError('daily.recruitment', error), 0));
   // Your personal Nutri APEX: conversations not used for 90 days are deleted.
   await apexRetention().catch((error) => logError('daily.apexChat', error));
+  // AI Assistant Insights: answers whose review failed, old reviews, and on Mondays the week's summary.
+  await reviewPending(baseUrl).catch((error) => logError('daily.apexReviews', error));
+  await reviewRetention().catch((error) => logError('daily.apexReviewRetention', error));
+  await weeklySummary(baseUrl).catch((error) => logError('daily.apexWeekly', error));
   const today = todayInPoland();
   if (!isWorkingDay(parseDate(today)!)) return { reminders: 0, teamAway: 0, contestsEnded, calendar, digests: 0, salesReports: await salesReports, recruitmentDeleted, mailboxWarnings: 0 };
   const digests = await sendDigests(baseUrl, today).catch((error) => (logError('daily.digest', error), 0));

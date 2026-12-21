@@ -2,7 +2,7 @@
 // (api/_lib/notifications.ts); the browser reads its own rows straight from Supabase (RLS) and marks them as read.
 // The full plan of notifications per module: README, "Powiadomienia".
 
-export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment'] as const;
+export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex'] as const;
 export type NotificationModule = (typeof NOTIFICATION_MODULES)[number];
 
 export const MODULE_NAMES: Record<NotificationModule, string> = {
@@ -18,6 +18,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   complaints: 'Complaints',
   offices: 'Offices',
   recruitment: 'Recruitment',
+  apex: 'AI Assistant',
 };
 
 export const isNotificationModule = (value: unknown): value is NotificationModule =>
@@ -66,6 +67,8 @@ export const ACTION_KINDS: readonly string[] = [
   'purchase.bid.new',
   'purchase.bid.overdue',
   'purchase.bid.maybe-sold',
+  // AI Assistant Insights (21.12.2026): a risky question or answer; done when an administrator marks it done or dismissed.
+  'apex.risk',
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn). */
