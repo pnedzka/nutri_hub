@@ -28,6 +28,8 @@ import { ManagerSelect } from '../components/ManagerSelect';
 import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
+import { SignatureEditor } from '../components/SignatureEditor';
+import { TEXT_FIELDS, type SignatureChoices, type SignaturePerson } from '../../shared/signatureProfile.ts';
 import { available } from '../apps';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -96,6 +98,13 @@ function SummaryRow({ number, title, onEdit, children }: { number: number; title
 }
 
 /** The doors most people have in each office (from their personal codes): suggested rows for a new person. */
+/** One line about the chosen signature (indicator and summary). */
+function signatureHint(choices: SignatureChoices): string {
+  const layout = { modern: 'Modern', minimal: 'Minimal', banner: 'Banner' }[choices.template ?? 'modern'];
+  const corrected = TEXT_FIELDS.filter((f) => choices[f] !== undefined).length;
+  return `${layout} layout${corrected ? `, ${corrected} ${corrected === 1 ? 'field' : 'fields'} corrected` : ', from the profile'}`;
+}
+
 function usualDoors(holders: DoorCodeHolder[]): Record<string, string[]> {
   const counts = new Map<string, Map<string, number>>();
   for (const h of holders) {
@@ -142,6 +151,7 @@ export function NewUserPage() {
     invite: true,
     password: randomPassword(),
     doorCodes: {},
+    signature: {},
   });
   const [form, setForm] = useState<NewUserForm>(emptyForm);
   const set = (patch: Partial<NewUserForm>) => setForm((f) => ({ ...f, ...patch }));
@@ -270,6 +280,7 @@ export function NewUserPage() {
           mailbox: mailbox
             ? { phone: form.phone.trim() || undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
             : undefined,
+          signature: form.signature,
         },
       });
       const id = answer?.user?.id ?? null;
@@ -315,9 +326,23 @@ export function NewUserPage() {
   const offersMailbox = inCompanyDomain(form.email, mailboxDomains);
   const doorsToSave = doorCodesToSave(form.doorCodes);
 
+  // The signature as it will be, from what the wizard knows so far (no photo yet: the person adds it in My profile).
+  const signaturePerson: SignaturePerson = {
+    name: form.fullName.trim() || null,
+    email: form.email.trim().toLowerCase(),
+    jobTitle: form.jobTitle.trim() || null,
+    department: form.department.trim() || null,
+    phone: null,
+    mobile: form.mobile.trim() || null,
+    linkedin: null,
+    officeAddress: offices.find((o) => o.id === form.officeId)?.address || officeName(form.officeId) || null,
+    photoUrl: null,
+  };
+
   const hints: Partial<Record<StepId, string>> = {
     person: form.fullName.trim() || form.email,
     team: [form.department, form.managerId && `Manager: ${managerName(form.managerId)}`].filter(Boolean).join(' · ') || (form.role === 'admin' ? 'Administrator' : 'User'),
+    signature: signatureHint(form.signature),
     access: form.role === 'admin' ? 'Every app' : template ? `${template.label} template` : `${form.apps.length} apps`,
     mailbox: makesMailbox(form, ctx) ? `${form.mailboxSize === 'unlimited' ? 'Unlimited' : `${form.mailboxSize} GB`}` : 'No mailbox',
     doors: doorsToSave.length ? doorsToSave.map((o) => officeName(o.officeId)).join(', ') : 'Later',
@@ -415,7 +440,8 @@ export function NewUserPage() {
                     {
                       {
                         person: 'Who is joining. The e-mail is the address they sign in with; type it twice to be sure it is right.',
-                        team: 'Where the person works. The department suggests the access in the next step.',
+                        team: 'Where the person works. The department suggests the access later on.',
+                        signature: 'How their e-mails end. Check it and correct anything that should read differently.',
                         access: form.role === 'admin' ? 'Administrators use every app.' : 'What the person may use. Templates tick a typical set by department.',
                         mailbox: offersMailbox ? 'Their mailbox on dhosting, made before the account.' : 'Only addresses in the company domains get a mailbox on dhosting.',
                         doors: 'Their own PINs to the office doors. Only they see them, after Face ID / fingerprint. You can also add them later under Edit.',
@@ -483,6 +509,16 @@ export function NewUserPage() {
                         </div>
                       </fieldset>
                     )}
+                  </>
+                )}
+
+                {step.id === 'signature' && (
+                  <>
+                    <p className="text-sm text-gray-600">
+                      Made from the details in the previous steps. The Intranet adds it below the e-mails it sends as {form.fullName.trim() || 'this person'}; the person can change it later in My profile.
+                    </p>
+                    {problems.signature && <p className="text-sm text-red-600">{problems.signature}</p>}
+                    <SignatureEditor person={signaturePerson} choices={form.signature} onChange={(signature) => set({ signature })} />
                   </>
                 )}
 
@@ -643,6 +679,7 @@ export function NewUserPage() {
                                 .join(' · ')}
                             </>
                           )}
+                          {s.id === 'signature' && signatureHint(form.signature)}
                           {s.id === 'access' &&
                             (form.role === 'admin' ? (
                               'Every app (administrator)'

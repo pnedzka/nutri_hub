@@ -31,7 +31,6 @@ import {
   headerValue,
   messageIdsIn,
   replyText,
-  signatureText,
   type RetentionFacts,
 } from './recruitment.ts';
 
@@ -257,16 +256,9 @@ describe('replies of candidates (stage 4)', () => {
 });
 
 describe('the e-mail signature', () => {
-  const sig = { name: 'Anna Example', jobTitle: 'HR Specialist', phone: '+48 600 000 000', email: 'a.example@nutripartners.co', office: 'Sample Street 2, Rzeszów, Poland' };
-  it('is plain text below the e-mail, without empty fields', () => {
-    expect(signatureText(sig)).toBe('--\nAnna Example\nHR Specialist · Nutri Partners\n+48 600 000 000 · a.example@nutripartners.co\nSample Street 2, Rzeszów, Poland\nnutripartners.co');
-    expect(signatureText({ ...sig, jobTitle: null, phone: null, office: null })).toBe('--\nAnna Example\nNutri Partners\na.example@nutripartners.co\nnutripartners.co');
-  });
-  it('goes into the HTML, escaped', () => {
-    const html = mailHtml('Hi', 'https://x/logo.png', { ...sig, name: 'Anna <b>' });
-    expect(html).toContain('Anna &lt;b&gt;');
-    expect(html).toContain('href="tel:+48600000000"');
-    expect(html).toContain('mailto:a.example@nutripartners.co');
-    expect(mailHtml('Hi', 'https://x/logo.png')).not.toContain('tel:');
+  it('goes into the HTML below the text', () => {
+    const html = mailHtml('Hi', 'https://x/logo.png', '<div id="sig">Anna</div>');
+    expect(html.indexOf('<div id="sig">Anna</div>')).toBeGreaterThan(html.indexOf('Hi'));
+    expect(mailHtml('Hi', 'https://x/logo.png')).not.toContain('id="sig"');
   });
 });

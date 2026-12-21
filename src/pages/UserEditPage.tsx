@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader } from '../components/Card';
 import { DOOR_CODES_URL, DoorCodesForm } from '../components/DoorCodesForm';
 import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
 import { MailboxCard } from '../components/MailboxCard';
+import { SignatureCard } from '../components/SignatureCard';
 import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
 import { IctLevelSelect } from '../components/IctLevelSelect';
 import { ManagerSelect } from '../components/ManagerSelect';
@@ -401,6 +402,7 @@ export function UserEditPage() {
           </CardBody>
         </Card>
       )}
+      {user && user.status !== 'deactivated' && <SignatureCard key={`signature-${user.id}-${JSON.stringify(user.profile)}`} userId={user.id} />}
       {user && isAdmin && (
         <AccessCard
           key={`access-${user.id}-${user.role}`}

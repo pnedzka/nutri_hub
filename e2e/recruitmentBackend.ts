@@ -1,3 +1,4 @@
+import { buildSignature } from '../shared/signatureProfile';
 import type { Request } from '@playwright/test';
 import {
   DEFAULT_SETTINGS,
@@ -152,7 +153,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
   if (request.method() === 'GET') {
     const view = url.searchParams.get('view');
     if (view === 'setup') {
-      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length, templates: fake.templates, canSend: true, team: teamOf(fake, me), offices: fake.offices, calendar: false, signature: { name: me.name, jobTitle: 'Recruitment Specialist', phone: '+48 600 000 000', email: me.email, office: 'Lwowska 1, Rzeszów, Poland' } } satisfies RecruitmentSetup };
+      return { body: { me: { isAdmin: manager }, positions: fake.positions, settings: DEFAULT_SETTINGS, mailbox: { configured: true, lastRunAt: '2026-12-12T08:00:00Z', lastError: null, lastImported: 1 }, otherCount: fake.candidates.filter((c) => c.kind === 'other').length, templates: fake.templates, canSend: true, team: teamOf(fake, me), offices: fake.offices, calendar: false, signature: buildSignature({ name: me.name, email: me.email, jobTitle: 'Recruitment Specialist', department: null, phone: null, mobile: '+48 600 000 000', linkedin: null, officeAddress: 'Sample Street 1, Rzeszów, Poland', photoUrl: null }) } satisfies RecruitmentSetup };
     }
     if (view === 'list') {
       const kind = url.searchParams.get('kind') === 'other' ? 'other' : 'application';

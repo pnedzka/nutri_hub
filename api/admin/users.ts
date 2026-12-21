@@ -16,7 +16,7 @@
 //   GET   /api/admin/users?resource=new-user → { mailboxDomains, knowledgeBase }   what the Add user wizard may offer
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
-//                                   mailbox?: { phone?, description?, size?, knowledgeBase? } }
+//                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, signature?: SignatureChoices }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
 //                                knowledgeBase: KnowledgeBaseResult | null }
 //
@@ -49,6 +49,8 @@ import { notifyAccessChanged } from '../_lib/accountNotices.js';
 import { sendAccountMail } from '../_lib/mail.js';
 import { db } from '../_lib/supabase.js';
 import { logError } from '../_lib/monitoring.js';
+import { cleanSignatureChoices, SignatureError } from '../../shared/signatureProfile.js';
+import { saveSignatureChoices } from '../_lib/emailSignature.js';
 import { isUuid, profileChanges, ProfileError, type ProfileEvent, type ProfileInput } from '../../shared/profile.js';
 import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../_lib/profiles.js';
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
@@ -177,7 +179,7 @@ export function POST(request: Request): Promise<Response> {
   if (isSalesRequest(request)) return salesPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown; profile?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown; profile?: unknown; signature?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -202,6 +204,13 @@ export function POST(request: Request): Promise<Response> {
       profileChanges(contact);
     } catch (error) {
       if (error instanceof ProfileError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    // The e-mail signature chosen in the wizard (shared/signatureProfile.ts), checked before anything is created too.
+    try {
+      cleanSignatureChoices(body.signature);
+    } catch (error) {
+      if (error instanceof SignatureError) throw new HttpError(400, error.message);
       throw error;
     }
 
@@ -234,6 +243,8 @@ export function POST(request: Request): Promise<Response> {
     if (managerId) await logProfileEvent(profile.id, creator.id, 'manager', { to: await managerName(managerId) });
     if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
     if (Object.keys(contact).length) await saveProfile(profile.id, contact, creator.id);
+    // A failure here does not undo the account: the signature can be set again in Edit.
+    if (body.signature) await saveSignatureChoices(profile.id, body.signature).catch((error) => logError('users.signature', error));
     // The new mailbox in the knowledge base, with the password dhosting just accepted (only a mailbox made now).
     const knowledgeBase: KnowledgeBaseResult | null =
       mailbox?.status === 'created' && box.knowledgeBase === true ? await connectNewMailbox(profile, creator, mailbox.password) : null;

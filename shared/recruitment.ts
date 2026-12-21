@@ -6,6 +6,7 @@
 
 import type { AppId, Role } from './access.ts';
 import type { Interview, InterviewOffice, TeamMember } from './recruitmentInterviews.ts';
+import type { BuiltSignature } from './signatureProfile.ts';
 
 export const STATUSES = ['new', 'screening', 'interview', 'offer', 'hired', 'rejected'] as const;
 export type CandidateStatus = (typeof STATUSES)[number];
@@ -179,8 +180,11 @@ export interface RecruitmentSetup {
   offices: InterviewOffice[];
   /** Interviews go to the company Google calendar here (production only). */
   calendar: boolean;
-  /** The signature added below the e-mails the person sends to candidates (from their profile). */
-  signature: MailSignature;
+  /**
+   * The person's e-mail signature, added below the e-mails they send to candidates (21.12.2026: the one signature of
+   * the account, shared/signatureProfile.ts; set in My profile or User management → Edit).
+   */
+  signature: BuiltSignature;
 }
 
 export interface FetchResult {
@@ -712,40 +716,13 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const linkify = (html: string) => html.replace(/https:\/\/[^\s<]+[^\s<.,;:!?)]/g, (url) => `<a href="${url}" style="color:#cc1f1f;font-weight:bold">${url}</a>`);
 
 /**
- * The sender's e-mail signature (21.12.2026, owner's request): from their profile in the Intranet, below every e-mail
- * sent to a candidate. Empty fields are left out.
+ * The HTML of an e-mail to a candidate: the text in paragraphs, the logo above, the sender's signature (its HTML,
+ * shared/signatureProfile.ts) and the privacy note below.
  */
-export interface MailSignature {
-  name: string;
-  jobTitle: string | null;
-  phone: string | null;
-  email: string;
-  /** The office address (for signatures, in English), or its city. */
-  office: string | null;
-}
-
-const signatureRole = (s: MailSignature) => [s.jobTitle?.trim(), 'Nutri Partners'].filter(Boolean).join(' · ');
-
-/** The signature as plain text (the text part of the e-mail and the copy on the card). */
-export function signatureText(s: MailSignature): string {
-  const contact = [s.phone?.trim(), s.email.trim()].filter(Boolean).join(' · ');
-  return ['--', s.name.trim(), signatureRole(s), contact, s.office?.trim(), 'nutripartners.co'].filter(Boolean).join('\n');
-}
-
-function signatureHtml(s: MailSignature): string {
-  const phone = s.phone?.trim();
-  const contact = [
-    phone ? `<a href="tel:${escapeHtml(phone.replace(/[^+\d]/g, ''))}" style="color:#1a1a1a;text-decoration:none">${escapeHtml(phone)}</a>` : '',
-    `<a href="mailto:${escapeHtml(s.email.trim())}" style="color:#cc1f1f;text-decoration:none">${escapeHtml(s.email.trim())}</a>`,
-  ].filter(Boolean).join(' · ');
-  return `<tr><td style="padding:4px 32px 20px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-left:3px solid #cc1f1f"><tr><td style="padding:2px 0 2px 12px;font-size:13px;line-height:1.55;color:#555555"><div style="font-size:15px;font-weight:bold;color:#1a1a1a">${escapeHtml(s.name.trim())}</div><div>${escapeHtml(signatureRole(s))}</div><div>${contact}</div>${s.office?.trim() ? `<div>${escapeHtml(s.office.trim())}</div>` : ''}<div><a href="https://nutripartners.co" style="color:#cc1f1f;text-decoration:none">nutripartners.co</a></div></td></tr></table></td></tr>`;
-}
-
-/** The HTML of an e-mail to a candidate: the text in paragraphs, the logo above, the signature and privacy note below. */
-export function mailHtml(content: string, logoUrl: string, signature?: MailSignature | null): string {
+export function mailHtml(content: string, logoUrl: string, signatureHtml?: string | null): string {
   const paragraphs = content
     .split(/\n{2,}/)
     .map((p) => `<p style="margin:0 0 14px">${linkify(escapeHtml(p)).replace(/\n/g, '<br>')}</p>`)
     .join('');
-  return `<!doctype html><html><body style="margin:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #eeeeee;border-radius:8px"><tr><td style="padding:24px 32px 8px"><img src="${escapeHtml(logoUrl)}" width="150" height="29" alt="Nutri Partners" style="display:block;border:0"></td></tr><tr><td style="padding:16px 32px 8px;font-size:15px;line-height:1.55">${paragraphs}</td></tr>${signature ? signatureHtml(signature) : ''}<tr><td style="padding:12px 32px 24px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.5;color:#777777">Nutri Partners · <a href="https://nutripartners.co" style="color:#cc1f1f;text-decoration:none">nutripartners.co</a> · <a href="https://nutripartners.co/privacy-policy" style="color:#cc1f1f;text-decoration:none">Privacy Policy</a></td></tr></table></td></tr></table></body></html>`;
+  return `<!doctype html><html><body style="margin:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #eeeeee;border-radius:8px"><tr><td style="padding:24px 32px 8px"><img src="${escapeHtml(logoUrl)}" width="150" height="29" alt="Nutri Partners" style="display:block;border:0"></td></tr><tr><td style="padding:16px 32px 8px;font-size:15px;line-height:1.55">${paragraphs}</td></tr>${signatureHtml ? `<tr><td style="padding:4px 32px 20px">${signatureHtml}</td></tr>` : ''}<tr><td style="padding:12px 32px 24px;border-top:1px solid #eeeeee;font-size:12px;line-height:1.5;color:#777777">Nutri Partners · <a href="https://nutripartners.co" style="color:#cc1f1f;text-decoration:none">nutripartners.co</a> · <a href="https://nutripartners.co/privacy-policy" style="color:#cc1f1f;text-decoration:none">Privacy Policy</a></td></tr></table></td></tr></table></body></html>`;
 }
