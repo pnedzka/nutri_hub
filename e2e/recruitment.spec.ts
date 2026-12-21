@@ -124,6 +124,7 @@ test('an e-mail to the candidate from a template sets the status (stage 2)', asy
   await expect(mail.getByLabel('E-mail')).toHaveValue(/^Hi Jan,\n\nThank you for applying for Junior Trader\./);
   await expect(mail.getByLabel('E-mail')).toHaveValue(/Rita Recruiter$/);
   await expect(mail.getByLabel('Then set the status')).toHaveValue('rejected');
+  await expect(mail.getByTestId('mail-signature')).toContainText('Rita Recruiter\nRecruitment Specialist · Nutri Partners\n+48 600 000 000 · rita.recruiter@example.com');
   await mail.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
   await expect(mail).toContainText('E-mails with the candidate (1)');

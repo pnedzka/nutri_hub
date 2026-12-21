@@ -756,16 +756,16 @@ revoke all on public.recruitment_templates, public.recruitment_messages from ano
 insert into public.recruitment_templates (name, subject, body, sets_status)
 select * from (values
   ('Interview invitation (EN)', 'Your application to Nutri Partners',
-   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to meet you for a short interview.\n\nPlease reply to this e-mail with two or three times that suit you in the coming week, and let us know whether you prefer to meet online or at our office.\n\nBest regards,\n{sender}\nNutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We would like to meet you for a short interview.\n\nPlease reply to this e-mail with two or three times that suit you in the coming week, and let us know whether you prefer to meet online or at our office.\n\nBest regards,',
    'interview'),
   ('Rejection (EN)', 'Your application to Nutri Partners',
-   E'Hi {first_name},\n\nThank you for your interest in Nutri Partners and for the time you spent on your application for {position}.\n\nAfter careful consideration, we have decided not to move forward with your application this time. We wish you every success in your search.\n\nBest regards,\n{sender}\nNutri Partners',
+   E'Hi {first_name},\n\nThank you for your interest in Nutri Partners and for the time you spent on your application for {position}.\n\nAfter careful consideration, we have decided not to move forward with your application this time. We wish you every success in your search.\n\nBest regards,',
    'rejected'),
   ('Zaproszenie na rozmowę (PL)', 'Twoja aplikacja do Nutri Partners',
-   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Chcielibyśmy zaprosić Panią/Pana na krótką rozmowę.\n\nProsimy o odpowiedź na tego e-maila z dwoma lub trzema terminami w najbliższym tygodniu i informacją, czy woli Pani/Pan spotkanie online, czy w naszym biurze.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Chcielibyśmy zaprosić Panią/Pana na krótką rozmowę.\n\nProsimy o odpowiedź na tego e-maila z dwoma lub trzema terminami w najbliższym tygodniu i informacją, czy woli Pani/Pan spotkanie online, czy w naszym biurze.\n\nPozdrawiam,',
    'interview'),
   ('Odmowa (PL)', 'Twoja aplikacja do Nutri Partners',
-   E'Dzień dobry,\n\ndziękujemy za zainteresowanie pracą w Nutri Partners i czas poświęcony na aplikację na stanowisko {position}.\n\nPo analizie zgłoszeń zdecydowaliśmy, że tym razem nie będziemy kontynuować rekrutacji z Pani/Pana udziałem. Życzymy powodzenia w dalszych poszukiwaniach.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za zainteresowanie pracą w Nutri Partners i czas poświęcony na aplikację na stanowisko {position}.\n\nPo analizie zgłoszeń zdecydowaliśmy, że tym razem nie będziemy kontynuować rekrutacji z Pani/Pana udziałem. Życzymy powodzenia w dalszych poszukiwaniach.\n\nPozdrawiam,',
    'rejected')
 ) as t(name, subject, body, sets_status)
 where not exists (select 1 from public.recruitment_templates);
@@ -819,10 +819,10 @@ alter table public.recruitment_events add constraint recruitment_events_action_c
 insert into public.recruitment_templates (name, subject, body, sets_status)
 select t.name, t.subject, t.body, t.sets_status from (values
   ('Interview details (EN)', 'Interview at Nutri Partners',
-   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,\n{sender}\nNutri Partners',
+   E'Hi {first_name},\n\nThank you for applying for {position} at Nutri Partners. We have read your application with interest and would like to invite you to a recruitment interview:\n\nDate: {interview_date}\nTime: {interview_time} (Polish time)\nPlace: {interview_place}\n\nPlease confirm by replying to this e-mail. If the time does not suit you, let us know and we will find another one.\n\nBest regards,',
    'interview'),
   ('Szczegóły rozmowy (PL)', 'Rozmowa rekrutacyjna w Nutri Partners',
-   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Z zainteresowaniem zapoznaliśmy się z Pani/Pana zgłoszeniem i chcielibyśmy zaprosić Panią/Pana na rozmowę rekrutacyjną:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,\n{sender}\nNutri Partners',
+   E'Dzień dobry,\n\ndziękujemy za aplikację na stanowisko {position} w Nutri Partners. Z zainteresowaniem zapoznaliśmy się z Pani/Pana zgłoszeniem i chcielibyśmy zaprosić Panią/Pana na rozmowę rekrutacyjną:\n\nData: {interview_date}\nGodzina: {interview_time}\nMiejsce: {interview_place}\n\nProsimy o potwierdzenie w odpowiedzi na tego e-maila. Jeśli termin nie pasuje, prosimy o informację, a zaproponujemy inny.\n\nPozdrawiam,',
    'interview')
 ) as t(name, subject, body, sets_status)
 where not exists (select 1 from public.recruitment_templates r where r.name = t.name);
@@ -866,6 +866,14 @@ alter table public.recruitment_events drop constraint if exists recruitment_even
 alter table public.recruitment_events add constraint recruitment_events_action_check
   check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
                     'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer', 'mail_received'));
+
+-- Recruitment: the sender's e-mail signature (21.12.2026, owner's request). E-mails to candidates end with the
+-- signature from the sender's profile (name, job title, phone, e-mail, office; api/_lib/recruitment.ts signatureOf),
+-- so the templates no longer sign with "{sender}\nNutri Partners" (only the exact ending is removed; {sender} still
+-- works). Migration hub_recruitment_signature.
+update public.recruitment_templates
+set body = left(body, length(body) - length(E'\n{sender}\nNutri Partners')), updated_at = now()
+where right(body, length(E'\n{sender}\nNutri Partners')) = E'\n{sender}\nNutri Partners';
 
 -- Company mailbox sizes (14.12.2026, owner's decision): Administration changes the size up to 10 GB; a bigger one (or
 -- unlimited) waits here for a second consent from an administrator (api/_lib/companyMailbox.ts). One open request per
