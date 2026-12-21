@@ -73,6 +73,8 @@ export interface Scope {
   mail: boolean;
   /** The tools this person may use (knowledgeOf). */
   tools: string[];
+  /** HubSpot owner lookup (owner-lookup or administrator): answers about owners link there for more (21.12.2026). */
+  ownerLookup: boolean;
 }
 
 /** Permissions that show contracts with prices (sales and purchase) on the person's screens. */
@@ -96,16 +98,19 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
-export function knowledgeOf(person: { role: Role; apps: readonly string[] } | null): { all: boolean; clients: boolean; tools: string[] } {
-  if (!person) return { all: false, clients: false, tools: ['find_products', 'my_mail'] };
+export function knowledgeOf(person: { role: Role; apps: readonly string[] } | null): { all: boolean; clients: boolean; tools: string[]; ownerLookup: boolean } {
+  if (!person) return { all: false, clients: false, tools: ['find_products', 'my_mail'], ownerLookup: false };
   const admin = person.role === 'admin';
   const has = (apps: string[]) => admin || apps.some((a) => person.apps.includes(a));
   const business = has([...CONTRACT_APPS, 'purchase']);
   const tools = ['find_products', 'my_mail'];
   if (business) tools.push('find_companies', 'client_history', 'my_clients', 'product_buyers', 'my_signals', 'supplier_offers', 'apex_bids');
+  // Who owns a contact person (21.12.2026): the same answer HubSpot owner lookup gives, so also its users.
+  const ownerLookup = has(['owner-lookup']);
+  if (business || ownerLookup) tools.push('find_contacts');
   if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
-  return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools };
+  return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools, ownerLookup };
 }
 
 const str = (description: string) => ({ type: 'string', description });
@@ -116,6 +121,11 @@ export const TOOLS: Anthropic.Tool[] = [
     name: 'find_companies',
     description: 'Find clients and suppliers by (part of) the name. Returns companyId to use with client_history. A client of another trader comes back only with its owner.',
     input_schema: { type: 'object', properties: { query: str('Part of the company name, at least 2 characters.') }, required: ['query'] },
+  },
+  {
+    name: 'find_contacts',
+    description: 'Who owns a contact person: find people by (part of) the first and last name or by the whole e-mail address. Returns the person, the company, the owner of the contact and the owner of the company (they can differ). An address not in the contacts finds companies by its domain. Never returns e-mails or phone numbers.',
+    input_schema: { type: 'object', properties: { query: str('Part of the name (at least 3 characters) or a whole e-mail address.') }, required: ['query'] },
   },
   {
     name: 'client_history',
@@ -209,6 +219,8 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
   switch (name) {
     case 'find_companies':
       return { fn: 'find_companies', args: { ...oneClient, p_q: s(input.query) } };
+    case 'find_contacts':
+      return { fn: 'find_contacts', args: { ...oneClient, p_q: s(input.query) } };
     case 'client_history':
       if (n(input.companyId) === null) return { error: 'companyId is required (use find_companies first).' };
       return { fn: 'client_history', args: { ...oneClient, p_company_id: n(input.companyId), p_months: n(input.months) ?? 24 } };
@@ -246,10 +258,15 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
 }
 
 /** The source chip of a tool call: its name for people and what it was asked. */
-export function sourceOf(name: string, input: Record<string, unknown>): ApexSource {
+export function sourceOf(name: string, input: Record<string, unknown>, scope?: Scope): ApexSource {
   const detail = s(input.query) ?? s(input.trader) ?? (n(input.companyId) !== null ? `client #${n(input.companyId)}` : null);
+  // Owners of companies and contacts: "for more information" link to HubSpot owner lookup (Paweł 21.12.2026).
+  if (scope?.ownerLookup && OWNER_TOOLS.includes(name) && detail) return { label: TOOL_LABELS[name] ?? name, detail, ownerLookup: detail };
   return { label: TOOL_LABELS[name] ?? name, detail };
 }
+
+/** Tools whose answer names an owner from HubSpot; HubSpot owner lookup shows more about the same search. */
+const OWNER_TOOLS = ['find_companies', 'find_contacts'];
 
 async function runTool(name: string, input: Record<string, unknown>, scope: Scope, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
   // Leave, the company calendar and contract statuses come from the Intranet's own code, with the rules of those modules.
@@ -340,6 +357,10 @@ How to answer:
   around it (no guessing, no other tools for the same client).
 - Supplier offers are purchase prices. Do not compute selling prices, margins or transport costs: that is out of scope.
 - Do not show contact details of clients' people (e-mails, phone numbers) even if a tool returns an address.
+- "Who owns this person / e-mail" (who is the contact's owner): find_contacts. Name both the owner of the contact and
+  the owner of the company when they differ. For a company by its name: find_companies. When the person may use HubSpot
+  owner lookup (see the note about the person), end such an answer with one short sentence that more information is in
+  HubSpot owner lookup: the link is shown under the answer, so do not write an address.
 - You only read data; you cannot send e-mails, change contracts or HubSpot, approve requests or hand over clients
   (that is done in Intranet → Client transfers). Say so if asked.`;
 
@@ -348,7 +369,7 @@ function personNote(user: AppUser, scope: Scope, context: ApexContext | null): s
   const who = scope.email === user.email
     ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : scope.clients ? ', sees any one client and its contracts, but not summaries across portfolios' : ', sees only their own clients (portfolio)'}`
     : `an administrator testing the view of ${scope.email}: answer as if that person asked (their portfolio only, no mailbox)`;
-  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null, 'Reply in the language of their latest message.'].filter(Boolean).join('\n');
+  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null, scope.ownerLookup ? 'They may use HubSpot owner lookup.' : null, 'Reply in the language of their latest message.'].filter(Boolean).join('\n');
 }
 
 export function cleanContext(value: unknown): ApexContext | null {
@@ -405,7 +426,7 @@ export function scopeFor(user: AppUser, as: string | null, person: { role: Role;
   // "Ask as": the chosen person's permissions, never across portfolios, no mailbox.
   const knowledge = knowledgeOf(person);
   return as
-    ? { email: as, all: false, clients: knowledge.clients, mail: false, tools: knowledge.tools }
+    ? { email: as, all: false, clients: knowledge.clients, mail: false, tools: knowledge.tools, ownerLookup: knowledge.ownerLookup }
     : { email: user.email, ...knowledge, mail: true };
 }
 
@@ -481,7 +502,7 @@ async function ask(user: AppUser, body: Record<string, unknown>): Promise<ApexAs
       const input = (use.input ?? {}) as Record<string, unknown>;
       const result = await runTool(use.name, input, scope, person);
       if (!result.isError) {
-        const source = sourceOf(use.name, input);
+        const source = sourceOf(use.name, input, scope);
         if (!sources.some((x) => x.label === source.label && x.detail === source.detail)) sources.push(source);
       }
       results.push({ type: 'tool_result', tool_use_id: use.id, content: result.text, is_error: result.isError || undefined });

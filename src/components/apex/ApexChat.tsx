@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { Database, Send, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Database, ExternalLink, Send, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { ApexMessage } from '../../../shared/apexChat.ts';
 import { parseAnswer, type Inline } from '../../../shared/apexMarkdown.ts';
 import { useApex } from '../../lib/apex';
+import { OWNER_LOOKUP_URL } from '../../apps';
 
 // The conversation and the question box of "Your personal Nutri APEX": in the floating panel and on /apex.
 
@@ -55,6 +56,9 @@ export function Answer({ text }: { text: string }) {
   );
 }
 
+/** HubSpot owner lookup with the search filled in (its `?q=` link). */
+const ownerLookupLink = (query: string) => `${OWNER_LOOKUP_URL}/?${new URLSearchParams({ q: query })}`;
+
 /** One message; readOnly (team history): the person's rating is shown, not changed. */
 export function Message({ message, readOnly = false }: { message: ApexMessage; readOnly?: boolean }) {
   const rate = useApex((s) => s.rate);
@@ -62,6 +66,8 @@ export function Message({ message, readOnly = false }: { message: ApexMessage; r
     return <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#CC1F1F] px-3 py-2 text-sm text-white whitespace-pre-wrap">{message.text}</div>;
   }
   const pending = message.id.startsWith('pending-');
+  // Answers about owners: "for more information" in HubSpot owner lookup, with the same search (Paweł 21.12.2026).
+  const lookup = message.sources.find((s) => s.ownerLookup)?.ownerLookup;
   return (
     <div className="max-w-[95%] space-y-2">
       <div className="rounded-2xl rounded-bl-sm bg-gray-100 px-3 py-2 text-sm text-gray-900">
@@ -76,6 +82,12 @@ export function Message({ message, readOnly = false }: { message: ApexMessage; r
             </span>
           ))}
         </div>
+      )}
+      {lookup && (
+        <a href={ownerLookupLink(lookup)} className="inline-flex items-center gap-1 text-xs font-medium text-[#CC1F1F] hover:underline">
+          <ExternalLink size={12} aria-hidden />
+          For more information, open HubSpot owner lookup
+        </a>
       )}
       {readOnly && message.rating !== 0 && (
         <p className={`flex items-center gap-1 text-xs ${message.rating === 1 ? 'text-green-700' : 'text-[#CC1F1F]'}`}>
