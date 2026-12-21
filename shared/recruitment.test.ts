@@ -32,6 +32,11 @@ import {
   messageIdsIn,
   replyText,
   type RetentionFacts,
+  isCandidateSort,
+  matchesSearch,
+  sortCandidates,
+  type CandidateListItem,
+  type CandidateSort,
 } from './recruitment.ts';
 
 // Made-up people only: candidates' data never goes into the repository.
@@ -260,5 +265,53 @@ describe('the e-mail signature', () => {
     const html = mailHtml('Hi', 'https://x/logo.png', '<div id="sig">Anna</div>');
     expect(html.indexOf('<div id="sig">Anna</div>')).toBeGreaterThan(html.indexOf('Hi'));
     expect(mailHtml('Hi', 'https://x/logo.png')).not.toContain('id="sig"');
+  });
+});
+
+describe('candidate list search and order', () => {
+  const card = (over: Partial<CandidateListItem>): CandidateListItem => ({
+    id: 'x',
+    kind: 'application',
+    source: 'join',
+    fullName: null,
+    email: null,
+    phone: null,
+    positionId: null,
+    positionTitle: null,
+    appliedFor: null,
+    status: 'new',
+    rating: null,
+    receivedAt: '2026-12-01T10:00:00Z',
+    headline: null,
+    summaryState: 'done',
+    fileCount: 0,
+    deleteAfter: null,
+    applications: 1,
+    lastReceivedAt: null,
+    ...over,
+  });
+
+  it('finds names without Polish letters and phones without spaces', () => {
+    const c = card({ fullName: 'Łukasz Żółć', phone: '+48 600 100 200' });
+    expect(matchesSearch(c, 'lukasz zolc')).toBe(true);
+    expect(matchesSearch(c, 'ŁUK')).toBe(true);
+    expect(matchesSearch(c, '600100')).toBe(true);
+    expect(matchesSearch(c, '600-100-200')).toBe(true);
+    expect(matchesSearch(c, 'lukasz 999')).toBe(false);
+  });
+
+  it('sorts by name, rating, status and date, newest first on ties', () => {
+    const a = card({ id: 'a', fullName: 'Zofia', rating: 3, status: 'interview', receivedAt: '2026-12-03T00:00:00Z' });
+    const b = card({ id: 'b', fullName: 'Ćwik Adam', rating: 5, status: 'new', receivedAt: '2026-12-01T00:00:00Z', lastReceivedAt: '2026-12-10T00:00:00Z' });
+    const c = card({ id: 'c', fullName: 'Anna', rating: null, status: 'new', receivedAt: '2026-12-02T00:00:00Z' });
+    const ids = (sort: CandidateSort) => sortCandidates([a, b, c], sort).map((x) => x.id);
+    expect(ids('newest')).toEqual(['a', 'c', 'b']);
+    expect(ids('oldest')).toEqual(['b', 'c', 'a']);
+    expect(ids('latest')).toEqual(['b', 'a', 'c']);
+    expect(ids('name')).toEqual(['c', 'b', 'a']);
+    expect(ids('rating')).toEqual(['b', 'a', 'c']);
+    expect(ids('status')).toEqual(['c', 'b', 'a']);
+    expect(isCandidateSort('rating')).toBe(true);
+    expect(isCandidateSort('bogus')).toBe(false);
   });
 });

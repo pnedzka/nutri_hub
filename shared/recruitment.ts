@@ -557,12 +557,51 @@ export function docxText(xml: string): string {
 // --- the list -------------------------------------------------------------------------------------------------------
 
 /** Whether a candidate matches the search words (name, e-mail, phone, position, summary). */
+/** Text for searching: lower case, without Polish and other accents ("Łukasz" finds "lukasz" and back). */
+export const foldText = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ł/g, 'l');
+
+/** Whether a card matches every word of the search; a phone number matches with or without spaces and dashes. */
 export function matchesSearch(c: Pick<CandidateListItem, 'fullName' | 'email' | 'phone' | 'positionTitle' | 'appliedFor' | 'headline'>, q: string): boolean {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = foldText(q).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [c.fullName, c.email, c.phone, c.positionTitle, c.appliedFor, c.headline].filter(Boolean).join(' ').toLowerCase();
-  return words.every((w) => hay.includes(w));
+  const hay = foldText([c.fullName, c.email, c.phone, c.positionTitle, c.appliedFor, c.headline].filter(Boolean).join(' '));
+  const digits = (c.phone ?? '').replace(/\D/g, '');
+  const digitsOf = (w: string) => (/^[+\d()\-.]+$/.test(w) ? w.replace(/\D/g, '') : '');
+  return words.every((w) => hay.includes(w) || (digitsOf(w).length >= 3 && digits.includes(digitsOf(w))));
 }
+
+export const CANDIDATE_SORTS = ['newest', 'oldest', 'latest', 'name', 'rating', 'status'] as const;
+export type CandidateSort = (typeof CANDIDATE_SORTS)[number];
+
+export const CANDIDATE_SORT_LABELS: Record<CandidateSort, string> = {
+  newest: 'Newest first',
+  oldest: 'Oldest first',
+  latest: 'Latest application',
+  name: 'Name A–Z',
+  rating: 'Highest rating',
+  status: 'Status (New → Rejected)',
+};
+
+/** Cards in the chosen order; ties go newest first, so the order never jumps. */
+export function sortCandidates<T extends Pick<CandidateListItem, 'fullName' | 'email' | 'rating' | 'status' | 'receivedAt' | 'lastReceivedAt'>>(items: readonly T[], sort: CandidateSort): T[] {
+  const newest = (a: T, b: T) => b.receivedAt.localeCompare(a.receivedAt);
+  const by: Record<CandidateSort, (a: T, b: T) => number> = {
+    newest,
+    oldest: (a, b) => -newest(a, b),
+    latest: (a, b) => (b.lastReceivedAt ?? b.receivedAt).localeCompare(a.lastReceivedAt ?? a.receivedAt),
+    name: (a, b) => candidateName(a).localeCompare(candidateName(b), 'pl', { sensitivity: 'base' }),
+    rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0),
+    status: (a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status),
+  };
+  return [...items].sort((a, b) => by[sort](a, b) || newest(a, b));
+}
+
+export const isCandidateSort = (value: unknown): value is CandidateSort => CANDIDATE_SORTS.includes(value as CandidateSort);
 
 /** A candidate's name for people: the name, the e-mail, or "Unknown candidate". */
 export const candidateName = (c: Pick<CandidateListItem, 'fullName' | 'email'>) => c.fullName || c.email || 'Unknown candidate';
