@@ -3,18 +3,18 @@ import { doorCodesToSave, firstStepWithProblems, stepOfServerError, stepProblems
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', ictLevel: '',
-  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, invite: true, password: '', doorCodes: {},
+  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
 const ctx = { mailboxDomains: ['example.com'], doorCodes: true };
 
 describe('wizardSteps', () => {
   it('lists every step for an administrator in production', () => {
-    expect(wizardSteps(form(), ctx).map((s) => s.id)).toEqual(['person', 'team', 'access', 'mailbox', 'doors', 'signin', 'summary']);
+    expect(wizardSteps(form(), ctx).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'mailbox', 'doors', 'signin', 'summary']);
   });
 
   it('leaves out the mailbox where none can be made and door codes for who may not enter them', () => {
-    expect(wizardSteps(form(), { mailboxDomains: [], doorCodes: false }).map((s) => s.id)).toEqual(['person', 'team', 'access', 'signin', 'summary']);
+    expect(wizardSteps(form(), { mailboxDomains: [], doorCodes: false }).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'signin', 'summary']);
   });
 
   it('passes over the mailbox for an address outside the company domains', () => {
@@ -72,5 +72,13 @@ describe('stepOfServerError', () => {
     expect(stepOfServerError('The manager must have an active account.')).toBe('team');
     expect(stepOfServerError('You can only give apps you have yourself (not: Purchase Manager).')).toBe('access');
     expect(stepOfServerError('Something else.')).toBe('summary');
+  });
+});
+
+describe('the signature step', () => {
+  it('checks the choices and takes the server messages about the signature', () => {
+    expect(stepProblems('signature', form({ signature: { template: 'modern' } }), ctx)).toEqual({});
+    expect(stepProblems('signature', form({ signature: { accent: 'red' } }), ctx).signature).toBeTruthy();
+    expect(stepOfServerError('Job title in the signature is invalid.')).toBe('signature');
   });
 });

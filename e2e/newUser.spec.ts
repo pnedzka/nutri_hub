@@ -56,6 +56,18 @@ test('an administrator goes through every step and creates the account with its 
   await page.getByLabel('Manager').selectOption({ label: TRADER.name });
   await next(page);
 
+  // E-mail signature: a preview from the previous steps; layout and a corrected field (owner's decision of 21.12.2026).
+  await expect(page.getByRole('heading', { name: 'E-mail signature' })).toBeVisible();
+  const preview = page.getByTestId('signature-preview').contentFrame();
+  await expect(preview.getByText('Anna Nowak')).toBeVisible();
+  await expect(preview.getByText('International Commodity Trader')).toBeVisible();
+  await page.getByRole('radio', { name: 'Minimal' }).click();
+  await page.getByRole('button', { name: /Correct the details/ }).click();
+  await page.getByLabel('Job title').fill('Commodity Trader');
+  await expect(preview.getByText(/Commodity Trader/)).toBeVisible();
+  await expect(preview.getByText('International Commodity Trader')).toHaveCount(0);
+  await next(page);
+
   await expect(page.getByRole('heading', { name: 'Apps and access' })).toBeVisible();
   await expect(page.getByText(/Ticked from the department: the Trade template/)).toBeVisible();
   await next(page);
@@ -81,7 +93,7 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByText('Trade · International Commodity Trader')).toBeVisible();
   await page.getByRole('button', { name: 'Edit Team and role' }).click();
   await expect(page.getByLabel('Job title')).toHaveValue('International Commodity Trader');
-  await steps(page).getByRole('button', { name: /7\. Summary/ }).click();
+  await steps(page).getByRole('button', { name: /8\. Summary/ }).click();
 
   // The final confirmation says what will happen; going back to the summary creates nothing.
   await page.getByRole('button', { name: 'Send invitation' }).click();
@@ -103,6 +115,7 @@ test('an administrator goes through every step and creates the account with its 
     apps: ['neutralizer', 'owner-lookup', 'news', 'leave', 'contracts', 'complaints', 'apex-chat'],
     profile: { department: 'Trade', jobTitle: 'International Commodity Trader', mobile: '600 100 200', officeId: RZESZOW },
     mailbox: { phone: '600 100 200', description: 'Anna Nowak, Trade', size: '5', knowledgeBase: true },
+    signature: { template: 'minimal', position: 'Commodity Trader' },
   });
   await expect.poll(() => backend.doorCodes.offices[0].codes.filter((c) => c.userId === '00000000-0000-4000-8000-00000000e001').map((c) => c.code)).toEqual(['2580']);
 });
@@ -111,6 +124,7 @@ test('the mailbox step is passed over for an address outside the company domains
   backend.mailboxDomains.push('example.com');
   await backend.as(BOARD);
   await person(page, 'anna@gmail.com');
+  await next(page);
   await next(page);
   await next(page);
   await expect(page.getByRole('heading', { name: 'Door codes' })).toBeVisible();
@@ -125,7 +139,7 @@ test('the mailbox step is passed over for an address outside the company domains
 test('a refusal from the server takes the wizard back to the step it is about', async ({ page }) => {
   await backend.as(BOARD);
   await person(page, TRADER.email, TRADER.name);
-  for (let i = 0; i < 4; i++) await next(page);
+  for (let i = 0; i < 5; i++) await next(page);
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
@@ -139,6 +153,7 @@ test('with "Create user accounts" the whole wizard is there, without the adminis
   await person(page, 'new.one@example.com', 'New One');
   await expect(page.getByLabel('Manager')).toBeVisible();
   await expect(page.getByText('Administrator', { exact: true })).toHaveCount(0);
+  await next(page);
   await next(page);
   await next(page);
   await expect(page.getByLabel('Create the mailbox on dhosting')).toBeVisible();

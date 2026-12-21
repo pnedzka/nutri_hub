@@ -50,8 +50,6 @@ import {
   fillTemplate,
   lastApplied,
   mailHtml,
-  signatureText,
-  type MailSignature,
   mergePatch,
   mergedMessage,
   personKey,
@@ -86,6 +84,7 @@ import {
   type SentMessage,
   type SummaryState,
 } from '../../shared/recruitment.js';
+import { builtSignatureOf } from './emailSignature.js';
 import { requireUser, type Profile } from './auth.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
@@ -1031,21 +1030,6 @@ async function keepInSent(raw: Buffer): Promise<void> {
   }
 }
 
-/** The signature of a person's e-mails to candidates, from their profile (name, job title, phone, office). */
-async function signatureOf(person: Profile): Promise<MailSignature> {
-  const row = (await run('recruitment.signature', db().from('profiles').select('full_name, email, job_title, mobile, phone, office_id').eq('id', person.id).maybeSingle())) as Row | null;
-  const officeId = row?.office_id as string | null | undefined;
-  const office = officeId ? ((await run('recruitment.signature.office', db().from('offices').select('name, address').eq('id', officeId).maybeSingle())) as Row | null) : null;
-  const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  return {
-    name: clean(row?.full_name) ?? person.full_name?.trim() ?? person.email,
-    jobTitle: clean(row?.job_title),
-    phone: clean(row?.mobile) ?? clean(row?.phone),
-    email: clean(row?.email) ?? person.email,
-    office: clean(office?.address) ?? clean(office?.name),
-  };
-}
-
 /** Sends an e-mail to the candidate from join@ (the fields of a template are filled in first) and notes it. */
 async function sendToCandidate(id: string, body: Record<string, unknown>, person: Profile, baseUrl: string): Promise<void> {
   const row = (await run('recruitment.send.row', db().from('recruitment_candidates').select('kind, full_name, email, position_id').eq('id', id).maybeSingle())) as Row | null;
@@ -1064,8 +1048,8 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   const templateId = isUuid(body.templateId) ? body.templateId : null;
 
   const config = smtpConfig();
-  const signature = await signatureOf(person);
-  const signed = `${content}\n\n${signatureText(signature)}`;
+  const signature = await builtSignatureOf(person.id);
+  const signed = `${content}\n\n${signature.text}`;
   // Our own Message-ID: a reply names it in In-Reply-To, so it finds this card even from another address.
   const messageId = `<${randomUUID()}@nutripartners.co>`;
   const message = {
@@ -1074,7 +1058,7 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
     to,
     subject,
     text: signed,
-    html: mailHtml(content, new URL('/logo.png', baseUrl).toString(), signature),
+    html: mailHtml(content, new URL('/logo.png', baseUrl).toString(), signature.html),
   };
   const raw = await new MailComposer(message).compile().build();
   const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.secure, auth: { user: config.user, pass: config.password }, connectionTimeout: 10_000, socketTimeout: 30_000 });
@@ -1167,7 +1151,7 @@ export function recruitmentGet(request: Request): Promise<Response> {
         templates(),
         team(),
         offices(),
-        signatureOf(person),
+        builtSignatureOf(person.id),
       ]);
       return json({
         me: { isAdmin: person.manager },

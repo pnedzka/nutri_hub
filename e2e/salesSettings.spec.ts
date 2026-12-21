@@ -154,7 +154,7 @@ test('a new account gets its position right after it is created', async ({ page 
   await page.getByLabel('Full name').fill('New Trader');
   await page.getByRole('button', { name: /^Next/ }).click();
   await page.getByLabel('Position', { exact: true }).selectOption('Junior ICT');
-  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: /^Next/ }).click();
+  for (let i = 0; i < 5; i++) await page.getByRole('button', { name: /^Next/ }).click();
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await page.getByRole('button', { name: /^Yes, / }).click();
   await expect.poll(() => saved.at(-1)?.section).toBe('level');
