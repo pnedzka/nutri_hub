@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Send } from 'lucide-react';
-import { STATUS_LABELS, fillTemplate, missingBeforeSending, positionForLetter, type Candidate, type CandidateStatus } from '../../../shared/recruitment.ts';
+import { CornerDownLeft, Reply, Send } from 'lucide-react';
+import { STATUS_LABELS, fillTemplate, missingBeforeSending, positionForLetter, type Candidate, type CandidateStatus, type SentMessage } from '../../../shared/recruitment.ts';
 import { interviewFacts, nextInterview } from '../../../shared/recruitmentInterviews.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
@@ -12,7 +12,7 @@ import { dateTime } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { post, useSetup } from './common';
 
-/** An e-mail to the candidate from join@, from a template or blank, and the e-mails sent before. */
+/** An e-mail to the candidate from join@, from a template or blank, and the conversation: our e-mails and the replies. */
 export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise<void> | void }) {
   const { setup } = useSetup();
   const me = useAuth((s) => s.user);
@@ -36,6 +36,15 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
   }
 
   const missing = missingBeforeSending(`${subject}\n${body}`);
+  const replies = c.messages.filter((m) => m.direction === 'in').length;
+
+  /** "Reply": a blank e-mail with "Re:" and the subject of the candidate's e-mail. */
+  function answer(m: SentMessage) {
+    setTemplateId('');
+    setSubject(/^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`);
+    setSetStatus('');
+    document.getElementById('mail-body')?.focus();
+  }
 
   async function send() {
     if (!c.email) return;
@@ -58,7 +67,7 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
   }
 
   return (
-    <Section title={`E-mails to the candidate (${c.messages.length})`}>
+    <Section title={`E-mails with the candidate (${c.messages.length})`}>
       <div className="space-y-4">
         {!setup.canSend ? (
           <p className="text-sm text-gray-500">Sending from join@ works in the production Intranet only.</p>
@@ -104,21 +113,43 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
             </Button>
           </form>
         )}
+        {replies > 0 && <p className="text-xs text-gray-500">Replies to join@ are added to this card when join@ is read (every 2 hours on working days), with any files.</p>}
         {c.messages.length > 0 && (
           <ul className="divide-y divide-gray-100 border-t border-gray-100">
-            {c.messages.map((m) => (
-              <li key={m.id} className="py-2">
-                <details>
-                  <summary className="cursor-pointer text-sm text-gray-900">
-                    {m.subject}
-                    <span className="ml-2 text-xs text-gray-500">
-                      {m.sentBy ?? 'Someone'} · {dateTime(m.sentAt)}
-                    </span>
-                  </summary>
-                  <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{m.body}</p>
-                </details>
-              </li>
-            ))}
+            {c.messages.map((m, i) =>
+              m.direction === 'in' ? (
+                <li key={m.id} className="py-2" data-testid="candidate-reply">
+                  <details open={c.messages.findIndex((x) => x.direction === 'in') === i}>
+                    <summary className="cursor-pointer text-sm text-gray-900">
+                      <CornerDownLeft size={14} className="mr-1 inline text-[#CC1F1F]" aria-hidden />
+                      <span className="font-medium">Reply from the candidate:</span> {m.subject}
+                      <span className="ml-2 text-xs text-gray-500">
+                        {m.from ?? c.email ?? 'Candidate'} · {dateTime(m.sentAt)}
+                      </span>
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-red-100 bg-red-50/40 px-3 py-2 text-sm text-gray-800">{m.body}</p>
+                    {setup.canSend && c.email && (
+                      <Button type="button" variant="secondary" size="sm" className="mt-2 min-h-11 sm:min-h-0" onClick={() => answer(m)}>
+                        <Reply size={14} />
+                        Reply
+                      </Button>
+                    )}
+                  </details>
+                </li>
+              ) : (
+                <li key={m.id} className="py-2">
+                  <details>
+                    <summary className="cursor-pointer text-sm text-gray-900">
+                      {m.subject}
+                      <span className="ml-2 text-xs text-gray-500">
+                        {m.sentBy ?? 'Someone'} · {dateTime(m.sentAt)}
+                      </span>
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{m.body}</p>
+                  </details>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </div>

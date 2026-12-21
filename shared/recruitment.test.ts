@@ -28,6 +28,9 @@ import {
   readSettings,
   safeFileName,
   skippedMail,
+  headerValue,
+  messageIdsIn,
+  replyText,
   type RetentionFacts,
 } from './recruitment.ts';
 
@@ -229,5 +232,25 @@ describe('mergedMessage', () => {
   });
   it('fits the column', () => {
     expect(mergedMessage('x'.repeat(MESSAGE_MAX), source)!.length).toBe(MESSAGE_MAX);
+  });
+});
+
+describe('replies of candidates (stage 4)', () => {
+  it('keeps only the new part of a reply', () => {
+    expect(replyText('Tuesday at 10 works.\n\nJan\n\nOn Mon, 14 Dec 2026 at 09:00, Nutri Partners <join@nutripartners.co> wrote:\n> Hi Jan,\n> old text')).toBe('Tuesday at 10 works.\n\nJan');
+    expect(replyText('Pasuje mi.\n\nW dniu 14.12.2026 o 09:00 Nutri Partners pisze:\n> stary tekst')).toBe('Pasuje mi.');
+    expect(replyText('Ok.\n-----Original Message-----\nFrom: join@nutripartners.co')).toBe('Ok.');
+    expect(replyText('Fine.\nOd: Nutri Partners <join@nutripartners.co>\nWysłano: …')).toBe('Fine.');
+    expect(replyText('From: January I can start.')).toBe('From: January I can start.');
+    expect(replyText('> only quoted')).toBe('> only quoted');
+    expect(replyText('x'.repeat(7000))).toHaveLength(6000);
+  });
+  it('reads Message-IDs and headers', () => {
+    expect(messageIdsIn('<A@x.pl> <b@y.pl>\r\n <a@x.pl>')).toEqual(['<a@x.pl>', '<b@y.pl>']);
+    expect(messageIdsIn(null)).toEqual([]);
+    const raw = 'Auto-Submitted: auto-replied\r\nReferences: <1@x.pl>\r\n <2@x.pl>\r\nIn-Reply-To: <2@x.pl>\r\n\r\n';
+    expect(headerValue(raw, 'references')).toBe('<1@x.pl> <2@x.pl>');
+    expect(headerValue(raw, 'auto-submitted')).toBe('auto-replied');
+    expect(headerValue(raw, 'x-missing')).toBeNull();
   });
 });

@@ -853,6 +853,20 @@ set body = replace(body, E'Prosimy o potwierdzenie w odpowiedzi na tego e-maila.
     updated_at = now()
 where name = 'Szczegóły rozmowy (PL)' and body not like '%{interview_confirm_link}%';
 
+-- Recruitment, stage 4 (21.12.2026, owner's request): candidates' replies to join@ ("Re:" or an answer to an e-mail
+-- sent from the Intranet, found by In-Reply-To/References or by the sender's address) are saved on the card with their
+-- files; the people who wrote to the candidate get a to-do. Our e-mails keep their Message-ID. Migration
+-- hub_recruitment_replies.
+alter table public.recruitment_messages add column if not exists direction text not null default 'out' check (direction in ('out', 'in'));
+alter table public.recruitment_messages add column if not exists from_email text check (char_length(from_email) <= 254);
+alter table public.recruitment_messages add column if not exists message_id text check (char_length(message_id) <= 998);
+create unique index if not exists recruitment_messages_message_id on public.recruitment_messages (message_id);
+
+alter table public.recruitment_events drop constraint if exists recruitment_events_action_check;
+alter table public.recruitment_events add constraint recruitment_events_action_check
+  check (action in ('created', 'status', 'position', 'rating', 'consent', 'edited', 'file_added', 'file_opened', 'summary', 'note', 'merged', 'mail_sent',
+                    'interview', 'interview_changed', 'interview_cancelled', 'interview_rated', 'candidate_answer', 'mail_received'));
+
 -- Company mailbox sizes (14.12.2026, owner's decision): Administration changes the size up to 10 GB; a bigger one (or
 -- unlimited) waits here for a second consent from an administrator (api/_lib/companyMailbox.ts). One open request per
 -- account. Only the hub's server reads and writes it. Migration hub_mailbox_size_requests.

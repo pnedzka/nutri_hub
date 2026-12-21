@@ -70,6 +70,8 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
       return `Merged: another application of ${d.receivedAt ? shortDate(String(d.receivedAt)) : 'this person'}${d.files ? ` (${String(d.files)} file${d.files === 1 ? '' : 's'})` : ''}`;
     case 'mail_sent':
       return `E-mail sent: ${String(d.subject ?? '')}`;
+    case 'mail_received':
+      return `Reply from the candidate: ${String(d.subject ?? '')}${d.files ? ` (${String(d.files)} file${d.files === 1 ? '' : 's'})` : ''}`;
     case 'interview':
       return `Interview scheduled${d.at ? ` for ${dateTime(String(d.at))}` : ''}`;
     case 'interview_changed':
