@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Bell, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, DoorOpen, FileSignature, Inbox, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, UserRoundSearch, type LucideIcon } from 'lucide-react';
+import { Bell, Bot, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, DoorOpen, FileSignature, Inbox, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, UserRoundSearch, type LucideIcon } from 'lucide-react';
 import { timeAgo, waiting, type NotificationItem, type NotificationModule, type UpdateGroup } from '../../shared/notifications.ts';
 import { api } from '../lib/api';
 import { useToastStore } from '../lib/toast';
@@ -21,6 +21,7 @@ const MODULE_ICONS: Record<NotificationModule, LucideIcon> = {
   calendar: CalendarClock,
   offices: DoorOpen,
   recruitment: UserRoundSearch,
+  apex: Bot,
 };
 
 /** Swipe left on a touch screen (more than 80 px) does `onSwipe`; the row slides back otherwise. */

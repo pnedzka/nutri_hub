@@ -922,3 +922,37 @@ create index if not exists apex_messages_conversation on public.apex_messages (c
 create index if not exists apex_messages_user_day on public.apex_messages (user_id, created_at);
 alter table public.apex_conversations enable row level security;
 alter table public.apex_messages enable row level security;
+
+-- AI Assistant Insights (21.12.2026, Paweł): Claude's review of every answer (api/_lib/apexInsights.ts,
+-- shared/apexInsights.ts): outcome, satisfaction, error, risk, gap, suggestion. The question is kept (500 characters),
+-- so a flagged question stays when the person deletes the conversation; reviews go after 90 days (/api/daily).
+-- Only the hub's server reads and writes them (administrators, /apex/insights). Migration hub_apex_reviews.
+create table if not exists public.apex_reviews (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid unique references public.apex_messages (id) on delete set null,
+  conversation_id uuid references public.apex_conversations (id) on delete set null,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  question text not null default '' check (char_length(question) <= 500),
+  outcome text not null check (outcome in ('answered', 'partial', 'no_data', 'refused', 'off_topic')),
+  topic text not null check (char_length(topic) <= 40),
+  satisfied smallint not null default 0 check (satisfied in (-1, 0, 1)),
+  error boolean not null default false,
+  error_note text check (char_length(error_note) <= 300),
+  risk text not null default 'none' check (risk in ('none', 'low', 'high')),
+  risks text[] not null default '{}',
+  gap text check (char_length(gap) <= 200),
+  summary text not null default '' check (char_length(summary) <= 300),
+  suggestion text check (char_length(suggestion) <= 300),
+  -- An administrator's decision on a flagged answer or suggestion.
+  status text not null default 'open' check (status in ('open', 'done', 'dismissed')),
+  decided_by uuid references public.profiles (id) on delete set null,
+  decided_at timestamptz,
+  model text,
+  -- Cost of the review and of the reviewed answer (USD).
+  cost_usd numeric(10, 6) not null default 0,
+  answer_cost_usd numeric(10, 6) not null default 0,
+  answered_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists apex_reviews_answered on public.apex_reviews (answered_at desc);
+alter table public.apex_reviews enable row level security;

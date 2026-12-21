@@ -12,6 +12,7 @@ import { RegulatoryPage } from './pages/regulatory/RegulatoryPage';
 import { RecruitmentPage } from './pages/recruitment/RecruitmentPage';
 import { ApexPage } from './pages/apex/ApexPage';
 import { ApexHistory } from './pages/apex/ApexHistory';
+import { ApexInsights } from './pages/apex/ApexInsights';
 import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { SalesPage } from './pages/sales/SalesPage';
@@ -116,6 +117,7 @@ export default function App() {
           {available('recruitment') && <Route path="/recruitment/*" element={<AppOnly app="recruitment"><RecruitmentPage /></AppOnly>} />}
           {available('apex-chat') && <Route path="/apex" element={<AppOnly app="apex-chat"><ApexPage /></AppOnly>} />}
           {available('apex-chat') && <Route path="/apex/history" element={<AppOnly app="apex-chat"><AdminOnly><ApexHistory /></AdminOnly></AppOnly>} />}
+          {available('apex-chat') && <Route path="/apex/insights" element={<AppOnly app="apex-chat"><AdminOnly><ApexInsights /></AdminOnly></AppOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/profile" element={<ProfilePage />} />
