@@ -13,10 +13,23 @@ import { BalanceSummary } from './MyLeave';
 import { Empty, ErrorNote, Loading } from './ui';
 import { useApi } from './useApi';
 
-function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: number; onSaved: () => void; onCancel: () => void }) {
+function EditForm({
+  row,
+  year,
+  nextYear,
+  onSaved,
+  onCancel,
+}: {
+  row: EmployeeRow;
+  year: number;
+  nextYear: number | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
   const toast = useToast();
   const [annualDays, setAnnualDays] = useState(String(row.settings.annualDays));
   const [allowance, setAllowance] = useState(String(row.balance.allowance));
+  const [nextAllowance, setNextAllowance] = useState(String(row.nextAllowance ?? row.settings.annualDays));
   const [startYear, setStartYear] = useState(String(row.settings.startYear));
   const [carriedOver, setCarriedOver] = useState(String(row.settings.carriedOver));
   const [approvesTrips, setApprovesTrips] = useState(row.approvesTrips);
@@ -36,6 +49,7 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
         allowance: Number(allowance),
         startYear: Number(startYear),
         carriedOver: Number(carriedOver),
+        ...(nextYear !== null ? { nextAllowance: Number(nextAllowance) } : {}),
         approvesTrips,
         ...(isAdmin ? { noApproval } : {}),
       };
@@ -61,19 +75,43 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id={`annual-${row.person.id}`} label="Days a year" max={60} {...number} value={annualDays} onChange={(e) => setAnnualDays(e.target.value)} />
         <Input id={`allowance-${row.person.id}`} label={`Days for ${year}`} max={60} {...number} value={allowance} onChange={(e) => setAllowance(e.target.value)} />
-        <Input
-          id={`start-${row.person.id}`}
-          label="First year in the app"
-          type="number"
-          min={2020}
-          max={year}
-          step={1}
-          required
-          value={startYear}
-          onChange={(e) => setStartYear(e.target.value)}
-        />
-        <Input id={`carried-${row.person.id}`} label={`Carried over into ${startYear || 'that year'}`} {...number} value={carriedOver} onChange={(e) => setCarriedOver(e.target.value)} />
+        {nextYear !== null && (
+          <Input
+            id={`next-${row.person.id}`}
+            label={`Days for ${nextYear}`}
+            max={60}
+            {...number}
+            value={nextAllowance}
+            onChange={(e) => setNextAllowance(e.target.value)}
+          />
+        )}
       </div>
+      <p className="text-xs text-gray-500">
+        “Days a year” is used for each new year{nextYear !== null && `, unless the days for ${nextYear} are set here`}. Leave not taken carries over to the next year.
+      </p>
+      {/* Only for moving people over from the old intranet: changing the first year drops the days granted for earlier years. */}
+      <details className="rounded-lg border border-gray-100 px-3 py-2 text-sm">
+        <summary className="min-h-11 cursor-pointer py-1 font-medium text-gray-700 sm:min-h-0">Before the Intranet</summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-amber-700">
+            Only for leave left from before the Intranet (the old intranet). Changing the first year removes the days granted for the years before it, and with them the leave carried over from those years.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id={`start-${row.person.id}`}
+              label="First year in the app"
+              type="number"
+              min={2020}
+              max={year}
+              step={1}
+              required
+              value={startYear}
+              onChange={(e) => setStartYear(e.target.value)}
+            />
+            <Input id={`carried-${row.person.id}`} label={`Carried over into ${startYear || 'that year'}`} {...number} value={carriedOver} onChange={(e) => setCarriedOver(e.target.value)} />
+          </div>
+        </div>
+      </details>
       {!row.isAdmin && (
         <label className="flex min-h-11 items-start gap-3 text-sm text-gray-700 sm:min-h-0">
           <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={approvesTrips} onChange={(e) => setApprovesTrips(e.target.checked)} />
@@ -98,9 +136,6 @@ function EditForm({ row, year, onSaved, onCancel }: { row: EmployeeRow; year: nu
           </span>
         </span>
       </label>
-      <p className="text-xs text-gray-500">
-        “Days a year” is used for each new year. “Carried over” is the leave left from before (the old intranet), added to the first year.
-      </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="min-h-11" isLoading={busy}>
@@ -139,6 +174,9 @@ export function Employees({ onChange }: { onChange: () => void }) {
                   <p className="truncate text-sm text-gray-500">{row.person.email}</p>
                   <p className="mt-1 text-sm text-gray-600">
                     Manager: {row.manager?.name ?? '—'} · {formatDays(row.settings.annualDays)} a year
+                    {data.nextYear !== null && row.nextAllowance !== null && row.nextAllowance !== row.settings.annualDays && (
+                      <> · {formatDays(row.nextAllowance)} in {data.nextYear}</>
+                    )}
                     {!row.configured && <span className="ml-2 text-amber-700">Not set up</span>}
                   </p>
                   {row.approvesTrips && !row.isAdmin && <p className="mt-1 text-sm text-gray-600">Approves business trips</p>}
@@ -158,6 +196,7 @@ export function Employees({ onChange }: { onChange: () => void }) {
                 <EditForm
                   row={row}
                   year={data.year}
+                  nextYear={data.nextYear}
                   onCancel={() => setEditing(null)}
                   onSaved={() => {
                     setEditing(null);

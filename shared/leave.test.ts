@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  nextLeaveYear,
   datesProblem,
   easterSunday,
   holidayName,
@@ -140,5 +141,14 @@ describe('holidayName', () => {
     expect(holidayName('2026-04-06')).toBe('Easter Monday');
     expect(holidayName('2026-06-04')).toBe('Corpus Christi');
     expect(holidayName('2026-11-24')).toBeNull();
+  });
+});
+
+describe('nextLeaveYear', () => {
+  it('opens the next year in December only', () => {
+    expect(nextLeaveYear('2026-12-01')).toBe(2027);
+    expect(nextLeaveYear('2026-12-31')).toBe(2027);
+    expect(nextLeaveYear('2026-11-30')).toBeNull();
+    expect(nextLeaveYear('2027-01-01')).toBeNull();
   });
 });

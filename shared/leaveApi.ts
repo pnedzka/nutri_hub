@@ -115,10 +115,14 @@ export interface EmployeeRow {
   approvesTrips: boolean;
   /** Own requests are approved at once, without a manager's decision (table leave_no_approval, e.g. the CEO). */
   noApproval: boolean;
+  /** Days for the next year (set ahead, or "Days a year"); null outside December (see nextYear). */
+  nextAllowance: number | null;
 }
 
 export interface EmployeesResponse {
   year: number;
+  /** In December: the next year, whose days can be set ahead (nextLeaveYear in shared/leave.ts); otherwise null. */
+  nextYear: number | null;
   employees: EmployeeRow[];
 }
 
@@ -128,6 +132,8 @@ export interface EmployeeSettingsUpdate extends Omit<LeaveSettings, 'managerId'>
   userId: string;
   /** Days granted for the current year. */
   allowance: number;
+  /** In December: days for the next year; the same as annualDays = no days of its own (later changes of annualDays apply). */
+  nextAllowance?: number;
   /** Approves everyone's business trips; left out = unchanged. */
   approvesTrips?: boolean;
   /** Leave without approval; administrators only; left out = unchanged. */

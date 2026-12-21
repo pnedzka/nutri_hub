@@ -237,6 +237,14 @@ export function limitProblem(type: LeaveType, days: number, balance: Balance): s
   return null;
 }
 
+/**
+ * The next year, in December only: its days of leave can be set ahead in Leave → Employees (21.12.2026, owner's request:
+ * the limits for the new year are set before it starts). Otherwise null.
+ */
+export function nextLeaveYear(todayIso: string): number | null {
+  return todayIso.slice(5, 7) === '12' ? Number(todayIso.slice(0, 4)) + 1 : null;
+}
+
 /** "1 day", "0.5 days", "2.5 days". */
 export function formatDays(days: number): string {
   const value = Number.isInteger(days) ? String(days) : days.toFixed(1);
