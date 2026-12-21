@@ -81,6 +81,26 @@ describe('the chat sees only what the asker may see', () => {
   });
 });
 
+describe('who owns a contact person (Paweł 21.12.2026)', () => {
+  it('traders and owner lookup users ask by name or e-mail, scoped to the asker', () => {
+    const scope = scopeFor(trader, null, TRADER_PERSON);
+    expect(scope.tools).toContain('find_contacts');
+    expect(toolCall('find_contacts', { query: 'jan@acme.test', p_all: true }, scope)).toEqual({ fn: 'find_contacts', args: { p_email: 'tom@np.test', p_all: false, p_q: 'jan@acme.test' } });
+    expect(knowledgeOf({ role: 'user', apps: ['owner-lookup'] }).tools).toContain('find_contacts');
+    expect(knowledgeOf({ role: 'user', apps: ['news'] }).tools).not.toContain('find_contacts');
+  });
+
+  it('links owner answers to HubSpot owner lookup only for people who may open it', () => {
+    const withLookup = scopeFor(trader, null, { role: 'user', apps: ['contracts', 'owner-lookup'] });
+    expect(withLookup.ownerLookup).toBe(true);
+    expect(sourceOf('find_contacts', { query: 'Jan Nowak' }, withLookup)).toEqual({ label: 'Contact owners', detail: 'Jan Nowak', ownerLookup: 'Jan Nowak' });
+    expect(sourceOf('find_companies', { query: 'Acme' }, withLookup)).toMatchObject({ ownerLookup: 'Acme' });
+    expect(sourceOf('supplier_offers', { query: 'whey' }, withLookup)).not.toHaveProperty('ownerLookup');
+    expect(sourceOf('find_contacts', { query: 'Jan' }, scopeFor(trader, null, TRADER_PERSON))).not.toHaveProperty('ownerLookup');
+    expect(scopeFor(admin, null, ADMIN_PERSON).ownerLookup).toBe(true);
+  });
+});
+
 describe('the regulatory check of a BID BUY ticket in bid_card (17.12.2026)', () => {
   it('gives the chat the details and the reading, or says nobody filled them in', () => {
     expect(ticketCheckForChat(null)).toEqual({ filledIn: false });
