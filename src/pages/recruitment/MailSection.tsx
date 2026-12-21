@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CornerDownLeft, Reply, Send } from 'lucide-react';
-import { STATUS_LABELS, fillTemplate, missingBeforeSending, positionForLetter, type Candidate, type CandidateStatus, type SentMessage } from '../../../shared/recruitment.ts';
+import { STATUS_LABELS, fillTemplate, missingBeforeSending, positionForLetter, signatureText, type Candidate, type CandidateStatus, type SentMessage } from '../../../shared/recruitment.ts';
 import { interviewFacts, nextInterview } from '../../../shared/recruitmentInterviews.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
@@ -91,6 +91,11 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
             </Select>
             <Input label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="text-base sm:text-sm" />
             <Textarea id="mail-body" label="E-mail" rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" hint={`To ${c.email}, from join@nutripartners.co. Replies come to join@.${body.includes('{interview_confirm_link}') ? ' The link to confirm the interview is added when the e-mail is sent.' : ''}`} />
+            <div data-testid="mail-signature">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Your signature (added below)</p>
+              <p className="mt-1 whitespace-pre-wrap rounded-lg border-l-2 border-[#CC1F1F] bg-gray-50 px-3 py-2 text-sm text-gray-600">{signatureText(setup.signature).replace(/^--\n/, '')}</p>
+              <p className="mt-1 text-xs text-gray-500">From your profile: name, job title, phone and office. Change them in My profile.</p>
+            </div>
             {missing.length > 0 && <p className="text-sm text-amber-700">Fill in {missing.join(', ')} before sending.</p>}
             <Select
               id="mail-status"

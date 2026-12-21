@@ -139,11 +139,14 @@ export interface ApexSource {
   label: string;
   /** What it was asked, e.g. "Acme Nutrition GmbH". */
   detail: string | null;
+  /** Owners of companies and contacts: the search to open in HubSpot owner lookup for more (21.12.2026). */
+  ownerLookup?: string;
 }
 
 /** Names of the chat's tools for the source chips. */
 export const TOOL_LABELS: Record<string, string> = {
   find_companies: 'Clients and companies',
+  find_contacts: 'Contact owners',
   client_history: 'Contract history',
   my_clients: 'My clients',
   find_products: 'Products',
@@ -159,6 +162,7 @@ export const TOOL_LABELS: Record<string, string> = {
   delivery_details: 'Delivery details',
   contract_archive: 'Intranet archive',
   complaints: 'Complaints',
+  client_transfers: 'Client transfers',
   company_news: 'News',
   sales_results: 'Contract results',
   product_regulatory: 'Regulatory status',

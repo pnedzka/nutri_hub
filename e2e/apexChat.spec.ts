@@ -156,3 +156,34 @@ test('administrators read the team history; only rated bad filters the list', as
   // Read only: no rating buttons.
   await expect(messages.getByRole('button', { name: 'Bad answer' })).toHaveCount(0);
 });
+
+test('who owns a contact: the answer links to HubSpot owner lookup with the same search (21.12.2026)', async ({ page }) => {
+  await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('resource') === 'apex', async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: { conversations: [], usage: { spentToday: 0, limit: 0.5 }, isAdmin: false } });
+    const body = request.postDataJSON() as Record<string, unknown>;
+    const now = new Date().toISOString();
+    const result: ApexAskResult = {
+      conversation: { id: '00000000-0000-4000-8000-000000000009', title: String(body.question), updatedAt: now },
+      question: { id: 'q1', role: 'user', text: String(body.question), sources: [], rating: 0, createdAt: now },
+      answer: {
+        id: '00000000-0000-4000-8000-000000000109',
+        role: 'assistant',
+        text: 'Jan Test at **Acme Foods** belongs to Ann Trader. More information is in HubSpot owner lookup.',
+        sources: [{ label: 'Contact owners', detail: 'jan@acme.test', ownerLookup: 'jan@acme.test' }],
+        rating: 0,
+        createdAt: now,
+      },
+      usage: { spentToday: 0.01, limit: 0.5 },
+    };
+    return route.fulfill({ json: result });
+  });
+  await backend.as({ ...CHAT_TRADER, apps: [...CHAT_TRADER.apps, 'owner-lookup'] });
+  await page.goto('/apex');
+  const box = page.getByLabel('Your question');
+  await box.fill('Who owns jan@acme.test?');
+  await box.press('Enter');
+  await expect(page.getByLabel('Sources')).toHaveText('Contact owners: jan@acme.test');
+  const link = page.getByRole('link', { name: 'For more information, open HubSpot owner lookup' });
+  await expect(link).toHaveAttribute('href', /\/\?q=jan%40acme\.test$/);
+});
