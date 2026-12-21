@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { History, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { ApexConversation, ApexTeamList } from '../../../shared/apexChat.ts';
 import { Card } from '../../components/Card';
@@ -39,12 +40,23 @@ export function ApexHistory() {
       .catch((e: Error) => setError(e.message));
   };
 
+  // A link from Insights opens its conversation (?id=).
+  const [params] = useSearchParams();
+  const linked = params.get('id');
+  useEffect(() => {
+    if (!linked) return;
+    api<{ conversation: ApexConversation; person: { name: string }; as: string | null }>(`${URL}&id=${encodeURIComponent(linked)}`)
+      .then(setOpen)
+      .catch((e: Error) => setError(e.message));
+  }, [linked]);
+
   const pages = list ? Math.max(1, Math.ceil(list.total / list.pageSize)) : 1;
 
   return (
     <div className="space-y-5">
       <PageHeader title="Team history" icon={History} trail={[HOME, { to: '/apex', label: 'AI Assistant' }]}>
-        Conversations of everyone with the AI Assistant, read only. Conversations are kept for 90 days; one the person deleted is gone here too.
+        Conversations of everyone with the AI Assistant, read only. Conversations are kept for 90 days; one the person deleted is gone here too.{' '}
+        <Link to="/apex/insights" className="text-[#CC1F1F] hover:underline">Insights</Link> shows what Claude found in them.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
