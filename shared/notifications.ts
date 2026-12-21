@@ -57,6 +57,8 @@ export const ACTION_KINDS: readonly string[] = [
   'contracts.packing.return',
   // The candidate asks for another interview time (Recruitment, 13.12.2026): someone has to propose one.
   'recruitment.candidate_reschedule',
+  // A candidate replied to join@ (Recruitment stage 4, 21.12.2026): done when someone answers from the card.
+  'recruitment.reply',
   // Administration asks for a mailbox bigger than 10 GB (14.12.2026): an administrator approves or rejects.
   'mailbox.size-request',
   // The BID BUY board (15.12.2026): a new card, a card overdue in its column, a sale that may belong to a card. Done
