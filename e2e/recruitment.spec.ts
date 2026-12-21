@@ -18,7 +18,7 @@ test('an administrator works through an application from join@', async ({ page }
   await backend.as(BOARD);
   await page.goto('/recruitment');
   await expect(page.getByRole('heading', { name: 'Recruitment' })).toBeVisible();
-  const row = page.getByRole('link', { name: /Jan Testowy/ }).first();
+  const row = page.locator('a[href="/recruitment/00000000-0000-4000-8000-00000000c001"]');
   await expect(row).toContainText('Three years in B2B sales of food ingredients.');
   await expect(row).toContainText('Junior Trader');
   await row.click();
@@ -47,6 +47,31 @@ test('an administrator works through an application from join@', async ({ page }
   await page.getByLabel(/Consent to future recruitments/).click();
   await expect(page.getByLabel(/Consent to future recruitments/)).toBeChecked();
   await expect(section(page, 'Data protection (GDPR)')).toContainText(/\(in 3\d\d days\)/);
+});
+
+test('the candidate list searches while typing and sorts; both stay after a reload', async ({ page }) => {
+  Object.assign(backend.recruitment.candidates[1], { fullName: 'Łucja Żak', phone: null, rating: 4 });
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const names = page.locator('ul li a p.font-medium span.truncate');
+  await expect(names).toHaveText(['Łucja Żak', 'Jan Testowy']);
+  await expect(page.getByTestId('candidate-count')).toHaveText('2 cards');
+
+  await page.getByLabel('Search candidates').pressSequentially('lucja');
+  await expect(names).toHaveText(['Łucja Żak']);
+  await expect(page.getByTestId('candidate-count')).toHaveText('1 of 2 cards');
+  await page.getByLabel('Clear the search').click();
+  await page.getByLabel('Search candidates').fill('600100200');
+  await expect(names).toHaveText(['Jan Testowy']);
+  await page.getByLabel('Clear the search').click();
+
+  await page.getByLabel('Sort').selectOption('oldest');
+  await expect(names).toHaveText(['Jan Testowy', 'Łucja Żak']);
+  await expect(page).toHaveURL(/sort=oldest/);
+  await page.reload();
+  await expect(names).toHaveText(['Jan Testowy', 'Łucja Żak']);
+  await page.getByLabel('Sort').selectOption('rating');
+  await expect(names).toHaveText(['Łucja Żak', 'Jan Testowy']);
 });
 
 test('an administrator deletes a candidate who asked for it', async ({ page }) => {
