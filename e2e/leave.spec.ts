@@ -12,7 +12,7 @@ const tom = { id: 'tom', name: 'Tom Trader', email: 'tom.trader@example.com' };
 const CEO: TestPerson = { email: ceo.email, name: ceo.name, role: 'user', apps: ['leave'] };
 const LEAVE_ADMIN: TestPerson = { email: hr.email, name: hr.name, role: 'user', apps: ['leave', 'leave-admin'] };
 
-async function leaveApi(page: Page, opts: { noApproval: boolean; sent?: unknown[] }) {
+async function leaveApi(page: Page, opts: { noApproval: boolean; sent?: unknown[]; nextYear?: number }) {
   await page.route('**/api/leave**', async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -34,9 +34,10 @@ async function leaveApi(page: Page, opts: { noApproval: boolean; sent?: unknown[
     if (url.pathname === '/api/leave/employees' && method === 'GET') {
       return json(route, {
         year: 2026,
+        nextYear: opts.nextYear ?? null,
         employees: [ceo, hr].map((p) => ({
           person: p, isAdmin: false, managesLeave: p === hr, configured: true, settings: { managerId: null, annualDays: 26, startYear: 2026, carriedOver: 0 },
-          manager: null, balance, approvesTrips: false, noApproval: false,
+          manager: null, balance, approvesTrips: false, noApproval: false, nextAllowance: opts.nextYear ? 26 : null,
         })),
       });
     }
@@ -108,6 +109,37 @@ test('Leave administration sees leave without approval but cannot change it', as
   await page.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).not.toHaveProperty('noApproval');
+});
+
+// Days for the next year (21.12.2026, owner's request): in December an administrator sets them ahead; the fields for
+// moving people over from the old intranet are folded away, because changing the first year drops earlier years.
+test('@phone in December an administrator sets the days for the next year', async ({ page }) => {
+  const backend = await startBackend(page);
+  const sent: Record<string, unknown>[] = [];
+  await leaveApi(page, { noApproval: false, sent: sent as unknown[], nextYear: 2027 });
+  await backend.as(BOARD);
+  await page.goto('/leave/employees');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await expect(page.getByLabel('First year in the app')).toBeHidden();
+  await page.getByLabel('Days for 2027').fill('20');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ userId: 'ceo', annualDays: 26, allowance: 26, nextAllowance: 20, startYear: 2026 });
+});
+
+test('outside December there is no field for the next year, and the old intranet fields open on demand', async ({ page }) => {
+  const backend = await startBackend(page);
+  const sent: Record<string, unknown>[] = [];
+  await leaveApi(page, { noApproval: false, sent: sent as unknown[] });
+  await backend.as(BOARD);
+  await page.goto('/leave/employees');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await expect(page.getByLabel(/Days for 2027/)).toHaveCount(0);
+  await page.getByText('Before the Intranet', { exact: true }).click();
+  await expect(page.getByLabel('First year in the app')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).not.toHaveProperty('nextAllowance');
 });
 
 // Remote work (9.12.2026, owner's request): asked for like leave, from the same form, and shown as remote work (not
