@@ -4,7 +4,9 @@ import { Button } from '../components/Button';
 import { Card, CardBody } from '../components/Card';
 import { Footer } from '../components/Footer';
 import { Input } from '../components/Input';
+import { LoginBackdrop, ParticleLogo } from '../components/LoginIntro';
 import { useAuth } from '../lib/auth';
+import { useShake } from '../lib/shake';
 
 export function LoginPage() {
   const { signIn, status, error: authError, signOut, linkError, requestReset } = useAuth();
@@ -14,6 +16,10 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  // The card comes out of a blur once the particle logo is in place (LoginIntro.tsx); a failed attempt shakes it.
+  const [logoReady, setLogoReady] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const shake = useShake<HTMLDivElement>(failures);
 
   const sendReset = async (e: FormEvent) => {
     e.preventDefault();
@@ -24,6 +30,7 @@ export function LoginPage() {
       setResetSent(true);
     } catch (err) {
       setError((err as Error).message);
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -43,20 +50,24 @@ export function LoginPage() {
       await signIn(email.trim(), password);
     } catch (err) {
       setError((err as Error).message);
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="relative isolate min-h-screen flex flex-col">
+      <LoginBackdrop />
       <div className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-sm">
-          <div className="flex flex-col items-center mb-8">
-            <img src="/logo.png" alt="Nutri Partners" width={180} height={35} />
-            <p className="mt-3 text-sm text-gray-500">Intranet</p>
+          <div className="flex flex-col items-center mb-4">
+            <ParticleLogo onSettled={() => setLogoReady(true)} />
+            <p className={`-mt-8 text-sm text-gray-500 ${logoReady ? 'login-reveal' : 'opacity-0'}`}>Intranet</p>
           </div>
-          <Card>
+          <div className={logoReady ? 'login-reveal login-reveal-late' : 'opacity-0'}>
+          <div ref={shake}>
+          <Card className="shadow-[0_12px_40px_-12px_rgba(26,26,26,0.18)]!">
             <CardBody className="py-6">
               {status === 'error' ? (
                 <div className="space-y-4">
@@ -71,7 +82,7 @@ export function LoginPage() {
                     <h1 className="text-base font-semibold text-gray-900">Forgot password?</h1>
                     <p className="mt-1 text-sm text-gray-500">We'll send you a link to set a new password.</p>
                   </div>
-                  <Input label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
+                  <Input floating label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
                   {error && <p className="text-sm text-red-600">{error}</p>}
                   {resetSent ? (
                     <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
@@ -89,8 +100,8 @@ export function LoginPage() {
               ) : (
                 <form onSubmit={submit} className="space-y-4">
                   {linkError && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{linkError}</p>}
-                  <Input label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
-                  <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} leftIcon={<Lock size={16} />} />
+                  <Input floating label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
+                  <Input floating label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} leftIcon={<Lock size={16} />} />
                   {error && <p className="text-sm text-red-600">{error}</p>}
                   <Button type="submit" className="w-full" isLoading={busy}>
                     Sign in
@@ -103,6 +114,8 @@ export function LoginPage() {
               )}
             </CardBody>
           </Card>
+          </div>
+          </div>
         </div>
       </div>
       <Footer appName="Intranet" hubUrl="" links={false} />
