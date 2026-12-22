@@ -23,7 +23,7 @@ import { centralDb } from './central.js';
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
 
-const DEFAULT_MODEL = 'claude-opus-5-5';
+const DEFAULT_MODEL = 'claude-opus-5-6';
 /** One report is a few minutes at most; the function may run 300 s (vercel.json). */
 const TIMEOUT_MS = 240_000;
 
