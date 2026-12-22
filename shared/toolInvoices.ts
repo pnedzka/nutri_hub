@@ -1,5 +1,6 @@
 // Tool invoices (/tool-invoices, 22.12.2026): invoices of the online tools the company pays for, collected from the
-// connected mailboxes or uploaded, so administration downloads them without asking Paweł. Shapes and rules shared by
+// connected mailboxes or uploaded, so administration downloads them without asking Paweł. People with the permission only
+// download; administrators also upload, correct and keep the list of tools (22.12.2026). Shapes and rules shared by
 // the server (api/_lib/toolInvoices.ts) and the page (src/pages/toolInvoices/). Data: db/central/tool_invoices.sql.
 
 export const CYCLES = ['monthly', 'yearly', 'irregular'] as const;
@@ -50,12 +51,17 @@ export interface ToolInvoice extends InvoiceInput {
   mailbox: string | null;
   source: 'email' | 'link' | 'upload';
   uploadedBy: string | null;
+  /** When someone who is not an administrator first took the file, and who (e-mail address). */
+  downloadedAt: string | null;
+  downloadedBy: string | null;
 }
 
 export interface ToolInvoicesBoard {
   month: string;
   tools: Tool[];
   invoices: ToolInvoice[];
+  /** Files of any month that nobody has downloaded yet, the oldest first. */
+  fresh: ToolInvoice[];
   /** The oldest month with an invoice (YYYY-MM). */
   firstMonth: string | null;
 }
@@ -112,12 +118,6 @@ export function cleanTool(value: unknown): ToolInput {
   };
 }
 
-/** How a tool's e-mails are recognised decides which attachments get on the list, so only administrators set it. */
-export function withoutRules(tool: ToolInput): Omit<ToolInput, 'words' | 'mailTo' | 'linkPrefix'> {
-  const { name, account, cycle, billingUrl, note, active } = tool;
-  return { name, account, cycle, billingUrl, note, active };
-}
-
 /** "1 249,50", "1,249.50" or "49" as a number; null when empty. */
 export function parseAmount(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value * 100) / 100;
@@ -162,6 +162,16 @@ export const toolLabel = (tool: Pick<ToolInput, 'name' | 'account'>) => (tool.ac
 export function shiftMonth(month: string, by: number): string {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
+/** The month to open on a day (YYYY-MM-DD): until the 10th the month before, whose invoices are being collected. */
+export const openingMonth = (today: string): string => (Number(today.slice(8, 10)) <= 10 ? shiftMonth(today.slice(0, 7), -1) : today.slice(0, 7));
+
+/** Ids of invoices from a request, 500 at most. */
+export function cleanIds(value: unknown): number[] {
+  const ids = Array.isArray(value) ? [...new Set(value)] : [];
+  if (!ids.length || ids.length > 500 || !ids.every((id) => Number.isSafeInteger(id) && id > 0)) throw new ToolInvoiceError('The invoices are invalid.');
+  return ids as number[];
 }
 
 export type ToolState = 'ready' | 'file-missing' | 'waiting' | 'missing' | 'not-due';

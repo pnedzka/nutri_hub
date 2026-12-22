@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileArchive, ReceiptText, Upload } from 'lucide-react';
-import { Route, Routes, useSearchParams } from 'react-router-dom';
-import { isMonth, shiftMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { isMonth, openingMonth, shiftMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -10,16 +10,17 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pill, type PillTone } from '../../components/Pill';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useModuleTrail } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
-import { API, downloadInvoice, downloadMonth } from './files';
+import { API, downloadInvoice, downloadZip, markDownloaded } from './files';
 import { InvoiceDialog, type InvoiceTask } from './InvoiceDialog';
 import { ToolsTab } from './ToolsTab';
 
 // Tool invoices (/tool-invoices, 22.12.2026): administration downloads the invoices of the company's online tools
-// itself, month by month, instead of asking Paweł. API: api/_lib/toolInvoices.ts, rules: shared/toolInvoices.ts.
+// itself, month by month, instead of asking Paweł. Administrators also see what is missing and correct the list. API: api/_lib/toolInvoices.ts, rules: shared/toolInvoices.ts.
 
 const STATE: Record<ToolState, { label: string; tone: PillTone }> = {
   ready: { label: 'Ready', tone: 'green' },
@@ -31,21 +32,30 @@ const STATE: Record<ToolState, { label: string; tone: PillTone }> = {
 /** What needs attention first. */
 const ORDER: ToolState[] = ['missing', 'file-missing', 'waiting', 'ready', 'not-due'];
 
-const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' }).slice(0, 7);
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+const thisMonth = () => today().slice(0, 7);
+const useIsAdmin = () => useAuth((s) => s.user?.role === 'admin');
 const monthName = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 const dayName = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const money = (amount: number, currency: string) => new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amount);
 
-function Invoice({ invoice, tool, onTask, onRemoved }: { invoice: ToolInvoice; tool: Tool; onTask: (task: InvoiceTask) => void; onRemoved: () => void }) {
+function Invoice({ invoice, tool, onTask, onChanged }: { invoice: ToolInvoice; tool: Tool; onTask: (task: InvoiceTask) => void; onChanged: () => void }) {
+  const isAdmin = useIsAdmin();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const name = `Invoice${invoice.number ? ` ${invoice.number}` : ''}`;
   const about = `${name}, ${toolLabel(tool)}`;
 
+  const taken = async () => {
+    if (isAdmin) return;
+    await markDownloaded([invoice]);
+    onChanged();
+  };
   const download = async () => {
     setBusy(true);
     try {
       await downloadInvoice(invoice, tool);
+      await taken();
     } catch (e) {
       toast.error('Download failed', (e as Error).message);
     }
@@ -56,7 +66,7 @@ function Invoice({ invoice, tool, onTask, onRemoved }: { invoice: ToolInvoice; t
     try {
       await api(API, { method: 'POST', body: { action: 'remove', id: invoice.id } });
       toast.success('Invoice removed');
-      onRemoved();
+      onChanged();
     } catch (e) {
       toast.error('Not removed', (e as Error).message);
     }
@@ -68,9 +78,16 @@ function Invoice({ invoice, tool, onTask, onRemoved }: { invoice: ToolInvoice; t
         <p className="text-gray-900 [overflow-wrap:anywhere]">
           {name}
           {invoice.amount !== null && invoice.currency && <span className="ml-2 font-medium">{money(invoice.amount, invoice.currency)}</span>}
+          {invoice.hasFile && !invoice.downloadedAt && <Pill tone="blue" className="ml-2">New</Pill>}
         </p>
         <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">
-          {[invoice.issuedOn && dayName(invoice.issuedOn), invoice.mailbox ? `mail to ${invoice.mailbox}` : null, invoice.uploadedBy ? `uploaded by ${invoice.uploadedBy}` : null].filter(Boolean).join(' · ')}
+          {[
+            invoice.issuedOn && dayName(invoice.issuedOn),
+            isAdmin && invoice.mailbox ? `mail to ${invoice.mailbox}` : null,
+            isAdmin && invoice.uploadedBy ? `uploaded by ${invoice.uploadedBy}` : null,
+            !invoice.hasFile && (invoice.link ? 'opens as a web page, print it to PDF there' : 'the PDF is not here yet'),
+            invoice.downloadedAt && `downloaded ${dayName(invoice.downloadedAt.slice(0, 10))}${invoice.downloadedBy ? ` by ${invoice.downloadedBy.split('@')[0]}` : ''}`,
+          ].filter(Boolean).join(' · ')}
         </p>
       </div>
       <div className="flex items-center gap-1">
@@ -80,33 +97,43 @@ function Invoice({ invoice, tool, onTask, onRemoved }: { invoice: ToolInvoice; t
           </Button>
         )}
         {!invoice.hasFile && invoice.link?.startsWith('https://') && (
-          <a href={invoice.link} target="_blank" rel="noreferrer" aria-label={`Open ${about}`}
+          <a href={invoice.link} target="_blank" rel="noreferrer" aria-label={`Open ${about}`} onClick={() => void taken()}
             className="inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <ExternalLink size={14} />Open
           </a>
         )}
-        {!invoice.hasFile && (
+        {isAdmin && !invoice.hasFile && (
           <Button variant="secondary" size="sm" aria-label={`Upload the PDF of ${about}`} onClick={() => onTask({ type: 'file', invoice })}>
             <Upload size={14} />Upload PDF
           </Button>
         )}
-        <ActionsMenu label={`Actions for ${about}`} actions={[
+        {isAdmin && <ActionsMenu label={`Actions for ${about}`} actions={[
           { label: 'Edit details', onSelect: () => onTask({ type: 'edit', invoice }) },
           { label: 'Remove from the list', danger: true, onSelect: () => void remove() },
-        ]} />
+        ]} />}
       </div>
     </li>
   );
 }
 
 function Invoices({ month, setMonth }: { month: string; setMonth: (month: string) => void }) {
+  const isAdmin = useIsAdmin();
   const current = thisMonth();
   const { data: loaded, error, reload } = useApi<ToolInvoicesBoard>(`${API}&month=${month}`);
   // useApi keeps the previous month until the new one comes; it must not show under the new heading.
   const data = loaded?.month === month ? loaded : null;
   const [task, setTask] = useState<InvoiceTask | null>(null);
-  const [zipping, setZipping] = useState(false);
+  const [zipping, setZipping] = useState<'month' | 'fresh' | null>(null);
   const toast = useToast();
+
+  // The list shows at once; new invoices from the mailboxes join it when they are found.
+  useEffect(() => {
+    let left = false;
+    void api<{ added: number }>(API, { method: 'POST', body: { action: 'sync' } })
+      .then(({ added }) => { if (added > 0 && !left) reload(); })
+      .catch(() => null);
+    return () => { left = true; };
+  }, [reload]);
 
   const invoices = useMemo(() => data?.invoices ?? [], [data]);
   const tools = useMemo(() => new Map(data?.tools.map((t) => [t.id, t]) ?? []), [data]);
@@ -121,22 +148,42 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
         .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)),
     [tools, invoices, month, current],
   );
+  // Administration sees what there is to download; what is missing is for administrators to chase.
+  const shown = isAdmin ? rows : rows.filter((r) => r.own.length);
+  const awaited = isAdmin ? [] : rows.filter((r) => r.state === 'waiting' || r.state === 'missing');
   const files = invoices.filter((i) => i.hasFile);
+  const fresh = data?.fresh ?? [];
   const monthly = rows.filter((r) => r.tool.cycle === 'monthly');
   const sums = totals(invoices);
 
-  const zip = async () => {
-    setZipping(true);
+  const zip = async (what: 'month' | 'fresh') => {
+    const list = what === 'month' ? files : fresh;
+    setZipping(what);
     try {
-      await downloadMonth(month, files, tools);
+      await downloadZip(what === 'month' ? `Tool invoices ${month}` : `New tool invoices ${today()}`, list, tools);
+      if (!isAdmin) {
+        await markDownloaded(list);
+        reload();
+      }
     } catch (e) {
       toast.error('Download failed', (e as Error).message);
     }
-    setZipping(false);
+    setZipping(null);
   };
 
   return (
     <div className="space-y-4">
+      {!isAdmin && fresh.length > 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0 flex-1 basis-56">
+            <h2 className="font-semibold text-gray-900">{fresh.length} new {fresh.length === 1 ? 'invoice' : 'invoices'}</h2>
+            <p className="text-sm text-gray-600">
+              Not downloaded by anyone yet, {fresh[0].month === fresh[fresh.length - 1].month ? monthName(fresh[0].month) : `${monthName(fresh[0].month)} to ${monthName(fresh[fresh.length - 1].month)}`}.
+            </p>
+          </div>
+          <Button onClick={() => void zip('fresh')} isLoading={zipping === 'fresh'} disabled={zipping !== null}>{zipping !== 'fresh' && <FileArchive size={16} />}Download new ({fresh.length})</Button>
+        </Card>
+      )}
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Previous month" disabled={!loaded || month <= (loaded.firstMonth ?? current)} onClick={() => setMonth(shiftMonth(month, -1))}
@@ -150,12 +197,12 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
           </button>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setTask({ type: 'add', toolId: null })} disabled={!data}><Upload size={16} />Upload</Button>
-          <Button onClick={() => void zip()} isLoading={zipping} disabled={!files.length}>{!zipping && <FileArchive size={16} />}Download all ({files.length})</Button>
+          {isAdmin && <Button variant="secondary" onClick={() => setTask({ type: 'add', toolId: null })} disabled={!data}><Upload size={16} />Upload</Button>}
+          <Button variant={!isAdmin && fresh.length > 0 ? 'secondary' : 'primary'} onClick={() => void zip('month')} isLoading={zipping === 'month'} disabled={!files.length || zipping !== null}>{zipping !== 'month' && <FileArchive size={16} />}Download all ({files.length})</Button>
         </div>
         {data && (
           <p className="w-full text-sm text-gray-600">
-            {monthly.filter((r) => r.own.length).length} of {monthly.length} monthly tools have an invoice
+            {isAdmin ? `${monthly.filter((r) => r.own.length).length} of ${monthly.length} monthly tools have an invoice` : `${invoices.length} ${invoices.length === 1 ? 'invoice' : 'invoices'}`}
             {sums.length > 0 && `. Together: ${sums.map((s) => money(s.amount, s.currency)).join(' + ')}`}.
           </p>
         )}
@@ -163,19 +210,19 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
 
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}
-      {data && !rows.length && <EmptyState card>No tools yet. Add them in the Tools tab.</EmptyState>}
-      {data && rows.length > 0 && (
+      {data && !shown.length && <EmptyState card>{isAdmin ? 'No tools yet. Add them in the Tools tab.' : 'No invoices this month yet.'}</EmptyState>}
+      {data && shown.length > 0 && (
         <Card>
           <ul className="divide-y divide-gray-100">
-            {rows.map(({ tool, own, state }) => (
+            {shown.map(({ tool, own, state }) => (
               <li key={tool.id} aria-label={toolLabel(tool)} className="px-4 py-3 text-sm sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-4">
                 <div className="flex flex-wrap items-center gap-2 self-start py-1.5">
                   <h3 className="font-medium text-gray-900">{toolLabel(tool)}</h3>
-                  <Pill tone={STATE[state].tone}>{STATE[state].label}</Pill>
+                  {(isAdmin || state === 'file-missing') && <Pill tone={STATE[state].tone}>{STATE[state].label}</Pill>}
                 </div>
                 {own.length > 0 ? (
                   <ul className="min-w-0">
-                    {own.map((i) => <Invoice key={i.id} invoice={i} tool={tool} onTask={setTask} onRemoved={reload} />)}
+                    {own.map((i) => <Invoice key={i.id} invoice={i} tool={tool} onTask={setTask} onChanged={reload} />)}
                   </ul>
                 ) : (
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
@@ -197,6 +244,9 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
           </ul>
         </Card>
       )}
+      {awaited.length > 0 && (
+        <p className="text-sm text-gray-500">Not here yet: {awaited.map((r) => toolLabel(r.tool)).join(', ')}. They appear here on their own; there is nothing to do.</p>
+      )}
       {task && data && (
         <InvoiceDialog
           task={task}
@@ -217,7 +267,8 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
 export function ToolInvoicesPage() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('month');
-  const month = isMonth(asked) && asked <= thisMonth() ? asked : thisMonth();
+  const month = isMonth(asked) && asked <= thisMonth() ? asked : openingMonth(today());
+  const isAdmin = useIsAdmin();
   const tabs = [
     { to: '/tool-invoices', label: 'Invoices' },
     { to: '/tool-invoices/tools', label: 'Tools' },
@@ -225,11 +276,11 @@ export function ToolInvoicesPage() {
   const { trail } = useModuleTrail({ to: '/tool-invoices', label: 'Tool invoices' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
-      <PageHeader title="Tool invoices" icon={ReceiptText} trail={trail}>Invoices of the online tools we pay for, picked up from e-mails or uploaded.</PageHeader>
-      <ModuleTabs label="Tool invoices" tabs={tabs} />
+      <PageHeader title="Tool invoices" icon={ReceiptText} trail={trail}>Invoices of the online tools we pay for, ready to download.</PageHeader>
+      {isAdmin && <ModuleTabs label="Tool invoices" tabs={tabs} />}
       <Routes>
         <Route index element={<Invoices month={month} setMonth={(m) => setParams({ month: m }, { replace: true })} />} />
-        <Route path="tools" element={<ToolsTab month={month} />} />
+        <Route path="tools" element={isAdmin ? <ToolsTab month={month} /> : <Navigate to="/tool-invoices" replace />} />
       </Routes>
     </div>
   );

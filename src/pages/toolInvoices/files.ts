@@ -12,20 +12,29 @@ async function fetchPdf(id: number): Promise<Uint8Array> {
   return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 }
 
+/** Notes that the files were taken, so colleagues see what is still new. The files are already saved: a failure is silent. */
+export async function markDownloaded(invoices: readonly ToolInvoice[]): Promise<void> {
+  await api(API, { method: 'POST', body: { action: 'downloaded', ids: invoices.map((i) => i.id) } }).catch(() => null);
+}
+
 export async function downloadInvoice(invoice: ToolInvoice, tool: Tool): Promise<void> {
   saveBlob(new Blob([(await fetchPdf(invoice.id)) as BlobPart], { type: 'application/pdf' }), downloadName(invoice, tool));
 }
 
-/** Every PDF of the month as one ZIP ("Tool invoices 2026-12.zip"). */
-export async function downloadMonth(month: string, invoices: ToolInvoice[], tools: Map<number, Tool>): Promise<void> {
-  const files: Record<string, Uint8Array> = {};
+/** The PDFs as one ZIP; the file names start with the month. */
+export async function downloadZip(name: string, invoices: readonly ToolInvoice[], tools: Map<number, Tool>): Promise<void> {
   const taken = new Set<string>();
-  // One after another: a month has a few dozen small files at most.
-  for (const invoice of invoices) {
+  const queue = invoices.flatMap((invoice) => {
     const tool = tools.get(invoice.toolId);
-    if (invoice.hasFile && tool) files[downloadName(invoice, tool, taken)] = await fetchPdf(invoice.id);
-  }
-  saveBlob(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' }), `Tool invoices ${month}.zip`);
+    return invoice.hasFile && tool ? [{ id: invoice.id, name: downloadName(invoice, tool, taken) }] : [];
+  });
+  const files: Record<string, Uint8Array> = Object.fromEntries(queue.map((f) => [f.name, new Uint8Array()]));
+  // Four at a time: quick for a whole year, gentle on the server.
+  const next = queue.values();
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (const f of next) files[f.name] = await fetchPdf(f.id);
+  }));
+  saveBlob(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' }), `${name}.zip`);
 }
 
 /** A chosen file as a data: URL; the server checks that it is a PDF. */

@@ -1,14 +1,15 @@
 -- Tool invoices (moduł Intranetu /tool-invoices, od 22.12.2026): faktury z narzędzi online, które administracja pobiera
--- sama, bez pytania Pawła. Baza nutri-central-db (blbcudymvackpudywdyy). Można uruchomić ponownie: niczego nie usuwa.
+-- sama, bez pytania Pawła. Listę zmieniają tylko admini, administracja pobiera. Baza nutri-central-db (blbcudymvackpudywdyy). Można uruchomić ponownie: niczego nie usuwa.
 --
 -- core.tools          rejestr narzędzi (start: lista Pawła z zadania „Podsumowanie używanych narzędzi internetowych”
---                     w Monday); prowadzi go administracja na stronie, więc w tym pliku nie ma danych startowych.
+--                     w Monday); prowadzą go admini na stronie, więc w tym pliku nie ma danych startowych.
 -- core.tool_invoices  faktury i potwierdzenia. Skąd się biorą:
 --   1. z maili podłączonych skrzynek (raw.emails): załącznik PDF, który wygląda na fakturę, od znanego narzędzia. Plik
 --      jest w raw.email_files; maile sprzed 1.12.2026 pliku nie mają, wtedy wpis czeka na wgranie („No file yet”);
 --   2. z maili, które mają tylko link do faktury (core.tools.link_prefix, np. n8n przez Paddle);
---   3. wgrane ręcznie na stronie (content).
--- Synchronizacja (tool_invoices_sync) działa przy każdym otwarciu listy; ukryty wpis (hidden_at) nie wraca.
+--   3. wgrane ręcznie na stronie (content) albo pobrane z panelu narzędzia (n8n „Tool invoices z przeglądarki”).
+-- Synchronizacja trwa kilka sekund, więc strona pokazuje listę od razu i dopiero potem woła tool_invoices_refresh
+-- (najwyżej raz na 15 minut); ukryty wpis (hidden_at) nie wraca.
 --
 -- Funkcje są w schemacie mailbox_api (jest już w Exposed schemas); woła je tylko serwer Intranetu kluczem secret.
 
@@ -53,6 +54,8 @@ create table if not exists core.tool_invoices (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Kiedy i kto pierwszy pobrał plik (bez adminów): reszta to „nowe” na stronie.
+alter table core.tool_invoices add column if not exists downloaded_at timestamptz, add column if not exists downloaded_by text;
 create index if not exists tool_invoices_month_idx on core.tool_invoices (month, tool_id);
 
 alter table core.tools enable row level security;
@@ -191,15 +194,40 @@ begin
   return v_new + v_links;
 end $$;
 
+-- Synchronizacja ze strony: najwyżej raz na 15 minut, a po zmianie rejestru narzędzi od razu.
+create or replace function mailbox_api.tool_invoices_refresh()
+returns int language plpgsql security definer set search_path = core, public as $$
+declare v_last timestamptz;
+begin
+  insert into core.settings (key, value, updated_at) values ('tool_invoices_synced_at', '', '-infinity') on conflict (key) do nothing;
+  -- Druga osoba w tej samej chwili nie czeka: jej strona i tak pokazuje listę.
+  select updated_at into v_last from core.settings where key = 'tool_invoices_synced_at' for update skip locked;
+  if v_last is null or (v_last > now() - interval '15 minutes'
+    and not exists (select 1 from core.tools t where t.updated_at > v_last)) then return 0; end if;
+  update core.settings set updated_at = now() where key = 'tool_invoices_synced_at';
+  return mailbox_api.tool_invoices_sync();
+end $$;
+
+create or replace function mailbox_api.tool_invoices_downloaded(p_ids bigint[], p_actor text)
+returns int language plpgsql security definer set search_path = core, public as $$
+declare v int;
+begin
+  update core.tool_invoices set downloaded_at = now(), downloaded_by = p_actor
+  where id = any (p_ids) and hidden_at is null and downloaded_at is null
+    and (content is not null or email_file_id is not null or link is not null);
+  get diagnostics v = row_count;
+  return v;
+end $$;
+
 create or replace function core.tool_invoice_json(i core.tool_invoices)
 returns jsonb language sql stable set search_path = core, public as $$
   select jsonb_build_object('id', i.id, 'toolId', i.tool_id, 'month', to_char(i.month, 'YYYY-MM'),
     'issuedOn', i.issued_on, 'number', i.number, 'amount', i.amount, 'currency', i.currency, 'fileName', i.file_name,
     'hasFile', i.email_file_id is not null or i.content is not null, 'link', i.link, 'mailbox', i.mailbox,
-    'source', i.source, 'uploadedBy', i.uploaded_by)
+    'source', i.source, 'uploadedBy', i.uploaded_by, 'downloadedAt', i.downloaded_at, 'downloadedBy', i.downloaded_by)
 $$;
 
--- Strona jednego miesiąca: narzędzia, faktury i liczba dokumentów w każdym miesiącu.
+-- Strona jednego miesiąca: narzędzia i faktury, a do tego pliki z wszystkich miesięcy, których nikt jeszcze nie pobrał.
 create or replace function mailbox_api.tool_invoices_board(p_month date)
 returns jsonb language sql stable security definer set search_path = core, public as $$
   select jsonb_build_object(
@@ -208,6 +236,9 @@ returns jsonb language sql stable security definer set search_path = core, publi
       'note', t.note, 'active', t.active) order by lower(t.name), lower(t.account)) from core.tools t), '[]'::jsonb),
     'invoices', coalesce((select jsonb_agg(core.tool_invoice_json(i) order by i.issued_on, i.id)
       from core.tool_invoices i where i.month = p_month and i.hidden_at is null), '[]'::jsonb),
+    'fresh', coalesce((select jsonb_agg(core.tool_invoice_json(i) order by i.month, i.issued_on, i.id)
+      from core.tool_invoices i where i.hidden_at is null and i.downloaded_at is null
+        and (i.email_file_id is not null or i.content is not null)), '[]'::jsonb),
     'firstMonth', (select to_char(min(i.month), 'YYYY-MM') from core.tool_invoices i where i.hidden_at is null))
 $$;
 
@@ -266,7 +297,7 @@ begin
   return found;
 end $$;
 
--- Bez kluczy words, mailTo i linkPrefix (zapis osoby, która nie jest adminem) zasady rozpoznawania maili się nie zmieniają.
+-- Bez kluczy words, mailTo i linkPrefix zasady rozpoznawania maili się nie zmieniają.
 create or replace function mailbox_api.tool_save(p_id bigint, p_data jsonb, p_actor text)
 returns bigint language plpgsql security definer set search_path = core, public as $$
 declare v_id bigint;
@@ -291,10 +322,12 @@ exception when unique_violation then
 end $$;
 
 revoke all on function core.has_tool_word(text, text[]), core.tool_for(text, text[]), core.money_in(text), core.tool_invoice_json(core.tool_invoices),
-  mailbox_api.tool_invoices_sync(), mailbox_api.tool_invoices_board(date), mailbox_api.tool_invoice_file(bigint),
+  mailbox_api.tool_invoices_sync(), mailbox_api.tool_invoices_refresh(), mailbox_api.tool_invoices_downloaded(bigint[], text),
+  mailbox_api.tool_invoices_board(date), mailbox_api.tool_invoice_file(bigint),
   mailbox_api.tool_invoice_upload(jsonb, text), mailbox_api.tool_invoice_update(bigint, jsonb, text),
   mailbox_api.tool_invoice_hide(bigint, text), mailbox_api.tool_save(bigint, jsonb, text) from public, anon, authenticated;
-grant execute on function mailbox_api.tool_invoices_sync(), mailbox_api.tool_invoices_board(date),
+grant execute on function mailbox_api.tool_invoices_sync(), mailbox_api.tool_invoices_refresh(),
+  mailbox_api.tool_invoices_downloaded(bigint[], text), mailbox_api.tool_invoices_board(date),
   mailbox_api.tool_invoice_file(bigint), mailbox_api.tool_invoice_upload(jsonb, text),
   mailbox_api.tool_invoice_update(bigint, jsonb, text), mailbox_api.tool_invoice_hide(bigint, text),
   mailbox_api.tool_save(bigint, jsonb, text) to service_role;
