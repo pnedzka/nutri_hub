@@ -15,6 +15,7 @@ import { ApexHistory } from './pages/apex/ApexHistory';
 import { ApexInsights } from './pages/apex/ApexInsights';
 import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
+import { ToolInvoicesPage } from './pages/toolInvoices/ToolInvoicesPage';
 import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ComplaintsPage } from './pages/complaints/ComplaintsPage';
@@ -128,6 +129,7 @@ export default function App() {
           <Route path="/users/:id" element={<ProfileEditorsOnly><UserEditPage /></ProfileEditorsOnly>} />
           <Route path="/contests" element={<AppOnly app="contests"><ContestsPage /></AppOnly>} />
           {available('calls') && <Route path="/calls" element={<AppOnly app="phone-calls"><CallsPage /></AppOnly>} />}
+          {available('tool-invoices') && <Route path="/tool-invoices/*" element={<AppOnly app="tool-invoices"><ToolInvoicesPage /></AppOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

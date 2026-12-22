@@ -168,6 +168,7 @@ export const TOOL_LABELS: Record<string, string> = {
   sales_results: 'Contract results',
   product_regulatory: 'Regulatory status',
   product_card: 'Product card',
+  tool_invoices: 'Tool invoices',
   bid_cards: 'BID board',
   bid_card: 'BID card',
   bid_board_stats: 'BID board in numbers',

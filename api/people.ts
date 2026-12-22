@@ -18,6 +18,7 @@
 // `?resource=interview-answer` is a candidate's answer to an interview (public, by the token in the e-mail; recruitment.ts).
 // `?resource=apex` is the chat "Your personal Nutri APEX" (api/_lib/apexChat.ts, shared/apexChat.ts).
 // `?resource=signature` is the person's e-mail signature (api/_lib/emailSignature.ts, shared/signatureProfile.ts).
+// `?resource=tool-invoices` is Tool invoices: invoices of the online tools (api/_lib/toolInvoices.ts, shared/toolInvoices.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -39,6 +40,7 @@ import { isSignatureRequest, signatureGet, signaturePut } from './_lib/emailSign
 import { isRegulatoryRequest, regulatoryGet } from './_lib/regulatory.js';
 import { interviewAnswerGet, interviewAnswerPost, isInterviewAnswerRequest, isRecruitmentRequest, recruitmentGet, recruitmentPost } from './_lib/recruitment.js';
 import { isMailboxRequest, mailboxDelete, mailboxGet, mailboxPost } from './_lib/mailbox.js';
+import { isToolInvoicesRequest, toolInvoicesGet, toolInvoicesPost } from './_lib/toolInvoices.js';
 import { MEMBER_COLUMNS, saveProfile, signAvatars, toTeamMember } from './_lib/profiles.js';
 import { db } from './_lib/supabase.js';
 
@@ -69,6 +71,7 @@ export function GET(request: Request): Promise<Response> {
   if (isRegulatoryRequest(request)) return regulatoryGet(request);
   if (isRecruitmentRequest(request)) return recruitmentGet(request);
   if (isApexRequest(request)) return apexGet(request);
+  if (isToolInvoicesRequest(request)) return toolInvoicesGet(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
@@ -105,6 +108,7 @@ export function POST(request: Request): Promise<Response> {
   if (isDoorCodesRequest(request)) return doorCodesPost(request);
   if (isRecruitmentRequest(request)) return recruitmentPost(request);
   if (isApexRequest(request)) return apexPost(request);
+  if (isToolInvoicesRequest(request)) return toolInvoicesPost(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);

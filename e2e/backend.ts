@@ -42,6 +42,7 @@ const REG_ENTRIES = [
 ];
 import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -197,6 +198,8 @@ export interface Backend {
   doorCodes: DoorCodesFake;
   /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
   recruitment: RecruitmentFake;
+  /** Tool invoices (e2e/toolInvoicesBackend.ts). */
+  toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
@@ -282,6 +285,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const recruitment = recruitmentFake();
+  const toolInvoices = toolInvoicesFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -510,6 +514,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     }
     if (url.searchParams.get('resource') === 'recruitment') {
       const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'tool-invoices') {
+      const answer = toolInvoicesAnswer(toolInvoices, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
     }
     // E-mail signature (api/_lib/emailSignature.ts): one's own or anyone's, from the Team profile and stored choices.
@@ -1052,6 +1060,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     contracts,
     doorCodes,
     recruitment,
+    toolInvoices,
     clientOwners,
     regulatory,
     productContracts,
