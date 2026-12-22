@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileArchive, ReceiptText, Upload } from 'lucide-react';
 import { Route, Routes, useSearchParams } from 'react-router-dom';
-import { isMonth, KIND_LABELS, shiftMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
+import { isMonth, shiftMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -39,7 +39,7 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat('en-GB
 function Invoice({ invoice, tool, onTask, onRemoved }: { invoice: ToolInvoice; tool: Tool; onTask: (task: InvoiceTask) => void; onRemoved: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const name = `${KIND_LABELS[invoice.kind]}${invoice.number ? ` ${invoice.number}` : ''}`;
+  const name = `Invoice${invoice.number ? ` ${invoice.number}` : ''}`;
   const about = `${name}, ${toolLabel(tool)}`;
 
   const download = async () => {

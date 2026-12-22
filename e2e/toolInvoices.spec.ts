@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 test('administration downloads one invoice and the whole month @phone', async ({ page }) => {
   await page.goto('/tool-invoices');
   await expect(page.getByText('2 of 3 monthly tools have an invoice')).toBeVisible();
-  await expect(page.getByText('Together: €30.50')).toBeVisible();
+  await expect(page.getByText('Together: €40.50')).toBeVisible();
 
   const crm = page.getByRole('listitem', { name: 'Acme CRM' });
   await expect(crm.getByText('Ready')).toBeVisible();
@@ -28,7 +28,7 @@ test('administration downloads one invoice and the whole month @phone', async ({
 
   const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all (2)' }).click()]);
   expect(zip.suggestedFilename()).toBe(`Tool invoices ${monthAgo(0)}.zip`);
-  expect(Object.keys(unzipSync(readFileSync(await zip.path())))).toEqual([`${monthAgo(0)} Acme CRM invoice TEST-1.pdf`, `${monthAgo(0)} Acme CRM receipt TEST-1.pdf`]);
+  expect(Object.keys(unzipSync(readFileSync(await zip.path())))).toEqual([`${monthAgo(0)} Acme CRM invoice TEST-1.pdf`, `${monthAgo(0)} Acme CRM invoice TEST-2.pdf`]);
 
   await expect(page.getByRole('link', { name: 'Open Invoice TEST-3, Flowly' })).toHaveAttribute('href', 'https://pay.example/receipt/3');
   // Nothing sticks out sideways, also on a phone.
@@ -70,10 +70,10 @@ test('the PDF of an older e-mail is added in the month before', async ({ page })
 test('an invoice is corrected and removed, a tool is added', async ({ page }) => {
   await page.goto('/tool-invoices');
   const crm = page.getByRole('listitem', { name: 'Acme CRM' });
-  await crm.getByRole('button', { name: 'Actions for Receipt TEST-1, Acme CRM' }).click();
+  await crm.getByRole('button', { name: 'Actions for Invoice TEST-2, Acme CRM' }).click();
   await page.getByRole('menuitem', { name: 'Remove from the list' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(crm.getByText('Receipt TEST-1')).toHaveCount(0);
+  await expect(crm.getByText('Invoice TEST-2')).toHaveCount(0);
   await crm.getByRole('button', { name: 'Actions for Invoice TEST-1, Acme CRM' }).click();
   await page.getByRole('menuitem', { name: 'Edit details' }).click();
   await page.getByRole('dialog').getByLabel('Number').fill('TEST-9');

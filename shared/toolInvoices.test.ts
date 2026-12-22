@@ -18,9 +18,9 @@ describe('cleanTool', () => {
 });
 
 describe('cleanInvoice', () => {
-  const invoice = { toolId: 1, kind: 'invoice', month: '2026-12', issuedOn: '', number: ' 12 ', amount: '1 249,50', currency: 'EUR' };
+  const invoice = { toolId: 1, month: '2026-12', issuedOn: '', number: ' 12 ', amount: '1 249,50', currency: 'EUR' };
   it('reads the fields', () => {
-    expect(cleanInvoice(invoice)).toEqual({ toolId: 1, kind: 'invoice', month: '2026-12', issuedOn: null, number: '12', amount: 1249.5, currency: 'EUR' });
+    expect(cleanInvoice(invoice)).toEqual({ toolId: 1, month: '2026-12', issuedOn: null, number: '12', amount: 1249.5, currency: 'EUR' });
     expect(cleanInvoice({ ...invoice, amount: '', currency: 'EUR' })).toMatchObject({ amount: null, currency: null });
   });
   it('refuses a wrong month, date, amount or currency', () => {
@@ -62,13 +62,12 @@ describe('a month', () => {
     expect(state('monthly', [], '2026-11')).toBe('missing');
     expect(state('yearly', [], '2026-11')).toBe('not-due');
   });
-  it('adds up invoices, not receipts', () => {
+  it('adds up invoices by currency', () => {
     expect(totals([
-      { kind: 'invoice', amount: 0.1, currency: 'EUR' },
-      { kind: 'invoice', amount: 0.2, currency: 'EUR' },
-      { kind: 'receipt', amount: 0.2, currency: 'EUR' },
-      { kind: 'invoice', amount: 5, currency: 'PLN' },
-      { kind: 'invoice', amount: null, currency: null },
+      { amount: 0.1, currency: 'EUR' },
+      { amount: 0.2, currency: 'EUR' },
+      { amount: 5, currency: 'PLN' },
+      { amount: null, currency: null },
     ])).toEqual([{ currency: 'EUR', amount: 0.3 }, { currency: 'PLN', amount: 5 }]);
   });
 });
@@ -76,7 +75,7 @@ describe('a month', () => {
 describe('downloadName', () => {
   it('is safe and different within a ZIP', () => {
     const taken = new Set<string>();
-    const invoice = { month: '2026-12', kind: 'invoice' as const, number: 'A/1', id: 7 };
+    const invoice = { month: '2026-12', number: 'A/1', id: 7 };
     expect(downloadName(invoice, { name: 'Acme', account: 'PN' }, taken)).toBe('2026-12 Acme PN invoice A-1.pdf');
     expect(downloadName({ ...invoice, id: 8 }, { name: 'Acme', account: 'PN' }, taken)).toBe('2026-12 Acme PN invoice A-1 (8).pdf');
   });

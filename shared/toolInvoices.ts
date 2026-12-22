@@ -6,9 +6,6 @@ export const CYCLES = ['monthly', 'yearly', 'irregular'] as const;
 export type Cycle = (typeof CYCLES)[number];
 export const CYCLE_LABELS: Record<Cycle, string> = { monthly: 'Every month', yearly: 'Once a year', irregular: 'From time to time' };
 
-export const KINDS = ['invoice', 'receipt'] as const;
-export type Kind = (typeof KINDS)[number];
-export const KIND_LABELS: Record<Kind, string> = { invoice: 'Invoice', receipt: 'Receipt' };
 
 export const CURRENCIES = ['EUR', 'PLN', 'USD', 'GBP'] as const;
 
@@ -37,7 +34,6 @@ export interface Tool extends ToolInput {
 
 export interface InvoiceInput {
   toolId: number;
-  kind: Kind;
   /** YYYY-MM */
   month: string;
   issuedOn: string | null;
@@ -135,7 +131,6 @@ export function parseAmount(value: unknown): number | null {
 export function cleanInvoice(value: unknown): InvoiceInput {
   const v = (value ?? {}) as Record<string, unknown>;
   if (!Number.isInteger(v.toolId) || Number(v.toolId) < 1) throw new ToolInvoiceError('Choose the tool.');
-  if (!(KINDS as readonly unknown[]).includes(v.kind)) throw new ToolInvoiceError('Choose invoice or receipt.');
   if (!isMonth(v.month)) throw new ToolInvoiceError('Choose the month.');
   const issuedOn = line(v.issuedOn, 10) || null;
   if (issuedOn && !isDay(issuedOn)) throw new ToolInvoiceError('The invoice date is not valid.');
@@ -144,7 +139,6 @@ export function cleanInvoice(value: unknown): InvoiceInput {
   if (amount !== null && !(CURRENCIES as readonly unknown[]).includes(v.currency)) throw new ToolInvoiceError('Choose the currency.');
   return {
     toolId: Number(v.toolId),
-    kind: v.kind as Kind,
     month: v.month,
     issuedOn,
     number: line(v.number, 80) || null,
@@ -183,8 +177,8 @@ export function toolState(tool: Pick<Tool, 'cycle'>, invoices: readonly Pick<Too
 }
 
 /** The name of a downloaded file: "2026-12 HubSpot invoice 123.pdf". `taken` keeps names in one ZIP different. */
-export function downloadName(invoice: Pick<ToolInvoice, 'month' | 'kind' | 'number' | 'id'>, tool: Pick<ToolInput, 'name' | 'account'>, taken?: Set<string>): string {
-  const base = [invoice.month, tool.name, tool.account, invoice.kind, invoice.number]
+export function downloadName(invoice: Pick<ToolInvoice, 'month' | 'number' | 'id'>, tool: Pick<ToolInput, 'name' | 'account'>, taken?: Set<string>): string {
+  const base = [invoice.month, tool.name, tool.account, 'invoice', invoice.number]
     .filter(Boolean)
     .join(' ')
     .replace(/[\\/:*?"<>|]+/g, '-');
@@ -193,11 +187,11 @@ export function downloadName(invoice: Pick<ToolInvoice, 'month' | 'kind' | 'numb
   return name;
 }
 
-/** Sums by currency, invoices only (a receipt repeats the invoice's amount). */
-export function totals(invoices: readonly Pick<ToolInvoice, 'kind' | 'amount' | 'currency'>[]): { currency: string; amount: number }[] {
+/** Sums by currency. */
+export function totals(invoices: readonly Pick<ToolInvoice, 'amount' | 'currency'>[]): { currency: string; amount: number }[] {
   const sums = new Map<string, number>();
   for (const i of invoices) {
-    if (i.kind === 'invoice' && i.amount !== null && i.currency) sums.set(i.currency, (sums.get(i.currency) ?? 0) + Math.round(i.amount * 100));
+    if (i.amount !== null && i.currency) sums.set(i.currency, (sums.get(i.currency) ?? 0) + Math.round(i.amount * 100));
   }
   return [...sums].map(([currency, cents]) => ({ currency, amount: cents / 100 })).sort((a, b) => a.currency.localeCompare(b.currency));
 }
