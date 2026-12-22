@@ -14,8 +14,8 @@ import { formatEur } from './home/format';
 import { askConfirm } from '../lib/confirm';
 import { PageHeader } from '../components/PageHeader';
 
-// Sales contests (administrators): who takes part, for which days, what counts how much and the prize. The running
-// contest shows on the home page of its participants (ContestWidget); here administrators see every ranking.
+// Sales contests (administrators and the permission "Sales contests"): who takes part, for which days, what counts how much and the prize. The running
+// contest shows on the home page of its participants (ContestWidget); here they see every ranking.
 
 const CONTESTS_API = '/api/admin/users?resource=contests';
 
