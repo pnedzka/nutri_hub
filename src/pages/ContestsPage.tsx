@@ -133,8 +133,8 @@ function Results({ id }: { id: string }) {
     <ol className="space-y-1">
       {data.entries.map((entry, index) => (
         <li key={entry.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5">
-          <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${index < 3 ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-500'}`}>
-            {index + 1}
+          <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${data.leader && index < 3 ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-500'}`}>
+            {data.leader ? index + 1 : '–'}
           </span>
           <Avatar name={entry.name} email="" url={entry.avatarUrl} size="sm" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{entry.name}</span>
@@ -180,7 +180,7 @@ export function ContestsPage() {
           )
         }
       >
-        The running contest shows on its participants' home page. Points mix the number of sales contracts and their value in EUR, each against the
+        A contest shows on its participants' home page from the day it is created until 7 days after its end. Points mix the number of sales contracts and their value in EUR, each against the
         leader. Purchase contracts do not count.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}

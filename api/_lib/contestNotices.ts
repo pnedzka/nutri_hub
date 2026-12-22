@@ -59,7 +59,7 @@ export function contestFinished(result: ContestResult, participants: Recipient[]
         module: 'contests',
         kind: FINISHED,
         to: [p],
-        title: won ? `You won the contest ${contest.name}!` : `${contest.name} has ended: you placed ${mine} of ${entries.length}`,
+        title: won ? `You won the contest ${contest.name}!` : winner ? `${contest.name} has ended: you placed ${mine} of ${entries.length}` : `The contest ${contest.name} has ended`,
         body: won ? (contest.prize ? `Prize: ${contest.prize}` : 'Congratulations!') : winnerText,
         link: homeLink(contest.id),
       };

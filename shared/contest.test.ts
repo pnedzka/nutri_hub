@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanContest, contestStatus, ContestInputError, nextDay, scoreContest, todayInPoland, type Contest } from './contest';
+import { cleanContest, contestStatus, ContestInputError, homeContests, nextDay, scoreContest, todayInPoland, type Contest } from './contest';
 import { dayStart, type ContractRow } from './dashboard';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -54,6 +54,22 @@ describe('days', () => {
   });
   it('knows the Polish date', () => {
     expect(todayInPoland(new Date('2026-11-23T23:30:00Z'))).toBe('2026-11-24');
+  });
+});
+
+describe('homeContests', () => {
+  const c = (id: string, startsOn: string, endsOn: string) => ({ id, startsOn, endsOn });
+  const ids = (list: { id: string }[]) => list.map((x) => x.id);
+  it('announces a contest before it starts and keeps the result for 7 days', () => {
+    const q1 = c('q1', '2027-01-01', '2027-03-31');
+    expect(ids(homeContests([q1], '2026-12-22'))).toEqual(['q1']);
+    expect(ids(homeContests([q1], '2027-03-31'))).toEqual(['q1']);
+    expect(ids(homeContests([q1], '2027-04-07'))).toEqual(['q1']);
+    expect(ids(homeContests([q1], '2027-04-08'))).toEqual([]);
+  });
+  it('shows at most one running, one ended and the next one', () => {
+    const list = [c('later', '2027-07-01', '2027-09-30'), c('next', '2027-05-01', '2027-06-30'), c('ended', '2027-01-01', '2027-03-31'), c('now', '2027-04-01', '2027-04-30')];
+    expect(ids(homeContests(list, '2027-04-02'))).toEqual(['now', 'ended', 'next']);
   });
 });
 

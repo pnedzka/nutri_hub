@@ -91,6 +91,22 @@ export function nextDay(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** How many days after its last day a contest's result stays on the home page (as long as its C4 notice may still go out). */
+export const RESULT_DAYS = 7;
+
+/**
+ * The contests for a person's home page, at most one of each kind: the running one (the first to end), the one that
+ * ended in the last RESULT_DAYS days, and the next to start, so the link in the notices always leads to something.
+ */
+export function homeContests<T extends Pick<Contest, 'startsOn' | 'endsOn'>>(contests: T[], today: string): T[] {
+  const weekAgo = new Date(Date.parse(`${today}T12:00:00Z`) - RESULT_DAYS * 864e5).toISOString().slice(0, 10);
+  const of = (status: ContestStatus) => contests.filter((c) => contestStatus(c, today) === status);
+  const active = of('active').sort((a, b) => a.endsOn.localeCompare(b.endsOn))[0];
+  const ended = of('finished').filter((c) => c.endsOn >= weekAgo).sort((a, b) => b.endsOn.localeCompare(a.endsOn))[0];
+  const next = of('upcoming').sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0];
+  return [active, ended, next].filter((c): c is T => !!c);
+}
+
 const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**

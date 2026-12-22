@@ -1121,7 +1121,7 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels:
   switch (url.searchParams.get('widget')) {
     case 'contracts': return { month, sales: none, purchases: none, pending: 0, withoutEur: 0, previous: { month, sales: none, purchases: none } };
     case 'leaderboard': return { month, entries: [] };
-    case 'contest': return { result: null };
+    case 'contest': return { results: [] };
     case 'calendar': {
       const today = dayOf(new Date());
       const from = url.searchParams.get('from') ?? today;
@@ -1153,7 +1153,7 @@ function guestsOf(ids: string[], before: CalendarGuest[] = []): CalendarGuest[] 
   return ids.map((id) => before.find((g) => g.id === id) ?? { id, name: INVITABLE.find((p) => userId(p) === id)?.name ?? 'Former user', response: 'pending' as const });
 }
 
-const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;
+export const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;
 
 function authUser(p: TestPerson) {
   return { id: userId(p), aud: 'authenticated', role: 'authenticated', email: p.email, app_metadata: {}, user_metadata: { full_name: p.name }, created_at: '2026-01-01T00:00:00Z' };

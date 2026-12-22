@@ -3,7 +3,7 @@
 //
 //   GET /api/people?resource=dashboard&widget=contracts&month=YYYY-MM   → ContractsSummary   (shared/dashboard.ts)
 //   GET /api/people?resource=dashboard&widget=leaderboard&month=YYYY-MM → Leaderboard
-//   GET /api/people?resource=dashboard&widget=contest                   → { result: ContestResult | null } (shared/contest.ts)
+//   GET /api/people?resource=dashboard&widget=contest                   → { results: ContestResult[] } (shared/contest.ts)
 //   GET /api/people?resource=dashboard&widget=calendar&from=YYYY-MM-DD[&days=N]  → CalendarWeek (7 days, or N ≤ 42 for the Calendar module, from `from`, default today)
 //   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
@@ -48,7 +48,7 @@ import {
 } from '../../shared/dashboard.js';
 import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
 import { requireUser } from './auth.js';
-import { activeContestFor } from './contests.js';
+import { homeContestsFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
 import { answered, changeGuests, checkGuests, dropGuests, eventChanges, guestIds, guestNames, guestsOf, invitablePeople, notifyAuthor, notifyCancelled, notifyChanged, notifyDeclined, notifyInvited, notifyUninvited, respond, setGuests } from './calendarInvites.js';
 import { GoogleRefused, calendarConfig, calendarEvent, createEvent, deleteEvent, googleEventPatch, listEvents, patchEvent, updateEvent, type CalendarEventRow } from './googleCalendar.js';
@@ -347,8 +347,8 @@ export function dashboardGet(request: Request): Promise<Response> {
     const viewer = await requireUser(request);
     const params = new URL(request.url).searchParams;
     const widget = params.get('widget') as WidgetId | null;
-    // The contest running today that the person takes part in (administrators: any), or null.
-    if (widget === 'contest') return json({ result: await activeContestFor({ id: viewer.id, isAdmin: viewer.role === 'admin' }) });
+    // The person's contests (administrators: any): running, ended in the last 7 days, next to start.
+    if (widget === 'contest') return json({ results: await homeContestsFor({ id: viewer.id, isAdmin: viewer.role === 'admin' }) });
     if (widget === 'calendar' && params.get('event')) return eventToEdit(request, params.get('event')!);
     if (widget === 'calendar') {
       const from = params.get('from') || dayOf(new Date());
