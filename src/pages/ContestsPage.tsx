@@ -180,8 +180,8 @@ export function ContestsPage() {
           )
         }
       >
-        The running contest shows on its participants' home page. Points mix the number of contracts (sales and purchases) and their value in EUR, each
-        against the leader.
+        The running contest shows on its participants' home page. Points mix the number of sales contracts and their value in EUR, each against the
+        leader. Purchase contracts do not count.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}

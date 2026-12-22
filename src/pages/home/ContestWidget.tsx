@@ -85,8 +85,8 @@ export function ContestWidget({ className }: { className?: string }) {
       </ol>
       <p className="mt-3 text-xs text-gray-500">
         {contest.prize && <span className="font-medium text-gray-700">Prize: {contest.prize}. </span>}
-        Points: {contest.weightCount}% number of contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Sales and
-        purchase contracts, without cancelled ones.
+        Points: {contest.weightCount}% number of sales contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Purchase
+        and cancelled contracts do not count.
       </p>
     </Widget>
   );

@@ -16,7 +16,7 @@ const homeLink = (id: string) => `/?contest=${id}`;
 const adminLink = (id: string) => `/contests?id=${id}`;
 
 const scoring = (c: Contest) =>
-  c.weightCount === 100 ? 'liczba kontraktów' : c.weightCount === 0 ? 'wartość kontraktów w EUR' : `${c.weightCount}% liczba kontraktów, ${100 - c.weightCount}% ich wartość w EUR`;
+  c.weightCount === 100 ? 'liczba kontraktów sprzedaży' : c.weightCount === 0 ? 'wartość kontraktów sprzedaży w EUR' : `${c.weightCount}% liczba kontraktów sprzedaży, ${100 - c.weightCount}% ich wartość w EUR`;
 
 /** C1: the participants of a new contest, or the people just added to one. */
 export function contestAnnounced(contest: Contest, to: Recipient[], admin: Recipient): Notice | null {
@@ -33,7 +33,7 @@ export function contestAnnounced(contest: Contest, to: Recipient[], admin: Recip
     email: {
       module: 'Konkursy',
       title: `Nowy konkurs sprzedażowy: ${contest.name}`,
-      lead: `${admin.name} dodał(a) Cię do konkursu sprzedażowego „${contest.name}”. Liczą się kontrakty zawarte w terminie konkursu.`,
+      lead: `${admin.name} dodał(a) Cię do konkursu sprzedażowego „${contest.name}”. Liczą się kontrakty sprzedaży zawarte w terminie konkursu.`,
       details: [
         ['Termin', plRange(contest.startsOn, contest.endsOn)],
         ...(contest.prize ? ([['Nagroda', contest.prize]] as [string, string][]) : []),

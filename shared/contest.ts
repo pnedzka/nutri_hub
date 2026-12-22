@@ -4,8 +4,8 @@
 //
 // Fixed against the intranet (Paweł's decision): values in EUR, not different currencies added up as one number; a
 // score as a share of the leader, so a participant with contracts never gets 0 and someone with none joining does not
-// change the others' scores; the last day counts in full; administrators see the ranking too. Like the intranet, a
-// contest counts sales and purchase contracts, without cancelled ones.
+// change the others' scores; the last day counts in full; administrators see the ranking too. Only sales contracts
+// count, without cancelled ones (Paweł's decision of 22.12.2026; before, purchases counted too, as in the intranet).
 
 import { isUuid } from './profile.js';
 import type { ContractRow } from './dashboard.js';
@@ -94,7 +94,7 @@ export function nextDay(day: string): string {
 const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
- * The ranking. Contracts count by their owner's name, as the intranet stores it. Score = weight × (own number ÷ the
+ * The ranking. Sales contracts count by their owner's name, as the intranet stores it. Score = weight × (own number ÷ the
  * leader's number) + the rest × (own value ÷ the leader's value), 0–100; ties go to more contracts, then by name.
  * Contracts without an EUR value count in the number but not in the value.
  */
@@ -107,7 +107,7 @@ export function scoreContest(
 ): ContestResult {
   const byName = new Map<string, { contracts: number; eur: number }>();
   for (const row of rows) {
-    if (!row.owner_name) continue;
+    if (!row.owner_name || row.contract_type !== 'S') continue;
     const key = nameKey(row.owner_name);
     const sums = byName.get(key) ?? { contracts: 0, eur: 0 };
     sums.contracts += 1;
