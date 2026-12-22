@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanInvoice, cleanPdf, cleanTool, downloadName, isMonth, parseAmount, shiftMonth, toolState, totals } from './toolInvoices';
+import { cleanIds, cleanInvoice, cleanPdf, cleanTool, downloadName, isMonth, openingMonth, parseAmount, shiftMonth, toolState, totals } from './toolInvoices';
 
 const tool = { name: 'Acme', account: '', cycle: 'monthly', words: ['Acme ', 'acme', 'billing@acme.test'], active: true };
 
@@ -51,6 +51,13 @@ describe('a month', () => {
   it('moves over the year', () => {
     expect([shiftMonth('2026-12', 1), shiftMonth('2027-01', -1)]).toEqual(['2027-01', '2026-12']);
     expect([isMonth('2026-12'), isMonth('2026-00'), isMonth(null)]).toEqual([true, false, false]);
+  });
+  it('opens on the month before until the 10th', () => {
+    expect(['2027-01-04', '2027-01-10', '2027-01-11'].map(openingMonth)).toEqual(['2026-12', '2026-12', '2027-01']);
+  });
+  it('takes a list of ids', () => {
+    expect(cleanIds([3, 1, 3])).toEqual([3, 1]);
+    for (const bad of [[], [0], ['1'], null, Array.from({ length: 501 }, (_, i) => i + 1)]) expect(() => cleanIds(bad)).toThrow('invalid');
   });
   it('says how a tool stands', () => {
     const file = { hasFile: true, link: null };
