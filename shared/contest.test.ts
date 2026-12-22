@@ -76,15 +76,13 @@ describe('homeContests', () => {
 describe('scoreContest', () => {
   const rows = [
     row('Anna Nowak', 10000),
-    row('Anna Nowak', 10000),
-    row('Anna Nowak', 500000, 'P'),
-    row('Ewa Zając', 70000, 'P'),
+    row('Anna Nowak', 10000, 'P'),
     row('Jan Kowalski', 40000),
     row('Jan Kowalski', null),
     row('Someone Else', 99999),
   ];
 
-  it('scores against the leader, counting only sales contracts, in EUR', () => {
+  it('scores against the leader, counting sales and purchases, in EUR', () => {
     const result = scoreContest(contest, people, rows, '2026-11-23', { id: A, isAdmin: true });
     // Anna: 0.7 × 2/2 + 0.3 × 20000/40000 = 85; Jan: 0.7 × 2/2 + 0.3 × 1 = 100; Ewa: 0.
     expect(result.entries.map((e) => [e.name, e.contracts, e.eur, e.score])).toEqual([

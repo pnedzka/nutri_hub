@@ -11,7 +11,7 @@ const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
 /**
  * Sales contests of the person (administrators: all), one card each: the running one, the one that ended in the last
  * 7 days with its final ranking, and the next one, announced before it starts. Nothing for anyone else. The score
- * mixes the number of sales contracts and their value in EUR, each against the leader (shared/contest.ts).
+ * mixes the number of contracts and their value in EUR, each against the leader (shared/contest.ts).
  */
 export function ContestWidget() {
   const { data } = useWidget<{ results: ContestResult[] }>('contest');
@@ -24,8 +24,8 @@ function Rules({ contest }: { contest: Contest }) {
   return (
     <p className="mt-3 text-xs text-gray-500">
       {contest.prize && <span className="font-medium text-gray-700">Prize: {contest.prize}. </span>}
-      Points: {contest.weightCount}% number of sales contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Purchase
-      and cancelled contracts do not count.
+      Points: {contest.weightCount}% number of contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Sales and
+      purchase contracts, without cancelled ones.
     </p>
   );
 }
