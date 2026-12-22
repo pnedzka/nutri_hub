@@ -131,6 +131,23 @@ test('@phone administration with "Phone calls analyser" opens it from the menu; 
   await expect(page.getByRole('link', { name: 'Phone calls analyser' })).toHaveCount(0);
 });
 
+test('@phone administration with "Sales contests" opens it from the menu; without it /contests goes home (22.12.2026)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const backend = await startBackend(page);
+  await moduleStubs(page);
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news', 'contests'] });
+  await page.goto('/team');
+  await page.getByRole('link', { name: 'Sales contests' }).first().click();
+  await expect(page).toHaveURL(/\/contests$/);
+  await expect(page).toHaveTitle('Sales contests – Nutri Partners');
+  await expect(page.getByRole('alert').filter({ hasText: 'Something went wrong' })).toHaveCount(0);
+
+  await backend.as({ ...ADMINISTRATION, apps: ['leave', 'news'] });
+  await page.goto('/contests');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Sales contests' })).toHaveCount(0);
+});
+
 test('@phone the leave calendar starts at today, also when the month does not fit the screen', async ({ page }) => {
   const backend = await startBackend(page);
   await moduleStubs(page);

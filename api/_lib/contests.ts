@@ -1,4 +1,4 @@
-// Sales contests (shared/contest.ts). Administrators manage them on /contests through api/admin/users.ts with
+// Sales contests (shared/contest.ts). Administrators and people with "Sales contests" manage them on /contests through api/admin/users.ts with
 // ?resource=contests; the home page widget asks api/people.ts (?resource=dashboard&widget=contest). Both because the
 // Hobby plan allows 12 functions and all are used.
 //
@@ -12,7 +12,7 @@
 import { cleanContest, contestStatus, ContestInputError, nextDay, scoreContest, todayInPoland, type Contest, type ContestPerson, type ContestResult } from '../../shared/contest.js';
 import { dayStart } from '../../shared/dashboard.js';
 import { isUuid } from '../../shared/profile.js';
-import { requireAdmin } from './auth.js';
+import { requireApp } from './auth.js';
 import { contractsBetween } from './intranetContracts.js';
 import { announceContest } from './contestNotices.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
@@ -75,14 +75,14 @@ export async function activeContestFor(viewer: { id: string; isAdmin: boolean })
 
 export function contestsGet(request: Request): Promise<Response> {
   return handle(async () => {
-    const admin = await requireAdmin(request);
+    const manager = await requireApp(request, 'contests');
     const id = new URL(request.url).searchParams.get('id');
     if (id) {
       if (!isUuid(id)) throw new HttpError(400, 'Contest ID is invalid.');
       const { data, error } = await db().from('contests').select(COLUMNS).eq('id', id).maybeSingle();
       if (error) throw error;
       if (!data) throw new HttpError(404, 'This contest does not exist.');
-      return json(await contestResult(toContest(data), { id: admin.id, isAdmin: true }));
+      return json(await contestResult(toContest(data), { id: manager.id, isAdmin: true }));
     }
     const [{ data, error }, candidates] = await Promise.all([db().from('contests').select(COLUMNS).order('starts_on', { ascending: false }), people()]);
     if (error) throw error;
@@ -114,7 +114,7 @@ export async function recentlyEnded(): Promise<Contest[]> {
 
 export function contestsPost(request: Request): Promise<Response> {
   return handle(async () => {
-    const admin = await requireAdmin(request);
+    const manager = await requireApp(request, 'contests');
     const body = await readJson<Record<string, unknown>>(request);
     let input;
     try {
@@ -139,20 +139,20 @@ export function contestsPost(request: Request): Promise<Response> {
       if (error) throw error;
       if (!data) throw new HttpError(404, 'This contest does not exist.');
       const contest = toContest(data);
-      await announce(request, contest, (old?.participant_ids as string[] | null) ?? [], admin.id);
+      await announce(request, contest, (old?.participant_ids as string[] | null) ?? [], manager.id);
       return json({ contest });
     }
-    const { data, error } = await db().from('contests').insert({ ...row, created_by: admin.id }).select(COLUMNS).single();
+    const { data, error } = await db().from('contests').insert({ ...row, created_by: manager.id }).select(COLUMNS).single();
     if (error) throw error;
     const contest = toContest(data);
-    await announce(request, contest, [], admin.id);
+    await announce(request, contest, [], manager.id);
     return json({ contest }, 201);
   });
 }
 
 export function contestsDelete(request: Request): Promise<Response> {
   return handle(async () => {
-    await requireAdmin(request);
+    await requireApp(request, 'contests');
     const body = await readJson<{ id?: unknown }>(request);
     if (!isUuid(body.id)) throw new HttpError(400, 'Contest ID is invalid.');
     const { error } = await db().from('contests').delete().eq('id', body.id);

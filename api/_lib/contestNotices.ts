@@ -1,7 +1,7 @@
 // Notifications of sales contests (README "Powiadomienia", C1 and C4). The builders are pure (tested in
 // notifications.test.ts); the functions below them read people and send through notify().
 //   C1: a contest is set (or someone is added to it) → its participants, bell + e-mail.
-//   C4: a contest has ended → each participant their place, administrators the winner; bell only, from the daily run.
+//   C4: a contest has ended → each participant their place, administrators and people with "Sales contests" the winner; bell only, from the daily run.
 
 import { contestStatus, todayInPoland, type Contest, type ContestResult } from '../../shared/contest.js';
 import { formatRange } from '../../shared/leave.js';
@@ -44,7 +44,7 @@ export function contestAnnounced(contest: Contest, to: Recipient[], admin: Recip
   };
 }
 
-/** C4: each participant gets their place; administrators get the winner. */
+/** C4: each participant gets their place; administrators and people with "Sales contests" get the winner. */
 export function contestFinished(result: ContestResult, participants: Recipient[], admins: Recipient[]): Notice[] {
   const { contest, entries } = result;
   const winner = result.leader ? entries[0] : null;
@@ -78,7 +78,7 @@ async function recipientsById(ids: string[]): Promise<Recipient[]> {
     .map((row) => ({ id: String(row.id), email: String(row.email), name: (row.full_name as string | null)?.trim() || String(row.email) }));
 }
 
-/** After an administrator saved a contest: C1 to the participants that were not in it before (all, for a new one). */
+/** After someone saved a contest: C1 to the participants that were not in it before (all, for a new one). */
 export async function announceContest(baseUrl: string, contest: Contest, before: string[], adminId: string): Promise<void> {
   if (contestStatus(contest, todayInPoland()) === 'finished') return;
   const added = contest.participantIds.filter((id) => !before.includes(id));
@@ -94,7 +94,7 @@ export async function finishContests(baseUrl: string, contests: Contest[]): Prom
     const { count, error } = await db().from('notifications').select('id', { count: 'exact', head: true }).eq('kind', FINISHED).in('link', [homeLink(contest.id), adminLink(contest.id)]);
     if (error) throw error;
     if (count) continue;
-    const { data: adminRows, error: adminError } = await db().from('profiles').select('id').eq('role', 'admin');
+    const { data: adminRows, error: adminError } = await db().from('profiles').select('id').or('role.eq.admin,apps.cs.{contests}');
     if (adminError) throw adminError;
     const [result, participants, admins] = await Promise.all([
       contestResult(contest, { id: '', isAdmin: false }),
