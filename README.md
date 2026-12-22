@@ -99,7 +99,7 @@ Admini i osoby z uprawnieniem **Sales contests** (`contests`, od 22.12.2026, pro
 
 ## Moduły: News i Leave
 
-**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026; Sales performance ukryty na produkcji od 5.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
+**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints,regulatory,recruitment,apex-chat,tool-invoices` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Regulatory status od 11.12.2026, Recruitment od 13.12.2026, AI Assistant od 14.12.2026, Tool invoices od 22.12.2026; Sales performance ukryty na produkcji od 5.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
 
 - **Leave (urlopy):**
   - **My leave:** saldo urlopu wypoczynkowego (przeniesione z poprzednich lat, przyznane na ten rok, wykorzystane, czekające), formularz wniosku z podglądem liczby dni roboczych i lista własnych wniosków (oczekujące można anulować).
@@ -352,7 +352,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Koszt n8n:** każdy pobrany mail to jedno wykonanie workflow w n8n Cloud. Skrzynka handlowca to kilkaset maili miesięcznie, więc przy kolejnych osobach warto pilnować limitu wykonań planu.
 - **Pracownicy:** analiza służbowej poczty to monitoring (art. 22³ Kodeksu pracy): obowiązek informacyjny i zapis w regulaminie są po stronie firmy; zgoda na karcie tego nie zastępuje.
 
-## Faktury z narzędzi online (moduł „Tool invoices”, od 22.12.2026, tylko dev)
+## Faktury z narzędzi online (moduł „Tool invoices”, na produkcji od 22.12.2026)
 
 `/tool-invoices`, uprawnienie `tool-invoices` (szablon Administration, poza `DEFAULT_APPS`), moduł w `DEV_MODULES`. Prośba właściciela: administracja sama pobiera faktury z narzędzi online, bez pytania go co miesiąc. Zakres: tylko narzędzia online, nie wszystkie koszty.
 
@@ -363,7 +363,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Panele z logowaniem** (decyzja właściciela 22.12.2026): Claude pobiera faktury raz w miesiącu w przeglądarce właściciela i przesyła je przez workflow n8n „Central DB - Tool invoices z przeglądarki” (`wiuOWIj6oykpQcqd`), włączany tylko na czas pobierania.
 - **Gmail:** faktury, które przychodzą na konta Gmail, dopisuje workflow n8n „Central DB - Tool invoices z Gmaila” (`jxwN5Mb3xrQ6bVqx`, 22.12.2026, prośba właściciela: pobieranie bez jego udziału): codziennie o 6:40 PDF-y z fakturami z podłączonych kont, prosto do `core.tool_invoices` (`content`), tylko gdy mail pasuje do narzędzia z rejestru. Klucz dokumentu jest ten sam co w synchronizacji, więc plik z kilku źródeł to jeden wpis. Dostęp do Gmaila jest tylko w credentials n8n. Nowe konto = kolejny węzeł Gmail z własnym logowaniem.
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
-- **Wydanie:** dopisać `tool-invoices` do Production `VITE_HUB_MODULES` i nadać uprawnienie administracji.
+- **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
 
 ## Uprawnienia do aplikacji
 
