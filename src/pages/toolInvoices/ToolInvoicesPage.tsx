@@ -79,13 +79,14 @@ function Invoice({ invoice, tool, onTask, onChanged }: { invoice: ToolInvoice; t
           {name}
           {invoice.amount !== null && invoice.currency && <span className="ml-2 font-medium">{money(invoice.amount, invoice.currency)}</span>}
           {invoice.hasFile && !invoice.downloadedAt && <Pill tone="blue" className="ml-2">New</Pill>}
+          {!invoice.hasFile && !invoice.link && <Pill tone={STATE['file-missing'].tone} className="ml-2">{STATE['file-missing'].label}</Pill>}
         </p>
         <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">
           {[
             invoice.issuedOn && dayName(invoice.issuedOn),
             isAdmin && invoice.mailbox ? `mail to ${invoice.mailbox}` : null,
             isAdmin && invoice.uploadedBy ? `uploaded by ${invoice.uploadedBy}` : null,
-            !invoice.hasFile && (invoice.link ? 'opens as a web page, print it to PDF there' : 'the PDF is not here yet'),
+            !invoice.hasFile && (invoice.link ? 'opens as a web page, print it to PDF there' : 'only the e-mail about it came'),
             invoice.downloadedAt && `downloaded ${dayName(invoice.downloadedAt.slice(0, 10))}${invoice.downloadedBy ? ` by ${invoice.downloadedBy.split('@')[0]}` : ''}`,
           ].filter(Boolean).join(' · ')}
         </p>
@@ -218,7 +219,8 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
               <li key={tool.id} aria-label={toolLabel(tool)} className="px-4 py-3 text-sm sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-4">
                 <div className="flex flex-wrap items-center gap-2 self-start py-1.5">
                   <h3 className="font-medium text-gray-900">{toolLabel(tool)}</h3>
-                  {(isAdmin || state === 'file-missing') && <Pill tone={STATE[state].tone}>{STATE[state].label}</Pill>}
+                  {/* Which PDF is missing stands at the invoice itself: the others of the tool can be downloaded. */}
+                  {isAdmin && state !== 'file-missing' && <Pill tone={STATE[state].tone}>{STATE[state].label}</Pill>}
                 </div>
                 {own.length > 0 ? (
                   <ul className="min-w-0">
