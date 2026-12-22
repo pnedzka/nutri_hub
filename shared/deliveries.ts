@@ -49,8 +49,8 @@ export function weekStart(today: string): string {
   return isoDay(t - weekday * DAY);
 }
 
-/** Share of the ordered quantity in packing lists that are not cancelled (0–1), or null for a purchase contract. */
-export function shippedShare(item: Pick<DeliveryItem, 'type' | 'products' | 'packingLists'>): number | null {
+/** Share of the ordered quantity in packing lists that are not cancelled, drafts too (0–1), or null for a purchase contract. */
+export function packedShare(item: Pick<DeliveryItem, 'type' | 'products' | 'packingLists'>): number | null {
   if (item.type !== 'S') return null;
   // Only the name, quantity and unit of the products are read.
   const contract = { data: { products: item.products } } as unknown as Pick<Contract, 'data'>;
@@ -60,12 +60,20 @@ export function shippedShare(item: Pick<DeliveryItem, 'type' | 'products' | 'pac
   return shares.reduce((s, x) => s + x, 0) / shares.length;
 }
 
+/** Share of the ordered quantity in packing lists signed by Nutri Partners (signing issues the list), or null for a purchase contract. */
+export const shippedShare = (item: Pick<DeliveryItem, 'type' | 'products' | 'packingLists'>): number | null =>
+  packedShare({ ...item, packingLists: item.packingLists.filter((l) => l.status === 'issued') });
+
+/** Whether goods are in a packing list that nobody at Nutri Partners has signed yet. */
+export const waitsForSignature = (item: Pick<DeliveryItem, 'packingLists'>) => item.packingLists.some((l) => l.status === 'draft' || l.status === 'signature');
+
 /** Issued packing lists of the contract: the goods that left the warehouse. */
 export const issuedLists = (item: Pick<DeliveryItem, 'packingLists'>) => item.packingLists.filter((l) => l.status === 'issued').length;
 
 /**
- * Where the contract goes in the plan. A sales contract counts as shipped when its packing lists cover every product;
- * until then a delivery window in the past is overdue. A purchase contract has no packing lists, so a past window
+ * Where the contract goes in the plan. A sales contract counts as shipped when its signed packing
+ * lists cover every product (Paweł 22.12.2026: a draft or a list waiting for signature is not enough); until then a
+ * delivery window in the past is overdue. A purchase contract has no packing lists, so a past window
  * moves it to "Shipped or past".
  */
 export function deliveryGroup(item: Pick<DeliveryItem, 'type' | 'delivery' | 'products' | 'packingLists'>, today: string): DeliveryGroup {
