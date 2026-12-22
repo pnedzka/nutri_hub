@@ -4,8 +4,8 @@
 //
 // Fixed against the intranet (Paweł's decision): values in EUR, not different currencies added up as one number; a
 // score as a share of the leader, so a participant with contracts never gets 0 and someone with none joining does not
-// change the others' scores; the last day counts in full; administrators see the ranking too. Like the intranet, a
-// contest counts sales and purchase contracts, without cancelled ones.
+// change the others' scores; the last day counts in full; administrators see the ranking too. Only sales contracts
+// count, without cancelled ones (Paweł's decision of 22.12.2026; before, purchases counted too, as in the intranet).
 
 import { isUuid } from './profile.js';
 import type { ContractRow } from './dashboard.js';
@@ -91,10 +91,26 @@ export function nextDay(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** How many days after its last day a contest's result stays on the home page (as long as its C4 notice may still go out). */
+export const RESULT_DAYS = 7;
+
+/**
+ * The contests for a person's home page, at most one of each kind: the running one (the first to end), the one that
+ * ended in the last RESULT_DAYS days, and the next to start, so the link in the notices always leads to something.
+ */
+export function homeContests<T extends Pick<Contest, 'startsOn' | 'endsOn'>>(contests: T[], today: string): T[] {
+  const weekAgo = new Date(Date.parse(`${today}T12:00:00Z`) - RESULT_DAYS * 864e5).toISOString().slice(0, 10);
+  const of = (status: ContestStatus) => contests.filter((c) => contestStatus(c, today) === status);
+  const active = of('active').sort((a, b) => a.endsOn.localeCompare(b.endsOn))[0];
+  const ended = of('finished').filter((c) => c.endsOn >= weekAgo).sort((a, b) => b.endsOn.localeCompare(a.endsOn))[0];
+  const next = of('upcoming').sort((a, b) => a.startsOn.localeCompare(b.startsOn))[0];
+  return [active, ended, next].filter((c): c is T => !!c);
+}
+
 const nameKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
- * The ranking. Contracts count by their owner's name, as the intranet stores it. Score = weight × (own number ÷ the
+ * The ranking. Sales contracts count by their owner's name, as the intranet stores it. Score = weight × (own number ÷ the
  * leader's number) + the rest × (own value ÷ the leader's value), 0–100; ties go to more contracts, then by name.
  * Contracts without an EUR value count in the number but not in the value.
  */
@@ -107,7 +123,7 @@ export function scoreContest(
 ): ContestResult {
   const byName = new Map<string, { contracts: number; eur: number }>();
   for (const row of rows) {
-    if (!row.owner_name) continue;
+    if (!row.owner_name || row.contract_type !== 'S') continue;
     const key = nameKey(row.owner_name);
     const sums = byName.get(key) ?? { contracts: 0, eur: 0 };
     sums.contracts += 1;

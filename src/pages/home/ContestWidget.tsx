@@ -1,5 +1,5 @@
 import { Medal } from 'lucide-react';
-import type { ContestResult } from '../../../shared/contest';
+import type { Contest, ContestResult } from '../../../shared/contest';
 import { Avatar } from '../../components/Avatar';
 import { useAuth } from '../../lib/auth';
 import { formatEur } from './format';
@@ -9,26 +9,68 @@ import { Widget } from './Widget';
 const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`));
 
 /**
- * The running sales contest: for its participants and administrators, nothing for anyone else. The score mixes the
- * number of contracts and their value in EUR, each against the leader (shared/contest.ts).
+ * Sales contests of the person (administrators: all), one card each: the running one, the one that ended in the last
+ * 7 days with its final ranking, and the next one, announced before it starts. Nothing for anyone else. The score
+ * mixes the number of sales contracts and their value in EUR, each against the leader (shared/contest.ts).
  */
-export function ContestWidget({ className }: { className?: string }) {
+export function ContestWidget() {
+  const { data } = useWidget<{ results: ContestResult[] }>('contest');
+  return data?.results?.map((result) =>
+    result.status === 'upcoming' ? <UpcomingContest key={result.contest.id} result={result} /> : <ContestRanking key={result.contest.id} result={result} />,
+  );
+}
+
+function Rules({ contest }: { contest: Contest }) {
+  return (
+    <p className="mt-3 text-xs text-gray-500">
+      {contest.prize && <span className="font-medium text-gray-700">Prize: {contest.prize}. </span>}
+      Points: {contest.weightCount}% number of sales contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Purchase
+      and cancelled contracts do not count.
+    </p>
+  );
+}
+
+function UpcomingContest({ result: { contest, entries } }: { result: ContestResult }) {
   const me = useAuth((s) => s.user?.id);
-  const { data } = useWidget<{ result: ContestResult | null }>('contest');
-  const result = data?.result;
-  if (!result) return null;
+  return (
+    <Widget
+      id={`contest-${contest.id}`}
+      title={contest.name}
+      icon={Medal}
+      action={<span className="text-xs font-medium text-gray-500">Starts {day(contest.startsOn)}</span>}
+    >
+      <p className="text-sm text-gray-900">
+        {entries.some((e) => e.id === me) && <span className="font-semibold">You take part. </span>}
+        The contest runs {day(contest.startsOn)} – {day(contest.endsOn)}. The ranking appears here on the first day.
+      </p>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2" aria-label="Participants">
+        {entries.map((entry) => (
+          <li key={entry.id} className="flex min-w-0 items-center gap-2 text-sm text-gray-900">
+            <Avatar name={entry.name} email="" url={entry.avatarUrl} size="sm" />
+            <span className="truncate">{entry.name}</span>
+          </li>
+        ))}
+      </ul>
+      <Rules contest={contest} />
+    </Widget>
+  );
+}
+
+function ContestRanking({ result }: { result: ContestResult }) {
+  const me = useAuth((s) => s.user?.id);
   const { contest, entries, leader, daysLeft } = result;
+  const finished = result.status === 'finished';
+  const best = finished ? 'Best result' : 'You lead';
   const mine = entries.find((e) => e.id === me);
   const place = mine ? entries.indexOf(mine) + 1 : null;
   return (
     <Widget
-      id="contest"
+      id={`contest-${contest.id}`}
       title={contest.name}
       icon={Medal}
-      className={className}
       action={
         <span className="text-xs font-medium text-gray-500">
-          {day(contest.startsOn)} – {day(contest.endsOn)} · {daysLeft === 1 ? 'last day' : `${daysLeft} days left`}
+          {day(contest.startsOn)} – {day(contest.endsOn)} · {finished ? 'final ranking' : daysLeft === 1 ? 'last day' : `${daysLeft} days left`}
         </span>
       }
     >
@@ -37,7 +79,7 @@ export function ContestWidget({ className }: { className?: string }) {
           <div className="rounded-lg bg-[#F5F5F5] px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Your place</p>
             <p className="mt-1 text-2xl font-bold text-gray-900">
-              {place}
+              {leader ? place : '–'}
               <span className="ml-1 text-sm font-medium text-gray-500">of {entries.length}</span>
             </p>
             <p className="text-xs text-gray-500">{mine.score} points</p>
@@ -46,14 +88,14 @@ export function ContestWidget({ className }: { className?: string }) {
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Contracts</p>
             <p className="mt-1 text-2xl font-bold text-gray-900">{mine.contracts}</p>
             <p className="text-xs text-gray-500">
-              {leader && leader.contracts > mine.contracts ? `${leader.contracts - mine.contracts} to the leader` : 'You lead'}
+              {!leader ? (finished ? 'No contracts' : 'No contracts yet') : leader.contracts > mine.contracts ? `${leader.contracts - mine.contracts} to the leader` : best}
             </p>
           </div>
           <div className="rounded-lg bg-[#F5F5F5] px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Value</p>
             <p className="mt-1 text-2xl font-bold text-gray-900">{formatEur(mine.eur ?? 0)}</p>
             <p className="text-xs text-gray-500">
-              {leader && leader.eur > (mine.eur ?? 0) ? `${formatEur(leader.eur - (mine.eur ?? 0))} to the leader` : 'You lead'}
+              {!leader?.eur ? (finished ? 'No value' : 'No value yet') : leader.eur > (mine.eur ?? 0) ? `${formatEur(leader.eur - (mine.eur ?? 0))} to the leader` : best}
             </p>
           </div>
         </div>
@@ -62,9 +104,9 @@ export function ContestWidget({ className }: { className?: string }) {
         {entries.map((entry, index) => (
           <li key={entry.id} className={`flex items-center gap-3 rounded-lg px-2 py-1.5 ${entry.id === me ? 'bg-[#CC1F1F]/5' : ''}`}>
             <span
-              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${index < 3 ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-500'}`}
+              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${leader && index < 3 ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-500'}`}
             >
-              {index + 1}
+              {leader ? index + 1 : '–'}
             </span>
             <Avatar name={entry.name} email="" url={entry.avatarUrl} size="sm" />
             <div className="min-w-0 flex-1">
@@ -83,11 +125,7 @@ export function ContestWidget({ className }: { className?: string }) {
           </li>
         ))}
       </ol>
-      <p className="mt-3 text-xs text-gray-500">
-        {contest.prize && <span className="font-medium text-gray-700">Prize: {contest.prize}. </span>}
-        Points: {contest.weightCount}% number of contracts, {100 - contest.weightCount}% their value in EUR, each against the leader. Sales and
-        purchase contracts, without cancelled ones.
-      </p>
+      <Rules contest={contest} />
     </Widget>
   );
 }
