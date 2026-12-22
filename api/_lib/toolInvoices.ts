@@ -2,11 +2,12 @@
 // Served by api/people.ts with ?resource=tool-invoices (12-function limit). Shapes and rules: shared/toolInvoices.ts.
 //
 // Data is in the central database (core.tools, core.tool_invoices) through functions of mailbox_api
-// (db/central/tool_invoices.sql). Opening a month first picks up new invoices from the connected mailboxes. Files are
+// (db/central/tool_invoices.sql). The page shows a month at once and then asks to pick up new invoices from the connected
+// mailboxes ('sync'). Everyone with the permission downloads; the list itself is changed by administrators only. Files are
 // small PDFs kept in the database, so they go through this function as base64, never by a public link.
 
 import { canUse, isAvailable } from '../../shared/access.js';
-import { cleanInvoice, cleanPdf, cleanTool, isMonth, ToolInvoiceError, withoutRules, type ToolInvoice, type ToolInvoicesBoard } from '../../shared/toolInvoices.js';
+import { cleanIds, cleanInvoice, cleanPdf, cleanTool, isMonth, ToolInvoiceError, type ToolInvoice, type ToolInvoicesBoard } from '../../shared/toolInvoices.js';
 import { requireUser, type Profile } from './auth.js';
 import { centralDb } from './central.js';
 import { handle, HttpError, json, readJson } from './http.js';
@@ -34,10 +35,8 @@ async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<
   );
 }
 
-/** One month for the page and the AI Assistant; new invoices from the mailboxes first. */
+/** One month for the page and the AI Assistant. */
 export async function toolInvoicesBoard(month: string): Promise<ToolInvoicesBoard> {
-  // Without the new e-mails the list is still useful, so a failure here is only logged (in call).
-  await call('tool_invoices_sync').catch(() => null);
   return { month, ...(await call<Omit<ToolInvoicesBoard, 'month'>>('tool_invoices_board', { p_month: `${month}-01` })) };
 }
 
@@ -76,7 +75,16 @@ export function toolInvoicesPost(request: Request): Promise<Response> {
   return handle(async () => {
     const me = await requireToolInvoices(request);
     const actor = me.email;
-    const body = await readJson<{ action?: unknown; id?: unknown; invoice?: unknown; tool?: unknown; data?: unknown; fileName?: unknown }>(request);
+    const body = await readJson<{ action?: unknown; id?: unknown; invoice?: unknown; tool?: unknown; data?: unknown; fileName?: unknown; ids?: unknown }>(request);
+    // New invoices from the mailboxes; the database does it once in 15 minutes at most.
+    if (body.action === 'sync') return json({ added: await call<number>('tool_invoices_refresh') });
+    if (body.action === 'downloaded') {
+      const ids = checked(() => cleanIds(body.ids));
+      // An administrator who looks at a file has not taken it for the books.
+      if (me.role !== 'admin') await call('tool_invoices_downloaded', { p_ids: ids, p_actor: actor });
+      return json({ ok: true });
+    }
+    if (me.role !== 'admin') throw new HttpError(403, 'Only administrators change this list.');
     switch (body.action) {
       case 'upload': {
         const data = checked(() => cleanPdf(body.data));
@@ -92,8 +100,7 @@ export function toolInvoicesPost(request: Request): Promise<Response> {
         return json({ ok: true });
       case 'saveTool': {
         const tool = checked(() => cleanTool(body.tool));
-        const data = me.role === 'admin' ? tool : withoutRules(tool);
-        return json({ id: await call<number>('tool_save', { p_id: body.id === undefined ? null : idOf(body.id), p_data: data, p_actor: actor }) });
+        return json({ id: await call<number>('tool_save', { p_id: body.id === undefined ? null : idOf(body.id), p_data: tool, p_actor: actor }) });
       }
       default:
         throw new HttpError(400, 'Unknown action.');
