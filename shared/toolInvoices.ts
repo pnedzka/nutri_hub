@@ -89,6 +89,9 @@ function httpsUrl(value: unknown, label: string): string | null {
   return text;
 }
 
+/** Words that fit an invoice of anyone, so they cannot recognise a tool. */
+const TOO_GENERAL = /^(pdf|invoices?|receipts?|faktur\w*|rachun\w*|billing|payments?|statements?|your|from|noreply|no-reply|mail|e-?mail|com|www|http\w*|stripe|paddle|ltd|inc|llc|gmbh|sp\.? z o\.?\s?o\.?|nutri\s?partners?(\.co)?|\d+)$/;
+
 export function cleanTool(value: unknown): ToolInput {
   const v = (value ?? {}) as Record<string, unknown>;
   const name = line(v.name, 80);
@@ -96,6 +99,8 @@ export function cleanTool(value: unknown): ToolInput {
   if (!(CYCLES as readonly unknown[]).includes(v.cycle)) throw new ToolInvoiceError('Choose how often the invoice comes.');
   const words = [...new Set((Array.isArray(v.words) ? v.words : []).map((w) => line(w, 60).toLowerCase()).filter(Boolean))].slice(0, 10);
   if (words.some((w) => w.length < 3)) throw new ToolInvoiceError('Words that recognise the e-mail need at least 3 characters.');
+  const general = words.find((w) => TOO_GENERAL.test(w));
+  if (general) throw new ToolInvoiceError(`"${general}" is in too many e-mails. Use the name of the tool or the sender's address.`);
   const mailTo = line(v.mailTo, 120).toLowerCase() || null;
   if (mailTo && !/^\S+@\S+\.\S+$/.test(mailTo)) throw new ToolInvoiceError('Enter a full e-mail address in "Only mail to".');
   return {
@@ -109,6 +114,12 @@ export function cleanTool(value: unknown): ToolInput {
     note: line(v.note, 500),
     active: v.active !== false,
   };
+}
+
+/** How a tool's e-mails are recognised decides which attachments get on the list, so only administrators set it. */
+export function withoutRules(tool: ToolInput): Omit<ToolInput, 'words' | 'mailTo' | 'linkPrefix'> {
+  const { name, account, cycle, billingUrl, note, active } = tool;
+  return { name, account, cycle, billingUrl, note, active };
 }
 
 /** "1 249,50", "1,249.50" or "49" as a number; null when empty. */

@@ -1,5 +1,5 @@
 import type { Request } from '@playwright/test';
-import { cleanInvoice, cleanPdf, cleanTool, ToolInvoiceError, type InvoiceInput, type Tool, type ToolInvoice } from '../shared/toolInvoices.ts';
+import { cleanInvoice, cleanPdf, cleanTool, ToolInvoiceError, withoutRules, type InvoiceInput, type Tool, type ToolInvoice } from '../shared/toolInvoices.ts';
 
 // Tool invoices (api/_lib/toolInvoices.ts, db/central/tool_invoices.sql) in memory, with the server's rules for what
 // may be saved. Every tool, number and amount is made up.
@@ -60,8 +60,9 @@ export function toolInvoicesAnswer(fake: ToolInvoicesFake, request: Request, url
     else if (body.action === 'saveTool') {
       const tool = cleanTool(body.tool);
       const old = fake.tools.find((t) => t.id === body.id);
-      if (old) Object.assign(old, tool);
-      else fake.tools.push({ ...tool, id: 100 + fake.tools.length });
+      const saved = me.role === 'admin' ? tool : withoutRules(tool);
+      if (old) Object.assign(old, saved);
+      else fake.tools.push({ words: [], mailTo: null, linkPrefix: null, ...saved, id: 100 + fake.tools.length });
     }
     return { body: { ok: true } };
   } catch (error) {

@@ -9,6 +9,7 @@ import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 import { API } from './files';
@@ -25,6 +26,7 @@ function ToolDialog({ tool, onClose, onSaved }: { tool: Tool | null; onClose: ()
     note: tool?.note ?? '',
     active: tool?.active ?? true,
   });
+  const isAdmin = useAuth((s) => s.user?.role === 'admin');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -61,12 +63,12 @@ function ToolDialog({ tool, onClose, onSaved }: { tool: Tool | null; onClose: ()
         </Select>
         <Input id="tool-url" label="Billing page (optional)" type="url" placeholder="https://" value={form.billingUrl} onChange={set('billingUrl')} />
         <Textarea id="tool-note" label="Note (optional)" rows={2} hint="E.g. where to find the invoice after signing in. No passwords." value={form.note} onChange={set('note')} />
-        <fieldset className="space-y-4 border-t border-gray-100 pt-4">
+        {isAdmin ? <fieldset className="space-y-4 border-t border-gray-100 pt-4">
           <legend className="sr-only">Finding invoices in e-mails</legend>
           <Textarea id="tool-words" label="Words that recognise the e-mail" rows={2} hint="Separated by commas. Looked for in the sender, the subject, the file name and the issuer." value={form.words} onChange={set('words')} />
           <Input id="tool-mailto" label="Only mail to (optional)" type="email" placeholder="When a tool has two accounts" value={form.mailTo} onChange={set('mailTo')} />
           <Input id="tool-link" label="Beginning of the invoice link (optional)" type="url" placeholder="For e-mails with a link, no PDF" value={form.linkPrefix} onChange={set('linkPrefix')} />
-        </fieldset>
+        </fieldset> : <p className="text-sm text-gray-500">An administrator sets how the tool's e-mails are recognised. Until then, upload its invoices by hand.</p>}
         <label className="flex min-h-11 items-center gap-2 text-gray-900">
           <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
           We still use this tool

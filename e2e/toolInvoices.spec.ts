@@ -84,6 +84,22 @@ test('an invoice is corrected and removed, a tool is added', async ({ page }) =>
   await page.getByRole('button', { name: 'Add a tool' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a tool' });
   await dialog.getByLabel('Name').fill('Voicely');
+  // What is picked up from the mailboxes is an administrator's decision (review of PR 456).
+  await expect(dialog.getByLabel('Words that recognise the e-mail')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Voicely')).toBeVisible();
+  await expect(page.getByText('Not looked for in e-mails, upload by hand.')).toHaveCount(2);
+});
+
+test('an administrator sets how e-mails are recognised, but not with a word of every invoice', async ({ page }) => {
+  await backend.as({ ...OFFICE, role: 'admin' });
+  await page.goto('/tool-invoices/tools');
+  await page.getByRole('button', { name: 'Add a tool' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a tool' });
+  await dialog.getByLabel('Name').fill('Voicely');
+  await dialog.getByLabel('Words that recognise the e-mail').fill('pdf');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('"pdf" is in too many e-mails');
   await dialog.getByLabel('Words that recognise the e-mail').fill('Voicely, billing@voicely.example');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Recognised by: voicely, billing@voicely.example')).toBeVisible();

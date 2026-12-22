@@ -11,6 +11,7 @@ describe('cleanTool', () => {
     expect(() => cleanTool({ ...tool, billingUrl: 'javascript:alert(1)' })).toThrow('https://');
     expect(() => cleanTool({ ...tool, linkPrefix: 'http://pay.test/' })).toThrow('https://');
     expect(() => cleanTool({ ...tool, words: ['ab'] })).toThrow('3 characters');
+    for (const word of ['pdf', 'Invoice', 'faktura', 'sp. z o.o.', 'stripe']) expect(() => cleanTool({ ...tool, words: [word] })).toThrow('too many e-mails');
     expect(() => cleanTool({ ...tool, mailTo: 'someone' })).toThrow('e-mail address');
     expect(() => cleanTool({ ...tool, name: ' ' })).toThrow('name');
   });

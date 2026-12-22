@@ -59,12 +59,19 @@ alter table core.tools enable row level security;
 alter table core.tool_invoices enable row level security;
 revoke all on core.tools, core.tool_invoices from public, anon, authenticated;
 
+-- Czy tekst zawiera któreś słowo rejestru jako całe słowo (nie fragment innego).
+create or replace function core.has_tool_word(p_text text, p_words text[])
+returns boolean language sql immutable set search_path = public as $$
+  select exists (select 1 from unnest(p_words) w where w <> ''
+    and lower(p_text) ~ ('(^|[^[:alnum:]])' || regexp_replace(w, '([^[:alnum:][:space:]])', '\\\1', 'g') || '([^[:alnum:]]|$)'))
+$$;
+
 -- Narzędzie, którego dotyczy mail: wpis z adresem odbiorcy przed wpisem ogólnym.
 create or replace function core.tool_for(p_text text, p_to text[])
 returns bigint language sql stable set search_path = core, public as $$
   select t.id from core.tools t
   where t.active
-    and exists (select 1 from unnest(t.match_words) w where w <> '' and position(w in lower(p_text)) > 0)
+    and core.has_tool_word(p_text, t.match_words)
     and (t.match_to is null or t.match_to = any (p_to))
   order by (t.match_to is null), t.id
   limit 1
@@ -89,7 +96,8 @@ begin
   currency := case c when '€' then 'EUR' when 'zł' then 'PLN' when '$' then 'USD' when '£' then 'GBP' else c end;
 end $$;
 
--- Nowe faktury z maili. Zwraca liczbę nowych wpisów.
+-- Nowe faktury z maili przychodzących (nigdy z wysłanych: tam są też nasze faktury dla klientów). Zwraca liczbę
+-- nowych wpisów. O tym, co trafia na listę, decydują słowa narzędzi, więc zmieniają je tylko admini (api/_lib/toolInvoices.ts).
 create or replace function mailbox_api.tool_invoices_sync()
 returns int language plpgsql security definer set search_path = core, raw, public as $$
 declare
@@ -105,7 +113,7 @@ begin
     from raw.emails e
     where e.sent_at > v_since and jsonb_typeof(e.attachments) = 'array' and e.attachments::text ilike '%.pdf%'
       and e.attachments::text || coalesce(e.subject, '') ~* '(invoice|receipt|faktur|rachun)'
-      and coalesce(e.folder, '') <> 'spam'
+      and coalesce(e.folder, '') <> 'spam' and e.direction = 'in'
   ), pdfs as (
     select m.*, a.j->>'name' as name,
       (select d.issuer from raw.email_documents d
@@ -137,16 +145,17 @@ begin
   on conflict (doc_key) do nothing;
   get diagnostics v_new = row_count;
 
-  -- Plik do wpisu: z tego samego maila albo z innego maila tego narzędzia z plikiem o tej samej nazwie z numerem.
+  -- Plik do wpisu: z tego samego maila albo z innego przychodzącego maila (np. przekazanego administracji), gdy plik ma
+  -- tę samą nazwę z numerem, a nazwa, wystawca, nadawca albo temat wskazuje to samo narzędzie.
   update core.tool_invoices i set email_file_id = f.id, updated_at = now()
-  from raw.email_files f
-  where i.email_file_id is null and i.content is null and i.source = 'email'
+  from raw.email_files f, core.tools t
+  where t.id = i.tool_id and i.email_file_id is null and i.content is null and i.source = 'email'
     and f.file_name = i.file_name and f.mime_type = 'application/pdf'
     and ((f.mailbox = i.mailbox and f.message_id = i.message_id)
-      or i.file_name ~ '(\d.*){8}'
       or (i.file_name ~ '(\d.*){5}' and exists (
-        select 1 from raw.emails e where e.mailbox = f.mailbox and e.message_id = f.message_id
-          and core.tool_for(concat_ws(' ', e.from_address, e.subject, e.attachments::text), e.to_addresses || e.cc_addresses || e.mailbox) is not null)));
+        select 1 from raw.emails e where e.mailbox = f.mailbox and e.message_id = f.message_id and e.direction = 'in'
+          and core.has_tool_word(concat_ws(' ', f.file_name, e.from_address, e.subject,
+            (select string_agg(d.issuer, ' ') from raw.email_documents d where d.sha256 = f.sha256)), t.match_words))));
 
   -- Numer i kwota z odczytu PDF-a (raw.email_documents): pewniejsze niż kwota z treści maila. Ręczne poprawki zostają.
   update core.tool_invoices i
@@ -170,7 +179,7 @@ begin
     from core.tools t join raw.emails e on position(t.link_prefix in e.body_text) > 0
     where t.active and t.link_prefix like 'https://%' and e.sent_at > v_since
       and core.tool_for(concat_ws(' ', e.from_address, e.subject), e.to_addresses || e.cc_addresses || e.mailbox) = t.id
-      and coalesce(e.folder, '') <> 'spam'
+      and coalesce(e.folder, '') <> 'spam' and e.direction = 'in'
   ) l cross join lateral core.money_in(l.body_text) c
   order by l.link, l.sent_at
   on conflict (doc_key) do nothing;
@@ -253,6 +262,7 @@ begin
   return found;
 end $$;
 
+-- Bez kluczy words, mailTo i linkPrefix (zapis osoby, która nie jest adminem) zasady rozpoznawania maili się nie zmieniają.
 create or replace function mailbox_api.tool_save(p_id bigint, p_data jsonb, p_actor text)
 returns bigint language plpgsql security definer set search_path = core, public as $$
 declare v_id bigint;
@@ -264,8 +274,9 @@ begin
     returning id into v_id;
   else
     update core.tools set name = p_data->>'name', account = p_data->>'account', cycle = p_data->>'cycle',
-      match_words = array(select jsonb_array_elements_text(p_data->'words')), match_to = p_data->>'mailTo',
-      link_prefix = p_data->>'linkPrefix', billing_url = p_data->>'billingUrl', note = p_data->>'note',
+      match_words = case when p_data ? 'words' then array(select jsonb_array_elements_text(p_data->'words')) else match_words end,
+      match_to = case when p_data ? 'mailTo' then p_data->>'mailTo' else match_to end,
+      link_prefix = case when p_data ? 'linkPrefix' then p_data->>'linkPrefix' else link_prefix end, billing_url = p_data->>'billingUrl', note = p_data->>'note',
       active = (p_data->>'active')::boolean, updated_by = p_actor, updated_at = now()
     where id = p_id returning id into v_id;
     if v_id is null then raise exception 'This tool does not exist.' using errcode = 'P0001'; end if;
@@ -275,7 +286,7 @@ exception when unique_violation then
   raise exception 'This tool with this account is already on the list.' using errcode = 'P0001';
 end $$;
 
-revoke all on function core.tool_for(text, text[]), core.money_in(text), core.tool_invoice_json(core.tool_invoices),
+revoke all on function core.has_tool_word(text, text[]), core.tool_for(text, text[]), core.money_in(text), core.tool_invoice_json(core.tool_invoices),
   mailbox_api.tool_invoices_sync(), mailbox_api.tool_invoices_board(date), mailbox_api.tool_invoice_file(bigint),
   mailbox_api.tool_invoice_upload(jsonb, text), mailbox_api.tool_invoice_update(bigint, jsonb, text),
   mailbox_api.tool_invoice_hide(bigint, text), mailbox_api.tool_save(bigint, jsonb, text) from public, anon, authenticated;

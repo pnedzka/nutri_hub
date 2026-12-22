@@ -6,7 +6,7 @@
 // small PDFs kept in the database, so they go through this function as base64, never by a public link.
 
 import { canUse, isAvailable } from '../../shared/access.js';
-import { cleanInvoice, cleanPdf, cleanTool, isMonth, ToolInvoiceError, type ToolInvoice, type ToolInvoicesBoard } from '../../shared/toolInvoices.js';
+import { cleanInvoice, cleanPdf, cleanTool, isMonth, ToolInvoiceError, withoutRules, type ToolInvoice, type ToolInvoicesBoard } from '../../shared/toolInvoices.js';
 import { requireUser, type Profile } from './auth.js';
 import { centralDb } from './central.js';
 import { handle, HttpError, json, readJson } from './http.js';
@@ -90,8 +90,11 @@ export function toolInvoicesPost(request: Request): Promise<Response> {
       case 'remove':
         await call('tool_invoice_hide', { p_id: idOf(body.id), p_actor: actor });
         return json({ ok: true });
-      case 'saveTool':
-        return json({ id: await call<number>('tool_save', { p_id: body.id === undefined ? null : idOf(body.id), p_data: checked(() => cleanTool(body.tool)), p_actor: actor }) });
+      case 'saveTool': {
+        const tool = checked(() => cleanTool(body.tool));
+        const data = me.role === 'admin' ? tool : withoutRules(tool);
+        return json({ id: await call<number>('tool_save', { p_id: body.id === undefined ? null : idOf(body.id), p_data: data, p_actor: actor }) });
+      }
       default:
         throw new HttpError(400, 'Unknown action.');
     }
