@@ -5,8 +5,8 @@ import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
-  /** 'users', 'calls', 'sales' and 'contests' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'contests' | 'calendar' | 'regulatory';
+  /** 'users', 'calls' and 'sales' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'calendar' | 'regulatory';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -17,7 +17,7 @@ export interface AppTile {
    * 'everyone': every signed-in person (Team).
    * 'calendar': the Calendar module, for the people who see the calendar widget (seesCalendar).
    * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
-   * 'admin': administrators only. Hiding a tile is only a convenience: each app checks access itself.
+   * 'admin': administrators, and people with the permission of the same id if there is one (Sales contests). Hiding a tile is only a convenience: each app checks access itself.
    */
   audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'admin';
   /**
@@ -248,6 +248,8 @@ export function sectionsFor(
           a.audience === 'everyone' ||
           (a.audience === 'calendar' && seesCalendar(user, enabledModules)) ||
           (a.audience === 'regulatory' && available('regulatory', enabledModules) && seesRegulatory(user)) ||
+          // An administrators' tool given to someone else (Sales contests, 22.12.2026).
+          (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && canUse(user, a.id)) ||
           // Administrators create accounts in User management (Administration).
           (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) && !(a.id === 'create-users' && user.role === 'admin') &&
             !(a.id === 'edit-users' && user.role === 'admin') &&

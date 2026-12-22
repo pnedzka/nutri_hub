@@ -57,6 +57,11 @@ describe('sectionsFor', () => {
     expect(APPS.find((a) => a.id === 'phone-calls')?.url).toBe('/calls');
   });
 
+  it('shows Sales contests to a user with the permission (22.12.2026)', () => {
+    expect(ids({ role: 'user', apps: ['contests'] }, '')).toEqual([['Your apps', ['team', 'contests']]]);
+    expect(ids({ role: 'admin', apps: ['contests'] })[0][1]).not.toContain('contests');
+  });
+
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
       ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'team']],
@@ -67,8 +72,8 @@ describe('sectionsFor', () => {
 
 describe('APPS', () => {
   it('has a tile for every app id', () => {
-    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers.
-    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'recruitment-admin');
+    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers. "Sales contests" opens the administrators' tile.
+    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'contests' && id !== 'recruitment-admin');
     expect(APPS.filter((a) => a.audience === 'app').map((a) => a.id)).toEqual(withTiles);
     expect(APPS.find((a) => a.id === 'create-users')?.url).toBe('/users/new');
   });
@@ -98,6 +103,10 @@ describe('navSectionsFor', () => {
     const sections = nav({ role: 'admin', apps: [] });
     expect(sections.map(([title]) => title)).toEqual(['Work', 'Tools', 'Administration']);
     expect(sections[2][1]).toEqual(['users', 'calls', 'contests']);
+  });
+
+  it('puts Sales contests under Administration for a user with the permission', () => {
+    expect(nav({ role: 'user', apps: ['contests'] })).toEqual([['Work', ['team']], ['Administration', ['contests']]]);
   });
 
   it('shows only Team to a user without apps', () => {

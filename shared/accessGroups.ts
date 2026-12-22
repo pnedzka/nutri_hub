@@ -46,7 +46,7 @@ export interface AccessGroup {
 /** Separate apps, hub modules and what a person may do in the hub, in this order. */
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'signatures', 'owner-lookup'] },
-  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls', 'recruitment', 'tool-invoices', 'apex-chat'] },
+  { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls', 'contests', 'recruitment', 'tool-invoices', 'apex-chat'] },
   { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover'] },
 ];
 
@@ -78,6 +78,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'door-codes-admin': 'Door codes',
   'client-handover': 'Hand over clients',
   'phone-calls': 'Phone calls',
+  contests: 'Contests',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Administration',
   'tool-invoices': 'Tool invoices',
