@@ -41,9 +41,10 @@ async function moduleStubs(page: Page) {
     if (url.pathname === '/api/leave/employees') {
       return json(route, {
         year: 2026,
+        nextYear: null,
         employees: people.map((p, i) => ({
           person: p, isAdmin: i === 0, managesLeave: i === 0, configured: i > 0, settings: { managerId: null, annualDays: 26, startYear: 2026, carriedOver: 4 },
-          manager: i ? people[0] : null, balance, approvesTrips: false, noApproval: i === 0,
+          manager: i ? people[0] : null, balance, approvesTrips: false, noApproval: i === 0, nextAllowance: null,
         })),
       });
     }

@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
@@ -170,6 +170,15 @@ export const APPS: AppTile[] = [
     description: "Job applications from join@: candidates' CVs, AI summaries, statuses and notes.",
     url: '/recruitment',
     icon: UserRoundSearch,
+    audience: 'app',
+  },
+  {
+    // Tool invoices (22.12.2026): administration downloads the invoices of the company's online tools itself.
+    id: 'tool-invoices',
+    name: 'Tool invoices',
+    description: 'Invoices of the online tools we pay for, month by month, ready to download.',
+    url: '/tool-invoices',
+    icon: ReceiptText,
     audience: 'app',
   },
   {

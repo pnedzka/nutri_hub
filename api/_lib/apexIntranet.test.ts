@@ -206,6 +206,22 @@ describe('AI Assistant: old intranet archive (16.12.2026)', () => {
   });
 });
 
+describe('AI Assistant: tool invoices (22.12.2026)', () => {
+  it('are only for people with Tool invoices, when the module is on', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'tool-invoices';
+    try {
+      expect(intranetToolAllowed('tool_invoices', person('user', ['apex-chat', 'tool-invoices']))).toBe(true);
+      expect(intranetToolAllowed('tool_invoices', person('admin', []))).toBe(true);
+      expect(intranetToolAllowed('tool_invoices', person('user', ['apex-chat', 'contracts-admin']))).toBe(false);
+      process.env.VITE_HUB_MODULES = 'contracts';
+      expect(intranetToolAllowed('tool_invoices', person('admin', []))).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+});
+
 describe('AI Assistant: the product card (17.12.2026)', () => {
   it('is there for everyone who sees Regulatory status, when the module is on', () => {
     const on = process.env.VITE_HUB_MODULES;

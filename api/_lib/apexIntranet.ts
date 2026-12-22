@@ -20,8 +20,10 @@ import { searchPattern } from './news.js';
 import { transfersFor } from './clientTransfers.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { productCard, search as regulatorySearch } from './regulatory.js';
+import { toolInvoicesBoard } from './toolInvoices.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
+import { toolLabel, toolState } from '../../shared/toolInvoices.js';
 import { contractLink, type ProductCard } from '../../shared/regulatory.js';
 
 /** The person the Intranet tools answer for: the asker, or the person an administrator asks as. */
@@ -157,6 +159,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'tool_invoices',
+    description:
+      'Invoices of the online tools the company pays for (HubSpot, n8n, Anthropic…), from Intranet → Tool invoices, for one month: each tool with its account, how often an invoice comes, the invoices and receipts found (number, date, amount, whether the PDF can be downloaded) and which monthly tools have none yet. Downloading and uploading happen on the page.',
+    input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month).') } },
+  },
+  {
     name: 'sales_results',
     description:
       'Contract results in a month, as on the Intranet home page: the asker\'s own number of sales (S) and purchase (P) contracts with the value in EUR; the sales leaderboard (number of contracts per person, for people who see it); the company totals (only for people who see the Contracts widget). Cancelled contracts do not count.',
@@ -203,6 +211,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'client_transfers') return usesContracts(person) || canUse(person, 'owner-lookup') || canUse(person, 'client-handover');
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
+  if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
   return false;
@@ -246,6 +255,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
+      tool_invoices: 'This person has no access to Tool invoices in the Intranet.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
     return { text: why[name] ?? 'Not available.', isError: true };
@@ -261,6 +271,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
+  if (name === 'tool_invoices') return { text: JSON.stringify(await toolInvoicesOf(input)), isError: false };
   if (name === 'product_card') return productCardOf(person!, input);
   const today = todayInPoland();
   if (name === 'my_leave') {
@@ -708,6 +719,27 @@ export function ownTotals(rows: ContractRow[], name: string) {
     return { contracts: list.length, eur: Math.round(list.reduce((s, r) => s + (Number(r.value_eur) || 0), 0)) };
   };
   return { sales: of('S'), purchases: of('P') };
+}
+
+/** tool_invoices: a month of Tool invoices as the page shows it, without files and links. */
+async function toolInvoicesOf(input: Record<string, unknown>) {
+  const thisMonth = monthOf(new Date());
+  const month = typeof input.month === 'string' && isMonth(input.month) && input.month <= thisMonth ? input.month : thisMonth;
+  const { tools, invoices } = await toolInvoicesBoard(month);
+  return {
+    month,
+    page: '/tool-invoices',
+    tools: tools.flatMap((tool) => {
+      const own = invoices.filter((i) => i.toolId === tool.id);
+      if (!tool.active && !own.length) return [];
+      return [{
+        tool: toolLabel(tool),
+        invoiceComes: tool.cycle,
+        state: toolState(tool, own, month, thisMonth),
+        documents: own.map((i) => ({ kind: i.kind, number: i.number, date: i.issuedOn, amount: i.amount, currency: i.currency, pdf: i.hasFile, ...(i.link ? { onlyLink: true } : {}) })),
+      }];
+    }),
+  };
 }
 
 /** sales_results: the home page's numbers for a month, each part only for who sees it there. */

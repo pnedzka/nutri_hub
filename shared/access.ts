@@ -33,6 +33,7 @@ export const APP_IDS = [
   'phone-calls',
   'recruitment',
   'recruitment-admin',
+  'tool-invoices',
   'apex-chat',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
@@ -66,6 +67,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'phone-calls': 'Phone calls analyser',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
+  'tool-invoices': 'Tool invoices',
   'apex-chat': 'AI Assistant',
 };
 
@@ -94,10 +96,12 @@ export const APP_NAMES: Record<AppId, string> = {
  * ticked by hand; at the start only administrators use the module.
  * "Hand over own clients" (Paweł, 17.12.2026: Michał Roman) gives one's own HubSpot companies, their contacts and open
  * tasks to another trader on Client transfers, without a request and an approval; ticked by hand.
+ * "Tool invoices" (Paweł, 22.12.2026: administration downloads the invoices of the company's online tools itself) is
+ * ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'recruitment', 'recruitment-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'recruitment', 'recruitment-admin', 'tool-invoices'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -117,7 +121,7 @@ export function toApps(value: unknown): AppId[] {
  * management are hidden and their API answers 404. Releasing a module: add it to VITE_HUB_MODULES in Production,
  * or remove it from this list.
  */
-export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat'];
+export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat', 'tool-invoices'];
 
 /**
  * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser (its
