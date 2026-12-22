@@ -29,6 +29,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'door-codes-admin': 'Enters the shared and personal PINs of the office doors shown on the home page. Never sees anyone\'s personal code.',
   'client-handover': 'Gives their own clients in HubSpot (the company, its contacts and open tasks) to another trader on Client transfers, without asking for approval.',
   'phone-calls': 'Imports the T-Mobile invoices and sees the phone calls report of every employee (personal data).',
+  contests: "Sets up sales contests (participants, days, prize) and sees every participant's contracts and their value in EUR.",
   recruitment: "Sees candidates' applications and CVs from join@, changes their status, rates them and adds notes (personal data).",
   'recruitment-admin': 'Opens and closes positions, deletes candidates on request and sets how long applications are kept.',
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
