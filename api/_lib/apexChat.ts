@@ -100,6 +100,7 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the board; traders do not (decision of 15.12.2026).
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
+ * - Tool invoices (tool_invoices in apexIntranet.ts): as the page, for people with `tool-invoices`.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
 export function knowledgeOf(person: { role: Role; apps: readonly string[] } | null): { all: boolean; clients: boolean; tools: string[]; ownerLookup: boolean } {
@@ -349,6 +350,7 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
+- Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
   move cards or add notes: that is done on the board.

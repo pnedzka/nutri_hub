@@ -135,7 +135,7 @@ describe('contest notices', () => {
     const n = contestAnnounced(contest, [anna, boss], admin)!;
     expect(n.to).toEqual([anna, boss]);
     expect(n.link).toBe('/?contest=k1');
-    expect(n.email?.details).toContainEqual(['Co się liczy', '70% liczba kontraktów, 30% ich wartość w EUR']);
+    expect(n.email?.details).toContainEqual(['Co się liczy', '70% liczba kontraktów sprzedaży, 30% ich wartość w EUR']);
     expect(contestAnnounced(contest, [], admin)).toBeNull();
   });
 
@@ -153,7 +153,9 @@ describe('contest notices', () => {
 
   it('C4 names no winner when nobody had contracts', () => {
     const result = { contest, status: 'finished' as const, daysLeft: null, entries: [entry(anna, 0, 0)], leader: null };
-    expect(contestFinished(result, [anna], [])[0].body).toBe('Nobody had contracts in it.');
+    const [notice] = contestFinished(result, [anna], []);
+    expect(notice.title).toBe('The contest Grudzień has ended');
+    expect(notice.body).toBe('Nobody had contracts in it.');
   });
 });
 

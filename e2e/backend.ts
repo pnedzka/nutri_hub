@@ -42,6 +42,7 @@ const REG_ENTRIES = [
 ];
 import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
 // An in-memory stand-in for the hub's API and Supabase, so the functional tests drive the real app without a database.
@@ -197,6 +198,8 @@ export interface Backend {
   doorCodes: DoorCodesFake;
   /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
   recruitment: RecruitmentFake;
+  /** Tool invoices (e2e/toolInvoicesBackend.ts). */
+  toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
@@ -282,6 +285,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const recruitment = recruitmentFake();
+  const toolInvoices = toolInvoicesFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -510,6 +514,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     }
     if (url.searchParams.get('resource') === 'recruitment') {
       const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'tool-invoices') {
+      const answer = toolInvoicesAnswer(toolInvoices, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
     }
     // E-mail signature (api/_lib/emailSignature.ts): one's own or anyone's, from the Team profile and stored choices.
@@ -1052,6 +1060,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     contracts,
     doorCodes,
     recruitment,
+    toolInvoices,
     clientOwners,
     regulatory,
     productContracts,
@@ -1112,7 +1121,7 @@ function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels:
   switch (url.searchParams.get('widget')) {
     case 'contracts': return { month, sales: none, purchases: none, pending: 0, withoutEur: 0, previous: { month, sales: none, purchases: none } };
     case 'leaderboard': return { month, entries: [] };
-    case 'contest': return { result: null };
+    case 'contest': return { results: [] };
     case 'calendar': {
       const today = dayOf(new Date());
       const from = url.searchParams.get('from') ?? today;
@@ -1144,7 +1153,7 @@ function guestsOf(ids: string[], before: CalendarGuest[] = []): CalendarGuest[] 
   return ids.map((id) => before.find((g) => g.id === id) ?? { id, name: INVITABLE.find((p) => userId(p) === id)?.name ?? 'Former user', response: 'pending' as const });
 }
 
-const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;
+export const userId = (p: TestPerson) => `00000000-0000-4000-8000-${Buffer.from(p.email).toString('hex').slice(0, 12).padEnd(12, '0')}`;
 
 function authUser(p: TestPerson) {
   return { id: userId(p), aud: 'authenticated', role: 'authenticated', email: p.email, app_metadata: {}, user_metadata: { full_name: p.name }, created_at: '2026-01-01T00:00:00Z' };

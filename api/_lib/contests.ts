@@ -9,7 +9,7 @@
 //
 // The contracts come from the old intranet and the hub's Contracts module, as for the other sales widgets (api/_lib/dashboard.ts).
 
-import { cleanContest, contestStatus, ContestInputError, nextDay, scoreContest, todayInPoland, type Contest, type ContestPerson, type ContestResult } from '../../shared/contest.js';
+import { cleanContest, contestStatus, ContestInputError, homeContests, nextDay, RESULT_DAYS, scoreContest, todayInPoland, type Contest, type ContestPerson, type ContestResult } from '../../shared/contest.js';
 import { dayStart } from '../../shared/dashboard.js';
 import { isUuid } from '../../shared/profile.js';
 import { requireApp } from './auth.js';
@@ -64,13 +64,14 @@ export async function contestResult(contest: Contest, viewer: { id: string; isAd
   return scoreContest(contest, everyone, rows, todayInPoland(), viewer);
 }
 
-/** The contest running today that the viewer takes part in (administrators: any), or null. */
-export async function activeContestFor(viewer: { id: string; isAdmin: boolean }): Promise<ContestResult | null> {
+/** The home page's contests of the viewer (administrators: any): running, just ended and next (homeContests). */
+export async function homeContestsFor(viewer: { id: string; isAdmin: boolean }): Promise<ContestResult[]> {
   const today = todayInPoland();
-  const { data, error } = await db().from('contests').select(COLUMNS).lte('starts_on', today).gte('ends_on', today).order('ends_on');
+  const weekAgo = new Date(Date.parse(`${today}T12:00:00Z`) - RESULT_DAYS * 864e5).toISOString().slice(0, 10);
+  const { data, error } = await db().from('contests').select(COLUMNS).gte('ends_on', weekAgo);
   if (error) throw error;
-  const contest = (data ?? []).map(toContest).find((c) => viewer.isAdmin || c.participantIds.includes(viewer.id));
-  return contest ? contestResult(contest, viewer) : null;
+  const mine = (data ?? []).map(toContest).filter((c) => viewer.isAdmin || c.participantIds.includes(viewer.id));
+  return Promise.all(homeContests(mine, today).map((c) => contestResult(c, viewer)));
 }
 
 export function contestsGet(request: Request): Promise<Response> {
@@ -106,7 +107,7 @@ async function announce(request: Request, contest: Contest, before: string[], ad
 /** Contests whose last day was in the 7 days before today (the daily run tells their results). */
 export async function recentlyEnded(): Promise<Contest[]> {
   const today = todayInPoland();
-  const weekAgo = new Date(Date.parse(`${today}T12:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.parse(`${today}T12:00:00Z`) - RESULT_DAYS * 864e5).toISOString().slice(0, 10);
   const { data, error } = await db().from('contests').select(COLUMNS).gte('ends_on', weekAgo).lt('ends_on', today);
   if (error) throw error;
   return (data ?? []).map(toContest);
