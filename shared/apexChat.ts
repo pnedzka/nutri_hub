@@ -94,6 +94,7 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
 const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 };
 
 export interface TokenUsage {
@@ -105,7 +106,7 @@ export interface TokenUsage {
 
 /** The cost of one call to Claude in USD. */
 export function usageCost(model: string, usage: TokenUsage): number {
-  const price = PRICES[model] ?? PRICES['claude-sonnet-5-5'];
+  const price = PRICES[model] ?? PRICES['claude-sonnet-5-6'];
   const n = (value: number | null | undefined) => (typeof value === 'number' && value > 0 ? value : 0);
   return (
     (n(usage.input_tokens) * price.input +
