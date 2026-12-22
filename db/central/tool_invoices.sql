@@ -125,9 +125,11 @@ begin
     -- co na wcześniejszej fakturze („Invoice-XXXXXXXX-…”), nazwa pliku i wystawca; dopiero potem nadawca i temat.
     select p.*,
       coalesce(
-        (select i.tool_id from core.tool_invoices i
+        (select i.tool_id from core.tool_invoices i join core.tools t on t.id = i.tool_id
          where i.hidden_at is null and i.file_name ~ '^Invoice-[0-9A-Z]{8}-\d+'
-           and left(i.file_name, 17) = left(p.name, 17) order by i.id limit 1),
+           and left(i.file_name, 17) = left(p.name, 17)
+           -- Dwa konta jednego narzędzia mogą mieć ten sam początek numeru: rozstrzyga adres odbiorcy.
+           and (t.match_to is null or t.match_to = any(p.rcpt)) order by t.match_to nulls last, i.id limit 1),
         core.tool_for(concat_ws(' ', p.name, p.issuer), p.rcpt),
         core.tool_for(concat_ws(' ', p.from_address, p.subject), p.rcpt)) as tool_id,
       -- Nazwa z numerem wskazuje dokument; ogólna („invoice.pdf”) tylko razem z mailem.
