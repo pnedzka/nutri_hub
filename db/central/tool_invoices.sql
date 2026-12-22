@@ -33,7 +33,7 @@ create table if not exists core.tool_invoices (
   id bigserial primary key,
   tool_id bigint not null references core.tools(id),
   doc_key text not null unique,                -- ten sam dokument z kilku skrzynek lub przekazań = jeden wpis
-  kind text not null default 'invoice' check (kind in ('invoice', 'receipt')),
+  kind text not null default 'invoice' check (kind in ('invoice', 'receipt')), -- 'receipt' tylko w starych, ukrytych wpisach
   month date not null check (extract(day from month) = 1),
   issued_on date,
   number text,
@@ -135,12 +135,14 @@ begin
       -- Nazwa z numerem wskazuje dokument; ogólna („invoice.pdf”) tylko razem z mailem.
       case when p.name ~ '(\d.*){5}' then lower(p.name) else p.message_id || '/' || lower(p.name) end as key
     from pdfs p
-    where p.issuer is not null or p.name ~* '(invoice|receipt|faktur|rachun)'
+    where (p.issuer is not null or p.name ~* '(invoice|faktur|rachun)')
+      -- Potwierdzenia płatności („Receipt-…pdf”) pomijamy: potrzebne są tylko faktury (decyzja właściciela 22.12.2026).
+      and (p.name !~* 'receipt' or p.name ~* 'invoice')
   ), firsts as (
     select distinct on (key) * from files where tool_id is not null order by key, sent_at
   )
-  insert into core.tool_invoices (tool_id, doc_key, kind, month, issued_on, amount, currency, file_name, mailbox, message_id, source)
-  select f.tool_id, f.key, case when f.name ~* '(receipt|rachun)' then 'receipt' else 'invoice' end,
+  insert into core.tool_invoices (tool_id, doc_key, month, issued_on, amount, currency, file_name, mailbox, message_id, source)
+  select f.tool_id, f.key,
     date_trunc('month', f.sent_at at time zone 'Europe/Warsaw')::date, (f.sent_at at time zone 'Europe/Warsaw')::date,
     c.amount, c.currency, f.name, f.mailbox, f.message_id, 'email'
   from firsts f cross join lateral core.money_in(f.body_text) c
@@ -191,7 +193,7 @@ end $$;
 
 create or replace function core.tool_invoice_json(i core.tool_invoices)
 returns jsonb language sql stable set search_path = core, public as $$
-  select jsonb_build_object('id', i.id, 'toolId', i.tool_id, 'kind', i.kind, 'month', to_char(i.month, 'YYYY-MM'),
+  select jsonb_build_object('id', i.id, 'toolId', i.tool_id, 'month', to_char(i.month, 'YYYY-MM'),
     'issuedOn', i.issued_on, 'number', i.number, 'amount', i.amount, 'currency', i.currency, 'fileName', i.file_name,
     'hasFile', i.email_file_id is not null or i.content is not null, 'link', i.link, 'mailbox', i.mailbox,
     'source', i.source, 'uploadedBy', i.uploaded_by)
@@ -237,8 +239,8 @@ begin
                 where i.hidden_at is null and f.sha256 = encode(sha256(v_bin), 'hex')) then
     raise exception 'This file is already on the list.' using errcode = 'P0001';
   end if;
-  insert into core.tool_invoices (tool_id, doc_key, kind, month, issued_on, number, amount, currency, file_name, content, source, uploaded_by, updated_by)
-  values ((p_data->>'toolId')::bigint, v_key, p_data->>'kind', (p_data->>'month' || '-01')::date, (p_data->>'issuedOn')::date,
+  insert into core.tool_invoices (tool_id, doc_key, month, issued_on, number, amount, currency, file_name, content, source, uploaded_by, updated_by)
+  values ((p_data->>'toolId')::bigint, v_key, (p_data->>'month' || '-01')::date, (p_data->>'issuedOn')::date,
     p_data->>'number', (p_data->>'amount')::numeric, p_data->>'currency', left(p_data->>'fileName', 200), v_bin, 'upload', p_actor, p_actor)
   returning * into v;
   return core.tool_invoice_json(v);
@@ -248,7 +250,7 @@ create or replace function mailbox_api.tool_invoice_update(p_id bigint, p_data j
 returns jsonb language plpgsql security definer set search_path = core, public as $$
 declare v core.tool_invoices;
 begin
-  update core.tool_invoices set tool_id = (p_data->>'toolId')::bigint, kind = p_data->>'kind',
+  update core.tool_invoices set tool_id = (p_data->>'toolId')::bigint,
     month = (p_data->>'month' || '-01')::date, issued_on = (p_data->>'issuedOn')::date, number = p_data->>'number',
     amount = (p_data->>'amount')::numeric, currency = p_data->>'currency', updated_by = p_actor, updated_at = now()
   where id = p_id and hidden_at is null returning * into v;

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { CURRENCIES, KINDS, KIND_LABELS, toolLabel, type Tool, type ToolInvoice } from '../../../shared/toolInvoices.ts';
+import { CURRENCIES, toolLabel, type Tool, type ToolInvoice } from '../../../shared/toolInvoices.ts';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select } from '../../components/Field';
@@ -17,7 +17,6 @@ export function InvoiceDialog({ task, tools, month, onClose, onSaved }: { task: 
   const known = task.type === 'add' ? null : task.invoice;
   const [form, setForm] = useState({
     toolId: String(known?.toolId ?? (task.type === 'add' ? (task.toolId ?? '') : '')),
-    kind: known?.kind ?? 'invoice',
     month: known?.month ?? month,
     issuedOn: known?.issuedOn ?? '',
     number: known?.number ?? '',
@@ -75,12 +74,11 @@ export function InvoiceDialog({ task, tools, month, onClose, onSaved }: { task: 
               {tools.map((t) => <option key={t.id} value={t.id}>{toolLabel(t)}</option>)}
             </Select>
             <div className="grid grid-cols-2 gap-3">
-              <Select id="ti-kind" label="Document" value={form.kind} onChange={set('kind')}>
-                {KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
-              </Select>
               <Input id="ti-month" label="Month" type="month" required value={form.month} onChange={set('month')} />
-              <Input id="ti-number" label="Number (optional)" value={form.number} onChange={set('number')} />
               <Input id="ti-date" label="Date (optional)" type="date" value={form.issuedOn} onChange={set('issuedOn')} />
+              <div className="col-span-2">
+                <Input id="ti-number" label="Number (optional)" value={form.number} onChange={set('number')} />
+              </div>
               <Input id="ti-amount" label="Amount (optional)" inputMode="decimal" value={form.amount} onChange={set('amount')} />
               <Select id="ti-currency" label="Currency" value={form.currency} onChange={set('currency')}>
                 {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}

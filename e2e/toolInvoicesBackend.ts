@@ -22,7 +22,7 @@ export function toolInvoicesFake(): ToolInvoicesFake {
     id, name, account: '', cycle: 'monthly', words: [name.toLowerCase()], mailTo: null, linkPrefix: null, billingUrl: null, note: '', active: true, ...rest,
   });
   const invoice = (id: number, toolId: number, rest: Partial<ToolInvoice> = {}): ToolInvoice => ({
-    id, toolId, kind: 'invoice', month: monthAgo(0), issuedOn: `${monthAgo(0)}-01`, number: `TEST-${id}`, amount: 10, currency: 'EUR',
+    id, toolId, month: monthAgo(0), issuedOn: `${monthAgo(0)}-01`, number: `TEST-${id}`, amount: 10, currency: 'EUR',
     fileName: `invoice-${id}.pdf`, hasFile: true, link: null, mailbox: 'office@example.com', source: 'email', uploadedBy: null, ...rest,
   });
   return {
@@ -34,7 +34,7 @@ export function toolInvoicesFake(): ToolInvoicesFake {
     ],
     invoices: [
       invoice(1, 1),
-      invoice(2, 1, { kind: 'receipt', number: 'TEST-1' }),
+      invoice(2, 1, { number: 'TEST-2' }),
       invoice(3, 2, { hasFile: false, fileName: null, link: 'https://pay.example/receipt/3', source: 'link', amount: 20.5 }),
       invoice(4, 1, { month: monthAgo(1), issuedOn: `${monthAgo(1)}-01`, hasFile: false }),
     ],

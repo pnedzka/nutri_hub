@@ -161,7 +161,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'tool_invoices',
     description:
-      'Invoices of the online tools the company pays for (HubSpot, n8n, Anthropic…), from Intranet → Tool invoices, for one month: each tool with its account, how often an invoice comes, the invoices and receipts found (number, date, amount, whether the PDF can be downloaded) and which monthly tools have none yet. Downloading and uploading happen on the page.',
+      'Invoices of the online tools the company pays for (HubSpot, n8n, Anthropic…), from Intranet → Tool invoices, for one month: each tool with its account, how often an invoice comes, the invoices found (number, date, amount, whether the PDF can be downloaded) and which monthly tools have none yet. Downloading and uploading happen on the page.',
     input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month).') } },
   },
   {
@@ -736,7 +736,7 @@ async function toolInvoicesOf(input: Record<string, unknown>) {
         tool: toolLabel(tool),
         invoiceComes: tool.cycle,
         state: toolState(tool, own, month, thisMonth),
-        documents: own.map((i) => ({ kind: i.kind, number: i.number, date: i.issuedOn, amount: i.amount, currency: i.currency, pdf: i.hasFile, ...(i.link ? { onlyLink: true } : {}) })),
+        documents: own.map((i) => ({ number: i.number, date: i.issuedOn, amount: i.amount, currency: i.currency, pdf: i.hasFile, ...(i.link ? { onlyLink: true } : {}) })),
       }];
     }),
   };
