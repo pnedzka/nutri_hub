@@ -90,6 +90,17 @@ test('the PDF of an older e-mail is added in the month before', async ({ page })
   await expect(crm.getByText('Ready')).toBeVisible();
 });
 
+test('the missing PDF is marked at its invoice, not at the tool whose other invoice can be downloaded', async ({ page }) => {
+  await backend.as(ADMIN);
+  const [first] = backend.toolInvoices.invoices;
+  backend.toolInvoices.invoices.push({ ...first, id: 6, number: 'TEST-6', hasFile: false });
+  await page.goto(`/tool-invoices?month=${monthAgo(0)}`);
+  const crm = page.getByRole('listitem', { name: 'Acme CRM' });
+  await expect(crm.getByText('PDF missing')).toHaveCount(1);
+  await expect(crm.getByRole('listitem').filter({ hasText: 'TEST-6' }).getByText('PDF missing')).toBeVisible();
+  await expect(crm.getByRole('listitem').filter({ hasText: 'TEST-1' }).getByRole('button', { name: /^Download/ })).toBeVisible();
+});
+
 test('an invoice is corrected and removed, a tool is added', async ({ page }) => {
   await backend.as(ADMIN);
   await page.goto(`/tool-invoices?month=${monthAgo(0)}`);
