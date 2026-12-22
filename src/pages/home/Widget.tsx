@@ -21,7 +21,7 @@ export function Widget({ id, title, icon: Icon, action, className = '', collapse
   const [open, setOpen] = useState(!collapsed);
   const heading = (
     <>
-      <Icon size={16} className="text-[#CC1F1F]" aria-hidden="true" />
+      <Icon size={16} className="shrink-0 text-[#CC1F1F]" aria-hidden="true" />
       {title}
     </>
   );
@@ -41,7 +41,8 @@ export function Widget({ id, title, icon: Icon, action, className = '', collapse
               <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
           ) : (
-            <span className="inline-flex items-center gap-2">{heading}</span>
+            /* The icon stays by the first line of a title that wraps on a phone. */
+            <span className="inline-flex items-start gap-2 [&>svg]:mt-0.5">{heading}</span>
           )}
         </h2>
         {open && action}
