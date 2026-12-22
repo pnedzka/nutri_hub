@@ -135,7 +135,7 @@ describe('contest notices', () => {
     const n = contestAnnounced(contest, [anna, boss], admin)!;
     expect(n.to).toEqual([anna, boss]);
     expect(n.link).toBe('/?contest=k1');
-    expect(n.email?.details).toContainEqual(['Co się liczy', '70% liczba kontraktów sprzedaży, 30% ich wartość w EUR']);
+    expect(n.email?.details).toContainEqual(['Co się liczy', '70% liczba kontraktów, 30% ich wartość w EUR']);
     expect(contestAnnounced(contest, [], admin)).toBeNull();
   });
 
