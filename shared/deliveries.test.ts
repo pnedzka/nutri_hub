@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryRoute, deliverySearch, flagOf, shipments, deliveryGroup, deliveryPlan, deliveryWindow, shippedShare, weekStart, type DeliveryItem } from './deliveries';
+import { deliveryRoute, deliverySearch, flagOf, shipments, deliveryGroup, deliveryPlan, deliveryWindow, packedShare, shippedShare, waitsForSignature, weekStart, type DeliveryItem } from './deliveries';
 import { contractsReadOnly, viewsAllContracts } from './contractsApi';
 
-const list = (status: 'draft' | 'issued' | 'cancelled', kg: number) =>
+const list = (status: 'draft' | 'signature' | 'issued' | 'cancelled', kg: number) =>
   ({ id: `PL-${kg}`, status, data: { lines: [{ contractLine: 0, packages: kg / 25, netPerPackageKg: 25 }] } }) as unknown as DeliveryItem['packingLists'][number];
 
 const item = (patch: Partial<DeliveryItem> = {}): DeliveryItem => ({
@@ -21,11 +21,12 @@ describe('deliveries (Contracts → Deliveries)', () => {
     expect(weekStart('2026-12-07')).toBe('2026-12-07');
   });
 
-  it('measures the shipped share of a sales contract from packing lists that are not cancelled', () => {
+  it('measures the shipped share from signed packing lists and the packed share from all that are not cancelled', () => {
     expect(shippedShare(item())).toBe(0);
     expect(shippedShare(item({ packingLists: [list('issued', 1000)] }))).toBe(0.5);
-    expect(shippedShare(item({ packingLists: [list('issued', 1000), list('draft', 1000)] }))).toBe(1);
-    expect(shippedShare(item({ packingLists: [list('cancelled', 2000)] }))).toBe(0);
+    expect(shippedShare(item({ packingLists: [list('issued', 1000), list('draft', 1000)] }))).toBe(0.5);
+    expect(packedShare(item({ packingLists: [list('issued', 1000), list('draft', 1000)] }))).toBe(1);
+    expect(packedShare(item({ packingLists: [list('cancelled', 2000)] }))).toBe(0);
     expect(shippedShare(item({ type: 'P' }))).toBeNull();
   });
 
@@ -38,6 +39,18 @@ describe('deliveries (Contracts → Deliveries)', () => {
     expect(deliveryGroup(item({ delivery: { ...item().delivery, dateFrom: '2027-02-01', dateTo: '' } }), today)).toBe('later');
     expect(deliveryGroup(item({ delivery: { ...item().delivery, dateFrom: '', dateTo: '' } }), today)).toBe('undated');
     expect(deliveryGroup(item({ packingLists: [list('issued', 2000)] }), today)).toBe('done');
+  });
+
+  it('keeps a late sale overdue until Nutri Partners signs packing lists for every product (Paweł 22.12.2026)', () => {
+    const late = (...packingLists: DeliveryItem['packingLists']) =>
+      item({ delivery: { ...item().delivery, dateFrom: '2026-12-01', dateTo: '2026-12-08' }, packingLists });
+    const group = (i: DeliveryItem) => deliveryGroup(i, '2026-12-09');
+    expect(group(late(list('draft', 2000)))).toBe('overdue');
+    expect(group(late(list('signature', 2000)))).toBe('overdue');
+    expect(group(late(list('issued', 1000), list('signature', 1000)))).toBe('overdue');
+    expect(group(late(list('issued', 2000)))).toBe('done');
+    expect(waitsForSignature(late(list('signature', 2000)))).toBe(true);
+    expect(waitsForSignature(late(list('issued', 2000), list('cancelled', 100)))).toBe(false);
   });
 
   it('sorts each group by the start of the window', () => {
