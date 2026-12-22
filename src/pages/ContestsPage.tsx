@@ -180,8 +180,8 @@ export function ContestsPage() {
           )
         }
       >
-        A contest shows on its participants' home page from the day it is created until 7 days after its end. Points mix the number of sales contracts and their value in EUR, each against the
-        leader. Purchase contracts do not count.
+        A contest shows on its participants' home page from the day it is created until 7 days after its end. Points mix the number of contracts (sales and purchases) and their value in EUR,
+        each against the leader.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}
