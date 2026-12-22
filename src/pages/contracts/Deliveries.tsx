@@ -14,7 +14,8 @@ import {
   flagOf,
   issuedLists,
   shipments,
-  shippedShare,
+  packedShare,
+  waitsForSignature,
   type DeliveryItem,
   type Place,
 } from '../../../shared/deliveries.ts';
@@ -48,7 +49,7 @@ function PlaceLine({ label, place }: { label: string; place: Place }) {
 }
 
 function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null; q: string }) {
-  const share = shippedShare(item);
+  const share = packedShare(item);
   const issued = issuedLists(item);
   const sale = item.type === 'S';
   const { from, to } = deliveryRoute(item);
@@ -101,6 +102,7 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
             <p className="text-xs text-gray-600 whitespace-nowrap" title="Quantity in packing lists, by product">
               {share > 0 ? `In packing lists ${Math.round(share * 100)}%` : 'No packing list yet'}
               {issued > 0 ? ` · ${issued} issued` : ''}
+              {waitsForSignature(item) ? ' · not signed yet' : ''}
             </p>
           )}
         </div>
@@ -164,7 +166,7 @@ export function Deliveries() {
         </div>
       </div>
       <p className="text-xs text-gray-500">
-        {own ? 'Your contracts' : 'Contracts'} of the last 12 months by delivery date. A sales contract counts as shipped when its packing lists cover every product.
+        {own ? 'Your contracts' : 'Contracts'} of the last 12 months by delivery date. A sales contract counts as shipped when its signed packing lists cover every product.
       </p>
       {!shown.length && <EmptyState card>{q ? 'No deliveries match the search.' : 'No deliveries planned.'}</EmptyState>}
       {shown.map((g) => (

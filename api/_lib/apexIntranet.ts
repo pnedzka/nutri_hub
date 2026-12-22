@@ -11,7 +11,7 @@ import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, typ
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
 import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
-import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, customerPickup, deliverySearch, deliveryWindow, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
+import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, customerPickup, deliverySearch, deliveryWindow, packedShare, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
 import { contractsBetween } from './intranetContracts.js';
@@ -81,7 +81,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'deliveries',
     description:
-      'The delivery plan from Contracts → Deliveries: outgoing goods (sales contracts) and incoming goods (purchase contracts) with the delivery window, place, incoterm, products, how much has shipped and tracking. The asker\'s own contracts, or all for people who see every contract. Use it for "what ships this week", "which deliveries are late", "when does the order for X arrive".',
+      'The delivery plan from Contracts → Deliveries: outgoing goods (sales contracts) and incoming goods (purchase contracts) with the delivery window, place, incoterm, products, how much has shipped (shippedPercent: packing lists signed by Nutri Partners; inPackingListsPercent also counts unsigned ones) and tracking. A sale past its window is overdue until signed packing lists cover every product. The asker\'s own contracts, or all for people who see every contract. Use it for "what ships this week", "which deliveries are late", "when does the order for X arrive".',
     input_schema: {
       type: 'object',
       properties: {
@@ -397,7 +397,7 @@ async function deliveriesOf(person: IntranetPerson, input: Record<string, unknow
         party: item.companyName,
         ...(scope === 'all' ? { trader: item.ownerName } : {}),
         products: item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
-        ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100) } : {}),
+        ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100), inPackingListsPercent: Math.round((packedShare(item) ?? 0) * 100) } : {}),
         ...(item.enovaOrder ? { enovaOrder: item.enovaOrder } : {}),
         ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
         ...(customerPickup(item) ? { customerPickup: 'the customer collects from our warehouse' } : {}),
@@ -437,7 +437,7 @@ export function generatorDetails(item: DeliveryItem, contract: Contract | null, 
     ...(d && joined(d.contactName, d.contactEmail, d.contactPhone) ? { deliveryContact: joined(d.contactName, d.contactEmail, d.contactPhone) } : {}),
     goods: item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
     ...(item.enovaOrder ? { enovaOrder: item.enovaOrder } : {}),
-    ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100) } : {}),
+    ...(shipped !== null ? { shippedPercent: Math.round(shipped * 100), inPackingListsPercent: Math.round((packedShare(item) ?? 0) * 100) } : {}),
     ...(item.packingLists.length ? { packingLists: item.packingLists.map((l) => `${l.id} (${l.status})`) } : {}),
     ...(item.shipping?.trackingNumber ? { tracking: item.shipping.trackingNumber } : {}),
     ...(item.shipping?.trackingLink ? { trackingLink: item.shipping.trackingLink } : {}),

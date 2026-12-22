@@ -183,6 +183,33 @@ test('logistics sees the overdue and this week\'s deliveries on the home page; t
 
 });
 
+// A late sale stays overdue until Nutri Partners signs its packing list (Paweł 22.12.2026).
+test('a late sale leaves Overdue once its packing list is signed, not when it is saved or sent for signature', async ({ page }) => {
+  backend.seed({ id: '60-S-TT-2026', status: 'signed', companyName: 'Late Foods', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });
+  const data = { shipmentDate: dayFromToday(0), lines: [{ contractLine: 0, packages: 40, netPerPackageKg: 25 }] };
+  const list = { id: 'PL-60-S-TT-2026-1', contractId: '60-S-TT-2026', status: 'draft', data } as unknown as Backend['packingLists'][number];
+  backend.packingLists.push(list);
+  await backend.as(VIEWER);
+  const widget = page.getByRole('region', { name: 'Deliveries' });
+  const overdue = page.getByRole('region', { name: 'Overdue' });
+  for (const status of ['draft', 'signature'] as const) {
+    list.status = status;
+    await page.goto('/');
+    await expect(widget.getByRole('link', { name: /Overdue\s*1\s*delivery/ })).toBeVisible();
+    await expect(widget.getByText('Packed 100%, not signed yet')).toBeVisible();
+    await page.goto('/contracts');
+    await expect(overdue.getByText('Late Foods')).toBeVisible();
+    await expect(overdue.getByText('In packing lists 100% · not signed yet')).toBeVisible();
+  }
+  list.status = 'issued';
+  await page.goto('/');
+  await expect(widget.getByRole('link', { name: /Overdue\s*0\s*deliveries/ })).toBeVisible();
+  await page.goto('/contracts');
+  await page.getByRole('button', { name: 'Show shipped and past (1)' }).click();
+  await expect(page.getByRole('region', { name: 'Shipped or past' }).getByText('In packing lists 100% · 1 issued')).toBeVisible();
+  await expect(overdue).toHaveCount(0);
+});
+
 // Traders (Paweł 10.12.2026): the widget and the Deliveries tab, with their own contracts only.
 test('a trader sees the deliveries of their own contracts only, on the home page and in Contracts', async ({ page }) => {
   backend.seed({ id: '40-S-TT-2026', status: 'signed', companyName: 'My Late Client', data: withDelivery(dayFromToday(-10), dayFromToday(-3)) });

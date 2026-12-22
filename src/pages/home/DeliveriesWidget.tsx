@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ChevronRight, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { contractsReadOnly } from '../../../shared/contractsApi';
-import { customerPickup, deliveryGroup, deliveryRoute, deliveryWindow, flagOf, shippedShare, type DeliveryGroup, type DeliveryItem, type Place } from '../../../shared/deliveries';
+import { customerPickup, deliveryGroup, deliveryRoute, deliveryWindow, flagOf, packedShare, waitsForSignature, type DeliveryGroup, type DeliveryItem, type Place } from '../../../shared/deliveries';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { CONTRACTS_API } from '../contracts/common';
@@ -48,7 +48,7 @@ const placeText = (p: Place) => `${p.country ? `${flagOf(p.country)} ` : ''}${p.
 function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
   const sale = item.type === 'S';
   const { from, to } = deliveryRoute(item);
-  const share = shippedShare(item);
+  const share = packedShare(item);
   return (
     <li>
       <Link
@@ -74,7 +74,7 @@ function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
           </span>
         </span>
         <span className="shrink-0 text-xs text-gray-600 sm:text-right">
-          {item.shipping?.trackingNumber ? `Tracking ${item.shipping.trackingNumber}` : share === null ? '' : share > 0 ? `Packed ${Math.round(share * 100)}%` : 'No packing list yet'}
+          {item.shipping?.trackingNumber ? `Tracking ${item.shipping.trackingNumber}` : share === null ? '' : share > 0 ? `Packed ${Math.round(share * 100)}%${waitsForSignature(item) ? ', not signed yet' : ''}` : 'No packing list yet'}
         </span>
       </Link>
     </li>
@@ -140,7 +140,7 @@ export function DeliveriesWidget({ className }: { className?: string }) {
               </>
             )}
             {own && 'Your contracts only. '}
-            Overdue: sales contracts whose delivery date has passed and whose packing lists do not cover every product yet.
+            Overdue: sales contracts whose delivery date has passed and whose signed packing lists do not cover every product yet.
           </p>
         </>
       )}
