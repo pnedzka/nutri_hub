@@ -14,7 +14,7 @@ const person: SignaturePerson = {
 };
 
 describe('the signature of an account', () => {
-  it('comes from the profile, with the generator defaults', () => {
+  it('comes from the profile, with the defaults', () => {
     const data = signatureData(person);
     expect(data).toMatchObject({ fullName: 'Anna Example', position: 'HR Specialist', mobile: '+48 600 000 000', email: 'a.example@nutripartners.co', template: 'modern', showCerts: true });
     expect(data.linkedin).toContain('linkedin.com/company');
@@ -24,10 +24,10 @@ describe('the signature of an account', () => {
     const data = signatureData(person, { position: 'Recruiter', mobile: '', template: 'banner', showPhoto: false, showCerts: false });
     expect(data).toMatchObject({ position: 'Recruiter', mobile: '', template: 'banner', photoUrl: '', showCerts: false });
   });
-  it('builds HTML from the generator and a plain-text part', () => {
+  it('builds HTML and a plain-text part', () => {
     const { html, text } = buildSignature({ ...person, name: 'Anna <b>' });
     expect(html).toContain('Anna &lt;b&gt;');
-    expect(html).toContain('https://nutri-signatures.vercel.app/logo.png');
+    expect(html).toContain('https://nutripartners.vercel.app/signature/logo.png');
     expect(text.startsWith('--\nAnna <b>\nHR Specialist | Administration')).toBe(true);
   });
   it('accepts only known values', () => {

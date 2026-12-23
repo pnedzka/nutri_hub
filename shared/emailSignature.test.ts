@@ -1,4 +1,3 @@
-// Copy of the signature generator's src/lib/signature.test.ts (pnedzka/nutri_signatures), for shared/emailSignature.ts.
 import { describe, expect, it } from 'vitest';
 import {
   ACCENT_PRESETS,
