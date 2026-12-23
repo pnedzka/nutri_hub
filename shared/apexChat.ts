@@ -90,32 +90,7 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
   ];
 }
 
-/** Prices per million tokens (USD) of the models the chat may use. Unknown models count as Sonnet (the dearer one). */
-const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-};
-
-export interface TokenUsage {
-  input_tokens?: number | null;
-  output_tokens?: number | null;
-  cache_read_input_tokens?: number | null;
-  cache_creation_input_tokens?: number | null;
-}
-
-/** The cost of one call to Claude in USD. */
-export function usageCost(model: string, usage: TokenUsage): number {
-  const price = PRICES[model] ?? PRICES['claude-sonnet-5-6'];
-  const n = (value: number | null | undefined) => (typeof value === 'number' && value > 0 ? value : 0);
-  return (
-    (n(usage.input_tokens) * price.input +
-      n(usage.output_tokens) * price.output +
-      n(usage.cache_read_input_tokens) * price.cacheRead +
-      n(usage.cache_creation_input_tokens) * price.cacheWrite) /
-    1_000_000
-  );
-}
+export { usageCost, type TokenUsage } from './aiPrices.js';
 
 /** Default daily limit per person in USD (APEX_CHAT_DAILY_LIMIT_USD overrides it). */
 export const DEFAULT_DAILY_LIMIT_USD = 0.5;
@@ -169,6 +144,7 @@ export const TOOL_LABELS: Record<string, string> = {
   product_regulatory: 'Regulatory status',
   product_card: 'Product card',
   tool_invoices: 'Tool invoices',
+  ai_costs: 'AI costs',
   bid_cards: 'BID board',
   bid_card: 'BID card',
   bid_board_stats: 'BID board in numbers',

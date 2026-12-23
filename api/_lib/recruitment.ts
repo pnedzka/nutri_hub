@@ -84,6 +84,7 @@ import {
   type SentMessage,
   type SummaryState,
 } from '../../shared/recruitment.js';
+import { logAiCall } from './aiCosts.js';
 import { builtSignatureOf } from './emailSignature.js';
 import { requireUser, type Profile } from './auth.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
@@ -465,6 +466,7 @@ async function summarise(candidateId: string, actorId: string | null): Promise<S
           },
         ],
       });
+      logAiCall('recruitment', message);
       const answer = message.content
         .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
         .map((b) => b.text)

@@ -29,6 +29,7 @@ import {
   type ProductCardView,
 } from '../../shared/regulatory.js';
 import { seesWholeArchive } from '../../shared/contractsArchive.js';
+import { logAiCall } from './aiCosts.js';
 import { requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { handle, HttpError, json } from './http.js';
@@ -209,6 +210,7 @@ export async function assess(query: string): Promise<RegulatoryAssessment> {
       ],
       messages: [{ role: 'user', content: `Ingredient to check: ${query}` }],
     });
+    logAiCall('regulatory', message);
     const textOut = message.content
       .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
       .map((b) => b.text)
@@ -427,6 +429,7 @@ export async function suggestDetails(product: string): Promise<RegulatorySuggest
       system: SUGGEST_SYSTEM,
       messages: [{ role: 'user', content: `Product name: ${name}` }],
     });
+    logAiCall('regulatory', message);
     const textOut = message.content
       .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
       .map((b) => b.text)

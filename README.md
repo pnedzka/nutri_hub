@@ -378,6 +378,24 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
 - **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
 
+## Koszty AI (moduł „AI costs”, od 23.12.2026, tylko dev)
+
+`/ai-costs`, kafelek w Administration, **tylko admini**; moduł `ai-costs` w `DEV_MODULES`. Prośba właściciela: jedno miejsce z wydatkami na wszystko, co jest związane z AI, a **pierwszorzędna funkcja to kontrola wydatków**, dlatego na górze są budżet, prognoza na koniec miesiąca i „Needs attention”, a wykresy pod nimi wyjaśniają dlaczego.
+
+- **Overview:** wydane w miesiącu na tle budżetu, prognoza (tempo z ostatnich dni + faktury, które dopiero przyjdą), bezpieczne tempo dzienne API, przepływ pieniędzy do obszarów i narzędzi, obszary rozwijane do workflowów, kluczy i funkcji, dzień po dniu, sześć miesięcy, tokeny i modele. Wykresy to własne SVG (tabela pod „Show table”), animacje `motion` (ładowane tylko z tą stroną, wyłączone przy `prefers-reduced-motion`).
+- **Budgets and sources:** budżet miesięczny całości i każdego obszaru, stan połączeń, przypisanie kluczy API do obszarów, wybór, które narzędzia z Tool invoices liczą się jako AI. Budżety ostrzegają, niczego nie zatrzymują; twardy limit API ustawia się w Claude Console → Limits.
+- **Alerty** (dzwonek + e-mail do adminów, tylko produkcja): 50, 80 i 100% budżetu, prognoza ponad budżet (od 5. dnia miesiąca), wyjątkowo drogi dzień, źródło bez świeżych danych. Każdy raz (`core.ai_alerts`); zmiana kwoty budżetu pozwala wysłać go ponownie.
+- **Skąd są liczby** (reguły w `shared/aiCosts.ts`, wspólne dla strony, alertów i AI Assistant):
+  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key” z Claude Console, tylko serwer, zapisany jako Sensitive). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
+  - *n8n*: tokeny z wykonań workflowów (`api/_lib/n8nUsage.ts`, `N8N_API_URL`, `N8N_API_KEY`, tylko w Production). Zapisywane są tylko nazwa workflow, model, tokeny i czas, bez treści;
+  - *funkcje Intranetu*: każde wywołanie Claude zapisuje `logAiCall(funkcja, model, usage)`. **Nowa funkcja z Claude musi wołać `logAiCall`** i mieć nazwę w `INTRANET_FEATURES`;
+  - *abonamenty i usługi*: Tool invoices, w USD po kursie z dnia faktury.
+  - Praca w Claude i Claude Code na subskrypcji ma stałą cenę, więc widać tylko jej fakturę, bez podziału na zadania.
+- **Ceny modeli** do szacunków: `shared/aiPrices.ts` (nowy model = nowy wiersz).
+- **Synchronizacja:** `/api/ai-costs-sync` co godzinę (Vercel Cron, `CRON_SECRET`, funkcja `api/sso.ts`) i w tle po otwarciu strony, najwyżej raz na 15 minut.
+- **Technicznie:** `api/_lib/aiCosts.ts` przez `api/admin/users.ts?resource=ai-costs`, `src/pages/aiCosts/`, SQL `db/central/ai_costs.sql` (`core.ai_*`, `core.tools.ai`, funkcje w `mailbox_api`; w `nutri-central-db` od 23.12.2026, wspólnej dla dev i produkcji, więc budżet z dev obowiązuje wszędzie). AI Assistant ma narzędzie `ai_costs` (tylko admini). Test e2e: `e2e/aiCosts.spec.ts` (dane zmyślone; repo jest publiczne, bez prawdziwych kwot i listy narzędzi).
+- **Wydanie:** dopisać `ai-costs` do Production `VITE_HUB_MODULES`.
+
 ## Uprawnienia do aplikacji
 
 - Kolumna `profiles.apps` (`text[]`) w Supabase neutralizatora: identyfikatory z `shared/access.ts` (`neutralizer`, `signatures`, `owner-lookup`, `news`, `leave`, `leave-admin`, `purchase`, `contracts` i uprawnienia `contracts-*`, `complaints`, `complaints-admin`, `create-users`, `edit-users`, `calendar-events`, `calendar-all`, `calendar-labels`, `door-codes-admin`, `client-handover`, `phone-calls`, `contests`, `recruitment`, `recruitment-admin`, `apex-chat`, `tool-invoices`; dawne `intranet` usunięte 2.12.2026). Admin (`role = 'admin'`) ma dostęp do wszystkiego.
