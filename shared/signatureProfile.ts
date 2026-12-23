@@ -4,7 +4,7 @@
 //
 // Only the choices are stored: the template, the colour, what is shown and the fields corrected by hand. Everything
 // else comes from the profile each time, so a new phone number or office reaches the signature without anyone
-// touching it. The look is the signature generator's (shared/emailSignature.ts).
+// touching it. The look is in shared/emailSignature.ts.
 
 import {
   ACCENT_PRESETS,
@@ -101,7 +101,7 @@ export function cleanSignatureChoices(input: unknown): SignatureChoices {
   return out;
 }
 
-/** The generator's starting point (its defaults()), without the person. */
+/** The starting point, without the person. */
 export function signatureDefaults(): SignatureData {
   return {
     fullName: '',
@@ -128,7 +128,7 @@ export function signatureDefaults(): SignatureData {
   };
 }
 
-/** The signature fields the profile gives (only those filled in), as the generator reads them. */
+/** The signature fields the profile gives (only those filled in). */
 export function profileSignatureFields(person: SignaturePerson): Partial<SignatureData> {
   const fields: Partial<SignatureData> = {
     fullName: person.name ?? '',

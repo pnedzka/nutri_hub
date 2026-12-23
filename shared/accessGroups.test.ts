@@ -12,11 +12,6 @@ describe('groups of User management', () => {
 describe('templates by department', () => {
   const shown = APP_IDS.filter((id) => id !== 'purchase');
   const trade = TEMPLATES.find((t) => t.id === 'trade')!;
-  const admin = TEMPLATES.find((t) => t.id === 'administration')!;
-  it('traders do not make their own e-mail signatures; administration does', () => {
-    expect(trade.apps).not.toContain('signatures');
-    expect(admin.apps).toContain('signatures');
-  });
   it('leave complaint administration to be ticked by hand', () => {
     for (const t of TEMPLATES) expect(t.apps).not.toContain('complaints-admin');
   });
@@ -30,7 +25,7 @@ describe('templates by department', () => {
     expect(next).toContain('purchase');
     expect(next).not.toContain('contracts-sign');
     expect(matchingTemplate(next, shown)?.id).toBe('trade');
-    expect(matchingTemplate([...next, 'signatures'], shown)).toBeUndefined();
+    expect(matchingTemplate([...next, 'edit-users'], shown)).toBeUndefined();
   });
 });
 

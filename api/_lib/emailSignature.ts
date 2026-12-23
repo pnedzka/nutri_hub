@@ -37,7 +37,7 @@ export interface SignatureView {
 
 const PHOTO_BUCKET = 'signature-photos';
 
-/** The generator's file name of a signature photo (signaturePhoto.ts photoFileName): same photo → same file. */
+/** The file name of a signature photo (signaturePhoto.ts photoFileName): same photo → same file. */
 export const photoFileName = (avatarPath: string) => `${createHash('sha256').update(avatarPath).digest('hex').slice(0, 16)}.jpg`;
 
 /** The public copy of the profile photo for signatures, when one has been made. */

@@ -34,7 +34,9 @@ test('K13, W15: the menu shows every name whole and its group titles are dark en
   await page.setViewportSize(DESKTOP);
   await page.goto('/');
   const menu = page.getByRole('navigation', { name: 'Apps' }).first();
-  await expect(menu.getByRole('link', { name: 'E-mail signatures' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'HubSpot owner lookup' })).toBeVisible();
+  // The signature generator is gone (Paweł, 23.12.2026): signatures are in My profile and User management.
+  await expect(menu.getByRole('link', { name: 'E-mail signatures' })).toHaveCount(0);
   const cut = await menu.locator('span.truncate').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
   expect(cut).toEqual([]);
   // #667080 on #F5F5F5 is 4.59:1; Tailwind's own gray-500 had 4.43:1.

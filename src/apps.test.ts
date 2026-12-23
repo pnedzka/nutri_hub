@@ -12,7 +12,7 @@ describe('sectionsFor', () => {
   });
 
   it('shows the New user accounts tile to people allowed to create accounts, not to administrators', () => {
-    expect(ids({ role: 'user', apps: ['signatures', 'create-users'] })).toEqual([['Your apps', ['signatures', 'team', 'create-users']]]);
+    expect(ids({ role: 'user', apps: ['neutralizer', 'create-users'] })).toEqual([['Your apps', ['neutralizer', 'team', 'create-users']]]);
     expect(ids({ role: 'admin', apps: ['create-users'] })[0][1]).not.toContain('create-users');
     // "Edit user profiles" opens User management, where "Add user" is too.
     expect(ids({ role: 'user', apps: ['create-users', 'edit-users'] })).toEqual([['Your apps', ['team', 'edit-users']]]);
@@ -31,7 +31,7 @@ describe('sectionsFor', () => {
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team']],
       ['Administration', ['users', 'contests']],
     ]);
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
@@ -64,7 +64,7 @@ describe('sectionsFor', () => {
 
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
