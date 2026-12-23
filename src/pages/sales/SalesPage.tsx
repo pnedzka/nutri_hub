@@ -80,7 +80,7 @@ function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: Rea
 }
 
 function Change({ value }: { value: number | null }) {
-  if (value == null) return <span className="text-gray-400">–</span>;
+  if (value == null) return <span className="text-gray-500">–</span>;
   const down = value < 0;
   return (
     <span className={`inline-flex items-center gap-0.5 tabular-nums ${down ? 'text-red-700' : 'text-green-700'}`}>
@@ -163,7 +163,7 @@ const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[
 
 /** LinkedIn connections in the ranking: the count (≈ above 500), the change in 30 days, or "hidden". */
 function LinkedinCell({ l }: { l: LinkedinLatest | null | undefined }) {
-  if (!l) return <span className="text-gray-400">–</span>;
+  if (!l) return <span className="text-gray-500">–</span>;
   const change = l.connections30d == null ? null : Number(l.connections30d);
   return (
     <span title={`Measured ${shortDate(l.checkedOn)}${l.reached500On ? ` · 500+ since ${shortDate(l.reached500On)}` : ''}`}>
@@ -394,7 +394,7 @@ function Concentration({ board }: { board: SalesBoard }) {
               )}
             </span>
             <span className="shrink-0 tabular-nums text-gray-600">
-              {pct(c.share_pct, 1)} <span className="text-gray-400">· total {pct(c.cumulative_pct, 0)}</span>
+              {pct(c.share_pct, 1)} <span className="text-gray-500">· total {pct(c.cumulative_pct, 0)}</span>
             </span>
           </div>
           <ShareBar value={Number(c.share_pct)} label={`${c.customer_name}: ${pct(c.share_pct, 1)} of the team's sales`} />
@@ -429,7 +429,7 @@ function ApexTable({ board }: { board: SalesBoard }) {
               <td className="px-3 py-2 pl-6">{a.fullName}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{a.proposals}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                {a.withReaction} <span className="text-gray-400">({pct((100 * a.withReaction) / Math.max(a.proposals, 1))})</span>
+                {a.withReaction} <span className="text-gray-500">({pct((100 * a.withReaction) / Math.max(a.proposals, 1))})</span>
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{a.boughtAny}</td>
               <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{a.boughtSameProduct}</td>
@@ -442,7 +442,7 @@ function ApexTable({ board }: { board: SalesBoard }) {
 }
 
 function IctLevels({ board }: { board: SalesBoard }) {
-  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
+  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-500">not set</span> : num(v));
   return (
     <>
       <div className="-mx-6 overflow-x-auto">
@@ -825,7 +825,7 @@ function TraderReport() {
                 <li key={`${c.customerId}-${c.name}`} className="text-sm">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 truncate text-gray-900" title={c.name ?? undefined}>
-                      {c.name ?? 'Unknown client'} {c.country && <span className="text-xs text-gray-400">{c.country}</span>}
+                      {c.name ?? 'Unknown client'} {c.country && <span className="text-xs text-gray-500">{c.country}</span>}
                       {!c.owned && (
                         <Pill tone="muted" className="ml-2" title="The client is assigned to another trader or to nobody">
                           not assigned
@@ -891,11 +891,11 @@ function TraderReport() {
                   <tr key={c.contractId} className="border-b border-gray-50 last:border-0">
                     <td className="whitespace-nowrap px-3 py-2 pl-6 font-medium text-gray-900">
                       {c.contractId}
-                      {!c.newIntranet && <span className="ml-1 text-xs font-normal text-gray-400" title="From the old intranet">old</span>}
+                      {!c.newIntranet && <span className="ml-1 text-xs font-normal text-gray-500" title="From the old intranet">old</span>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{shortDate(c.closedOn)}</td>
                     <td className="px-3 py-2">
-                      {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-400">{c.country}</span>}
+                      {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-500">{c.country}</span>}
                     </td>
                     <td className="hidden max-w-xs truncate px-3 py-2 text-gray-600 sm:table-cell" title={c.products ?? undefined}>
                       {c.products ?? '–'}

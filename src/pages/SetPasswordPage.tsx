@@ -6,6 +6,7 @@ import { Footer } from '../components/Footer';
 import { Input } from '../components/Input';
 import { MIN_PASSWORD, useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
+import { ErrorNote } from '../components/States';
 
 /** Shown after opening an invitation or password-reset link: the user picks their own password. */
 export function SetPasswordPage() {
@@ -52,7 +53,7 @@ export function SetPasswordPage() {
                 <Input label="Password" type="password" autoComplete="new-password" required minLength={MIN_PASSWORD} value={password} onChange={(e) => setValue(e.target.value)} leftIcon={<KeyRound size={16} />} />
                 <Input label="Repeat password" type="password" autoComplete="new-password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} leftIcon={<KeyRound size={16} />} />
                 <p className="text-xs text-gray-500">At least {MIN_PASSWORD} characters.</p>
-                {error && <p className="text-sm text-red-600">{error}</p>}
+                {error && <ErrorNote>{error}</ErrorNote>}
                 <Button type="submit" className="w-full" isLoading={busy}>
                   {invite ? 'Set password and continue' : 'Save password'}
                 </Button>

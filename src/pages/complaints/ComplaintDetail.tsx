@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Download, Paperclip, Trash2 } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { formatNumber } from '../../../shared/format.ts';
 import { usePageHead } from '../../lib/breadcrumbs';
@@ -39,6 +39,7 @@ import { Pill } from '../../components/Pill';
 import { StatusPill } from './StatusPill';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
+import { FileButton } from '../../components/FileButton';
 
 interface Detail {
   complaint: Complaint;
@@ -265,7 +266,7 @@ function Files({ detail, onDone }: { detail: Detail; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const canAttach = detail.can.includes('attach');
 
-  async function upload(list: FileList | null) {
+  async function upload(list: File[]) {
     if (!list?.length) return;
     setBusy(true);
     try {
@@ -326,11 +327,7 @@ function Files({ detail, onDone }: { detail: Detail; onDone: () => void }) {
           <Select id="add-category" label="Category" value={category} onChange={(e) => setCategory(e.target.value as FileCategory)} className="text-base sm:text-sm">
             {FILE_CATEGORIES.map((x) => <option key={x} value={x}>{FILE_CATEGORY_LABELS[x]}</option>)}
           </Select>
-          <label className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 ${busy ? 'opacity-50' : ''}`}>
-            <Paperclip size={16} />
-            {busy ? 'Uploading…' : 'Add files'}
-            <input type="file" multiple className="sr-only" aria-label="Add files" disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-          </label>
+          <FileButton label="Add files" multiple disabled={Boolean(busy)} onFiles={upload}>{busy ? 'Uploading…' : 'Add files'}</FileButton>
         </div>
       )}
     </Section>

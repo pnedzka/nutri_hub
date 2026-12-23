@@ -71,7 +71,7 @@ function ToolDialog({ tool, onClose, onSaved }: { tool: Tool | null; onClose: ()
           <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
           We still use this tool
         </label>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
       </form>
     </Dialog>
   );

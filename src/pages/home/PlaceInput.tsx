@@ -95,7 +95,7 @@ export function PlaceInput({ id, label, value, maxLength, onChange }: { id: stri
                 <span className="min-w-0">{place}</span>
               </li>
             ))}
-            <li role="presentation" className="px-3 pb-1 pt-1.5 text-[11px] text-gray-400">Suggestions: © OpenStreetMap contributors</li>
+            <li role="presentation" className="px-3 pb-1 pt-1.5 text-xs text-gray-500">Suggestions: © OpenStreetMap contributors</li>
           </ul>
         )}
       </div>

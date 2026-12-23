@@ -153,7 +153,7 @@ export function TodoRow({ item, onOpen, onDismiss }: { item: NotificationItem; o
           <button type="button" onClick={() => onOpen(item)} className="block w-full text-left focus-visible:outline-none focus-visible:underline">
             <span className="block text-sm font-semibold text-gray-900 [overflow-wrap:anywhere]">
               {item.title}
-              {age && <span className="ml-1.5 whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">{age}</span>}
+              {age && <span className="ml-1.5 whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">{age}</span>}
             </span>
             {item.body && <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2 [overflow-wrap:anywhere]">{item.body}</span>}
           </button>
@@ -206,7 +206,7 @@ export function UpdateRow({ group, fresh, onOpen, onRead }: { group: UpdateGroup
               {rest.map((n) => (
                 <li key={n.id}>
                   <button type="button" onClick={() => onOpen(n)} className="text-left text-xs text-gray-600 hover:text-gray-900">
-                    {n.title} <span className="text-gray-400">· {timeAgo(n.created_at)}</span>
+                    {n.title} <span className="text-gray-500">· {timeAgo(n.created_at)}</span>
                   </button>
                 </li>
               ))}

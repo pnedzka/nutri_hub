@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ExternalLink, Merge, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, Merge, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
@@ -27,6 +27,7 @@ import { post, uploadFiles, useSetup } from './common';
 import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
 import { Stars, StatusPill } from './ui';
+import { FileButton } from '../../components/FileButton';
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -140,8 +141,8 @@ export function CandidateDetail() {
     }
   }
 
-  async function addFiles(list: FileList | null) {
-    const files = [...(list ?? [])];
+  async function addFiles(list: File[]) {
+    const files = [...list];
     if (!files.length) return;
     setBusy('upload');
     try {
@@ -312,7 +313,7 @@ export function CandidateDetail() {
                 ['Fit', c.summary.fit],
               ]}
             />
-            <p className="inline-flex items-center gap-1 text-xs text-gray-400">
+            <p className="inline-flex items-center gap-1 text-xs text-gray-500">
               <Sparkles size={12} />
               Written by AI from the e-mail and files. It does not decide: always check the CV.
             </p>
@@ -331,22 +332,9 @@ export function CandidateDetail() {
       <Section
         title={`Files (${c.files.length})`}
         aside={
-          <label className={`inline-flex min-h-11 sm:min-h-0 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 ${busy === 'upload' ? 'opacity-50' : ''}`}>
-            <Paperclip size={14} />
-            {busy === 'upload' ? 'Uploading…' : 'Add file'}
-            <input
-              type="file"
-              multiple
-              className="sr-only"
-              aria-label="Add files"
-              disabled={Boolean(busy)}
-              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp"
-              onChange={(e) => {
-                addFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
+          <FileButton label="Add files" multiple disabled={Boolean(busy)} accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp" onFiles={addFiles}>
+            {busy === 'upload' ? 'Uploading…' : 'Add files'}
+          </FileButton>
         }
       >
         {c.files.length ? (
@@ -369,7 +357,7 @@ export function CandidateDetail() {
         ) : (
           <p className="text-sm text-gray-500">No files. Add the CV (up to {MAX_FILE_MB} MB).</p>
         )}
-        <p className="mt-3 text-xs text-gray-400">Who opens a file is noted in the history.</p>
+        <p className="mt-3 text-xs text-gray-500">Who opens a file is noted in the history.</p>
       </Section>
 
       <div className="order-last min-w-0 space-y-4 lg:order-none">

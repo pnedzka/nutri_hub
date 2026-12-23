@@ -7,6 +7,7 @@ import { Input } from '../components/Input';
 import { LoginBackdrop, ParticleLogo } from '../components/LoginIntro';
 import { useAuth } from '../lib/auth';
 import { useShake } from '../lib/shake';
+import { ErrorNote } from '../components/States';
 
 export function LoginPage() {
   const { signIn, status, error: authError, signOut, linkError, requestReset } = useAuth();
@@ -71,7 +72,7 @@ export function LoginPage() {
             <CardBody className="py-6">
               {status === 'error' ? (
                 <div className="space-y-4">
-                  <p className="text-sm text-red-700">{authError}</p>
+                  <ErrorNote>{authError}</ErrorNote>
                   <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
                     Back to sign in
                   </Button>
@@ -83,7 +84,7 @@ export function LoginPage() {
                     <p className="mt-1 text-sm text-gray-500">We'll send you a link to set a new password.</p>
                   </div>
                   <Input floating label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
-                  {error && <p className="text-sm text-red-600">{error}</p>}
+                  {error && <ErrorNote>{error}</ErrorNote>}
                   {resetSent ? (
                     <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
                       If an account with this address exists, we have sent a link to it. Check your inbox (and spam folder).
@@ -102,7 +103,7 @@ export function LoginPage() {
                   {linkError && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{linkError}</p>}
                   <Input floating label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} leftIcon={<Mail size={16} />} />
                   <Input floating label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} leftIcon={<Lock size={16} />} />
-                  {error && <p className="text-sm text-red-600">{error}</p>}
+                  {error && <ErrorNote>{error}</ErrorNote>}
                   <Button type="submit" className="w-full" isLoading={busy}>
                     Sign in
                   </Button>

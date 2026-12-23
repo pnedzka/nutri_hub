@@ -53,9 +53,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             <label
               htmlFor={inputId}
               className={`pointer-events-none absolute top-1/2 -translate-y-1/2 origin-left text-sm text-gray-500 transition-all duration-150 ease-out
-                peer-focus:top-2 peer-focus:translate-y-0 peer-focus:text-[11px] peer-focus:font-semibold peer-focus:uppercase peer-focus:tracking-wider peer-focus:text-[#CC1F1F]
-                peer-[:not(:placeholder-shown)]:top-2 peer-[:not(:placeholder-shown)]:translate-y-0 peer-[:not(:placeholder-shown)]:text-[11px] peer-[:not(:placeholder-shown)]:font-semibold peer-[:not(:placeholder-shown)]:uppercase peer-[:not(:placeholder-shown)]:tracking-wider
-                peer-autofill:top-2 peer-autofill:translate-y-0 peer-autofill:text-[11px] peer-autofill:font-semibold peer-autofill:uppercase peer-autofill:tracking-wider
+                peer-focus:top-2 peer-focus:translate-y-0 peer-focus:text-xs peer-focus:font-semibold peer-focus:uppercase peer-focus:tracking-wider peer-focus:text-[#CC1F1F]
+                peer-[:not(:placeholder-shown)]:top-2 peer-[:not(:placeholder-shown)]:translate-y-0 peer-[:not(:placeholder-shown)]:text-xs peer-[:not(:placeholder-shown)]:font-semibold peer-[:not(:placeholder-shown)]:uppercase peer-[:not(:placeholder-shown)]:tracking-wider
+                peer-autofill:top-2 peer-autofill:translate-y-0 peer-autofill:text-xs peer-autofill:font-semibold peer-autofill:uppercase peer-autofill:tracking-wider
                 motion-reduce:transition-none ${leftIcon ? 'left-10' : 'left-3'}`}
             >
               {label}

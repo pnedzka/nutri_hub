@@ -69,7 +69,7 @@ export function EventPeekCard({ item, label }: { item: CalendarItem; label?: Cal
       {item.description && (
         <p className="mt-2 line-clamp-4 whitespace-pre-line border-t border-gray-100 pt-2 text-xs text-gray-600 [overflow-wrap:anywhere]">{item.description}</p>
       )}
-      <p className="mt-2 text-[11px] text-gray-400">Click for details</p>
+      <p className="mt-2 text-xs text-gray-500">Click for details</p>
     </>
   );
 }

@@ -405,7 +405,10 @@ function Canvas({ tree, byId, me, matches, path, selected, collapsed, onSelect, 
           {allOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
         </Control>
       </div>
-      <p className="pointer-events-none absolute bottom-4 right-4 text-xs text-gray-500">Drag or scroll to move · Ctrl + scroll to zoom</p>
+      <p className="pointer-events-none absolute bottom-4 right-4 text-xs text-gray-500">
+        <span className="pointer-coarse:hidden">Drag or scroll to move · Ctrl + scroll to zoom</span>
+        <span className="hidden pointer-coarse:inline">Drag to move · zoom with the buttons</span>
+      </p>
     </div>
   );
 }
@@ -472,7 +475,7 @@ function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isS
             aria-expanded={!collapsed}
             aria-label={`${collapsed ? 'Show' : 'Hide'} the team of ${name}`}
             title={`${team} ${team === 1 ? 'person' : 'people'} in the team`}
-            className={`touch-compact absolute -bottom-3 left-1/2 inline-flex h-6 after:absolute after:-inset-2.5 after:content-[''] min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-[11px] font-semibold shadow-sm transition hover:scale-110 ${
+            className={`touch-compact absolute -bottom-3 left-1/2 inline-flex h-6 after:absolute after:-inset-2.5 after:content-[''] min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-xs font-semibold shadow-sm transition hover:scale-110 ${
               collapsed ? 'border-[#CC1F1F] bg-[#CC1F1F] text-white' : 'border-gray-200 bg-white text-gray-600 hover:text-[#CC1F1F]'
             }`}
           >

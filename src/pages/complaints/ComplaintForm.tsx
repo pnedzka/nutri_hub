@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Paperclip, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePageHead } from '../../lib/breadcrumbs';
 import {
@@ -25,6 +25,7 @@ import { useToast } from '../../lib/toast';
 import { uploadTo } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { COMPLAINTS_API } from './common';
+import { FileButton } from '../../components/FileButton';
 
 type Found = (ContractInfo & { owner: Person | null }) | null;
 
@@ -89,7 +90,7 @@ export function ComplaintForm() {
   const purchase = useContract(form.purchaseContractId, 'P');
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  function addFiles(list: FileList | null) {
+  function addFiles(list: File[]) {
     if (!list) return;
     const picked = [...list];
     const big = picked.filter((f) => f.size > MAX_FILE_MB * 1024 * 1024);
@@ -173,11 +174,7 @@ export function ComplaintForm() {
               <option key={c} value={c}>{FILE_CATEGORY_LABELS[c]}</option>
             ))}
           </Select>
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            <Paperclip size={16} />
-            Add files
-            <input type="file" multiple className="sr-only" aria-label="Add files" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-          </label>
+          <FileButton label="Add files" multiple onFiles={addFiles}>Add files</FileButton>
         </div>
         {files.length > 0 && (
           <ul className="mt-3 divide-y divide-gray-100 text-sm">

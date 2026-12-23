@@ -13,6 +13,7 @@ import { when } from '../home/calendarFormat';
 import type { useEventPeek } from '../home/EventPeek';
 import { useEventDialogs } from '../home/useEventDialogs';
 import { Labels } from './Labels';
+import { ErrorNote } from '../../components/States';
 
 // The Calendar module (owner's decision of 9.12.2026): the month of the company calendar (holidays, who is away and
 // the Google Calendar events this person may see, as in the home page widget) and its settings: Labels for
@@ -174,7 +175,7 @@ export function CalendarPage() {
         )}
       </div>
       {error ? (
-        <p className="text-sm text-red-700">{error}</p>
+        <ErrorNote>{error}</ErrorNote>
       ) : !data ? (
         <WidgetState kind="loading" />
       ) : (

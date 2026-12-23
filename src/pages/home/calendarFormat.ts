@@ -36,5 +36,5 @@ export function eventWhen(item: Pick<CalendarItem, 'allDay' | 'start' | 'end'>):
 export const ANSWER: Record<GuestResponse, { text: string; icon: typeof Check; className: string }> = {
   going: { text: 'Going', icon: Check, className: 'text-green-700' },
   not_going: { text: 'Not going', icon: X, className: 'text-red-700' },
-  pending: { text: 'No answer yet', icon: CircleHelp, className: 'text-gray-400' },
+  pending: { text: 'No answer yet', icon: CircleHelp, className: 'text-gray-500' },
 };

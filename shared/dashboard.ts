@@ -158,9 +158,9 @@ export function shiftDay(day: string, by: number): string {
 export const monthStart = (month: string) => dayStart(`${month}-01`);
 
 /** "November 2026". */
-export function monthLabel(month: string): string {
+export function monthLabel(month: string, style: 'long' | 'short' = 'long'): string {
   const [y, m] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 15)));
+  return new Intl.DateTimeFormat('en-GB', { month: style, year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 15)));
 }
 
 // ── Contracts ──────────────────────────────────────────────────────────────────────────────────────────────────────

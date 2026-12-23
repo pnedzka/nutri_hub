@@ -24,6 +24,7 @@ import {
 import type { LeaveOverview, LeaveRequestView, NewLeaveRequest } from '../../../shared/leaveApi';
 import { Empty, StatusBadge } from './ui';
 import { askConfirm } from '../../lib/confirm';
+import { ErrorNote } from '../../components/States';
 
 export function BalanceSummary({ balance }: { balance: Balance }) {
   const rows: [string, number][] = [
@@ -223,7 +224,7 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
         </p>
       )}
       {!forOther && overview.noApproval && <p className="text-sm text-gray-600">Your leave needs no approval: it is saved approved and goes to the calendar.</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex justify-end">
         <Button type="submit" className="w-full sm:w-auto min-h-11" isLoading={busy} disabled={!start || Boolean(dateIssue) || Boolean(limitIssue) || Boolean(replyIssue)}>
           {forOther || overview.noApproval ? 'Enter leave' : 'Send request'}

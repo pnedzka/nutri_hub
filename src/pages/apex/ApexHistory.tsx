@@ -134,7 +134,7 @@ export function ApexHistory() {
                 {open.conversation.messages.map((m) => (
                   <div key={m.id} className="space-y-1">
                     <Message message={m} readOnly />
-                    <p className={`text-[11px] text-gray-400 ${m.role === 'user' ? 'text-right' : ''}`}>{when(m.createdAt)}</p>
+                    <p className={`text-xs text-gray-500 ${m.role === 'user' ? 'text-right' : ''}`}>{when(m.createdAt)}</p>
                   </div>
                 ))}
               </div>
