@@ -5,14 +5,15 @@
 //   POST /api/news                body NewsPostInput → { id }   (administrators and editors)
 //
 // A post is e-mailed to everyone with access to News (except its author and the editor) when it is first published,
-// either at once or later from a draft (api/news/post.ts).
+// either at once or later from a draft (api/news/post.ts) or at the
+// time it is scheduled for (publishDue in api/_lib/news.ts).
 
 import { excerpt } from '../../shared/news.js';
 import type { AuthorsResponse, ManagedPost, ManagerResponse, NewsListResponse, NewsPostInput, NewsPostSummary } from '../../shared/newsApi.js';
 import { requireApp, type AppUser } from '../_lib/auth.js';
 import { handle, HttpError, json, readJson } from '../_lib/http.js';
 import { appPeople, toPerson } from '../_lib/people.js';
-import { authorOf, canEditPost, coverOf, isEditor, notifyPublished, POST_COLUMNS, readPost, searchPattern, shownAt, signImages, statusOf, toImages } from '../_lib/news.js';
+import { authorOf, canEditPost, coverOf, isEditor, notifyPublished, POST_COLUMNS, publishDueWithoutCron, readPost, searchPattern, shownAt, signImages, statusOf, toImages } from '../_lib/news.js';
 import { db } from '../_lib/supabase.js';
 
 const PAGE = 12;
@@ -34,6 +35,8 @@ async function manager(viewer: AppUser, params: URLSearchParams): Promise<Respon
   let query = db().from('news_posts').select(POST_COLUMNS).order('created_at', { ascending: false }).limit(MANAGER_MAX);
   const status = params.get('status');
   if (status === 'draft' || status === 'published') query = query.eq('status', status);
+  if (status === 'draft') query = query.is('scheduled_at', null);
+  if (status === 'scheduled') query = query.not('scheduled_at', 'is', null);
   const pattern = searchPattern(params.get('q'));
   if (pattern) query = query.or(`title.ilike.${pattern},summary.ilike.${pattern},body.ilike.${pattern}`);
   const [{ data: rows, error }, people] = await Promise.all([query, appPeople('news')]);
@@ -53,6 +56,7 @@ async function manager(viewer: AppUser, params: URLSearchParams): Promise<Respon
       status: statusOf(row),
       createdAt: String(row.created_at),
       publishedAt: row.published_at ? String(row.published_at) : null,
+      scheduledAt: row.scheduled_at ? String(row.scheduled_at) : null,
       updatedAt: String(row.updated_at),
       cover: cover ? (coverByPath.get(cover.path) ?? null) : null,
       likeCount: likes.filter((l) => l.post_id === id).length,
@@ -69,6 +73,7 @@ export function GET(request: Request): Promise<Response> {
   return handle(async () => {
     const viewer = await requireApp(request, 'news');
     const params = new URL(request.url).searchParams;
+    if (params.get('view') !== 'authors') await publishDueWithoutCron(request);
     if (params.get('view') === 'manager') return manager(viewer, params);
     if (params.get('view') === 'authors') {
       if (!(await isEditor(viewer))) throw new HttpError(403, 'Only administrators and news editors can publish.');

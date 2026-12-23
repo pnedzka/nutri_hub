@@ -57,6 +57,8 @@ export interface NewsPostDetail {
   createdAt: string;
   /** Null until it is first published (then it is e-mailed). */
   publishedAt: string | null;
+  /** A draft that publishes itself at this time; null when not scheduled. */
+  scheduledAt: string | null;
   updatedAt: string;
   /** The cover chosen in the editor; without one the list shows the first photo. */
   cover: ShownImage | null;
@@ -75,6 +77,8 @@ export interface NewsPostInput {
   cover: NewsImage | null;
   images: NewsImage[];
   status: PostStatus;
+  /** With status 'draft': publish it at this time (ISO). Missing or null: not scheduled. */
+  scheduledAt?: string | null;
   /** The person shown as the author (someone with access to News); the editor by default. */
   authorId: string;
 }
@@ -87,6 +91,8 @@ export interface ManagedPost {
   status: PostStatus;
   createdAt: string;
   publishedAt: string | null;
+  /** A draft that publishes itself at this time; null when not scheduled. */
+  scheduledAt: string | null;
   updatedAt: string;
   cover: ShownImage | null;
   likeCount: number;
@@ -95,7 +101,7 @@ export interface ManagedPost {
   canEdit: boolean;
 }
 
-/** GET /api/news?view=manager&q=&status=draft|published (administrators and editors) */
+/** GET /api/news?view=manager&q=&status=draft|scheduled|published (administrators and editors) */
 export interface ManagerResponse {
   posts: ManagedPost[];
   isAdmin: boolean;

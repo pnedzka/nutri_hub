@@ -13,6 +13,20 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 export const IMAGE_EXTENSIONS: Record<ImageType, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
+/** Scheduled posts are published by a run every this many minutes (vercel.json). */
+export const SCHEDULE_STEP_MINUTES = 5;
+/** A post can be scheduled at most this many days ahead. */
+export const SCHEDULE_MAX_DAYS = 365;
+
+/** The time chosen for publication, as an ISO string, or what is wrong with it (a message for the person). */
+export function checkSchedule(value: unknown, now = new Date()): { at: string } | { problem: string } {
+  const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? Date.parse(value) : NaN;
+  if (Number.isNaN(time)) return { problem: 'Choose the day and time of publication.' };
+  if (time <= now.getTime()) return { problem: 'The time of publication has already passed. Choose a later one, or publish now.' };
+  if (time > now.getTime() + SCHEDULE_MAX_DAYS * 86_400_000) return { problem: 'Choose a day within the next year.' };
+  return { at: new Date(time).toISOString() };
+}
+
 export interface NewsImage {
   /** Path in the private "intranet" bucket: news/<upload id>/<file id>.<ext> */
   path: string;
