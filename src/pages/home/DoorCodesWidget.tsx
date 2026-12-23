@@ -183,7 +183,7 @@ export function DoorCodesWidget() {
                     </li>
                   ))}
                 </ul>
-                {office.updatedAt && <p className="mt-2 text-xs text-gray-400">Changed {shortWhen(office.updatedAt)}</p>}
+                {office.updatedAt && <p className="mt-2 text-xs text-gray-500">Changed {shortWhen(office.updatedAt)}</p>}
               </li>
             ))}
           </ul>

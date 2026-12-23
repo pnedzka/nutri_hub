@@ -278,3 +278,18 @@ test('the ticket list keeps its labels next to "Move to…", and one offer is "1
   await page.goto('/purchase');
   await expect(column(page, 'Sourcing').getByText('1 offer', { exact: true })).toBeVisible();
 });
+
+test('the hint in the search of the BID board fits in the field', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startBoard(page);
+  await page.goto('/purchase');
+  const search = page.getByRole('searchbox', { name: 'Search the board' });
+  await expect(search).toBeVisible();
+  const spare = await search.evaluate((el: HTMLInputElement) => {
+    const style = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = style.font;
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - ctx.measureText(el.placeholder).width;
+  });
+  expect(spare).toBeGreaterThanOrEqual(0);
+});

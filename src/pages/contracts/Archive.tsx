@@ -19,7 +19,7 @@ import { api } from '../../lib/api';
 import { CONTRACTS_API, shortDate, useSetup } from './common';
 import { Section } from './ui';
 import { downloadArchivePdf } from './archivePdf';
-import { Loading } from '../../components/States';
+import { ErrorNote, Loading } from '../../components/States';
 
 // "Archive (old intranet)": contracts from the old intranet, read only. They stay in the intranet's shape (see
 // shared/contractsArchive.ts); nothing here can be changed or signed.
@@ -120,7 +120,7 @@ export function ArchiveList() {
           </select>
         )}
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {list && !items.length && <p className="py-8 text-center text-sm text-gray-500">No old contracts match.</p>}
       {items.length > 0 && (
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
@@ -192,7 +192,7 @@ export function ArchiveDetail() {
 
   useExtraCrumbs([{ to: '/contracts/archive', label: 'Archive (old intranet)' }]);
   usePageHead(contract ? [contract.companyName, contract.id].filter(Boolean).join(' · ') : undefined, 'From the old intranet, read only');
-  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!contract) return <Loading />;
 
   const c = contract;
@@ -220,7 +220,7 @@ export function ArchiveDetail() {
           </Button>
         )}
       </div>
-      {pdfError && <p className="text-sm text-red-600">{pdfError}</p>}
+      {pdfError && <ErrorNote>{pdfError}</ErrorNote>}
 
       <Section title="Contract">
         <Rows

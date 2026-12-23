@@ -1,6 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
+/* A little darker than Tailwind's gray-500, which has only 4.43:1 on the page background #F5F5F5 (WCAG AA asks for
+   4.5:1; review of the views, 23.12.2026, W15). */
+@theme {
+  --color-gray-500: #667080;
+}
+
 @layer base {
   * {
     box-sizing: border-box;

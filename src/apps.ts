@@ -57,7 +57,7 @@ export const APPS: AppTile[] = [
   },
   {
     id: 'signatures',
-    name: 'E-mail signature generator',
+    name: 'E-mail signatures',
     description: 'Create your Nutri Partners e-mail signature.',
     url: SIGNATURES_URL,
     icon: PenLine,

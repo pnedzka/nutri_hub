@@ -38,7 +38,7 @@ export function LeaderboardWidget({ className }: { className?: string }) {
       title="Sales leaderboard"
       icon={Trophy}
       className={className}
-      action={<MonthSwitch month={month} max={current} onChange={setMonth} />}
+      action={<MonthSwitch month={month} max={current} onChange={setMonth} short />}
     >
       {loading ? (
         <WidgetState kind="loading" />

@@ -9,6 +9,7 @@ import { useToast } from '../../lib/toast';
 import { useCopyCardLink } from './copyLink';
 import { PURCHASE_API, offersText, sourceName, whole } from './format';
 import { useNbpRates } from './nbp';
+import { ErrorNote } from '../../components/States';
 
 /** The hub's pill in the Purchase Manager's tones (the original gray here is the muted one). */
 export function Pill({ children, tone = 'gray', title }: { children: React.ReactNode; tone?: 'gray' | 'green' | 'amber' | 'red' | 'blue'; title?: string }) {
@@ -101,7 +102,7 @@ export function ProductPicker({
           className="w-full min-h-11 rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
         />
       </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {hits && hits.length === 0 && <p className="py-2 text-sm text-gray-500">No products found.</p>}
       {hits && hits.length > 0 && (
         <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100 bg-white">

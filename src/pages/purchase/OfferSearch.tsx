@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { api } from '../../lib/api';
 import { PURCHASE_API, dateAgo, kg, sourceName, whole } from './format';
 import { CopyEmail, OpenInSpark, Pill, Price } from './ui';
+import { ErrorNote } from '../../components/States';
 
 /**
  * The search on a BID BUY card (decision of 30.10.2026): a phrase looked up in all offers of the database and in the
@@ -69,7 +70,7 @@ export function OfferSearch({
           className="w-full min-h-11 rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
         />
       </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {searching && <p className="text-xs text-gray-500">Searching…</p>}
       {result && (
         <div className="space-y-3">

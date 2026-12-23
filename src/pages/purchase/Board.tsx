@@ -568,7 +568,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
               const id = e.key === 'Enter' ? parseTicket(search) : null;
               if (id && /bid/i.test(search)) open(id);
             }}
-            placeholder="Search: BID-0587, product, customer, trader…"
+            placeholder="Product, customer, BID-0587…"
             aria-label={list ? 'Search the tickets' : 'Search the board'}
             maxLength={100}
             className={`${field} w-full pl-9`}
@@ -724,7 +724,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                       />
                     ))}
                   </ul>
-                  {list.length === 0 && <p className="px-1.5 py-4 text-center text-xs text-gray-400">No cards</p>}
+                  {list.length === 0 && <p className="px-1.5 py-4 text-center text-xs text-gray-500">No cards</p>}
                   {(stage === 'won' || stage === 'lost') && (
                     <p className="px-1.5 pt-2 text-center text-xs text-gray-500">
                       Last {data.days} days{older > 0 && ` · ${older} older in the list`}

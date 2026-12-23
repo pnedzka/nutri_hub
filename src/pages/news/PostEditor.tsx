@@ -350,7 +350,7 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
         </CardBody>
       </Card>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0" onClick={() => navigate(post ? `/news/${post.id}` : '/news/manage')}>
           Cancel

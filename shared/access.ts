@@ -41,7 +41,7 @@ export type AppId = (typeof APP_IDS)[number];
 
 export const APP_NAMES: Record<AppId, string> = {
   neutralizer: 'Document neutralizer',
-  signatures: 'E-mail signature generator',
+  signatures: 'E-mail signatures',
   'owner-lookup': 'HubSpot owner lookup',
   news: 'News',
   leave: 'Leave',

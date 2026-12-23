@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy } from 'lucide-react';
 import { chipClass } from '../lib/chip';
 import { ACCENT_PRESETS, TEMPLATES, buildSignatureDocument } from '../../shared/emailSignature.ts';
@@ -18,19 +18,39 @@ import { Button } from './Button';
 
 /** The signature as a mail client shows it, in a frame so the Intranet's styles do not touch it. */
 export function SignaturePreview({ html, title = 'Signature preview' }: { html: string; title?: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(220);
+  // A signature wider than the frame (a phone) is shown smaller, so nothing is cut off (S10, 23.12.2026).
+  const fit = useCallback(() => {
+    const body = frame.current?.contentDocument?.body;
+    const width = frame.current?.clientWidth;
+    if (!body || !width) return;
+    body.style.zoom = '1';
+    const needed = body.scrollWidth;
+    if (needed > width) body.style.zoom = String(width / needed);
+    setHeight(Math.min(600, Math.ceil(body.getBoundingClientRect().height) + 8));
+  }, []);
+  useEffect(() => {
+    if (!frame.current) return;
+    let width = frame.current.clientWidth;
+    const resize = new ResizeObserver(([entry]) => {
+      if (Math.abs(entry.contentRect.width - width) < 1) return;
+      width = entry.contentRect.width;
+      fit();
+    });
+    resize.observe(frame.current);
+    return () => resize.disconnect();
+  }, [fit]);
   return (
     <iframe
+      ref={frame}
       title={title}
       data-testid="signature-preview"
       srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;background:#fff;">${html}</body></html>`}
       sandbox="allow-same-origin allow-popups"
       className="w-full rounded-lg border border-gray-200 bg-white"
       style={{ height }}
-      onLoad={(e) => {
-        const doc = e.currentTarget.contentDocument;
-        if (doc?.body) setHeight(Math.min(600, doc.body.scrollHeight + 8));
-      }}
+      onLoad={fit}
     />
   );
 }
@@ -123,12 +143,12 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
       </div>
 
       <div className="rounded-lg border border-gray-100">
-        <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details} className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium text-gray-700">
+        <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm font-medium text-gray-700">
           <span>
             Correct the details{corrected.length ? ` (${corrected.length} corrected)` : ''}
             <span className="block text-xs font-normal text-gray-500">They come from the profile. A corrected field stays as typed here.</span>
           </span>
-          <ChevronDown size={16} className={`transition-transform ${details ? 'rotate-180' : ''}`} />
+          <ChevronDown size={16} className={`shrink-0 transition-transform ${details ? 'rotate-180' : ''}`} />
         </button>
         {details && (
           <div className="grid grid-cols-1 gap-3 border-t border-gray-100 p-3 sm:grid-cols-2">

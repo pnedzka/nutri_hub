@@ -75,7 +75,7 @@ export function ApexPage() {
               </div>
             ))}
           </nav>
-          <p className="px-3 pt-2 text-xs text-gray-400">Conversations are kept for 90 days. Administrators can read them, and every answer is reviewed automatically for quality and safety, to improve the assistant.</p>
+          <p className="px-3 pt-2 text-xs text-gray-500">Conversations are kept for 90 days. Administrators can read them, and every answer is reviewed automatically for quality and safety, to improve the assistant.</p>
         </Card>
         <Card className="min-w-0 flex flex-col p-4 sm:p-5 min-h-[60vh]">
           {isAdmin && !conversationId && (
@@ -106,7 +106,7 @@ export function ApexPage() {
           </div>
           <div className="mt-4 border-t border-gray-100 pt-4 space-y-1">
             <ApexInput />
-            {usage && <p className="text-xs text-gray-400">Used in the last 24 hours: ${usage.spentToday.toFixed(2)} of ${usage.limit.toFixed(2)}</p>}
+            {usage && <p className="text-xs text-gray-500">Used in the last 24 hours: ${usage.spentToday.toFixed(2)} of ${usage.limit.toFixed(2)}</p>}
           </div>
         </Card>
       </div>

@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { CONTRACTS_API, dateTime, shortDate } from './common';
 import { StatusPill } from './ui';
-import { EmptyState } from '../../components/States';
+import { ErrorNote, EmptyState } from '../../components/States';
 
 const EMPTY: Record<ListScope, string> = {
   mine: 'You have no contracts yet. Generate the first one with “New contract”.',
@@ -155,7 +155,7 @@ export function ContractList({ scope }: { scope: ListScope }) {
         onChange={(e) => setQ(e.target.value)}
         className="text-base sm:text-sm"
       />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {list && shownQ && list.items.length > 0 && (
         <p className="text-xs text-gray-500" aria-live="polite">
           {list.total === 1 ? '1 contract matches' : `${list.total} contracts match`} “{shownQ}”
