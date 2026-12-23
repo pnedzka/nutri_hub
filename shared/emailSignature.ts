@@ -1,12 +1,10 @@
-// E-mail signatures: a copy of the signature generator's src/lib/signature.ts (pnedzka/nutri_signatures), so the
-// Intranet builds exactly the same signature (owner's decision of 21.12.2026: one signature per account, made when the
-// account is created, used wherever the Intranet sends e-mails as that person). Change the generator first and copy
-// here; the only difference is where the images come from (defaultLogoUrl, assetsBaseUrl: always the generator).
+// E-mail signatures (owner's decisions of 21.12.2026: one signature per account, made when the account is created and
+// used wherever the Intranet sends e-mails as that person; and of 23.12.2026: the separate signature generator,
+// pnedzka/nutri_signatures, is gone, so this file is the source).
 //
-// Email signature generator.
 // Output must survive Gmail, Outlook (incl. classic desktop/Word engine) and Apple Mail,
 // so everything is table-based with inline styles, web-safe fonts and PNG images only (no SVG).
-// Texts that end up in the signature are English (Nutri Partners is an international company); the generator UI is Polish.
+// Texts that end up in the signature are English (Nutri Partners is an international company).
 
 export type SignatureTemplate = 'modern' | 'minimal' | 'banner';
 
@@ -87,21 +85,22 @@ export const TEMPLATES: { id: SignatureTemplate; name: string; description: stri
   { id: 'banner', name: 'Baner', description: 'Karta z kolorowym paskiem marki' },
 ];
 
-/** Production address of the signature generator; its /public images (logo, icons) are what signatures link to. */
-export const PRODUCTION_URL = 'https://nutri-signatures.vercel.app';
-
 /**
- * Logo at 2× its display size (the generator's public/logo.png, 300×58 px shown as 150×29, 192 DPI for Outlook).
- * Intranet copy: always the generator's production host, on the server and in the browser alike (the Intranet does
- * not serve these images, and Vercel previews sit behind Vercel Authentication).
+ * Public address of the images of signatures (public/signature: logo, contact icons). Always production, on the server
+ * and in the browser alike: Vercel previews sit behind Vercel Authentication, so mail clients cannot load from them.
+ * Signatures already pasted into mail programs and e-mails already sent link here for years: never move or delete
+ * these files. Older ones link to https://nutri-signatures.vercel.app (logo.png, icons/), which keeps serving them.
  */
+export const SIGNATURE_IMAGES_URL = 'https://nutripartners.vercel.app/signature';
+
+/** Logo at 2× its display size (public/signature/logo.png, 300×58 px shown as 150×29, 192 DPI for Outlook). */
 export function defaultLogoUrl(): string {
   return `${assetsBaseUrl()}/logo.png`;
 }
 
-/** Public host of the images (logo, contact icons): the generator in production. */
+/** Public host of the images (logo, contact icons). */
 export function assetsBaseUrl(): string {
-  return PRODUCTION_URL;
+  return SIGNATURE_IMAGES_URL;
 }
 
 export function isLocalUrl(url: string): boolean {
@@ -121,7 +120,7 @@ const BODY = '#374151';
 const MUTED = '#6B7280'; // 4.8:1 on white, the lightest grey used for text (WCAG AA)
 const BORDER = '#E5E7EB';
 
-// Display size; public/logo.png is exactly twice this (see defaultLogoUrl).
+// Display size; public/signature/logo.png is exactly twice this (see defaultLogoUrl).
 const LOGO = { width: 150, height: 29 };
 
 /** cellpadding/cellspacing="0" also replace border-collapse:collapse; tables have no border by default. */

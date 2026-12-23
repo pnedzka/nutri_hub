@@ -402,8 +402,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     ? route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })
     : route.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n' }));
 
-  // Images of e-mail signatures (logo, icons) come from the signature generator in production: a tiny PNG here.
-  await page.route('https://nutri-signatures.vercel.app/**', (route) =>
+  // Images of e-mail signatures (logo, icons) link to the Intranet's production address: a tiny PNG here.
+  await page.route('https://nutripartners.vercel.app/signature/**', (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
 
   await page.route('**/api/**', async (route) => {

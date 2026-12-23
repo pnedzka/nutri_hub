@@ -1,8 +1,8 @@
 // The signed-in person's photo from My profile in the Intranet, as a public image the signature can link to.
 //
 // The Intranet keeps profile photos in its private "intranet" bucket (avatars/<id>/…) behind links that expire after
-// a day, which is no use in an e-mail. So the generator makes a small copy in the public "signature-photos" bucket
-// (nutri_hub db/schema.sql: each person writes only their own folder, <user id>/…) and the signature links to that.
+// a day, which is no use in an e-mail. So My profile makes a small copy in the public "signature-photos" bucket
+// (db/schema.sql: each person writes only their own folder, <user id>/…) and the signature links to that.
 // The file name comes from the profile photo's path: a new profile photo gets a new file, and signatures already sent
 // keep showing the photo they were sent with.
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ssoTarget, withToken } from './sso';
 
-const PREVIEWS = 'https://(nutridocumentation-nxdi|whoisowner|nutri-signatures)-[a-z0-9-]+-nutri-partners\\.vercel\\.app';
+const PREVIEWS = 'https://(nutridocumentation-nxdi|whoisowner)-[a-z0-9-]+-nutri-partners\\.vercel\\.app';
 
 describe('ssoTarget', () => {
   it('opens the requested page of the app', () => {
@@ -9,7 +9,8 @@ describe('ssoTarget', () => {
     expect(ssoTarget('neutralizer', null, null, undefined)?.url.href).toBe('https://nutridocumentation-nxdi.vercel.app/');
   });
 
-  it('refuses unknown apps and the intranet', () => {
+  it('refuses unknown apps, the intranet and the removed signature generator', () => {
+    expect(ssoTarget('signatures', '/', null, undefined)).toBeNull();
     expect(ssoTarget('intranet', '/', null, undefined)).toBeNull();
     expect(ssoTarget('evil', '/', null, undefined)).toBeNull();
     expect(ssoTarget(null, '/', null, undefined)).toBeNull();
@@ -17,7 +18,7 @@ describe('ssoTarget', () => {
 
   it('never leaves the app', () => {
     for (const to of ['//evil.example/x', 'https://evil.example/', '/\\evil.example', 'javascript:alert(1)']) {
-      expect(ssoTarget('signatures', to, null, undefined)?.url.origin).toBe('https://nutri-signatures.vercel.app');
+      expect(ssoTarget('neutralizer', to, null, undefined)?.url.origin).toBe('https://nutridocumentation-nxdi.vercel.app');
     }
   });
 
