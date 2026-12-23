@@ -467,7 +467,8 @@ export function PackingListPage() {
         </Section>
       )}
 
-      {editing && <ProblemList problems={checked.problems.filter((p) => p.toIssue || showErrors)} />}
+      {/* As in a contract: what is missing shows after the first attempt to save or send, and on a saved draft (W13, 23.12.2026). */}
+      {editing && (showErrors || !isNew) && <ProblemList problems={checked.problems} />}
 
       <fieldset disabled={ro} className="space-y-5 min-w-0">
         <Section title="Shipment">
@@ -532,7 +533,7 @@ export function PackingListPage() {
                 onRemove={form.lines.length > 1 ? () => set('lines', form.lines.filter((_, j) => j !== i)) : undefined} />
             ))}
             {errors.lines && <p className="text-xs text-red-600">{errors.lines}</p>}
-            {checked.problems.filter((p) => p.field.startsWith('lines.product')).map((p) => <p key={p.field} className="text-xs text-red-600">{p.message}</p>)}
+            {showErrors && checked.problems.filter((p) => p.field.startsWith('lines.product')).map((p) => <p key={p.field} className="text-xs text-red-600">{p.message}</p>)}
             {!ro && (
               <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5" onClick={() => set('lines', [...form.lines, emptyLine(contract, 0)])}>
                 <Plus size={16} /> Add a product or batch

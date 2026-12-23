@@ -242,7 +242,7 @@ export function ProductCard() {
             {card.status === 'unchecked' ? 'Waiting for the automatic check.' : card.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : ''}
           </p>
         )}
-        {card.status !== 'unchecked' && <p className="text-xs text-gray-400">{sourceLine(reg)}</p>}
+        {card.status !== 'unchecked' && <p className="text-xs text-gray-500">{sourceLine(reg)}</p>}
       </Card>
 
       <LatinName card={card} />

@@ -658,9 +658,9 @@ export function CallsPage() {
         actions={
           hasInvoices &&
           !importing && (
-            <Button className="min-h-11 shrink-0 sm:min-h-0" onClick={() => setImporting(true)} aria-label="Import invoices">
+            <Button className="min-h-11 shrink-0 sm:min-h-0" onClick={() => setImporting(true)}>
               <Upload size={16} />
-              <span className="hidden sm:inline">Import invoices</span>
+              Import invoices
             </Button>
           )
         }

@@ -37,7 +37,7 @@ export function ContractsWidget({ className }: { className?: string }) {
   const [month, setMonth] = useState(current);
   const { data, error, loading } = useWidget<ContractsSummary>('contracts', month);
   return (
-    <Widget id="contracts" title="Contracts" icon={FileSignature} className={className} action={<MonthSwitch month={month} max={current} onChange={setMonth} />}>
+    <Widget id="contracts" title="Contracts" icon={FileSignature} className={className} action={<MonthSwitch month={month} max={current} onChange={setMonth} short />}>
       {loading ? (
         <WidgetState kind="loading" />
       ) : error || !data ? (

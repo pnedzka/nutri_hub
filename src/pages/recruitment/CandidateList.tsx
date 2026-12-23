@@ -168,7 +168,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                   </p>
                   {c.headline && <p className="mt-0.5 text-xs text-gray-600 line-clamp-2">{c.headline}</p>}
                   {c.summaryState === 'pending' && (
-                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-gray-400">
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-gray-500">
                       <Sparkles size={12} />
                       Summary in a moment
                     </p>

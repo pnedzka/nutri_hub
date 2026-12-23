@@ -10,7 +10,7 @@ Strona startowa dla pracowników Nutri Partners i **jedyne miejsce zarządzania 
 - **Rola przy użytkowniku:** w nagłówku plakietka **Admin** albo **User** (`profiles.role`).
 - **Kafelki „Your apps”** (wszyscy):
   - Document neutralizer: https://nutridocumentation-nxdi.vercel.app
-  - E-mail signature generator: https://nutri-signatures.vercel.app
+  - E-mail signatures (generator stopek): https://nutri-signatures.vercel.app
   - HubSpot owner lookup: https://whoisowner.vercel.app
   - **News** (`/news`) i **Leave** (`/leave`): moduły samego Intranetu, opisane niżej.
   - **Team** (`/team`, wszyscy zalogowani): katalog pracowników ze zdjęciem, stanowiskiem, działem, biurem, e-mailem, telefonami i LinkedIn; wyszukiwanie i filtr biura. Konta dezaktywowane są ukryte.
@@ -52,6 +52,8 @@ Strona startowa dla pracowników Nutri Partners i **jedyne miejsce zarządzania 
     - przyciski formularza po prawej, „Cancel” przed głównym; usuwanie i anulowanie rzeczy: `Button variant="danger"` i zawsze pytanie (`askConfirm` albo krok z powodem);
     - miesiąc i tydzień: `MonthSwitch` / `PeriodSwitch` (`src/components/MonthSwitch.tsx`); długie strony z kartami (My profile, User management → Edit): `SectionNav` + `PageSection`;
     - formularze mają szerokość reszty treści; tablica BID (`/purchase*`) zajmuje całe okno (`wide` w `Layout` i `AppHeader`).
+    - wybór pliku: `FileButton` (nie systemowe „Choose Files”); błąd wczytania lub zapisu: `ErrorNote`; pusta lista: `EmptyState`; braki w formularzu dopiero po pierwszej próbie zapisu (etap 4, testy `e2e/viewPolish.spec.ts`);
+    - drobny tekst ma co najmniej 12 px, a szary tekst to `text-gray-500` (w `src/index.css` trochę ciemniejszy niż w Tailwindzie, kontrast 4,5:1 także na tle strony); `text-gray-400` tylko do ikon i podpowiedzi w polach.
   - kalendarz Leave na telefonie zaczyna od dzisiejszego dnia, nie od 1. (W4);
   - Contracts i Complaints (S10): kto akceptuje lub podpisuje kontrakty (`contracts-admin`, `contracts-sign`) albo prowadzi reklamacje (`complaints-admin`), trafia najpierw na „To do” / „Open”; własne są pod `/contracts/mine` i `/complaints/mine` (decyzja właściciela z 26.11.2026).
 

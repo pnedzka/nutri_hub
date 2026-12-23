@@ -106,7 +106,7 @@ function Products() {
                       {why.length > 0 ? why.slice(0, 2).map((w) => <p key={w}>{w}</p>) : (
                         <p className="text-gray-500">{r.status === 'unchecked' ? 'Waiting for the automatic check.' : r.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : r.note ?? '—'}</p>
                       )}
-                      {r.status !== 'unchecked' && <p className="text-xs text-gray-400">{sourceLine(r)}</p>}
+                      {r.status !== 'unchecked' && <p className="text-xs text-gray-500">{sourceLine(r)}</p>}
                     </td>
                     <td className="sm:px-4 sm:py-3 align-top sm:text-right text-gray-700">
                       <span className="sm:hidden text-xs text-gray-500">Sold in 12 months: </span>

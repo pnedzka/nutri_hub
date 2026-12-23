@@ -10,6 +10,7 @@ import { useToast } from '../../lib/toast';
 import { addEvent, updateEvent, type EventToEdit } from './calendarApi';
 import { GuestPicker } from './GuestPicker';
 import { PlaceInput } from './PlaceInput';
+import { ErrorNote } from '../../components/States';
 
 /**
  * "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). With `edit`, "Edit
@@ -132,7 +133,7 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
           </p>
         )}
         <p className="text-xs text-gray-500">Everyone who has the company Google Calendar also sees it there.</p>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
       </form>
     </Dialog>
   );

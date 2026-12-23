@@ -338,7 +338,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
                 onChange={(e) => set('people', e.target.checked ? [...form.people, t.id] : form.people.filter((p) => p !== t.id))}
               />
               <span className="text-gray-900">{t.name}</span>
-              {!t.recruitment && <span className="text-xs text-gray-400">no Recruitment access</span>}
+              {!t.recruitment && <span className="text-xs text-gray-500">no Recruitment access</span>}
             </label>
           ))}
         </div>

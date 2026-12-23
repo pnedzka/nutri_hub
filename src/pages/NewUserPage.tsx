@@ -83,7 +83,7 @@ function Check({ checked, onChange, title, children }: { checked: boolean; onCha
 function SummaryRow({ number, title, onEdit, children }: { number: number; title: string; onEdit: () => void; children: ReactNode }) {
   return (
     <li className="flex items-start gap-3 rounded-lg border border-gray-100 px-4 py-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-[11px] font-semibold text-white" aria-hidden>
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-xs font-semibold text-white" aria-hidden>
         {number}
       </span>
       <div className="min-w-0 flex-1 text-sm text-gray-700">

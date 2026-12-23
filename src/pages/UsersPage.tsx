@@ -156,7 +156,8 @@ export function UsersPage() {
   const [passwordFor, setPasswordFor] = useState<UserRow | null>(null);
   const resetPassword = (u: UserRow) => setPasswordFor(u);
 
-  const statusPill = (u: UserRow) => (
+  // Nearly every account is active, so only the other states get a pill (K14, 23.12.2026).
+  const statusPill = (u: UserRow) => u.status !== 'active' && (
     <Pill tone={STATUS[u.status].tone} title={u.last_sign_in_at ? `Last sign-in: ${formatDateTime(u.last_sign_in_at)}` : undefined}>
       {STATUS[u.status].label}
     </Pill>
@@ -304,7 +305,7 @@ export function UsersPage() {
                     <tr key={u.id} className="border-b border-gray-50 last:border-0">
                       <td className="px-6 py-3">
                         <UserName user={u} />
-                        <div className="mt-1">{statusPill(u)}</div>
+                        {u.status !== 'active' && <div className="mt-1">{statusPill(u)}</div>}
                       </td>
                       <td className="px-4 py-3">{roleSelect(u)}</td>
                       <td className="px-4 py-3 max-w-[260px]"><UserApps user={u} /></td>

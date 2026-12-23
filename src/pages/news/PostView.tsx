@@ -126,7 +126,7 @@ function CommentForm({
     <form onSubmit={submit} className="space-y-2">
       <Textarea aria-label="Comment" rows={3} maxLength={COMMENT_MAX} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment…" />
       <Thumbnails images={images} label="added photo" onRemove={(i) => setImages((current) => current.filter((_, j) => j !== i))} />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" aria-label="Choose photos for the comment" onChange={addPhotos} />
         <Button
