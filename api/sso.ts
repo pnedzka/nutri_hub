@@ -16,6 +16,7 @@ import { appUrl, HttpError, handle, json, readJson } from './_lib/http.js';
 import { checkCron, runDaily } from './_lib/daily.js';
 import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
 import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
+import { runAiCosts } from './_lib/aiCosts.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
@@ -67,6 +68,11 @@ export function GET(request: Request): Promise<Response> {
     if (new URL(request.url).searchParams.get('job') === 'daily') {
       checkCron(request);
       return json(await runDaily(appUrl(request)));
+    }
+    // GET /api/ai-costs-sync (rewritten here): AI costs asks its sources and sends alerts, hourly (Vercel Cron).
+    if (new URL(request.url).searchParams.get('job') === 'ai-costs') {
+      checkCron(request);
+      return json(await runAiCosts(appUrl(request)));
     }
     if (new URL(request.url).searchParams.get('test') === 'sentry' && process.env.VERCEL_ENV !== 'production') {
       logError('health.test', new Error('Test error from /api/health (Sentry set-up check)'));

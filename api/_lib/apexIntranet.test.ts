@@ -211,6 +211,7 @@ describe('AI Assistant: tool invoices (22.12.2026)', () => {
     const on = process.env.VITE_HUB_MODULES;
     process.env.VITE_HUB_MODULES = 'tool-invoices';
     try {
+      expect(intranetToolAllowed('ai_costs', person('admin', []))).toBe(false); // not among the enabled modules here
       expect(intranetToolAllowed('tool_invoices', person('user', ['apex-chat', 'tool-invoices']))).toBe(true);
       expect(intranetToolAllowed('tool_invoices', person('admin', []))).toBe(true);
       expect(intranetToolAllowed('tool_invoices', person('user', ['apex-chat', 'contracts-admin']))).toBe(false);

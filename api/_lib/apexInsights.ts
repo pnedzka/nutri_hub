@@ -32,6 +32,7 @@ import {
 } from '../../shared/apexInsights.js';
 import { parseDate } from '../../shared/leave.js';
 import { isUuid } from '../../shared/profile.js';
+import { logAiCall } from './aiCosts.js';
 import type { AppUser } from './auth.js';
 import { HttpError } from './http.js';
 import { todayInPoland } from './leave.js';
@@ -140,6 +141,7 @@ export async function reviewAnswer(baseUrl: string, answerId: string): Promise<R
     system: REVIEW_SYSTEM,
     messages: [{ role: 'user', content: reviewInput(messages, (person?.department as string | null) ?? null) }],
   });
+  logAiCall('assistant-insights', response);
   const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('');
   const review = withChecks(readReview(JSON.parse(text || '{}')), question);
   const { data: saved, error: saveError } = await db()

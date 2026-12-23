@@ -42,6 +42,7 @@ const REG_ENTRIES = [
 ];
 import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
+import { aiCostsAnswer, aiCostsFake, type AiCostsFake } from './aiCostsBackend.ts';
 import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -198,6 +199,8 @@ export interface Backend {
   doorCodes: DoorCodesFake;
   /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
   recruitment: RecruitmentFake;
+  /** AI costs (e2e/aiCostsBackend.ts). */
+  aiCosts: AiCostsFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
@@ -286,6 +289,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const recruitment = recruitmentFake();
   const toolInvoices = toolInvoicesFake();
+  const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
   const transferViewer = (newOwner: string) => ({
@@ -514,6 +518,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     }
     if (url.searchParams.get('resource') === 'recruitment') {
       const answer = recruitmentAnswer(recruitment, request, url, { ...me, id: userId(me) });
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'ai-costs') {
+      const answer = aiCostsAnswer(aiCosts, request, me);
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'tool-invoices') {
@@ -1062,6 +1070,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     doorCodes,
     recruitment,
     toolInvoices,
+    aiCosts,
     clientOwners,
     regulatory,
     productContracts,
