@@ -5,6 +5,8 @@ import { formatPrice, type PriceLike } from '../../../shared/purchaseApi';
 export const PURCHASE_API = '/api/admin/users?resource=purchase';
 
 export const whole = (value: number) => value.toLocaleString('en-GB');
+/** "1 offer", "1,200 offers" */
+export const offersText = (count: number) => `${whole(count)} ${count === 1 ? 'offer' : 'offers'}`;
 export const percent = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`);
 /** The price in its own currency and unit (shared/purchaseApi.ts, formatPrice). */
 export const money = (p: PriceLike) => formatPrice(p) ?? '—';

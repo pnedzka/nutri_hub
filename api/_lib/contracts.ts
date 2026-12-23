@@ -551,7 +551,7 @@ export function contractsGet(request: Request): Promise<Response> {
         });
       }
       case 'packingLists':
-        return json(await packingListsView(params.get('id') ?? '', me));
+        return json(await packingListsView(params.get('id') ?? '', me, people));
       case 'deliveries': {
         // The logistics plan (9.12.2026): people who see every contract get every delivery
         // (db/central/contracts_deliveries.sql); traders (Paweł 10.12.2026) only those of their own contracts, the same
@@ -970,7 +970,7 @@ const packingViewer = (m: Member): PackingViewer => ({
 const PACKING_ACTIONS = ['plSave', 'plSubmit', 'plSign', 'plReturn', 'plCancel'];
 const isPackingRequest = (body: ContractRequest | PackingListRequest): body is PackingListRequest => PACKING_ACTIONS.includes(String(body.action));
 
-async function packingListsView(contractId: string, me: Member): Promise<PackingListsView> {
+async function packingListsView(contractId: string, me: Member, people: Member[]): Promise<PackingListsView> {
   const contract = await getContract(contractId);
   if (onlyViews(contract, me)) {
     // View contracts: the packing lists without steps and signature images (9.12.2026).
@@ -991,6 +991,7 @@ async function packingListsView(contractId: string, me: Member): Promise<Packing
     can: Object.fromEntries(lists.map((l) => [l.id, packingActions(l, contract, viewer)])),
     defaults,
     signatures: Object.fromEntries(signatures),
+    signers: people.filter(signsPacking).map((p) => p.name),
   };
 }
 

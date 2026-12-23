@@ -20,7 +20,7 @@ describe('regulatory status', () => {
     expect(badge(product({}))).toEqual({ label: 'Not allowed in EU', tone: 'red' });
     const nad = product({ product: 'NAD+', status: 'conditional', items: [item({ substance: 'NAD+', part: '', status: 'conditional', note: 'Not novel only in food supplements' })] });
     expect(supplementsOnly(nad)).toBe(true);
-    expect(badge(nad)).toEqual({ label: 'Supplements only', tone: 'amber' });
+    expect(badge(nad)).toEqual({ label: 'Conditional: supplements only', tone: 'amber' });
     expect(badge(product({ status: 'conditional', items: [item({ status: 'conditional', note: 'EGCG < 800 mg/day', source: 'manual' })] })).label).toBe('Conditional');
     expect(badge(product({ status: 'not_applicable', items: [] })).label).toBe('Allowed');
     expect(badge(product({ status: 'unchecked', items: [] })).tone).toBe('gray');

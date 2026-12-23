@@ -828,6 +828,7 @@ export async function startBackend(page: Page): Promise<Backend> {
             can: Object.fromEntries(lists.map((l) => [l.id, packingActions(l, c, packingViewer())])),
             defaults: {},
             signatures: Object.fromEntries(lists.map((l) => [l.id, l.status === 'issued' ? files.signature : null])),
+            signers: [SIGNER.name, PACKING_SIGNER.name],
           });
         }
         case 'deliveries': {

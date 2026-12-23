@@ -59,10 +59,10 @@ export function ApexHistory() {
         <Link to="/apex/insights" className="text-[#CC1F1F] hover:underline">Insights</Link> shows what Claude found in them.
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <Card className="min-w-0 p-3 space-y-3 self-start">
           <div className="flex flex-wrap items-center gap-3 px-1">
-            <label className="flex items-center gap-2 text-sm text-gray-600">
+            <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-gray-600">
               Person
               <select
                 aria-label="Person"
@@ -71,7 +71,7 @@ export function ApexHistory() {
                   setPerson(e.target.value);
                   setPage(1);
                 }}
-                className="min-h-9 rounded-lg border border-gray-300 px-2 text-sm pointer-coarse:text-base"
+                className="min-h-9 min-w-0 rounded-lg border border-gray-300 px-2 text-sm pointer-coarse:text-base"
               >
                 <option value="">Everyone</option>
                 {list?.people.map((p) => (

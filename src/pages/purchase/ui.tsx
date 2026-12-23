@@ -6,7 +6,7 @@ import { Button } from '../../components/Button';
 import { Pill as SharedPill } from '../../components/Pill';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
-import { PURCHASE_API, sourceName, whole } from './format';
+import { PURCHASE_API, offersText, sourceName, whole } from './format';
 import { useNbpRates } from './nbp';
 
 /** The hub's pill in the Purchase Manager's tones (the original gray here is the muted one). */
@@ -111,7 +111,7 @@ export function ProductPicker({
                 <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
                   <ProductStatus product={p} />
                   {p.category && <span>{p.category}</span>}
-                  <span>· {whole(p.offers)} offers</span>
+                  <span>· {offersText(p.offers)}</span>
                 </p>
               </div>
               <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={busy} onClick={() => onPick(p)}>

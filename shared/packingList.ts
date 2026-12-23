@@ -155,6 +155,8 @@ export interface PackingListsView {
   defaults: Record<string, ProductShipping>;
   /** Signed links to the signature images of issued packing lists (2 hours). */
   signatures: Record<string, string | null>;
+  /** Names of the people who may sign packing lists (the server knows the permissions). */
+  signers?: string[];
   /** View contracts (read only, 9.12.2026): no PDFs. */
   viewOnly?: boolean;
 }

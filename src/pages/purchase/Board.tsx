@@ -32,7 +32,7 @@ import { useFocusTrap } from '../../lib/focusTrap';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 import { CheckApexBid } from './CheckApexBid';
-import { PURCHASE_API, kg, money } from './format';
+import { PURCHASE_API, kg, money, offersText } from './format';
 import { ProposalCard } from './ProposalCard';
 import { TicketCheckPill, TicketRegulatorySection } from './TicketRegulatory';
 import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
@@ -142,7 +142,7 @@ function TicketCard({
           </Pill>
         ) : (
           (card.stage === 'new' || card.stage === 'sourcing') && (
-            <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? `${card.optionsCount} offers` : 'no offers yet'}</Pill>
+            <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? offersText(card.optionsCount) : 'no offers yet'}</Pill>
           )
         )}
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
@@ -172,7 +172,7 @@ function OfferPill({ card }: { card: BoardCard }) {
     );
   }
   if (card.stage !== 'new' && card.stage !== 'sourcing') return null;
-  return <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? `${card.optionsCount} offers` : 'no offers yet'}</Pill>;
+  return <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? offersText(card.optionsCount) : 'no offers yet'}</Pill>;
 }
 
 const STAGE_TONE: Record<BidStage, 'blue' | 'amber' | 'green' | 'red' | 'gray'> = {
@@ -193,32 +193,32 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest('button, select, a')) onOpen();
       }}
-      className={`cursor-pointer border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-gray-50 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:items-center lg:gap-3 ${
+      className={`cursor-pointer border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-gray-50 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:items-center xl:gap-3 ${
         overdue ? 'bg-red-50/40' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-2 lg:block">
+      <div className="flex items-center justify-between gap-2 xl:block">
         <TicketCopy ticket={card.ticket} line={ticketLine(card)} />
-        <span className="lg:hidden">
+        <span className="xl:hidden">
           <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
         </span>
       </div>
-      <button type="button" onClick={onOpen} className="mt-1 block min-w-0 text-left lg:mt-0">
+      <button type="button" onClick={onOpen} className="mt-1 block min-w-0 text-left xl:mt-0">
         <span className="block font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</span>
         {(card.customer || request) && (
           <span className="block text-xs text-gray-500 [overflow-wrap:anywhere]">{[card.customer, request].filter(Boolean).join(' · ')}</span>
         )}
       </button>
-      <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere] lg:mt-0">{card.salesRep ?? '—'}</p>
-      <p className="hidden lg:block">
+      <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere] xl:mt-0">{card.salesRep ?? '—'}</p>
+      <p className="hidden xl:block">
         <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
       </p>
-      <div className="mt-2 flex flex-wrap gap-1.5 lg:mt-0">
+      <div className="mt-2 flex flex-wrap gap-1.5 xl:mt-0">
         <Pill tone={overdue ? 'red' : 'gray'} title={`In ${STAGE_NAMES[card.stage]} since ${formatDateTime(card.stageChangedAt)}`}>
           {overdue ? `overdue · ${timeInStage(card, now)}` : timeInStage(card, now)}
         </Pill>
       </div>
-      <div className="mt-1 flex flex-wrap gap-1.5 lg:mt-0">
+      <div className="mt-1 flex flex-wrap gap-1.5 xl:mt-0">
         <OfferPill card={card} />
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
         {card.regulatory && <TicketCheckPill status={card.regulatory.status} />}
@@ -230,7 +230,7 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
           </Pill>
         )}
       </div>
-      <div className="mt-2 flex justify-end lg:mt-0">
+      <div className="mt-2 flex justify-end xl:mt-0">
         <MoveTo card={card} onMove={onMove} />
       </div>
     </li>
@@ -626,7 +626,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
             <div className="min-w-0 overflow-hidden rounded-xl border border-gray-100 bg-white">
               <div
                 aria-hidden
-                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:gap-3"
+                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:gap-3"
               >
                 <span>Ticket</span>
                 <span>Product</span>

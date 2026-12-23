@@ -106,7 +106,7 @@ export function NotificationsPage() {
           </div>
         }
       >
-        {todos.length ? `${todos.length} to do.` : 'Nothing to do.'} {unreadUpdates ? `${unreadUpdates} new updates.` : ''} Notifications are kept for 180 days.
+        {todos.length ? `${todos.length} to do.` : 'Nothing to do.'} {unreadUpdates ? `${unreadUpdates} new ${unreadUpdates === 1 ? 'update' : 'updates'}.` : ''} Notifications are kept for 180 days.
       </PageHeader>
 
       <div className="-mx-4 sm:mx-0">

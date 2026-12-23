@@ -209,7 +209,7 @@ export function badge(r: Pick<ProductRegulatory, 'status' | 'items'>): { label: 
     case 'forbidden':
       return { label: polandOnly(r) ? 'Not allowed in Poland' : 'Not allowed in EU', tone: 'red' };
     case 'conditional':
-      return { label: supplementsOnly(r) ? 'Supplements only' : 'Conditional', tone: 'amber' };
+      return { label: supplementsOnly(r) ? 'Conditional: supplements only' : 'Conditional', tone: 'amber' };
     case 'pending':
       return { label: 'Unclear', tone: 'gray' };
     case 'unchecked':
