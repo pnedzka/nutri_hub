@@ -111,7 +111,7 @@ export function Labels({ labels, onChanged }: { labels: CalendarLabel[]; onChang
     }
   };
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardBody className="space-y-3 text-sm">
         <p className="text-xs text-gray-500">People choose a label when they add an event. Its colour is also the event's colour in Google Calendar.</p>
         {labels.length > 0 ? (

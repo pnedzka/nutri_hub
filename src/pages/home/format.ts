@@ -1,7 +1,7 @@
-const EUR = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+import { formatWholeMoney } from '../../../shared/format.ts';
 
-/** "€1,234,567". */
-export const formatEur = (value: number) => EUR.format(value);
+/** "1 234 567 EUR": sums on the tiles are in whole euros. */
+export const formatEur = (value: number) => formatWholeMoney(value);
 
 /** "+3", "−2", "±0": a change against the previous month. */
 export function formatChange(now: number, before: number): string {

@@ -67,7 +67,7 @@ export function ContractSettings() {
                 {f.url ? (
                   <p className="inline-flex items-center gap-1 text-xs text-green-700">
                     <Check size={14} /> Uploaded ·{' '}
-                    <a href={f.url} target="_blank" rel="noreferrer" className="text-[#CC1F1F] hover:underline">
+                    <a href={f.url} target="_blank" rel="noreferrer" className="link">
                       open
                     </a>
                   </p>

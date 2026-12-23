@@ -1,20 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '../../components/Button';
+import { MonthSwitch } from '../../components/MonthSwitch';
 import { Card, CardBody } from '../../components/Card';
 import { eachDate, formatRange, isWorkingType, LEAVE_TYPE_NAMES, parseDate } from '../../../shared/leave';
 import type { CalendarEntry, CalendarResponse } from '../../../shared/leaveApi';
 import { Empty, ErrorNote, Loading } from './ui';
 import { useApi } from './useApi';
 
-const MONTH_FORMAT = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', { weekday: 'narrow', timeZone: 'UTC' });
-
-function shiftMonth(month: string, by: number): string {
-  const [y, m] = month.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1 + by, 1));
-  return date.toISOString().slice(0, 7);
-}
 
 function currentMonth(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' }).format(new Date()).slice(0, 7);
@@ -33,7 +25,7 @@ function Cell({ entry, off, today }: { entry?: CalendarEntry; off: boolean; toda
     fill = entry.halfDay ? `linear-gradient(135deg, ${color} 50%, transparent 50%)` : color;
   }
   return (
-    <td className={`h-9 min-w-8 border border-gray-100 p-0 ${off ? 'bg-gray-100' : ''} ${today ? 'outline outline-2 -outline-offset-2 outline-gray-400' : ''}`}>
+    <td className={`h-9 min-w-8 sm:min-w-5 border border-gray-100 p-0 ${off ? 'bg-gray-200' : ''} ${today ? 'outline outline-2 -outline-offset-2 outline-gray-400' : ''}`}>
       {fill && <div className="h-full w-full opacity-85" style={{ background: fill }} title={entry ? describe(entry) : undefined} />}
     </td>
   );
@@ -67,25 +59,17 @@ export function CalendarView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <Button variant="secondary" size="sm" className="min-h-11 min-w-11" aria-label="Previous month" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
-          <ChevronLeft size={16} />
-        </Button>
-        <h2 className="text-base font-semibold text-gray-900">{MONTH_FORMAT.format(new Date(`${month}-01T00:00:00Z`))}</h2>
-        <Button variant="secondary" size="sm" className="min-h-11 min-w-11" aria-label="Next month" onClick={() => setMonth((m) => shiftMonth(m, 1))}>
-          <ChevronRight size={16} />
-        </Button>
-      </div>
+      <MonthSwitch month={month} onChange={setMonth} today={shown?.today.slice(0, 7)} align="left" heading />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!shown && !error && <Loading />}
       {shown && (
         <>
           <Card className="overflow-hidden">
             <div ref={scroller} className="overflow-x-auto" data-testid="leave-calendar">
-              <table className="border-collapse text-xs">
+              <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr>
-                    <th data-names className="sticky left-0 z-10 bg-white px-3 text-left font-medium text-gray-500">Person</th>
+                    <th data-names className="sticky left-0 z-10 w-40 bg-white px-3 text-left font-semibold uppercase tracking-wider text-gray-500">Person</th>
                     {days.map((iso) => (
                       <th key={iso} data-today={iso === shown.today || undefined} className={`px-0.5 py-1 text-center font-normal ${isOff(iso) ? 'text-gray-500' : 'text-gray-600'}`}>
                         <div>{WEEKDAY_FORMAT.format(parseDate(iso)!)}</div>
@@ -123,7 +107,7 @@ export function CalendarView() {
               <span className="h-3 w-3 rounded-sm" style={{ background: 'linear-gradient(135deg, #CC1F1F 50%, #e5e7eb 50%)' }} /> Half day
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-sm bg-gray-100 border border-gray-200" /> Weekend or public holiday
+              <span className="h-3 w-3 rounded-sm bg-gray-200 border border-gray-300" /> Weekend or public holiday
             </span>
           </div>
           <Card>

@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
-import { monthLabel, shiftMonth } from '../../../shared/dashboard';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 
 /**
  * One widget of the home page: a white card with a title row; the content decides the rest. A `collapsed` widget
@@ -53,26 +52,6 @@ export function Widget({ id, title, icon: Icon, action, className = '', collapse
         </div>
       )}
     </section>
-  );
-}
-
-const ARROW =
-  'inline-flex h-11 w-11 sm:h-8 sm:w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
-
-/** ‹ November 2026 › — no months in the future. */
-export function MonthSwitch({ month, current, onChange }: { month: string; current: string; onChange: (month: string) => void }) {
-  return (
-    <div className="flex items-center gap-1">
-      <button type="button" className={ARROW} onClick={() => onChange(shiftMonth(month, -1))} aria-label="Previous month">
-        <ChevronLeft size={16} />
-      </button>
-      <span className="min-w-[8.5rem] text-center text-sm font-medium text-gray-700" aria-live="polite">
-        {monthLabel(month)}
-      </span>
-      <button type="button" className={ARROW} onClick={() => onChange(shiftMonth(month, 1))} disabled={month >= current} aria-label="Next month">
-        <ChevronRight size={16} />
-      </button>
-    </div>
   );
 }
 

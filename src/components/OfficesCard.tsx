@@ -93,9 +93,9 @@ export function OfficesCard() {
               value={draft.address}
               onChange={(e) => setDraft({ ...draft, address: e.target.value })}
             />
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" isLoading={busy}>{draft.id ? 'Save' : 'Add office'}</Button>
+            <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={busy}>Cancel</Button>
+              <Button type="submit" size="sm" isLoading={busy}>{draft.id ? 'Save' : 'Add office'}</Button>
             </div>
           </form>
         ) : (

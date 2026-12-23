@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Heart, ImagePlus, Pencil, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { formatDayTime } from '../../../shared/format.ts';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
 import { Textarea } from '../../components/Field';
@@ -14,7 +15,6 @@ import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States
 import { useApi } from '../leave/useApi';
 import { Gallery, Thumbnails } from './Gallery';
 import { uploadPhotos } from './images';
-import { formatWhen } from './format';
 import { DraftBadge, FormattedText, PageHeader, RichText } from './ui';
 import { HOME } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
@@ -175,7 +175,7 @@ function Comment({ comment, reload }: { comment: NewsComment; reload: () => void
           <span className="font-medium text-gray-900">{comment.author?.name ?? 'Former user'}</span>
           <span className="text-gray-500">
             {' · '}
-            {formatWhen(comment.createdAt)}
+            {formatDayTime(comment.createdAt)}
             {comment.edited && ' · edited'}
           </span>
         </p>
@@ -282,8 +282,8 @@ export function PostView({ id }: { id: string }) {
           <p className="flex flex-wrap items-center gap-2 text-sm text-gray-500">
             {post.status === 'draft' && <DraftBadge />}
             <span>
-              {post.author?.name ?? 'Former user'} · {formatWhen(post.createdAt)}
-              {new Date(post.updatedAt).getTime() - new Date(post.createdAt).getTime() > 60_000 && ` · edited ${formatWhen(post.updatedAt)}`}
+              {post.author?.name ?? 'Former user'} · {formatDayTime(post.createdAt)}
+              {new Date(post.updatedAt).getTime() - new Date(post.createdAt).getTime() > 60_000 && ` · edited ${formatDayTime(post.updatedAt)}`}
             </span>
           </p>
           {post.summary && <p className="text-base font-medium leading-relaxed text-gray-700">{post.summary}</p>}

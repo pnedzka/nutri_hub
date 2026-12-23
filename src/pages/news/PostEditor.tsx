@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bold, ChevronLeft, ChevronRight, Heading2, Image as ImageIcon, ImagePlus, Italic, Link2, List, Minus, Send, X } from 'lucide-react';
+import { Bold, ChevronLeft, ChevronRight, Heading2, Image as ImageIcon, ImagePlus, Italic, Link2, List, Minus, Newspaper, Send, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { ViewTabs } from '../../components/ModuleTabs';
 import { Button } from '../../components/Button';
 import { Card, CardBody } from '../../components/Card';
 import { Select, Textarea } from '../../components/Field';
@@ -99,22 +100,18 @@ function BodyEditor({ value, onChange }: { value: string; onChange: (value: stri
       else el.setSelectionRange(at + text.length, at + text.length);
     });
   };
-  const tab = (active: boolean) =>
-    `min-h-11 sm:min-h-0 rounded-md px-3 py-1.5 text-sm font-medium ${active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`;
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor="news-body" className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
           Text
         </label>
-        <div className="inline-flex rounded-lg bg-gray-100 p-0.5" role="tablist" aria-label="Text view">
-          <button type="button" role="tab" aria-selected={!preview} className={tab(!preview)} onClick={() => setPreview(false)}>
-            Write
-          </button>
-          <button type="button" role="tab" aria-selected={preview} className={tab(preview)} onClick={() => setPreview(true)}>
-            Preview
-          </button>
-        </div>
+        <ViewTabs
+          label="Text view"
+          value={preview ? 'preview' : 'write'}
+          onChange={(v) => setPreview(v === 'preview')}
+          tabs={[{ id: 'write', label: 'Write' }, { id: 'preview', label: 'Preview' }]}
+        />
       </div>
       {preview ? (
         <div className="min-h-[240px] rounded-lg border border-gray-200 bg-white px-4 py-3">
@@ -396,7 +393,7 @@ const NEWS = { to: '/news', label: 'News' };
 export function PostEditor({ id }: { id?: string }) {
   return (
     <div className="space-y-6">
-      <PageHeader trail={id ? [HOME, NEWS, { to: `/news/${id}`, label: 'Post' }] : [HOME, NEWS, { to: '/news/manage', label: 'Manager' }]} title={id ? 'Edit post' : 'New post'} />
+      <PageHeader trail={id ? [HOME, NEWS, { to: `/news/${id}`, label: 'Post' }] : [HOME, NEWS, { to: '/news/manage', label: 'Manager' }]} title={id ? 'Edit post' : 'New post'} icon={Newspaper} />
       {id ? <EditExisting id={id} /> : <EditorForm />}
     </div>
   );

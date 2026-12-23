@@ -18,6 +18,8 @@
 // target and is paid purchaseCommissionPct (5%) of its margin. The break-even and the target are per position and
 // quarter, prorated to the period by days of each month. 100% break-even = the trader earns their own cost.
 
+import { formatNumber, formatWholeMoney } from './format.js';
+
 /** The chosen period (both ends included) and the period of the same length before it. */
 export interface SalesPeriod {
   from: string;
@@ -156,7 +158,7 @@ export function linkedinCount(l: Pick<LinkedinLatest, 'connections' | 'connectio
 /** "312", "≈ 640", "500+" or "hidden". */
 export function linkedinLabel(l: Pick<LinkedinLatest, 'connections' | 'connections500'> | null | undefined): string {
   if (!l) return '–';
-  if (l.connections != null) return `${l.connections > 500 ? '≈ ' : ''}${Number(l.connections).toLocaleString('en-GB')}`;
+  if (l.connections != null) return `${l.connections > 500 ? '≈ ' : ''}${formatNumber(Number(l.connections))}`;
   return l.connections500 ? '500+' : 'hidden';
 }
 
@@ -325,8 +327,6 @@ export interface SalesTrader {
 
 // ---- Formatting and small rules, shared by the page and the tests ----
 
-const EUR0 = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 });
-
 /** "1 234 567 EUR" style, compact for big numbers: 1.2M EUR, 345k EUR. */
 export function eur(value: number | null | undefined, compact = false): string {
   if (value == null || !Number.isFinite(Number(value))) return '–';
@@ -336,7 +336,7 @@ export function eur(value: number | null | undefined, compact = false): string {
     if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M EUR`;
     if (abs >= 1_000) return `${Math.round(v / 1_000)}k EUR`;
   }
-  return `${EUR0.format(Math.round(v))} EUR`;
+  return formatWholeMoney(v);
 }
 
 export function pct(value: number | null | undefined, digits = 0): string {

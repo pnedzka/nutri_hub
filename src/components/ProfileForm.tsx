@@ -106,7 +106,7 @@ export function ProfileForm({ person, offices, onSaved, asAdmin = false }: { per
               <Camera size={14} /> {person.avatarUrl ? 'Change photo' : 'Add photo'}
             </Button>
             {person.avatarUrl && (
-              <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-0 text-red-600" disabled={photoBusy} onClick={() => void removePhoto()}>
+              <Button type="button" variant="danger" size="sm" className="min-h-11 sm:min-h-0" disabled={photoBusy} onClick={() => void removePhoto()}>
                 <Trash2 size={14} /> Remove
               </Button>
             )}
@@ -139,9 +139,11 @@ export function ProfileForm({ person, offices, onSaved, asAdmin = false }: { per
             ? 'The person can change these details themselves in My profile.'
             : 'Your e-mail signature is filled from these details, so write the job title and department in English. The sign-in e-mail, role and apps are changed by an administrator.'}
         </p>
-        <Button type="submit" isLoading={saving} disabled={!dirty}>
-          Save
-        </Button>
+        <div className="flex justify-end">
+          <Button type="submit" isLoading={saving} disabled={!dirty}>
+            Save
+          </Button>
+        </div>
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Medal, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
+import { formatDay } from '../../shared/format.ts';
 import type { Contest, ContestInput, ContestResult, ContestStatus } from '../../shared/contest';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
@@ -35,7 +36,7 @@ const STATUS_STYLE: Record<ContestStatus, string> = {
   active: 'bg-[#CC1F1F]/10 text-[#CC1F1F]',
   finished: 'bg-gray-100 text-gray-500',
 };
-const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`));
+const day = (iso: string) => formatDay(iso);
 
 const EMPTY: ContestInput = { name: '', startsOn: '', endsOn: '', weightCount: 70, prize: '', participantIds: [] };
 

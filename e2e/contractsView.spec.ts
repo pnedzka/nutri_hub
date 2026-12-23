@@ -36,7 +36,7 @@ test('logistics with "View contracts" sees every contract without files and chan
   await expect(page.getByText('Waiting Ltd')).toBeVisible();
   await expect(page.getByText('Supplier Ltd')).toBeVisible();
   await expect(page.getByRole('link', { name: 'My contracts' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Archive (intranet)' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Archive (old intranet)' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New contract' })).toHaveCount(0);
 
   await page.goto('/contracts/12-S-TT-2026');

@@ -76,7 +76,7 @@ export function InterviewAnswerPage({ token }: { token: string }) {
                   {invite.mode === 'online' ? <Video size={14} className="mt-0.5 shrink-0" /> : <MapPin size={14} className="mt-0.5 shrink-0" />}
                   {invite.mode === 'online' ? (
                     invite.meetingUrl ? (
-                      <a href={invite.meetingUrl} className="text-[#CC1F1F] underline break-all">
+                      <a href={invite.meetingUrl} className="link break-all">
                         {invite.meetingUrl}
                       </a>
                     ) : (

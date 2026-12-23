@@ -88,8 +88,8 @@ function MonthFilter({ month, type, intranet }: { month: string; type: 'S' | 'P'
       {intranet > 0 && (
         <p className="w-full text-xs text-gray-500">
           {intranet} more {intranet === 1 ? 'contract' : 'contracts'} of this month from the old intranet:{' '}
-          <Link to={`/contracts/archive?year=${year}${type ? `&type=${type}` : ''}`} className="font-medium text-[#CC1F1F] hover:underline">
-            Archive (intranet)
+          <Link to={`/contracts/archive?year=${year}${type ? `&type=${type}` : ''}`} className="font-medium link">
+            Archive (old intranet)
           </Link>
         </p>
       )}
@@ -175,11 +175,12 @@ export function ContractList({ scope }: { scope: ListScope }) {
                   </p>
                   {c.match && shownQ && <Match match={c.match} q={shownQ} />}
                 </div>
-                <div className="flex-1 sm:flex-none sm:text-right">
+                {/* The amount and the status in columns of a fixed width, so they line up (K1, 23.12.2026). */}
+                <div className="flex-1 sm:w-36 sm:flex-none sm:text-right">
                   <p className="text-sm font-medium text-gray-900 whitespace-nowrap">{money(c.amountNet, c.currency)}</p>
                   {c.boardRequired && <p className="text-xs text-gray-500">Board signs</p>}
                 </div>
-                <StatusPill status={c.status} />
+                <span className="sm:w-44 sm:shrink-0"><StatusPill status={c.status} /></span>
               </Link>
             </li>
           ))}

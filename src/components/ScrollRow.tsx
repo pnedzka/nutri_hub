@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom';
 /**
  * A row that scrolls sideways on narrow screens (module tabs, filter chips).
  * An arrow over a soft fade shows that there is more on that side; a tap on it scrolls there. The
- * active item (aria-current="page" or aria-pressed="true") is scrolled into view.
+ * active item (aria-current or aria-pressed="true") is scrolled into view.
  */
 export function ScrollRow({ className = '', children, watch }: { className?: string; children: ReactNode; watch?: unknown }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -32,7 +32,7 @@ export function ScrollRow({ className = '', children, watch }: { className?: str
 
   useLayoutEffect(() => {
     const row = ref.current;
-    const active = row?.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]');
+    const active = row?.querySelector<HTMLElement>('[aria-current], [aria-pressed="true"]');
     if (!row || !active || row.scrollWidth <= row.clientWidth) return;
     const start = active.offsetLeft - row.offsetLeft;
     const end = start + active.offsetWidth;

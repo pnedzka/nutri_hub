@@ -211,7 +211,7 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
             />
           )}
           {autoReply && replyText !== null && (
-            <button type="button" className="min-h-11 text-sm text-[#CC1F1F] hover:underline" onClick={() => setReplyText(null)}>
+            <button type="button" className="min-h-11 text-sm link" onClick={() => setReplyText(null)}>
               Use the suggested text again
             </button>
           )}
@@ -224,9 +224,11 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
       )}
       {!forOther && overview.noApproval && <p className="text-sm text-gray-600">Your leave needs no approval: it is saved approved and goes to the calendar.</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <Button type="submit" className="w-full sm:w-auto min-h-11" isLoading={busy} disabled={!start || Boolean(dateIssue) || Boolean(limitIssue) || Boolean(replyIssue)}>
-        {forOther || overview.noApproval ? 'Enter leave' : 'Send request'}
-      </Button>
+      <div className="flex justify-end">
+        <Button type="submit" className="w-full sm:w-auto min-h-11" isLoading={busy} disabled={!start || Boolean(dateIssue) || Boolean(limitIssue) || Boolean(replyIssue)}>
+          {forOther || overview.noApproval ? 'Enter leave' : 'Send request'}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -283,7 +285,7 @@ function RequestItem({ request, onChange }: { request: LeaveRequestView; onChang
       <div className="flex items-center gap-2">
         <StatusBadge status={request.status} />
         {request.status === 'pending' && (
-          <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-0" onClick={() => void cancel()} isLoading={busy}>
+          <Button variant="danger" size="sm" className="min-h-11 sm:min-h-0" onClick={() => void cancel()} isLoading={busy}>
             Cancel
           </Button>
         )}

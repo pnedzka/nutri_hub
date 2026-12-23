@@ -99,7 +99,7 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
                 <SignaturePreview html={setup.signature.html} title="Your signature" />
               </div>
               <p className="mt-1 text-xs text-gray-500">
-                Your e-mail signature. Change it in <Link to="/profile" className="text-[#CC1F1F] hover:underline">My profile</Link>.
+                Your e-mail signature. Change it in <Link to="/profile" className="link">My profile</Link>.
               </p>
             </div>
             {missing.length > 0 && <p className="text-sm text-amber-700">Fill in {missing.join(', ')} before sending.</p>}
@@ -118,10 +118,12 @@ export function MailSection({ c, onSent }: { c: Candidate; onSent: () => Promise
                 </option>
               ))}
             </Select>
-            <Button type="submit" size="sm" isLoading={busy} disabled={!subject.trim() || !body.trim() || missing.length > 0} className="min-h-11 sm:min-h-0">
-              {!busy && <Send size={14} />}
-              Send
-            </Button>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" isLoading={busy} disabled={!subject.trim() || !body.trim() || missing.length > 0} className="min-h-11 sm:min-h-0">
+                {!busy && <Send size={14} />}
+                Send
+              </Button>
+            </div>
           </form>
         )}
         {replies > 0 && <p className="text-xs text-gray-500">Replies to join@ are added to this card when join@ is read (every 2 hours on working days), with any files.</p>}

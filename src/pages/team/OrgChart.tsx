@@ -87,7 +87,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches }: Props) {
         <p className="mt-1 text-sm text-gray-500">
           {isAdmin ? (
             <>
-              Set each person&apos;s manager in <Link to="/users" className="text-[#CC1F1F] hover:underline">User management</Link> (Edit → Manager).
+              Set each person&apos;s manager in <Link to="/users" className="link">User management</Link> (Edit → Manager).
             </>
           ) : (
             'Administrators set who reports to whom in User management.'
@@ -138,7 +138,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches }: Props) {
           <p className="mt-0.5 text-xs text-gray-500">
             {isAdmin ? (
               <>
-                Not on the chart yet. Set their manager in <Link to="/users" className="text-[#CC1F1F] hover:underline">User management</Link>.
+                Not on the chart yet. Set their manager in <Link to="/users" className="link">User management</Link>.
               </>
             ) : (
               'Not on the chart yet: an administrator has not set their manager.'

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Archive as ArchiveIcon, Download, Paperclip, Search } from 'lucide-react';
+import { Download, Paperclip, Search } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { money } from '../../../shared/contractsApi.ts';
 import {
   archiveDate,
@@ -21,7 +21,7 @@ import { Section } from './ui';
 import { downloadArchivePdf } from './archivePdf';
 import { Loading } from '../../components/States';
 
-// "Archive (intranet)": contracts from the old intranet, read only. They stay in the intranet's shape (see
+// "Archive (old intranet)": contracts from the old intranet, read only. They stay in the intranet's shape (see
 // shared/contractsArchive.ts); nothing here can be changed or signed.
 
 const typeName = (type: string) => (type === 'S' ? 'Sales' : type === 'P' ? 'Purchase' : type);
@@ -126,16 +126,16 @@ export function ArchiveList() {
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {items.map((c) => (
             <li key={c.id}>
-              <Link to={`/contracts/archive/${encodeURIComponent(c.id)}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
-                <div className="min-w-0 flex-1">
+              <Link to={`/contracts/archive/${encodeURIComponent(c.id)}`} className="flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                   <p className="font-medium text-gray-900 truncate">{c.companyName || 'No company'}</p>
                   <p className="text-xs text-gray-500 truncate">
                     {c.id} · {typeName(c.type)}{c.ownerName ? ` · ${c.ownerName}` : ''}{c.submissionDate ? ` · ${shortDate(c.submissionDate)}` : ''}
                   </p>
                   {c.products && <p className="text-xs text-gray-500 truncate">{c.products}</p>}
                 </div>
-                <p className="text-sm font-medium text-gray-900 whitespace-nowrap">{money(Number(c.amount), c.currency)}</p>
-                <OldStatus status={c.status} archived={c.archived} />
+                <p className="flex-1 text-sm font-medium text-gray-900 whitespace-nowrap sm:w-36 sm:flex-none sm:text-right">{money(Number(c.amount), c.currency)}</p>
+                <span className="sm:w-44 sm:shrink-0"><OldStatus status={c.status} archived={c.archived} /></span>
               </Link>
             </li>
           ))}
@@ -190,7 +190,8 @@ export function ArchiveDetail() {
     return () => controller.abort();
   }, [id]);
 
-  useExtraCrumbs([{ to: '/contracts/archive', label: 'Archive (intranet)' }]);
+  useExtraCrumbs([{ to: '/contracts/archive', label: 'Archive (old intranet)' }]);
+  usePageHead(contract ? [contract.companyName, contract.id].filter(Boolean).join(' · ') : undefined, 'From the old intranet, read only');
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!contract) return <Loading />;
 
@@ -211,10 +212,7 @@ export function ArchiveDetail() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <ArchiveIcon size={18} className="text-gray-400" />
-        <h2 className="text-lg font-semibold text-gray-900">{c.id}</h2>
         <OldStatus status={c.status} archived={c.archived} />
-        <span className="text-sm text-gray-500">From the old intranet, read only</span>
         {archivePdf && (
           <Button variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 sm:ml-auto" isLoading={making} onClick={downloadPdf}>
             <Download size={16} />
@@ -338,7 +336,7 @@ export function ArchiveDetail() {
           <ul className="space-y-2">
             {c.attachments.map((a) => (
               <li key={a.url} className="text-sm">
-                <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 text-[#CC1F1F] hover:underline break-all">
+                <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 link break-all">
                   <Paperclip size={14} className="shrink-0" />
                   {a.fileName || 'File'}
                 </a>

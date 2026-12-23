@@ -63,15 +63,15 @@ export function RecruitmentPage() {
     ...(admin ? [{ to: '/recruitment/settings', label: 'Settings' }] : []),
   ];
 
-  const { trail, setExtra } = useModuleTrail({ to: '/recruitment', label: 'Recruitment' }, tabs.map((t) => t.to));
+  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/recruitment', label: 'Recruitment' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Recruitment"
+        title={title}
         trail={trail}
         icon={UserRoundSearch}
         actions={
-          setup && (
+          onTab && setup && (
             <>
               {admin && setup.mailbox.configured && (
                 <Button variant="secondary" className="min-h-11 sm:min-h-0" isLoading={fetching} onClick={fetchNow}>
@@ -86,15 +86,16 @@ export function RecruitmentPage() {
             </>
           )
         }
+        facts={!onTab}
       >
-        Applications from join@nutripartners.co. The summaries are written by AI: always check the CV.
+        {onTab ? 'Applications from join@nutripartners.co. The summaries are written by AI: always check the CV.' : facts}
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!setup && !error && <Loading />}
       {setup && (
         <SetupContext.Provider value={{ setup, reload }}>
           <ModuleTabs label="Recruitment" tabs={tabs} />
-          <CrumbsContext.Provider value={setExtra}>
+          <CrumbsContext.Provider value={context}>
             <Routes>
               <Route index element={<CandidateList key="application" kind="application" />} />
               <Route path="other" element={<CandidateList key="other" kind="other" />} />

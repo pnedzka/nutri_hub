@@ -40,7 +40,7 @@ export function Entry({ item, why }: { item: RegSearchItem; why?: string }) {
           {item.url && (
             <>
               {' · '}
-              <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-[#CC1F1F] hover:underline">
+              <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 link">
                 Source <ExternalLink size={11} aria-hidden />
               </a>
             </>

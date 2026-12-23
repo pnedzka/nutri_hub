@@ -77,7 +77,7 @@ const PAGES: [string, string][] = [
   ['/leave/approvals', 'Leave'], ['/leave/calendar', 'Leave'], ['/leave/employees', 'Leave'], ['/team', 'Team'],
   ['/profile', 'My profile'], ['/notifications', 'Notifications'], ['/users', 'User management'],
   ['/users/new', 'User management'], ['/contests', 'Sales contests'], ['/calls', 'Phone calls analyser'],
-  ['/purchase', 'Purchase Manager'], ['/purchase/products', 'Purchase Manager'], ['/contracts', 'Contracts'],
+  ['/purchase', 'Purchase'], ['/purchase/products', 'Purchase'], ['/contracts', 'Contracts'],
   ['/contracts/new', 'Contracts'], ['/contracts/archive', 'Contracts'], ['/contracts/settings', 'Contracts'],
   ['/complaints', 'Complaints'], ['/complaints/new', 'Complaints'],
 ];

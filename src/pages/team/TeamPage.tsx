@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, MapPin, Network, Search, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ViewTabs } from '../../components/ModuleTabs';
 import type { Office, TeamMember } from '../../../shared/profile.ts';
 import { Avatar } from '../../components/Avatar';
 import { Card } from '../../components/Card';
@@ -17,11 +18,6 @@ type View = 'chart' | 'list';
 
 /** Lower case without Polish diacritics, so "lodz" finds "Łódź". */
 const fold = (text: string) => text.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
-
-const tabClass = (on: boolean) =>
-  `inline-flex min-h-11 sm:min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition ${
-    on ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
-  }`;
 
 function PersonCard({ person, office }: { person: TeamMember; office: Office | undefined }) {
   return (
@@ -80,16 +76,17 @@ export function TeamPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Team" icon={UsersRound}>
-        Who is who at Nutri Partners and who reports to whom. Your own details are in <Link to="/profile" className="text-[#CC1F1F] hover:underline">My profile</Link>.
+        Who is who at Nutri Partners and who reports to whom. Your own details are in <Link to="/profile" className="link">My profile</Link>.
       </PageHeader>
-      <div className="inline-flex rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Team view">
-        <button type="button" role="tab" aria-selected={view === 'chart'} className={tabClass(view === 'chart')} onClick={() => setView('chart')}>
-          <Network size={16} /> Org chart
-        </button>
-        <button type="button" role="tab" aria-selected={view === 'list'} className={tabClass(view === 'list')} onClick={() => setView('list')}>
-          <LayoutGrid size={16} /> Directory
-        </button>
-      </div>
+      <ViewTabs
+        label="Team view"
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: 'chart', label: (<><Network size={16} /> Org chart</>) },
+          { id: 'list', label: (<><LayoutGrid size={16} /> Directory</>) },
+        ]}
+      />
       <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
         <Input
           id="team-search"

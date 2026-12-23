@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { UserRound } from 'lucide-react';
+import { PageSection, SectionNav } from '../components/SectionNav';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
 import { MailboxCard } from '../components/MailboxCard';
@@ -20,8 +21,10 @@ export function ProfilePage() {
   useEffect(() => void load(), [load]);
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <PageHeader title="My profile">Your colleagues see these details in Team.</PageHeader>
+    <div className="space-y-6">
+      <PageHeader title="My profile" icon={UserRound}>Your colleagues see these details in Team.</PageHeader>
+      <SectionNav label="Parts of my profile">
+      <PageSection id="contact" label="Contact details">
       <Card>
         <CardHeader className="flex items-center gap-2">
           <UserRound size={16} className="text-[#CC1F1F]" />
@@ -42,10 +45,18 @@ export function ProfilePage() {
           )}
         </CardBody>
       </Card>
-      {me && <SignatureCard key={JSON.stringify(me)} />}
-      <CompanyMailboxCard />
-      <TwoStepCard />
-      <MailboxCard admin={user?.role === 'admin'} />
+      </PageSection>
+      <PageSection id="signature" label="E-mail signature">
+        {me && <SignatureCard key={JSON.stringify(me)} />}
+      </PageSection>
+      <PageSection id="mailbox" label="Mailbox">
+        <CompanyMailboxCard />
+        <MailboxCard admin={user?.role === 'admin'} />
+      </PageSection>
+      <PageSection id="security" label="Sign-in security">
+        <TwoStepCard />
+      </PageSection>
+      </SectionNav>
     </div>
   );
 }

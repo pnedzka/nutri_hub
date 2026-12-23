@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 
 test('administration downloads one invoice, the new ones and the whole month @phone', async ({ page }) => {
   await page.goto(`/tool-invoices?month=${monthAgo(0)}`);
-  await expect(page.getByText('3 invoices. Together: €40.50')).toBeVisible();
+  await expect(page.getByText('3 invoices. Together: 40.50 EUR')).toBeVisible();
   // Only downloading: no uploads, corrections or the list of tools, and what is late is one quiet line.
   await expect(page.getByRole('button', { name: /Upload|Actions for/ })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Tool invoices' })).toHaveCount(0);
@@ -70,7 +70,7 @@ test('a missing invoice is uploaded', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toHaveText('Choose a PDF file.');
   await dialog.getByLabel('PDF file').setInputFiles(PDF);
   await dialog.getByRole('button', { name: 'Upload' }).click();
-  await expect(notes.getByText('€1,249.50')).toBeVisible();
+  await expect(notes.getByText('1 249.50 EUR')).toBeVisible();
   await expect(notes.getByText('Ready')).toBeVisible();
 });
 

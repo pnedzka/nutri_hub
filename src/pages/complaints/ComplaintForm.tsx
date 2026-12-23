@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Paperclip, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { usePageHead } from '../../lib/breadcrumbs';
 import {
   COMPLAINT_TYPES,
   FILE_CATEGORIES,
@@ -70,6 +71,7 @@ interface PickedFile {
 export function ComplaintForm() {
   const navigate = useNavigate();
   const toast = useToast();
+  usePageHead('New complaint');
   const [form, setForm] = useState({
     salesContractId: '',
     purchaseContractId: '',

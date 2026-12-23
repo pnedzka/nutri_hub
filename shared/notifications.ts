@@ -9,7 +9,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   leave: 'Leave',
   news: 'News',
   contracts: 'Contracts',
-  purchase: 'Purchase Manager',
+  purchase: 'Purchase',
   sales: 'Sales proposals',
   contests: 'Sales contests',
   mailbox: 'Mailbox',

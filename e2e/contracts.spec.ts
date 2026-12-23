@@ -513,7 +513,7 @@ test.describe('archive (intranet)', () => {
   test('a trader sees only their own old contracts, read only, with the attachments', async ({ page }) => {
     await backend.as(TRADER);
     await page.goto('/contracts');
-    await page.getByRole('link', { name: 'Archive (intranet)' }).click();
+    await page.getByRole('link', { name: 'Archive (old intranet)' }).click();
     await expect(page.getByText('Old Client SARL')).toBeVisible();
     await expect(page.getByText('Supplier Ltd')).toHaveCount(0);
     await page.getByText('Old Client SARL').click();
@@ -521,7 +521,7 @@ test.describe('archive (intranet)', () => {
     await expect(page.getByText('From the old intranet, read only')).toBeVisible();
     // Breadcrumbs: the whole path on a computer, back to the archive list in one click.
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await expect(crumbs.getByRole('link')).toHaveText(['Home', 'Contracts', 'Archive (intranet)']);
+    await expect(crumbs.getByRole('link')).toHaveText(['Home', 'Contracts', 'Archive (old intranet)']);
     await expect(page.getByText(money(4700, 'EUR')).first()).toBeVisible();
     await expect(page.getByText('25 Nov 2026')).toBeVisible();
     await expect(page.getByRole('link', { name: 'signed contract.pdf' })).toHaveAttribute('href', 'http://files.test/signed.pdf');

@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
-import { Eye, EyeOff, FileUp, Heart, MessageCircle, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Eye, EyeOff, FileUp, Heart, MessageCircle, Newspaper, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { formatDay } from '../../../shared/format.ts';
+import { NewsCover } from '../../components/NewsCover';
 import { ActionsMenu, type MenuAction } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card, CardBody } from '../../components/Card';
@@ -12,7 +14,6 @@ import type { ManagedPost, ManagerResponse, NewsInteraction, PostStatus } from '
 import { parseExport, type ImportRequest, type ImportResult } from '../../../shared/newsImport';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
-import { formatDay } from './format';
 import { DraftBadge, PageHeader } from './ui';
 import { HOME } from '../../lib/breadcrumbs';
 import { useDebounced } from './useDebounced';
@@ -139,11 +140,7 @@ function Row({ post, reload }: { post: ManagedPost; reload: () => void }) {
   return (
     <li className={`flex items-center gap-3 px-4 py-3 sm:px-6 ${busy ? 'opacity-60' : ''}`}>
       <button type="button" className="hidden shrink-0 sm:block" onClick={() => navigate(`/news/${post.id}`)} aria-label={`Open ${post.title}`} tabIndex={-1}>
-        {post.cover ? (
-          <img src={post.cover.url} alt="" loading="lazy" className="h-12 w-20 rounded-md bg-gray-100 object-cover" />
-        ) : (
-          <span className="block h-12 w-20 rounded-md bg-gray-100" />
-        )}
+        <NewsCover url={post.cover?.url} className="h-12 w-20 rounded-md" />
       </button>
       <div className="min-w-0 flex-1">
         <Link to={`/news/${post.id}`} className="block truncate text-sm font-medium text-gray-900 hover:text-[#CC1F1F]">
@@ -184,6 +181,7 @@ export function Manager() {
       <PageHeader
         trail={[HOME, { to: '/news', label: 'News' }]}
         title="News manager"
+        icon={Newspaper}
         actions={
           <>
             {data?.isAdmin && (
@@ -198,8 +196,10 @@ export function Manager() {
             </Button>
           </>
         }
-      />
-      <p className="text-sm text-gray-600">All posts, drafts too. Drafts are seen only by editors; a post is e-mailed to everyone with access to News when it is first published.</p>
+        facts
+      >
+        All posts, drafts too. Drafts are seen only by editors; a post is e-mailed to everyone with access to News when it is first published.
+      </PageHeader>
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="sm:w-80">
           <Input id="manager-search" type="search" aria-label="Search posts" placeholder="Search posts…" leftIcon={<Search size={16} />} value={search} onChange={(e) => setSearch(e.target.value)} className="text-base sm:text-sm" />

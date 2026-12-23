@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileText, Pencil, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { formatUnit } from '../../../shared/format.ts';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { anyOf, countryName, type Contract, type ShippingInfo } from '../../../shared/contractsApi.ts';
 import {
   PACKAGE_NAMES,
@@ -75,11 +76,11 @@ function Progress({ contract, lists, current }: { contract: Contract; lists: Pic
             return (
               <tr key={r.contractLine}>
                 <td className="px-4 sm:px-0 py-2 text-gray-900">{r.name}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.ordered)} {r.unit}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.shippedBefore)} {r.unit}</td>
-                {current && <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.shippedNow)} {r.unit}</td>}
+                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.ordered)} {formatUnit(r.unit)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.shippedBefore)} {formatUnit(r.unit)}</td>
+                {current && <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{fmt(r.shippedNow)} {formatUnit(r.unit)}</td>}
                 <td className={`px-4 sm:px-0 py-2 text-right whitespace-nowrap tabular-nums ${left < -1e-9 ? 'text-amber-700' : 'text-gray-900'}`}>
-                  {left < -1e-9 ? `+${fmt(-left)}` : fmt(left)} {r.unit}
+                  {left < -1e-9 ? `+${fmt(-left)}` : fmt(left)} {formatUnit(r.unit)}
                 </td>
               </tr>
             );
@@ -206,7 +207,7 @@ function LineFields({ line, index, contract, errors, onChange, onRemove }: {
             }}>
             {contract.data.products.map((p, i) => (
               <option key={i} value={i}>
-                {p.name} ({fmt(p.quantity)} {p.unit})
+                {p.name} ({fmt(p.quantity)} {formatUnit(p.unit)})
               </option>
             ))}
           </Select>
@@ -242,7 +243,7 @@ function LineFields({ line, index, contract, errors, onChange, onRemove }: {
         <div className="text-xs text-gray-500 space-y-1 pb-1">
           <p>Net {fmt(lineNetKg(line), 2)} kg. Type the gross weight as on the CMR (goods with their packages, without pallets).</p>
           {suggested > 0 && suggested !== line.grossKg && (
-            <button type="button" className="text-[#CC1F1F] hover:underline min-h-11 sm:min-h-0" onClick={() => onChange({ grossKg: suggested })}>
+            <button type="button" className="link min-h-11 sm:min-h-0" onClick={() => onChange({ grossKg: suggested })}>
               Use {fmt(suggested, 2)} kg (net + usual tare of {PACKAGE_NAMES[line.packageType].many})
             </button>
           )}
@@ -280,7 +281,7 @@ export function PackingListPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<'return' | 'cancel' | null>(null);
   const [comment, setComment] = useState('');
-  useExtraCrumbs([{ to: `/contracts/${encodeURIComponent(contractId)}`, label: `Contract ${contract?.id ?? contractId}` }]);
+  useExtraCrumbs([{ to: `/contracts/${encodeURIComponent(contractId)}`, label: contract ? `${contract.companyName} · ${contract.id}` : contractId }]);
 
   const load = useCallback(
     () =>
@@ -303,6 +304,16 @@ export function PackingListPage() {
   }, [load]);
 
   const list = view?.lists.find((l) => l.id === plId) ?? null;
+  usePageHead(
+    list ? `Packing list ${list.id}` : view ? 'New packing list' : undefined,
+    contract
+      ? [
+          `Contract ${contract.id} · ${contract.companyName}`,
+          list && `prepared by ${list.preparedBy.name}, ${dateTime(list.updatedAt)}`,
+          list?.signedBy && `signed by ${list.signedBy.name}, ${dateTime(list.signedBy.at)}`,
+        ].filter(Boolean).join(' · ')
+      : undefined,
+  );
   const others = useMemo(() => (view?.lists ?? []).filter((l) => l.id !== plId), [view, plId]);
   const checked = useMemo(() => (form && contract ? cleanPackingList(form, contract, others) : null), [form, contract, others]);
   const errors = useMemo(() => (showErrors && checked ? Object.fromEntries(checked.problems.map((p) => [p.field, p.message])) : {}), [checked, showErrors]);
@@ -392,21 +403,7 @@ export function PackingListPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs text-gray-500">
-            <Link to={`/contracts/${encodeURIComponent(contract.id)}`} className="hover:underline">Contract {contract.id}</Link> · {contract.companyName}
-          </p>
-          <h2 className="text-lg font-semibold text-gray-900">{list ? `Packing list ${list.id}` : 'New packing list'}</h2>
-          {list && (
-            <p className="text-sm text-gray-500">
-              Prepared by {list.preparedBy.name} · {dateTime(list.updatedAt)}
-              {list.signedBy ? ` · signed by ${list.signedBy.name}, ${dateTime(list.signedBy.at)}` : ''}
-            </p>
-          )}
-        </div>
-        {list && <PackingStatusPill status={list.status} />}
-      </div>
+      {list && <PackingStatusPill status={list.status} />}
 
       {list?.status === 'draft' && list.returnComment && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -442,7 +439,7 @@ export function PackingListPage() {
                 </Button>
               )}
               {can.includes('cancel') && (
-                <Button variant="ghost" className="min-h-11 text-red-700" onClick={() => setMode(mode === 'cancel' ? null : 'cancel')}>
+                <Button variant="danger" className="min-h-11" onClick={() => setMode(mode === 'cancel' ? null : 'cancel')}>
                   Cancel the packing list
                 </Button>
               )}
@@ -458,10 +455,12 @@ export function PackingListPage() {
               <div className="space-y-3">
                 <Textarea id="pl-comment" label={mode === 'return' ? 'What should be corrected?' : 'Why is it cancelled?'} rows={3} value={comment}
                   onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-                <Button variant={mode === 'cancel' ? 'danger' : 'primary'} className="min-h-11" disabled={!comment.trim()} isLoading={busy === (mode === 'return' ? 'plReturn' : 'plCancel')}
-                  onClick={() => act(mode === 'return' ? 'plReturn' : 'plCancel', { comment: comment.trim() })}>
-                  {mode === 'return' ? 'Return to the trader' : 'Cancel the packing list'}
-                </Button>
+                <div className="flex justify-end">
+                  <Button variant={mode === 'cancel' ? 'danger' : 'primary'} className="min-h-11" disabled={!comment.trim()} isLoading={busy === (mode === 'return' ? 'plReturn' : 'plCancel')}
+                    onClick={() => act(mode === 'return' ? 'plReturn' : 'plCancel', { comment: comment.trim() })}>
+                    {mode === 'return' ? 'Return to the trader' : 'Cancel the packing list'}
+                  </Button>
+                </div>
               </div>
             )}
           </div>

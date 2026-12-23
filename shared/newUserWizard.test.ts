@@ -70,7 +70,7 @@ describe('stepOfServerError', () => {
     expect(stepOfServerError('A user with this address already exists.')).toBe('person');
     expect(stepOfServerError('The mail plan has no room for another mailbox (dhosting limit).')).toBe('mailbox');
     expect(stepOfServerError('The manager must have an active account.')).toBe('team');
-    expect(stepOfServerError('You can only give apps you have yourself (not: Purchase Manager).')).toBe('access');
+    expect(stepOfServerError('You can only give apps you have yourself (not: Purchase).')).toBe('access');
     expect(stepOfServerError('Something else.')).toBe('summary');
   });
 });

@@ -142,7 +142,7 @@ export function NotificationBell() {
               <p className="px-4 py-8 text-center text-sm text-gray-500">No updates yet.</p>
             )}
           </div>
-          <Link to="/notifications" onClick={() => setOpen(false)} className="block px-4 py-3 border-t border-gray-100 text-center text-sm font-medium text-[#CC1F1F] hover:bg-gray-50">
+          <Link to="/notifications" onClick={() => setOpen(false)} className="block px-4 py-3 border-t border-gray-100 text-center text-sm font-medium text-gray-700 hover:bg-gray-100">
             See all notifications
           </Link>
         </div>

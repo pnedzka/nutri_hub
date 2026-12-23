@@ -4,7 +4,8 @@ import { monthOf, type Leaderboard } from '../../../shared/dashboard';
 import { Avatar } from '../../components/Avatar';
 import { useAuth } from '../../lib/auth';
 import { useWidget } from './useWidget';
-import { MonthSwitch, Widget, WidgetState } from './Widget';
+import { MonthSwitch } from '../../components/MonthSwitch';
+import { Widget, WidgetState } from './Widget';
 
 const TOP = 10;
 
@@ -37,7 +38,7 @@ export function LeaderboardWidget({ className }: { className?: string }) {
       title="Sales leaderboard"
       icon={Trophy}
       className={className}
-      action={<MonthSwitch month={month} current={current} onChange={setMonth} />}
+      action={<MonthSwitch month={month} max={current} onChange={setMonth} />}
     >
       {loading ? (
         <WidgetState kind="loading" />
@@ -71,7 +72,7 @@ export function LeaderboardWidget({ className }: { className?: string }) {
             <button
               type="button"
               onClick={() => setShowAll((v) => !v)}
-              className="mt-2 min-h-11 w-full rounded-lg text-sm font-medium text-[#CC1F1F] hover:bg-gray-50 sm:min-h-9"
+              className="mt-2 min-h-11 w-full rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 sm:min-h-9"
             >
               {showAll ? 'Show top 10' : `Show all (${entries.length})`}
             </button>

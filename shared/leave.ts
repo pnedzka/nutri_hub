@@ -1,6 +1,8 @@
 // Leave rules shared by the server (which decides) and the browser (which previews): leave types, working days
 // without Polish public holidays, balances and the checks on a request.
 
+import { formatDayRange } from './format.js';
+
 export const LEAVE_TYPES = ['vacation', 'on_demand', 'occasional', 'childcare', 'unpaid', 'sick', 'business_trip', 'remote_work'] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 
@@ -262,5 +264,5 @@ export const formatDate = (iso: string) => DATE_FORMAT.format(new Date(`${iso}T0
 /** "20 Oct 2026", "20 Oct 2026 (half day)" or "20 Oct 2026 – 23 Oct 2026". */
 export function formatRange(start: string, end: string, halfDay = false): string {
   if (start === end) return `${formatDate(start)}${halfDay ? ' (half day)' : ''}`;
-  return `${formatDate(start)} – ${formatDate(end)}`;
+  return formatDayRange(start, end);
 }

@@ -197,7 +197,7 @@ export function UpdateRow({ group, fresh, onOpen, onRead }: { group: UpdateGroup
             {first.body && <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2 [overflow-wrap:anywhere]">{first.body}</span>}
           </button>
           {rest.length > 0 && (
-            <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#CC1F1F] min-h-8 pointer-coarse:min-h-11">
+            <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 inline-flex items-center gap-1 text-xs font-medium link min-h-8 pointer-coarse:min-h-11">
               {rest.length + 1} updates <ChevronDown size={14} className={open ? 'rotate-180' : ''} />
             </button>
           )}

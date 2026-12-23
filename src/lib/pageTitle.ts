@@ -7,7 +7,7 @@ const TITLES: Record<string, string> = {
   leave: 'Leave',
   contracts: 'Contracts',
   complaints: 'Complaints',
-  purchase: 'Purchase Manager',
+  purchase: 'Purchase',
   team: 'Team',
   profile: 'My profile',
   notifications: 'Notifications',

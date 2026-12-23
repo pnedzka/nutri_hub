@@ -8,6 +8,7 @@
 //   complaints-admin  administration (Jadwiga Woźny): sees and handles all, assigns the handler, cancels;
 //   amounts are optional; the 7 complaints of the old intranet are imported (legacyId).
 
+import { formatMoney } from './format.js';
 import { usesContracts } from './contractsApi.js';
 import { seesWholeArchive } from './contractsArchive.js';
 
@@ -390,7 +391,7 @@ export function answerOverdue(c: Pick<ComplaintSummary, 'status' | 'clientRespon
 /** Money as people read it: "1 250.50 EUR". */
 export function money(value: number | null, cur: Currency): string {
   if (value === null) return '';
-  return `${value.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).replace(/,/g, ' ')} ${cur}`;
+  return formatMoney(value, cur);
 }
 
 /** A file name safe for storage paths. */

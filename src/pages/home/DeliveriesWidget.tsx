@@ -136,7 +136,7 @@ export function DeliveriesWidget({ className }: { className?: string }) {
           <p className="mt-3 text-xs text-gray-500">
             {more > 0 && (
               <>
-                <Link to={link} className="font-medium text-[#CC1F1F] hover:underline">{more} more in Deliveries.</Link>{' '}
+                <Link to={link} className="font-medium link">{more} more in Deliveries.</Link>{' '}
               </>
             )}
             {own && 'Your contracts only. '}

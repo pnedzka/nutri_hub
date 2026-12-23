@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, Mail } from 'lucide-react';
+import { formatDay } from '../../shared/format.ts';
 import { isQuiet, QUIET_DAYS, type HistoryProgress, type MailboxOverview, type MailboxStatus } from '../../shared/mailboxApi';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -13,7 +14,7 @@ import { askConfirm } from '../lib/confirm';
 const BASE = '/api/people?resource=mailbox';
 /** The API path: one's own mailbox, or (administrators) the mailbox of the account `userId`. */
 const pathFor = (userId?: string) => (userId ? `${BASE}&user=${encodeURIComponent(userId)}` : BASE);
-const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB') : '—');
+const formatDate = (iso: string | null) => formatDay(iso, '—');
 
 function StateBadge({ status }: { status: MailboxStatus }) {
   const [label, style] =
@@ -147,9 +148,11 @@ function ConnectForm({
         </p>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
-      <Button type="submit" isLoading={busy} disabled={!password || !consent} className="w-full sm:w-auto min-h-11 sm:min-h-0">
-        {reconnect ? 'Reconnect mailbox' : 'Connect mailbox'}
-      </Button>
+      <div className="flex justify-end">
+        <Button type="submit" isLoading={busy} disabled={!password || !consent} className="w-full sm:w-auto min-h-11 sm:min-h-0">
+          {reconnect ? 'Reconnect mailbox' : 'Connect mailbox'}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -442,7 +445,7 @@ function SharedHistoryForm({ mailboxes }: { mailboxes: string[] }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <label className="block text-sm">
-          <span className="block text-gray-700 mb-1">Mailbox</span>
+          <span className="block mb-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wider">Mailbox</span>
           <select
             className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-base sm:text-sm min-h-11 sm:min-h-0"
             value={chosen}
@@ -491,9 +494,11 @@ function SharedHistoryForm({ mailboxes }: { mailboxes: string[] }) {
         </p>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
-      <Button type="submit" isLoading={busy} disabled={!password || !since} className="w-full sm:w-auto min-h-11 sm:min-h-0">
-        {cursor ? 'Continue reading' : 'Read history'}
-      </Button>
+      <div className="flex justify-end">
+        <Button type="submit" isLoading={busy} disabled={!password || !since} className="w-full sm:w-auto min-h-11 sm:min-h-0">
+          {cursor ? 'Continue reading' : 'Read history'}
+        </Button>
+      </div>
     </form>
   );
 }

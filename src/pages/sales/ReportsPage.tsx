@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { formatDayTime } from '../../../shared/format.ts';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { CheckCircle2, Download, FileText, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import {
   monthChoices,
@@ -33,8 +34,7 @@ import { change, downloadReportPdf, downloadReportsZip, plEur, plHours, plNum, p
 // The page is English like the Intranet; the reports are Polish like the PDFs that go to people.
 
 const API = '/api/admin/users?resource=sales';
-const DATE_TIME = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const when = (iso: string | null) => (iso ? DATE_TIME.format(new Date(iso)) : '–');
+const when = (iso: string | null) => formatDayTime(iso, '–');
 const today = () => new Date().toISOString().slice(0, 10);
 
 function StatusPill({ status }: { status: 'draft' | 'approved' }) {
@@ -167,7 +167,7 @@ export function ReportsList() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
+              <tr className="border-b border-gray-100 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                 <th className="py-2 pr-3">Report</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2 pr-3">Rating</th>
@@ -180,7 +180,7 @@ export function ReportsList() {
                 <tr key={row.key} className="border-b border-gray-50 align-top">
                   <td className="py-2 pr-3 font-medium text-gray-900">
                     {row.report ? (
-                      <Link className="text-[#CC1F1F] hover:underline" to={`/sales/reports/${row.report.id}`}>
+                      <Link className="link" to={`/sales/reports/${row.report.id}`}>
                         {row.employeeId == null ? (
                           <span className="inline-flex items-center gap-1">
                             <Users className="h-4 w-4" aria-hidden="true" /> Team
@@ -240,9 +240,9 @@ function Table({ head, rows, right = [] }: { head: string[]; rows: ReactNode[][]
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-gray-100 text-left text-xs text-gray-500">
+          <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wider text-gray-500">
             {head.map((h, i) => (
-              <th key={i} className={`py-1.5 pr-3 font-medium ${right.includes(i) ? 'text-right' : ''}`}>
+              <th key={i} className={`py-1.5 pr-3 font-semibold ${right.includes(i) ? 'text-right' : ''}`}>
                 {h}
               </th>
             ))}
@@ -410,7 +410,7 @@ function RowsField<K extends string>({ label, keys, labels, value, onChange }: {
   const empty = Object.fromEntries(keys.map((k) => [k, ''])) as Record<K, string>;
   return (
     <fieldset className="space-y-2">
-      <legend className="text-sm font-medium text-gray-700">{label}</legend>
+      <legend className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{label}</legend>
       {value.map((row, i) => (
         <div key={i} className="flex flex-wrap items-end gap-2 rounded-lg border border-gray-100 p-2">
           {keys.map((k) => (
@@ -482,6 +482,7 @@ export function ReportView() {
   const [shown, setShown] = useState<SalesReport | null>(null);
   const month = data?.month;
   useExtraCrumbs(month ? [{ to: `/sales/reports?month=${month}`, label: `Reports of ${monthNameEn(month)}` }] : [{ to: '/sales/reports', label: 'Reports' }]);
+  usePageHead(data ? `${data.scope === 'team' ? 'Team' : (data.fullName ?? 'Trader')} · ${monthNameEn(data.month)}` : undefined, data ? 'Monthly report, written in Polish by Claude.' : undefined);
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
@@ -555,11 +556,11 @@ export function ReportView() {
           <div className="ml-auto flex flex-wrap gap-2">
             {editing ? (
               <>
-                <Button onClick={save} isLoading={busy === 'save'}>
-                  Save corrections
-                </Button>
                 <Button variant="ghost" onClick={() => setDraft(null)} disabled={busy === 'save'}>
                   Cancel
+                </Button>
+                <Button onClick={save} isLoading={busy === 'save'}>
+                  Save corrections
                 </Button>
               </>
             ) : (

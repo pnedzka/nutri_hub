@@ -100,12 +100,12 @@ export function TemplatesSection() {
             ))}
           </Select>
           {error && <ErrorNote>{error}</ErrorNote>}
-          <div className="flex gap-2">
-            <Button type="submit" size="sm" isLoading={busy === 'save'} className="min-h-11 sm:min-h-0">
-              Save
-            </Button>
+          <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setDraft(null)}>
               Cancel
+            </Button>
+            <Button type="submit" size="sm" isLoading={busy === 'save'} className="min-h-11 sm:min-h-0">
+              Save
             </Button>
           </div>
         </form>

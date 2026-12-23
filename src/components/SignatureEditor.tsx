@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, ChevronDown, Copy } from 'lucide-react';
+import { chipClass } from '../lib/chip';
 import { ACCENT_PRESETS, TEMPLATES, buildSignatureDocument } from '../../shared/emailSignature.ts';
 import {
   SWITCHES,
@@ -79,7 +80,7 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
               role="radio"
               aria-checked={data.template === t.id}
               onClick={() => set({ template: t.id })}
-              className={`rounded-lg border px-3 py-1.5 text-sm ${data.template === t.id ? 'border-[#CC1F1F] bg-red-50 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+              className={chipClass(data.template === t.id)}
             >
               {{ modern: 'Modern', minimal: 'Minimal', banner: 'Banner' }[t.id]}
             </button>
@@ -144,7 +145,7 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
                   {choices[key] !== undefined && (
                     <button
                       type="button"
-                      className="shrink-0 text-xs text-[#CC1F1F] hover:underline"
+                      className="shrink-0 text-xs link"
                       onClick={() => {
                         const next = { ...choices };
                         delete next[key];

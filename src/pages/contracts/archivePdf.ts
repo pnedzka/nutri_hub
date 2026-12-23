@@ -1,4 +1,4 @@
-// An old contract from the intranet (Contracts → Archive (intranet)) as a PDF, made in the browser like the contracts
+// An old contract from the intranet (Contracts → Archive (old intranet)) as a PDF, made in the browser like the contracts
 // of the module (pdf.ts). Paweł 17.12.2026: administration (Jadwiga Woźny, Klaudia Adamek) and administrators download
 // old contracts as PDF ("Download old contracts as PDF", contracts-archive-pdf). The intranet's own PDF is not kept,
 // so this is a copy made from the data in the archive; nothing is signed again.

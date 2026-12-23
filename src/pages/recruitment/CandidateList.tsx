@@ -47,9 +47,10 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
     );
 
   useEffect(() => {
+    // Nothing to copy: writing the same address again could undo a filter chosen a moment ago.
+    if ((params.get('q') ?? '') === q) return;
     setParams(
       (prev) => {
-        if ((prev.get('q') ?? '') === q) return prev;
         const next = new URLSearchParams(prev);
         if (q) next.set('q', q);
         else next.delete('q');
@@ -57,7 +58,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
       },
       { replace: true },
     );
-  }, [q, setParams]);
+  }, [q, params, setParams]);
 
   useEffect(() => {
     const controller = new AbortController();

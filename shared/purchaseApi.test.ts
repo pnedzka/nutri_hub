@@ -178,7 +178,7 @@ describe('original prices and NBP', () => {
 
   it('shows the price in its own currency and unit, EUR/kg only without one', () => {
     expect(formatPrice({ priceEurPerKg: 2.7, price: 3, currency: 'USD', priceUnit: 'kg' })).toBe('3.00 USD/kg');
-    expect(formatPrice({ priceEurPerKg: 2.52, price: 2800, currency: 'USD', priceUnit: 'mt' })).toBe('2,800.00 USD/t');
+    expect(formatPrice({ priceEurPerKg: 2.52, price: 2800, currency: 'USD', priceUnit: 'mt' })).toBe('2 800.00 USD/t');
     expect(formatPrice({ priceEurPerKg: 1.2, price: 5, currency: 'PLN', priceUnit: null })).toBe('5.00 PLN');
     expect(formatPrice({ priceEurPerKg: 2.7 })).toBe('2.70 EUR/kg');
     expect(formatPrice({ priceEurPerKg: null })).toBeNull();

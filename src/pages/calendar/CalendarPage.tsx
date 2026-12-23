@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes, useSearchParams } from 'react-router-dom';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
-import { LABEL_COLORS, calendarDays, dayOf, isDay, monthGrid, monthLabel, monthOf, shiftMonth, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
+import { CalendarDays, CalendarPlus, Repeat } from 'lucide-react';
+import { LABEL_COLORS, calendarDays, dayOf, isDay, monthGrid, monthOf, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
+import { MonthSwitch } from '../../components/MonthSwitch';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
@@ -165,20 +166,7 @@ export function CalendarPage() {
   const month_view = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <Button variant="secondary" size="sm" className="min-h-11 min-w-11" aria-label="Previous month" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
-            <ChevronLeft size={16} />
-          </Button>
-          <h2 className="min-w-[9.5rem] text-center text-base font-semibold text-gray-900" aria-live="polite">{monthLabel(month)}</h2>
-          <Button variant="secondary" size="sm" className="min-h-11 min-w-11" aria-label="Next month" onClick={() => setMonth((m) => shiftMonth(m, 1))}>
-            <ChevronRight size={16} />
-          </Button>
-          {month !== current && (
-            <Button variant="secondary" size="sm" className="ml-1 min-h-11" onClick={() => setMonth(current)}>
-              Today
-            </Button>
-          )}
-        </div>
+        <MonthSwitch month={month} onChange={setMonth} today={current} align="left" heading />
         {data?.canAdd && (
           <Button onClick={add}>
             <CalendarPlus size={16} /> Add event

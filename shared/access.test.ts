@@ -64,7 +64,7 @@ describe('creating accounts', () => {
     expect(newAccountProblem({ role: 'user', apps: ['signatures'] }, invite(['signatures']))).toMatch(/Only administrators/);
     expect(newAccountProblem(creator, invite([], 'admin'))).toMatch(/administrator accounts/);
     expect(newAccountProblem(creator, { role: 'user', apps: [] })).toBeNull();
-    expect(newAccountProblem(creator, invite(['signatures', 'purchase']))).toMatch(/not: Purchase Manager/);
+    expect(newAccountProblem(creator, invite(['signatures', 'purchase']))).toMatch(/not: Purchase/);
   });
 });
 

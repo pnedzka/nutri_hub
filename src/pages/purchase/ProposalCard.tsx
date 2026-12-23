@@ -12,29 +12,19 @@ import {
   type OptionSort,
   type OptionSortKey,
   type Proposal,
-  type ProposalStatus,
   type PurchaseAction,
 } from '../../../shared/purchaseApi.ts';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { formatDateTime } from '../../lib/format';
 import { RegulatoryBadge } from '../../components/Regulatory';
 import { reasons, sourceLine, warns } from '../../../shared/regulatory.ts';
 import { dateAgo, day, money, kg, sourceName } from './format';
 import { OfferSearch } from './OfferSearch';
 import { useNbpRates } from './nbp';
-import { CopyBidSell, CopyEmail, OpenInSpark, Pill, Price, TicketCopy } from './ui';
-import { ticketId, ticketLine } from '../../../shared/bidBoard.ts';
+import { CopyBidSell, CopyEmail, OpenInSpark, Pill, Price } from './ui';
+import { ticketId } from '../../../shared/bidBoard.ts';
 
-const STATUS_TONE: Record<ProposalStatus, 'amber' | 'green' | 'red' | 'gray' | 'blue'> = {
-  pending_review: 'amber',
-  approved: 'green',
-  rejected: 'red',
-  sent: 'blue',
-  expired: 'gray',
-};
-
-const th = 'px-3 py-2 text-left text-xs font-medium text-gray-500 whitespace-nowrap';
+const th = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 whitespace-nowrap';
 const td = 'px-3 py-2.5 align-top max-sm:block max-sm:p-0';
 
 /** The offers' sort on a phone, where they are cards without column headers. */
@@ -57,7 +47,7 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
         type="button"
         onClick={() => onSort(column)}
         title={`Sort by ${label.toLowerCase()}`}
-        className={`-mx-1 inline-flex min-h-11 items-center gap-1 rounded px-1 hover:text-gray-900 sm:min-h-0 ${active ? 'text-gray-900' : ''}`}
+        className={`-mx-1 inline-flex min-h-11 items-center gap-1 rounded px-1 uppercase tracking-wider hover:text-gray-900 sm:min-h-0 ${active ? 'text-gray-900' : ''}`}
       >
         {label}
         <Icon className={`h-3.5 w-3.5 ${active ? '' : 'text-gray-300'}`} aria-hidden />
@@ -66,18 +56,16 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
   );
 }
 
-/** A full BID BUY card with its offers; also the panel of a card opened on the board (Board.tsx). */
+/** A BID BUY card with its offers, in the panel opened on the board (Board.tsx), which shows the ticket number and the stage. */
 export function ProposalCard({
   proposal: p,
   onDecide,
   onLost,
-  bare = false,
 }: {
   proposal: Proposal;
   onDecide: (action: PurchaseAction, done: string) => Promise<boolean>;
   /** "Move to Lost…": the board's dialog that asks why (every lost card has a reason, Paweł 16.12.2026). */
   onLost: () => void;
-  bare?: boolean;
 }) {
   const [option, setOption] = useState<number | null>(p.chosenOptionId ?? p.options[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
@@ -118,13 +106,11 @@ export function ProposalCard({
     .join(' · ');
 
   const ticket = ticketId(p.id);
-  const Wrapper = bare ? 'div' : Card;
 
   return (
-    <Wrapper className={bare ? '' : 'p-4 sm:p-5'}>
+    <div>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <TicketCopy ticket={ticket} line={ticketLine({ ticket, product: p.product, salesRep: p.salesRep })} />
           <h3 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">{p.product}</h3>
           <p className="mt-0.5 text-xs text-gray-500">
             {[p.category, `BID BUY ${dateAgo(p.bidBuyAt)}`, open && p.openUntil && `open until ${day(p.openUntil)}`].filter(Boolean).join(' · ')}
@@ -132,7 +118,6 @@ export function ProposalCard({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {p.regulatory && p.regulatory.status !== 'unchecked' && <RegulatoryBadge status={p.regulatory} />}
-          <Pill tone={STATUS_TONE[p.status]}>{PROPOSAL_STATUS_NAMES[p.status]}</Pill>
         </div>
       </div>
       {p.regulatory && warns(p.regulatory) && (
@@ -409,6 +394,6 @@ export function ProposalCard({
           </Button>
         </div>
       )}
-    </Wrapper>
+    </div>
   );
 }
