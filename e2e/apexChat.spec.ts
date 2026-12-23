@@ -50,8 +50,8 @@ test('a suggestion opens the chat with the question ready; the answer shows its 
   const asked = await chatServer(page);
   await backend.as(CHAT_TRADER);
   await page.goto('/contracts');
-  await page.getByRole('button', { name: /Ask APEX/ }).click();
-  const menu = page.getByRole('menu', { name: 'Ask APEX about this screen' });
+  await page.getByRole('button', { name: /Ask AI Assistant/ }).click();
+  const menu = page.getByRole('menu', { name: 'Ask AI Assistant about this screen' });
   await expect(menu.getByRole('menuitem')).toHaveCount(4);
   await menu.getByRole('menuitem', { name: 'Which of my clients have not bought anything for more than 90 days?' }).click();
 
@@ -85,16 +85,16 @@ test('the button can be hidden for the rest of the day; people without the chat 
   await backend.as(TRADER);
   await page.goto('/contracts');
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Ask APEX/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Ask AI Assistant/ })).toHaveCount(0);
 
   await backend.as(CHAT_TRADER);
   await page.goto('/');
-  await page.getByRole('button', { name: /Ask APEX/ }).click();
+  await page.getByRole('button', { name: /Ask AI Assistant/ }).click();
   await page.getByRole('button', { name: 'Hide for today' }).click();
-  await expect(page.getByRole('button', { name: /Ask APEX/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Ask AI Assistant/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Ask APEX/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Ask AI Assistant/ })).toHaveCount(0);
 });
 
 test('@phone on a phone the chat opens full screen', async ({ page, isMobile }) => {
@@ -102,7 +102,7 @@ test('@phone on a phone the chat opens full screen', async ({ page, isMobile }) 
   await chatServer(page);
   await backend.as(CHAT_TRADER);
   await page.goto('/');
-  await page.getByRole('button', { name: /Ask APEX/ }).click();
+  await page.getByRole('button', { name: /Ask AI Assistant/ }).click();
   await page.getByRole('menuitem', { name: 'Ask your own question…' }).click();
   const chat = page.getByRole('dialog', { name: 'AI Assistant' });
   const size = await chat.boundingBox();
@@ -144,7 +144,8 @@ test('administrators read the team history; only rated bad filters the list', as
   // One way back at the top (15.12.2026: there used to be "← AI Assistant" and "← Home" one above the other).
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(crumbs).toHaveCount(1);
-  await expect(crumbs.getByRole('link')).toHaveText(['Home', 'AI Assistant']);
+  await expect(crumbs.getByRole('link')).toHaveText(['Home']);
+  await expect(page.getByRole('link', { name: 'Team history' })).toHaveAttribute('aria-current', 'page');
   const list = page.getByRole('list', { name: 'Team conversations' });
   await expect(list.getByText('Tom Trader')).toBeVisible();
   await page.getByLabel('Only rated bad').check();

@@ -42,7 +42,7 @@ const alert = (code: string, value: number, extra: Partial<SalesAlert> = {}): Sa
 
 describe('sales formatting', () => {
   it('formats euros, compact for big sums', () => {
-    expect(eur(1234.4)).toBe('1,234 EUR');
+    expect(eur(1234.4)).toBe('1 234 EUR');
     expect(eur(2_374_066, true)).toBe('2.4M EUR');
     expect(eur(345_600, true)).toBe('346k EUR');
     expect(eur(null)).toBe('–');

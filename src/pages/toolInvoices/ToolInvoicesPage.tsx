@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FileArchive, ReceiptText, Upload } from 'lucide-react';
+import { Download, ExternalLink, FileArchive, ReceiptText, Upload } from 'lucide-react';
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
-import { isMonth, openingMonth, shiftMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
+import { formatDay, formatMoney } from '../../../shared/format.ts';
+import { isMonth, openingMonth, toolLabel, toolState, totals, type Tool, type ToolInvoice, type ToolInvoicesBoard, type ToolState } from '../../../shared/toolInvoices.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
+import { MonthSwitch } from '../../components/MonthSwitch';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
@@ -36,8 +38,7 @@ const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/W
 const thisMonth = () => today().slice(0, 7);
 const useIsAdmin = () => useAuth((s) => s.user?.role === 'admin');
 const monthName = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-const dayName = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const money = (amount: number, currency: string) => new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amount);
+const dayName = (day: string) => formatDay(day);
 
 function Invoice({ invoice, tool, onTask, onChanged }: { invoice: ToolInvoice; tool: Tool; onTask: (task: InvoiceTask) => void; onChanged: () => void }) {
   const isAdmin = useIsAdmin();
@@ -77,7 +78,7 @@ function Invoice({ invoice, tool, onTask, onChanged }: { invoice: ToolInvoice; t
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-gray-900 [overflow-wrap:anywhere]">
           {name}
-          {invoice.amount !== null && invoice.currency && <span className="ml-2 font-medium">{money(invoice.amount, invoice.currency)}</span>}
+          {invoice.amount !== null && invoice.currency && <span className="ml-2 font-medium">{formatMoney(invoice.amount, invoice.currency)}</span>}
           {invoice.hasFile && !invoice.downloadedAt && <Pill tone="blue" className="ml-2">New</Pill>}
           {!invoice.hasFile && !invoice.link && <Pill tone={STATE['file-missing'].tone} className="ml-2">{STATE['file-missing'].label}</Pill>}
         </p>
@@ -186,17 +187,7 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
         </Card>
       )}
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div className="flex items-center gap-1">
-          <button type="button" aria-label="Previous month" disabled={!loaded || month <= (loaded.firstMonth ?? current)} onClick={() => setMonth(shiftMonth(month, -1))}
-            className="grid h-11 w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30">
-            <ChevronLeft size={18} />
-          </button>
-          <h2 className="min-w-36 text-center font-semibold text-gray-900" aria-live="polite">{monthName(month)}</h2>
-          <button type="button" aria-label="Next month" disabled={month >= current} onClick={() => setMonth(shiftMonth(month, 1))}
-            className="grid h-11 w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30">
-            <ChevronRight size={18} />
-          </button>
-        </div>
+        <MonthSwitch month={month} onChange={setMonth} min={loaded ? (loaded.firstMonth ?? current) : month} max={current} align="left" heading />
         <div className="flex flex-wrap gap-2">
           {isAdmin && <Button variant="secondary" onClick={() => setTask({ type: 'add', toolId: null })} disabled={!data}><Upload size={16} />Upload</Button>}
           <Button variant={!isAdmin && fresh.length > 0 ? 'secondary' : 'primary'} onClick={() => void zip('month')} isLoading={zipping === 'month'} disabled={!files.length || zipping !== null}>{zipping !== 'month' && <FileArchive size={16} />}Download all ({files.length})</Button>
@@ -204,7 +195,7 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
         {data && (
           <p className="w-full text-sm text-gray-600">
             {isAdmin ? `${monthly.filter((r) => r.own.length).length} of ${monthly.length} monthly tools have an invoice` : `${invoices.length} ${invoices.length === 1 ? 'invoice' : 'invoices'}`}
-            {sums.length > 0 && `. Together: ${sums.map((s) => money(s.amount, s.currency)).join(' + ')}`}.
+            {sums.length > 0 && `. Together: ${sums.map((s) => formatMoney(s.amount, s.currency)).join(' + ')}`}.
           </p>
         )}
       </Card>
@@ -232,7 +223,7 @@ function Invoices({ month, setMonth }: { month: string; setMonth: (month: string
                       {tool.note || (state === 'not-due' ? 'Not paid every month.' : 'Nothing came to the connected mailboxes.')}
                     </p>
                     {tool.billingUrl?.startsWith('https://') && (
-                      <a href={tool.billingUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-1 text-[#CC1F1F] hover:underline">
+                      <a href={tool.billingUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-1 link">
                         Billing page<ExternalLink size={14} />
                       </a>
                     )}

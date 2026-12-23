@@ -77,7 +77,7 @@ test('the board sees the break-even and the target from the margin, with the qua
   const report = page.getByRole('heading', { name: 'Break-even and target' }).locator('xpath=ancestor::*[contains(@class,"min-w-0")][1]');
   await expect(report.getByText('Q4 2026 so far')).toBeVisible();
   await expect(report.getByText('day 66 of 92')).toBeVisible();
-  await expect(report.getByText(/at this pace 5,576 EUR on 31 Dec 2026: 28% of break-even, 16% of target/)).toBeVisible();
+  await expect(report.getByText(/at this pace 5 576 EUR on 31 Dec 2026: 28% of break-even, 16% of target/)).toBeVisible();
   await expect(report.getByText('margin · 5% = 100 EUR')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Margin by month' })).toBeVisible();
 });

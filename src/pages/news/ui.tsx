@@ -14,7 +14,7 @@ export function RichText({ text, className = '' }: { text: string; className?: s
               {l > 0 && <br />}
               {line.map((segment, s) =>
                 'url' in segment ? (
-                  <a key={s} href={segment.url} target="_blank" rel="noopener noreferrer" className="text-[#CC1F1F] underline underline-offset-2 hover:text-[#A01818]">
+                  <a key={s} href={segment.url} target="_blank" rel="noopener noreferrer" className="link">
                     {segment.url}
                   </a>
                 ) : (
@@ -29,15 +29,13 @@ export function RichText({ text, className = '' }: { text: string; className?: s
   );
 }
 
-const linkClass = 'text-[#CC1F1F] underline underline-offset-2 hover:text-[#A01818]';
-
 function InlineText({ parts }: { parts: Inline[] }) {
   return (
     <>
       {parts.map((part, i) => {
         if ('url' in part) {
           return (
-            <a key={i} href={part.url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+            <a key={i} href={part.url} target="_blank" rel="noopener noreferrer" className="link">
               {part.label}
             </a>
           );

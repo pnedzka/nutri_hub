@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Download, Paperclip, Trash2 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { formatNumber } from '../../../shared/format.ts';
+import { usePageHead } from '../../lib/breadcrumbs';
 import {
   answerOverdue,
   CURRENCIES,
@@ -48,7 +50,7 @@ interface Detail {
 
 /** A contract number, as a link when this person may open the contract. */
 function ContractNumber({ id, to }: { id: string; to?: string | null }) {
-  return to ? <Link to={to} className="tap font-medium text-[#CC1F1F] hover:underline">{id}</Link> : id;
+  return to ? <Link to={to} className="tap font-medium link">{id}</Link> : id;
 }
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
@@ -128,33 +130,35 @@ function StatusPanel({ detail, onDone }: { detail: Detail; onDone: () => void })
               {to && (
                 <div className="space-y-3">
                   <Textarea id="status-comment" label="Comment (optional)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-                  <Button
-                    type="button"
-                    className="min-h-11 sm:min-h-0"
-                    isLoading={busy}
-                    disabled={to === 'resolved' && (!outcome || !settlement)}
-                    onClick={() => run({ action: 'status', to, comment, outcome: outcome || null, settlement: settlement || null, resolutionNotes: notes }, `Status: ${STATUS_LABELS[to]}`)}
-                  >
-                    Save status
-                  </Button>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      className="min-h-11 sm:min-h-0"
+                      isLoading={busy}
+                      disabled={to === 'resolved' && (!outcome || !settlement)}
+                      onClick={() => run({ action: 'status', to, comment, outcome: outcome || null, settlement: settlement || null, resolutionNotes: notes }, `Status: ${STATUS_LABELS[to]}`)}
+                    >
+                      Save status
+                    </Button>
+                  </div>
                 </div>
               )}
             </>
           )}
           {can.includes('cancel') && (
-            <button type="button" className="min-h-11 sm:min-h-0 text-sm text-gray-500 underline hover:text-red-700" onClick={() => setCancelling(true)}>
+            <Button type="button" variant="danger" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(true)}>
               Cancel the complaint
-            </button>
+            </Button>
           )}
         </div>
       ) : (
         <div className="space-y-3">
           <Textarea id="cancel-reason" label="Why is it cancelled? (e.g. a duplicate)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(false)}>Keep it</Button>
             <Button type="button" variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy} disabled={!comment.trim()} onClick={() => run({ action: 'cancel', comment }, 'Complaint cancelled')}>
               Cancel the complaint
             </Button>
-            <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(false)}>Keep it</Button>
           </div>
         </div>
       )}
@@ -245,9 +249,9 @@ function Handling({ detail, onDone }: { detail: Detail; onDone: () => void }) {
         <Input id="d-supplier-accepted" label="Accepted by the supplier" inputMode="decimal" value={form.supplierAccepted} onChange={set('supplierAccepted')} className="text-base sm:text-sm" />
         {cur('supplierCurrency', 'd-supplier-currency')}
       </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={save}>Save</Button>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>Cancel</Button>
+        <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={save}>Save</Button>
       </div>
     </Section>
   );
@@ -427,6 +431,12 @@ export function ComplaintDetail() {
   }, [id]);
   useEffect(load, [load]);
 
+  const shown = detail?.complaint;
+  usePageHead(
+    shown && [shown.clientName, shown.id].filter(Boolean).join(' · '),
+    shown && [TYPE_LABELS[shown.type], shown.salesContractId && `contract ${shown.salesContractId}`].filter(Boolean).join(' · '),
+  );
+
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!detail) return <Loading />;
   const c = detail.complaint;
@@ -435,7 +445,6 @@ export function ComplaintDetail() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-gray-900">{c.id}</h2>
         <StatusPill status={c.status} />
         {active && <span className="text-xs text-gray-500">open for {daysOpen(c.createdAt)} days</span>}
         {c.legacyId && <span className="text-xs text-gray-500">intranet: {c.legacyId}</span>}
@@ -453,7 +462,7 @@ export function ComplaintDetail() {
             ['Product', c.productName],
             ['Type', TYPE_LABELS[c.type]],
             ['Batch number', c.batchNumber],
-            ['Quantity concerned', c.quantityKg === null ? '' : `${c.quantityKg.toLocaleString('en-GB')} kg`],
+            ['Quantity concerned', c.quantityKg === null ? '' : `${formatNumber(c.quantityKg)} kg`],
             ['Registered by', `${c.createdBy.name} · ${dateTime(c.createdAt)}`],
             ['Handled by', detail.can.includes('assign') ? '' : c.handler.name],
             ['Outcome', c.outcome ? `${OUTCOME_LABELS[c.outcome]}${c.settlement ? ` · ${SETTLEMENT_LABELS[c.settlement]}` : ''}` : ''],

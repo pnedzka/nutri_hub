@@ -62,6 +62,7 @@ export function AppHeader({
   menu,
   nav,
   actions,
+  wide = false,
   Link = PlainLink,
 }: {
   /** Shown next to the logo, e.g. "HubSpot owner lookup" ("Intranet" in the Intranet). */
@@ -78,12 +79,14 @@ export function AppHeader({
   nav?: ReactNode;
   /** Buttons before the person, e.g. the notification bell. */
   actions?: ReactNode;
+  /** The whole width of the screen, like the page under it (the BID board in the Intranet). */
+  wide?: boolean;
   Link?: HeaderLink;
 }) {
   const t = TEXT[lang];
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <div className={`${wide ? '' : 'max-w-[1400px]'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4`}>
         <div className={`flex items-center min-w-0 ${menu ? 'gap-1 sm:gap-3' : 'gap-3'}`}>
           {menu}
           <Link href={`${hubUrl}/`} className="shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]" title={t.apps}>

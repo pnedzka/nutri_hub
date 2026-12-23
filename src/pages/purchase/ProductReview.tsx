@@ -133,16 +133,16 @@ function ItemCard({
 
       {mode.kind === 'edit' && (
         <div className="mt-3 grid gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[1fr_14rem_auto] sm:items-end">
-          <label className="flex flex-col gap-1 text-xs font-medium text-gray-500">
-            Product name
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Product name</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-gray-500">
-            Category
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Category</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${select} sm:min-h-11`}>
               <option value="">—</option>
               {[...new Set([...categories, ...(item.category ? [item.category] : [])])].sort().map((c) => (
@@ -152,7 +152,10 @@ function ItemCard({
               ))}
             </select>
           </label>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setMode({ kind: 'idle' })}>
+              Cancel
+            </Button>
             <Button
               className="min-h-11"
               isLoading={busy}
@@ -160,9 +163,6 @@ function ItemCard({
               onClick={() => act({ action: 'approve', itemId: item.id, name: name.trim(), category: category || undefined }, `Approved as ${name.trim()}`)}
             >
               Save and approve
-            </Button>
-            <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setMode({ kind: 'idle' })}>
-              Cancel
             </Button>
           </div>
         </div>
@@ -188,12 +188,12 @@ function ItemCard({
               ? `“${item.aiProposal}” leaves the catalogue and its ${offersText(item.offers)} ${item.offers === 1 ? 'loses' : 'lose'} the product. AI will not propose this name again.`
               : `“${item.fromName}” stops being matched to ${item.aiProposal}; its ${offersText(item.offers)} ${item.offers === 1 ? 'loses' : 'lose'} the product.`}
           </p>
-          <div className="mt-2 flex gap-2">
-            <Button variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={() => act({ action: 'notProduct', itemId: item.id }, 'Marked as not a product')}>
-              Yes, not a product
-            </Button>
+          <div className="mt-2 flex justify-end gap-2">
             <Button variant="ghost" className="min-h-11 sm:min-h-0" disabled={busy} onClick={() => setMode({ kind: 'idle' })}>
               Cancel
+            </Button>
+            <Button variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={() => act({ action: 'notProduct', itemId: item.id }, 'Marked as not a product')}>
+              Yes, not a product
             </Button>
           </div>
         </div>

@@ -68,7 +68,7 @@ function EditForm({
     <form onSubmit={submit} className="mt-4 space-y-4 border-t border-gray-100 pt-4">
       <p className="text-sm text-gray-600">
         Manager: {row.manager?.name ?? 'none (administrators approve)'}.{' '}
-        <Link to={`/users/${row.person.id}`} className="font-medium text-[#CC1F1F] hover:underline">
+        <Link to={`/users/${row.person.id}`} className="font-medium link">
           Change in User management
         </Link>
       </p>
@@ -137,12 +137,12 @@ function EditForm({
         </span>
       </label>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="min-h-11" isLoading={busy}>
-          Save
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>
           Cancel
+        </Button>
+        <Button type="submit" className="min-h-11" isLoading={busy}>
+          Save
         </Button>
       </div>
     </form>

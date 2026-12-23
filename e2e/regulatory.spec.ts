@@ -154,7 +154,7 @@ test('Our products: a row opens the product card with the Latin name finder, the
   await page.getByRole('row').filter({ hasText: 'L-Theanine 98%' }).getByText('Not allowed in EU').click();
   await expect(page).toHaveURL(/\/regulatory\/products\/11$/);
   const card = page.getByTestId('product-card');
-  await expect(card).toContainText('L-Theanine 98%');
+  await expect(page.getByRole('heading', { level: 1, name: 'L-Theanine 98%' })).toBeVisible();
   await expect(card).toContainText('Not allowed in EU');
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Our products' })).toBeVisible();
   await expect(page.getByTestId('product-sources')).toContainText('L-Theanine listed as forbidden');

@@ -1,3 +1,4 @@
+import { formatMoney, formatWholeMoney } from './format.js';
 import type { RegulatoryNote } from './regulatory.js';
 // The API of the Contract generator (/contracts, people with the `contracts` app), shared by the server and the browser.
 // Served by api/people.ts with ?resource=contracts (the Hobby plan allows 12 functions, all used). The data lives in
@@ -440,7 +441,7 @@ export interface ContractSetup {
     readOnly?: boolean;
     /** Sees contracts without their files (View contracts, also with Prepare packing lists). */
     filesHidden?: boolean;
-    /** Downloads old contracts of Archive (intranet) as PDF (contracts-archive-pdf, 17.12.2026). */
+    /** Downloads old contracts of Archive (old intranet) as PDF (contracts-archive-pdf, 17.12.2026). */
     archivePdf?: boolean;
   };
 }
@@ -591,7 +592,7 @@ export function approvalPath(
     { key: 'accept', label: 'Accepts (order in enova)', who: anyOf(people.administration, 'Administration'), by: contract.acceptedBy?.name, at: contract.acceptedBy?.at },
     ...(contract.boardRequired
       ? [
-          { key: 'approve' as const, label: `Approves (above ${BOARD_THRESHOLD_EUR.toLocaleString('en-GB')} EUR)`, who: anyOf(people.signers, 'Signer'), by: contract.approvedBy?.name, at: contract.approvedBy?.at },
+          { key: 'approve' as const, label: `Approves (above ${formatWholeMoney(BOARD_THRESHOLD_EUR)})`, who: anyOf(people.signers, 'Signer'), by: contract.approvedBy?.name, at: contract.approvedBy?.at },
           { key: 'board' as const, label: 'Signs for the board', who: anyOf(people.board, 'Board'), by: contract.signedBy?.name, at: contract.signedBy?.at },
         ]
       : [{ key: 'sign' as const, label: 'Signs', who: anyOf(people.signers, 'Signer'), by: contract.signedBy?.name, at: contract.signedBy?.at }]),
@@ -891,7 +892,7 @@ export function prefillFromCompany(hit: CompanyHit): { party: Party; delivery: D
 
 /** "12 345.60 EUR" */
 export function money(amount: number, currency: string): string {
-  return `${amount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/,/g, ' ')} ${currency}`;
+  return formatMoney(amount, currency);
 }
 
 /** Whether this person may open the Contract generator at all. */

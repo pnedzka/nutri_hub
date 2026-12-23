@@ -130,7 +130,7 @@ describe('helpers', () => {
 describe('formatRange', () => {
   it('writes single days and ranges', () => {
     expect(formatRange('2026-10-20', '2026-10-20', true)).toBe('20 Oct 2026 (half day)');
-    expect(formatRange('2026-10-20', '2026-10-23')).toBe('20 Oct 2026 – 23 Oct 2026');
+    expect(formatRange('2026-10-20', '2026-10-23')).toBe('20–23 Oct 2026');
   });
 });
 

@@ -7,8 +7,8 @@ import { HOME, type Crumb } from '../lib/breadcrumbs';
 // and the page's buttons on the right.
 //
 // Breadcrumbs (Paweł 15.12.2026, "full path"): the trail lists the pages above this one, from Home down, each a link;
-// the page itself is the title under it. On a computer the whole trail shows ("Home › Contracts › Archive (intranet)"),
-// on a phone only a link one level up ("← Archive (intranet)"). Pages use this trail only, with no back links of their
+// the page itself is the title under it. On a computer the whole trail shows ("Home › Contracts › Archive (old intranet)"),
+// on a phone only a link one level up ("← Archive (old intranet)"). Pages use this trail only, with no back links of their
 // own, so there is never more than one way back at the top. A module page sets it with useModuleTrail and a page inside
 // the module adds its steps with useExtraCrumbs (src/lib/breadcrumbs.ts).
 

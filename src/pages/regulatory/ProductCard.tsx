@@ -21,7 +21,7 @@ import { RegulatoryBadge } from '../../components/Regulatory';
 import { TicketCheckPill } from '../purchase/TicketRegulatory';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
-import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { useApi } from '../leave/useApi';
 import { AssessmentResult, Entry } from './CheckTab';
 
@@ -90,15 +90,15 @@ function LatinName({ card }: { card: Card_ }) {
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block text-sm">
-          <span className="text-gray-700">Latin name</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Latin name</span>
           <input className={field} value={latinName} onChange={(e) => { setLatin(e.target.value); setResult(null); }} placeholder="e.g. Withania somnifera" />
         </label>
         <label className="block text-sm">
-          <span className="text-gray-700">Part</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Part</span>
           <input className={field} value={plantPart} onChange={(e) => { setPart(e.target.value); setResult(null); }} placeholder="e.g. root" />
         </label>
         <label className="block text-sm">
-          <span className="text-gray-700">Standardisation</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Standardisation</span>
           <input className={field} value={standardisation} onChange={(e) => { setStd(e.target.value); setResult(null); }} placeholder="e.g. 5% withanolides" />
         </label>
       </div>
@@ -213,6 +213,7 @@ export function ProductCard() {
   const { id = '' } = useParams();
   const { data, error } = useApi<ProductCardView>(`${API}&view=product&id=${encodeURIComponent(id)}`);
   useExtraCrumbs([{ to: '/regulatory/products', label: 'Our products' }]);
+  usePageHead(data?.card?.product);
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
   if (!data.ready || !data.card) {
@@ -227,12 +228,9 @@ export function ProductCard() {
       <ApexContextOf context={{ label: `Product card · ${card.product}`, client: null, product: card.product }} />
       <Card className="p-4 sm:p-5 space-y-2" data-testid="product-card">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</h2>
-            <p className="text-sm text-gray-500" data-testid="product-codes">
-              {[card.category, card.enovaCode ? `enova ${card.enovaCode}` : 'no enova code yet', card.cnCode ? `CN ${card.cnCode}` : 'no CN code yet'].filter(Boolean).join(' · ')}
-            </p>
-          </div>
+          <p className="min-w-0 text-sm text-gray-500" data-testid="product-codes">
+            {[card.category, card.enovaCode ? `enova ${card.enovaCode}` : 'no enova code yet', card.cnCode ? `CN ${card.cnCode}` : 'no CN code yet'].filter(Boolean).join(' · ')}
+          </p>
           <RegulatoryBadge status={reg} />
         </div>
         {card.note && <p className="text-sm text-gray-600">{card.note}</p>}
@@ -273,7 +271,7 @@ export function ProductCard() {
               <div key={r.contractId} className="px-4 py-3 text-sm">
                 <p className="text-gray-800 [overflow-wrap:anywhere]">{r.reason}</p>
                 <p className="text-xs text-gray-500">
-                  <Link to={contractLink({ id: r.contractId, inHub: true })} className="text-[#CC1F1F] hover:underline">{r.contractId}</Link>
+                  <Link to={contractLink({ id: r.contractId, inHub: true })} className="link">{r.contractId}</Link>
                   {[r.owner, day(r.date)].filter(Boolean).map((x) => ` · ${x}`).join('')}
                 </p>
               </div>

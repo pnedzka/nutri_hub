@@ -1,3 +1,4 @@
+import { formatNumber } from './format.js';
 import type { ProductRegulatory } from './regulatory.js';
 import { isBidStage, isPickableLostReason, type BidStage, type LostReason } from './bidBoard.js';
 // The API of Purchase Manager (/api/admin/users?resource=purchase, people with the `purchase` app), shared by the
@@ -272,12 +273,11 @@ export interface PriceLike {
 const UNIT_LABELS: Record<string, string> = { kg: 'kg', mt: 't', pcs: 'pcs' };
 
 /**
- * The price as the supplier gave it, in its own currency and unit ("3.20 USD/kg", "2,800.00 EUR/t"), without
+ * The price as the supplier gave it, in its own currency and unit ("3.20 USD/kg", "2 800.00 EUR/t"), without
  * converting to EUR (decision of 18.11.2026). EUR/kg only when the original price is unknown (before
  * bid_original_prices.sql runs, or an offer without a currency).
  */
-export function formatPrice(p: PriceLike): string | null {
-  const amount = (value: number) => value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function formatPrice(p: PriceLike, amount = (value: number) => formatNumber(value, 2, 2)): string | null {
   if (p.price != null && p.currency) {
     const unit = p.priceUnit ? (UNIT_LABELS[p.priceUnit] ?? p.priceUnit) : null;
     return `${amount(Number(p.price))} ${p.currency}${unit ? `/${unit}` : ''}`;
@@ -329,7 +329,7 @@ export function eurAtNbp(p: PriceLike, rates: NbpRates | null): string | null {
     value /= 1000;
     unit = 'kg';
   }
-  return `${value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR${unit ? `/${unit}` : ''}`;
+  return `${formatNumber(value, 2, 2)} EUR${unit ? `/${unit}` : ''}`;
 }
 
 /**
@@ -343,7 +343,7 @@ export function bidSellMessage(option: ProposalOption, product: string, ticket?:
     'BID SELL',
     option.productName?.trim() || product,
     option.quantityKg !== null && option.quantityKg > 0 && kg(option.quantityKg),
-    formatPrice(option),
+    formatPrice(option, (value) => value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })),
     [option.incoterms, option.location].filter(Boolean).join(' '),
     option.leadTime && `LT ${option.leadTime}`,
     // The card's ticket (15.12.2026), so an answer about this offer can be found on the board.

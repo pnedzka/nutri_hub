@@ -74,11 +74,11 @@ test('B4: an untouched product row does not complain about its units; a real mis
   await expect(page.getByText('Units do not match')).toBeVisible();
 });
 
-test('B3: "Ask APEX" leaves room at the end of the page and hides under an open window', async ({ page }) => {
+test('B3: "Ask AI Assistant" leaves room at the end of the page and hides under an open window', async ({ page }) => {
   await page.setViewportSize(TABLET);
   await backend.as({ ...TRADER, apps: ['contracts', 'apex-chat'] });
   await page.goto('/contracts/new');
-  const ask = page.getByRole('button', { name: /Ask APEX/ });
+  const ask = page.getByRole('button', { name: /Ask AI Assistant/ });
   await expect(ask).toBeVisible();
   const size = await box(ask);
   expect(size.width, 'only the icon').toBeLessThanOrEqual(56);
@@ -113,7 +113,7 @@ test('B7: a delivery across the new year does not run into the contract number',
   await backend.as(BOARD);
   await page.goto('/');
   const row = page.getByRole('region', { name: 'Deliveries' }).getByRole('link', { name: /Late Foods/ });
-  const dates = row.getByText(`27.12.${next - 1}–02.01.${next}`);
+  const dates = row.getByText(`27 Dec ${next - 1} – 2 Jan ${next}`);
   await expect(dates).toBeVisible();
   expect(await dates.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the dates fit their column').toBe(true);
 });

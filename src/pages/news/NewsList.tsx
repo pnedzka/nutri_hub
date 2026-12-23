@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Heart, Images, LayoutList, MessageCircle, Plus, Search } from 'lucide-react';
+import { Heart, Images, LayoutList, MessageCircle, Newspaper, Plus, Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { formatDay } from '../../../shared/format.ts';
+import { NewsCover } from '../../components/NewsCover';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
 import type { NewsListResponse, NewsPostSummary } from '../../../shared/newsApi';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
-import { formatDay } from './format';
 import { PageHeader } from './ui';
 import { useDebounced } from './useDebounced';
 
@@ -18,7 +19,7 @@ function PostCard({ post }: { post: NewsPostSummary }) {
       className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] focus-visible:ring-offset-2"
     >
       <Card className="h-full overflow-hidden transition-colors hover:border-[#CC1F1F]/40">
-        {post.cover && <img src={post.cover.url} alt="" loading="lazy" className="aspect-[16/9] w-full bg-gray-100 object-cover" />}
+        <NewsCover url={post.cover?.url} className="aspect-[16/9] w-full" />
         <div className="px-5 py-4">
           <p className="text-xs text-gray-500">
             {formatDay(post.createdAt)}
@@ -97,6 +98,7 @@ export function NewsList() {
     <div className="space-y-6">
       <PageHeader
         title="News"
+        icon={Newspaper}
         actions={
           <>
             {first?.canPublish && (
@@ -113,7 +115,9 @@ export function NewsList() {
             )}
           </>
         }
-      />
+      >
+        Company events and welcomes, with photos, comments and likes.
+      </PageHeader>
       <div className="sm:max-w-sm">
         <Input id="news-search" type="search" aria-label="Search news" placeholder="Search news…" leftIcon={<Search size={16} />} value={search} onChange={(e) => setSearch(e.target.value)} className="text-base sm:text-sm" />
       </div>

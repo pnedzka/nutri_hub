@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, Check, Copy, KeyRound, Mail, RotateCcw, Search, ShieldCheck, SquarePen, Trash2, UserPlus, Users } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { ViewTabs } from '../components/ModuleTabs';
 import { AccessMatrix } from './AccessMatrix';
 import { APP_NAMES, canEditProfiles, canUse, type AppId, type Role } from '../../shared/access.ts';
 import type { TeamMember } from '../../shared/profile.ts';
@@ -218,6 +219,7 @@ export function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title="User management"
+        icon={Users}
         actions={
           canAdd && (
             <Link
@@ -237,25 +239,22 @@ export function UsersPage() {
         {canList && (
           <Card>
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-1" role="tablist" aria-label="View">
-                {(['accounts', 'access'] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === v}
-                    onClick={() => setParams(v === 'access' ? { view: 'access' } : {}, { replace: true })}
-                    className={`inline-flex items-center gap-2 min-h-11 sm:min-h-9 rounded-lg px-3 text-sm font-semibold ${
-                      view === v ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    {v === 'accounts' ? <Users size={16} /> : <KeyRound size={16} />}
-                    {v === 'accounts'
-                      ? `Accounts ${users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}`
-                      : 'Access'}
-                  </button>
-                ))}
-              </div>
+              <ViewTabs
+                label="View"
+                value={view}
+                onChange={(v) => setParams(v === 'access' ? { view: 'access' } : {}, { replace: true })}
+                tabs={[
+                  {
+                    id: 'accounts',
+                    label: (
+                      <>
+                        <Users size={16} /> Accounts {users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}
+                      </>
+                    ),
+                  },
+                  { id: 'access', label: (<><KeyRound size={16} /> Access</>) },
+                ]}
+              />
               <div className="sm:w-72">
                 <Input
                   id="users-search"

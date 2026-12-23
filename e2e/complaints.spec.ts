@@ -182,7 +182,7 @@ test('a trader registers a complaint from the sales contract number', async ({ p
 
   await expect(page.getByRole('heading', { name: 'C-2026-001' })).toBeVisible();
   await expect(page.getByText('Supplier Ltd')).toBeVisible();
-  await expect(page.getByText('1,250.5 kg')).toBeVisible();
+  await expect(page.getByText('1 250.5 kg')).toBeVisible();
   await expect(page.getByText('Registered the complaint')).toBeVisible();
   const created = stub.complaints.get('C-2026-001');
   expect(created?.salesContractId).toBe('64-S-TT-2026');
@@ -205,7 +205,7 @@ test('the handler takes a complaint to the supplier and resolves it with an outc
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Claimed by the client').fill('1200,50');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('1 200.5 EUR')).toBeVisible();
+  await expect(page.getByText('1 200.50 EUR')).toBeVisible();
 
   // "Resolved" needs the outcome and how it was settled.
   await page.getByRole('group', { name: 'Move to' }).getByRole('button', { name: 'Resolved' }).click();

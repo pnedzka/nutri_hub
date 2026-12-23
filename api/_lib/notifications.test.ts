@@ -200,22 +200,22 @@ describe('remote work (9.12.2026)', () => {
 
   it('is asked for and approved like leave, in its own words', () => {
     const [submitted, sent] = requestSubmitted(remote, anna, [boss, admin], ['b']);
-    expect(submitted.title).toBe('Anna Kowalska asked for remote work: 14 Dec 2026 – 15 Dec 2026');
+    expect(submitted.title).toBe('Anna Kowalska asked for remote work: 14–15 Dec 2026');
     expect(submitted.emailTo).toEqual(['b']);
     expect(submitted.email?.title).toBe('Anna Kowalska prosi o pracę zdalną');
     expect(submitted.email?.lead).toContain('praca zdalna');
     expect(submitted.email?.todo).not.toContain('saldo');
-    expect(sent.title).toBe('Your remote work request was sent: 14 Dec 2026 – 15 Dec 2026');
+    expect(sent.title).toBe('Your remote work request was sent: 14–15 Dec 2026');
     const [decided] = requestDecided(remote, 'approved', anna, boss, [], null);
     expect(decided.email?.title).toBe('Twoja praca zdalna jest zatwierdzona');
     expect(decided.email?.steps?.[2].label).toBe('Praca zdalna zatwierdzona');
     expect(requestDecided(remote, 'rejected', anna, boss, [], null)[0].email?.title).toBe('Twój wniosek o pracę zdalną został odrzucony');
     expect(requestWithdrawn(remote, anna, [boss])[0].email?.title).toBe('Anna Kowalska wycofał(a) wniosek o pracę zdalną');
-    expect(requestWaiting(remote, anna, [boss]).title).toBe("Still waiting: Anna Kowalska's remote work request (14 Dec 2026 – 15 Dec 2026)");
+    expect(requestWaiting(remote, anna, [boss]).title).toBe("Still waiting: Anna Kowalska's remote work request (14–15 Dec 2026)");
   });
 
   it('is not an absence and uses no days of leave', () => {
-    expect(leaveSelfApproved(remote, anna, boss)[0].title).toBe('Anna Kowalska works remotely: 14 Dec 2026 – 15 Dec 2026');
+    expect(leaveSelfApproved(remote, anna, boss)[0].title).toBe('Anna Kowalska works remotely: 14–15 Dec 2026');
     const [entered, team] = leaveEntered(remote, anna, admin, boss);
     expect(entered.email?.title).toBe('Wpisano Twoją pracę zdalną');
     expect(entered.email?.lead).toContain('nie zmniejsza salda');

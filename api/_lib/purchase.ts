@@ -50,7 +50,7 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   throw new HttpError(
     error.code?.startsWith('PGRST') ? 503 : 500,
     error.code?.startsWith('PGRST')
-      ? 'The central database is not ready for Purchase Manager yet (purchase_api). Tell your administrator.'
+      ? 'The central database is not ready for Purchase yet (purchase_api). Tell your administrator.'
       : 'The central database did not answer. Try again in a moment.',
   );
 }

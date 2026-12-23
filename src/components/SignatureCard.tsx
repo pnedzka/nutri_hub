@@ -84,15 +84,15 @@ export function SignatureCard({ userId, own = !userId }: { userId?: string; own?
         {view ? (
           <>
             <SignatureEditor person={view.person} choices={choices} onChange={setChoices} copy={own} />
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={() => void save()} isLoading={saving} disabled={!dirty}>
-                Save signature
-              </Button>
+            <div className="flex flex-wrap justify-end gap-2">
               {dirty && (
                 <Button type="button" variant="ghost" onClick={() => setChoices(view.choices)}>
                   Undo changes
                 </Button>
               )}
+              <Button type="button" onClick={() => void save()} isLoading={saving} disabled={!dirty}>
+                Save signature
+              </Button>
             </div>
           </>
         ) : error ? (

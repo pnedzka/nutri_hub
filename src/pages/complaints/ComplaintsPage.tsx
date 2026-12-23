@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, ShieldAlert } from 'lucide-react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import type { ComplaintSetup } from '../../../shared/complaintsApi.ts';
 import { Button } from '../../components/Button';
@@ -12,6 +12,9 @@ import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
+
+/** Every list of the module, also one without a tab for this person. */
+const LISTS = ['mine', 'open', 'all'].map((p) => `/complaints/${p}`);
 
 /**
  * Complaints: anyone with the permission registers a client's complaint from the sales contract number; the handler
@@ -36,26 +39,30 @@ export function ComplaintsPage() {
     ...(admin ? [{ to: '/complaints/all', label: 'All complaints' }] : []),
   ];
 
-  const { trail, setExtra } = useModuleTrail({ to: '/complaints', label: 'Complaints' }, tabs.map((t) => t.to));
+  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/complaints', label: 'Complaints' }, LISTS);
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Complaints"
+        title={title}
+        icon={ShieldAlert}
         trail={trail}
         actions={
-          setup && (
+          onTab && setup && (
             <Button className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5" onClick={() => navigate('/complaints/new')}>
               <Plus size={16} />
               New complaint
             </Button>
           )
         }
-      />
+        facts={!onTab}
+      >
+        {onTab ? "Clients' complaints about delivered goods: register, handle with the supplier and settle them." : facts}
+      </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {setup && (
         <SetupContext.Provider value={setup}>
           <ModuleTabs label="Complaints" tabs={tabs} />
-          <CrumbsContext.Provider value={setExtra}>
+          <CrumbsContext.Provider value={context}>
             <Routes>
               <Route index element={<ComplaintList key="index" scope={admin ? 'open' : 'mine'} />} />
               <Route path="mine" element={<ComplaintList key="mine" scope="mine" />} />

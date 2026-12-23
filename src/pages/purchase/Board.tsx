@@ -1,6 +1,7 @@
 import { AlertTriangle, GripVertical, Search, StickyNote, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { chipClass } from '../../lib/chip';
 import {
   BID_STAGES,
   LOST_REASON_NAMES,
@@ -271,7 +272,7 @@ function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () =>
     >
       <p className="text-gray-900">{card.product}</p>
       <fieldset className="mt-3">
-        <legend className="text-xs font-medium text-gray-500">Why? (optional)</legend>
+        <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500">Why? (optional)</legend>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
           {PICKABLE_LOST_REASONS.map((r) => (
             <label key={r} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-gray-50 sm:min-h-9">
@@ -282,7 +283,7 @@ function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () =>
         </div>
       </fieldset>
       <label className="mt-3 block">
-        <span className="text-xs font-medium text-gray-500">{reason === 'other' ? 'Note (required)' : 'Note (optional)'}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">{reason === 'other' ? 'Note (required)' : 'Note (optional)'}</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} className={`${field} mt-1 w-full py-2`} />
       </label>
     </Dialog>
@@ -392,7 +393,7 @@ function CardPanel({
         <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2 sm:px-6 sm:py-3">
           {/* One row on a phone: the stage under the number, "Copy link" in the ⋯ menu. */}
           <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-            <span className="font-mono text-sm font-semibold text-gray-900">{ticket}</span>
+            {card ? <TicketCopy ticket={ticket} line={ticketLine(card)} /> : <span className="px-1.5 font-mono text-xs font-medium text-gray-500">{ticket}</span>}
             {card && <Pill tone={card.stage === 'won' ? 'green' : card.stage === 'lost' ? 'red' : 'blue'}>{STAGE_NAMES[card.stage]}</Pill>}
           </div>
           <span className="hidden sm:inline">
@@ -429,7 +430,6 @@ function CardPanel({
               proposal={data.card}
               onDecide={onDecide}
               onLost={() => card && onMove(card, 'lost')}
-              bare
             />
           )}
           {data?.card && (
@@ -621,11 +621,9 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                     type="button"
                     aria-current={active ? 'true' : undefined}
                     onClick={() => pick(s)}
-                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium sm:min-h-9 ${
-                      active ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                    }`}
+                    className={chipClass(active)}
                   >
-                    {s === 'all' ? 'All' : STAGE_NAMES[s]} <span className={active ? 'text-white/70' : 'text-gray-500'}>{count}</span>
+                    {s === 'all' ? 'All' : STAGE_NAMES[s]} <span className="text-xs opacity-70">{count}</span>
                   </button>
                 );
               })}
@@ -637,7 +635,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
             <div className="min-w-0 overflow-hidden rounded-xl border border-gray-100 bg-white">
               <div
                 aria-hidden
-                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:gap-3"
+                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:gap-3"
               >
                 <span>Ticket</span>
                 <span>Product</span>
@@ -671,11 +669,9 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                   type="button"
                   aria-current={s === column ? 'true' : undefined}
                   onClick={() => setColumn(s)}
-                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium ${
-                    s === column ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700'
-                  }`}
+                  className={chipClass(s === column)}
                 >
-                  {STAGE_NAMES[s]} <span className={s === column ? 'text-white/70' : 'text-gray-500'}>{byStage(s).length}</span>
+                  {STAGE_NAMES[s]} <span className="text-xs opacity-70">{byStage(s).length}</span>
                 </button>
               ))}
             </div>

@@ -60,9 +60,9 @@ describe('deliveries (Contracts → Deliveries)', () => {
   });
 
   it('writes the delivery window shortly', () => {
-    expect(deliveryWindow({ dateFrom: '2026-12-10', dateTo: '2026-12-12' })).toBe('10.12–12.12.2026');
-    expect(deliveryWindow({ dateFrom: '2026-12-30', dateTo: '2027-01-02' })).toBe('30.12.2026–02.01.2027');
-    expect(deliveryWindow({ dateFrom: '2026-12-10', dateTo: '' })).toBe('10.12.2026');
+    expect(deliveryWindow({ dateFrom: '2026-12-10', dateTo: '2026-12-12' })).toBe('10–12 Dec 2026');
+    expect(deliveryWindow({ dateFrom: '2026-12-30', dateTo: '2027-01-02' })).toBe('30 Dec 2026 – 2 Jan 2027');
+    expect(deliveryWindow({ dateFrom: '2026-12-10', dateTo: '' })).toBe('10 Dec 2026');
     expect(deliveryWindow({ dateFrom: '', dateTo: '' })).toBe('–');
   });
 });

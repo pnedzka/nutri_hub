@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { chipClass } from '../lib/chip';
 import { CODE_PATTERN, LABEL_MAX, MAX_CODES_PER_OFFICE, type DoorCodesState } from '../../shared/doorCodes';
 import { api } from '../lib/api';
 import { useToast } from '../lib/toast';
@@ -66,7 +67,7 @@ export function DoorCodesForm({ offices, savedOf, userId, holder, onSaved }: {
             role="radio"
             aria-checked={o.officeId === officeId}
             onClick={() => pick(o.officeId)}
-            className={`min-h-11 sm:min-h-9 rounded-lg border px-3 text-sm font-medium ${o.officeId === officeId ? 'border-[#CC1F1F] bg-[#CC1F1F]/5 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+            className={chipClass(o.officeId === officeId)}
           >
             {o.office}
           </button>
@@ -111,13 +112,13 @@ export function DoorCodesForm({ offices, savedOf, userId, holder, onSaved }: {
           ? 'Only this person sees their code, after Face ID / fingerprint. You will not see it again: leave a code empty to keep it. After saving, they get a notification without the code.'
           : 'Leave a code empty to keep it. After saving, everyone gets a notification that the codes changed, without the codes themselves. Personal codes are set in User management → Edit.'}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap justify-between gap-2">
         {rows.length < MAX_CODES_PER_OFFICE && (
           <Button type="button" variant="secondary" onClick={() => setRows((list) => [...list, { key: `r${rowKey++}`, id: null, label: '', code: '' }])}>
             <Plus size={14} /> Add door
           </Button>
         )}
-        <Button type="submit" isLoading={busy}>Save</Button>
+        <Button type="submit" className="ml-auto" isLoading={busy}>Save</Button>
       </div>
     </form>
   );

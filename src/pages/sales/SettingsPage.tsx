@@ -71,15 +71,15 @@ function SettingsCard({
         <CardBody className="space-y-4">
           {intro && <p className="text-sm text-gray-600">{intro}</p>}
           {children}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" isLoading={saving} disabled={!changed}>
-              Save
-            </Button>
+          <div className="flex flex-wrap justify-end gap-2">
             {changed && (
               <Button type="button" variant="ghost" onClick={onReset} disabled={saving}>
                 Cancel
               </Button>
             )}
+            <Button type="submit" isLoading={saving} disabled={!changed}>
+              Save
+            </Button>
           </div>
         </CardBody>
       </form>

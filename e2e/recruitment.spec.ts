@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const RECRUITER: TestPerson = { email: 'rita.recruiter@example.com', name: 'Rita Recruiter', role: 'user', apps: ['recruitment'] };
-const section = (page: Page, title: string | RegExp) => page.locator('section').filter({ has: page.getByRole('heading', { name: title }) });
+const section = (page: Page, title: string | RegExp) => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: typeof title === 'string' }) });
 
 test('an administrator works through an application from join@', async ({ page }) => {
   await backend.as(BOARD);
@@ -27,7 +27,7 @@ test('an administrator works through an application from join@', async ({ page }
   await expect(section(page, 'Data protection (GDPR)')).toContainText('The data is kept while the recruitment goes on.');
 
   await page.getByLabel('Status', { exact: true }).selectOption('interview');
-  await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Interview$/ })).toBeVisible();
+  await expect(section(page, 'Candidate').locator('span', { hasText: /^Interview$/ })).toBeVisible();
   await page.getByRole('button', { name: '4 stars' }).click();
   await expect(page.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -133,7 +133,7 @@ test('two cards of the same person become one (stage 2)', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Merge' }).click();
   await expect(page.getByText('May be the same person')).toHaveCount(0);
   await expect(section(page, /^Files \(2\)/)).toContainText('CV_2026.pdf');
-  await expect(section(page, 'Jan Testowy')).toContainText('2 e-mails');
+  await expect(section(page, 'Candidate')).toContainText('2 e-mails');
   await expect(section(page, 'History')).toContainText('Merged: another application of');
 
   await page.goto('/recruitment');
@@ -155,7 +155,7 @@ test('an e-mail to the candidate from a template sets the status (stage 2)', asy
   await mail.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
   await expect(mail).toContainText('E-mails with the candidate (1)');
-  await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Rejected$/ })).toBeVisible();
+  await expect(section(page, 'Candidate').locator('span', { hasText: /^Rejected$/ })).toBeVisible();
   expect(backend.recruitment.sent).toEqual([{ to: 'jan.testowy@example.com', subject: 'Your application to Nutri Partners', body: expect.stringContaining('We will not continue this time.') }]);
 
   // Without a position {position} has to be written in before sending.
@@ -217,7 +217,7 @@ test('a recruiter schedules an interview at an office, sees the clashes and send
 
   await expect(interviews.getByRole('article')).toContainText('Nutri Partners, Example Street 1, Lublin, Poland');
   await expect(interviews.getByRole('article')).toContainText('Lena Lublin');
-  await expect(section(page, 'Jan Testowy').locator('span', { hasText: /^Interview$/ })).toBeVisible();
+  await expect(section(page, 'Candidate').locator('span', { hasText: /^Interview$/ })).toBeVisible();
   expect(backend.recruitment.sent).toHaveLength(1);
   expect(backend.recruitment.sent[0].body).toContain('Time: 10:00–11:00');
   expect(backend.recruitment.sent[0].body).toMatch(/here:\nhttp:\/\/[^/]+\/interview\/[0-9a-f]{64}\n/);

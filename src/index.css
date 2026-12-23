@@ -258,6 +258,18 @@ select:disabled {
   animation-delay: 150ms;
 }
 
+/* A link in the text (review of the views, 23.12.2026): dark and underlined, because red is only for the main action. */
+@utility link {
+  color: #1a1a1a;
+  text-decoration-line: underline;
+  text-decoration-color: #d1d5db;
+  text-underline-offset: 3px;
+  &:hover {
+    color: #cc1f1f;
+    text-decoration-color: currentcolor;
+  }
+}
+
 /* The assistant button never lies on an open window, drawer or photo gallery (review of the views, 23.12.2026). */
 body:has([aria-modal='true']) .ask-apex {
   display: none;

@@ -63,7 +63,7 @@ test('@phone an administrator sees whole names beside large amounts, on phones a
   await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('widget') === 'contest', (route) => route.fulfill({ json: { results: [result] } }));
   await page.goto('/');
   const card = page.getByRole('region', { name: contest.name });
-  await expect(card.getByText('€1,234,567')).toBeVisible();
+  await expect(card.getByText('1 234 567 EUR')).toBeVisible();
   for (const width of [360, 390, 744, 820, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     for (const name of names) {

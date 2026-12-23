@@ -1,43 +1,28 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Repeat } from 'lucide-react';
+import { ArrowRight, CalendarDays, CalendarPlus, MapPin, Repeat } from 'lucide-react';
 import { CALENDAR_DAYS, LABEL_COLORS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { when } from './calendarFormat';
 import type { useEventPeek } from './EventPeek';
 import { useEventDialogs } from './useEventDialogs';
 import { useWidget } from './useWidget';
+import { PeriodSwitch } from '../../components/MonthSwitch';
 import { Widget, WidgetState } from './Widget';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 
-const ARROW =
-  'inline-flex h-11 w-11 sm:h-8 sm:w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
-
 /** ‹ 24 Nov – 30 Nov › and "Today" when another week is shown. */
 function WeekSwitch({ from, today, onChange }: { from: string; today: string; onChange: (from: string) => void }) {
   return (
-    <div className="flex items-center gap-1">
-      {from !== today && (
-        <button
-          type="button"
-          onClick={() => onChange(today)}
-          className="mr-1 inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
-        >
-          Today
-        </button>
-      )}
-      <button type="button" className={ARROW} onClick={() => onChange(shiftDay(from, -CALENDAR_DAYS))} aria-label="Previous week">
-        <ChevronLeft size={16} />
-      </button>
-      <span className="min-w-[8.5rem] text-center text-sm font-medium text-gray-700" aria-live="polite">
-        {DAY.format(utc(from))} – {DAY.format(utc(shiftDay(from, CALENDAR_DAYS - 1)))}
-      </span>
-      <button type="button" className={ARROW} onClick={() => onChange(shiftDay(from, CALENDAR_DAYS))} aria-label="Next week">
-        <ChevronRight size={16} />
-      </button>
-    </div>
+    <PeriodSwitch
+      label={`${DAY.format(utc(from))} – ${DAY.format(utc(shiftDay(from, CALENDAR_DAYS - 1)))}`}
+      unit="week"
+      onPrevious={() => onChange(shiftDay(from, -CALENDAR_DAYS))}
+      onNext={() => onChange(shiftDay(from, CALENDAR_DAYS))}
+      onToday={from !== today ? () => onChange(today) : undefined}
+    />
   );
 }
 
@@ -102,7 +87,7 @@ function Entry({ item, label, day, onOpen, peek }: {
           target="_blank"
           rel="noreferrer"
           title={`${item.location} (open in Google Maps)`}
-          className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:text-[#CC1F1F] hover:underline"
+          className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-gray-500 hover:link"
         >
           <MapPin size={12} className="shrink-0" />
           <span className="min-w-0 truncate">{item.location}</span>
@@ -138,7 +123,7 @@ export function CalendarWidget({ className }: { className?: string }) {
             <button
               type="button"
               onClick={add}
-              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
             >
               <CalendarPlus size={16} /> Add event
             </button>

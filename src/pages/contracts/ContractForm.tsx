@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Building2, Copy, Plus, Save, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { chipClass } from '../../lib/chip';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
   COMMON_INCOTERMS,
   CURRENCIES,
@@ -354,6 +356,9 @@ export function ContractForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  useExtraCrumbs(id ? [{ to: `/contracts/${encodeURIComponent(id)}`, label: form.party.companyName ? `${form.party.companyName} · ${id}` : id }] : []);
+  usePageHead(id ? `Edit contract ${id}` : 'New contract');
+
   useEffect(() => {
     if (id || !draftId || loaded) return;
     api<{ draft: Draft }>(`${CONTRACTS_API}&view=draft&id=${encodeURIComponent(draftId)}`)
@@ -557,7 +562,7 @@ export function ContractForm() {
         </div>
       )}
 
-      <Section title={id ? `${editing?.status === 'returned' && !toAuthor ? 'Correct' : 'Edit'} contract ${id}` : 'New contract'} aside={!id && numberPreview ? <span className="text-xs text-gray-500">Number: {numberPreview} (final when saved)</span> : undefined}>
+      <Section title={id ? `${editing?.status === 'returned' && !toAuthor ? 'Correct' : 'Edit'} contract ${id}` : 'Contract'} aside={!id && numberPreview ? <span className="text-xs text-gray-500">Number: {numberPreview} (final when saved)</span> : undefined}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Type</span>
@@ -697,7 +702,7 @@ export function ContractForm() {
               {showIncoterms.map((term) => (
                 <button key={term} type="button" title={INCOTERM_NAMES[term]} aria-pressed={d.incoterm === term}
                   onClick={() => setDelivery({ incoterm: term, byAir: term === 'CIP' ? d.byAir : false })}
-                  className={`min-h-11 sm:min-h-9 rounded-lg border px-3 text-sm font-medium ${d.incoterm === term ? 'border-[#CC1F1F] bg-red-50 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+                  className={chipClass(d.incoterm === term)}>
                   {term}
                 </button>
               ))}
@@ -716,7 +721,7 @@ export function ContractForm() {
             )}
           </div>
           <div className="flex justify-end">
-            <button type="button" className="text-sm text-[#CC1F1F] hover:underline min-h-11 sm:min-h-0"
+            <button type="button" className="text-sm link min-h-11 sm:min-h-0"
               onClick={() => setDelivery({ street: p.street, postalCode: p.postalCode, city: p.city, country: p.country })}>
               Same address as the {partyRole.toLowerCase()}
             </button>

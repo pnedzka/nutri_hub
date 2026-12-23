@@ -115,7 +115,7 @@ describe('helpers', () => {
     expect(amount('')).toBeNull();
     expect(amount('12,5')).toBe(12.5);
     expect(amount('-3')).toBeNaN();
-    expect(money(1250.5, 'EUR')).toBe('1 250.5 EUR');
+    expect(money(1250.5, 'EUR')).toBe('1 250.50 EUR');
   });
 
   it('flags active complaints without a change for a week', () => {

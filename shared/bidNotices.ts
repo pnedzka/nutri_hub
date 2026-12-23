@@ -9,6 +9,7 @@
 // Everything goes to the owners of the queue: people with Purchase Manager who are not administrators (Michał Roman);
 // administrators get only the weekly summary. Traders get nothing (decision of 10.11.2026).
 
+import { formatNumber } from './format.js';
 import { LOST_REASON_NAMES, STAGE_NAMES, type BidStage, type LostReason } from './bidBoard.js';
 
 export type BoardEventKind = 'B1' | 'B2' | 'B3' | 'B4' | 'B5';
@@ -69,7 +70,7 @@ export const cardSubject = (ticket: string) => `bid:${ticket}`;
 export const cardLine = (c: { ticket: string; product?: string | null; trader?: string | null }) =>
   [c.ticket, c.product, c.trader].filter(Boolean).join(' · ');
 
-const eur = (n: number | null | undefined) => (n == null ? null : `${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR/kg`);
+const eur = (n: number | null | undefined) => (n == null ? null : `${formatNumber(n, 2, 2)} EUR/kg`);
 const eurPl = (n: number | null | undefined) => (n == null ? null : `${n.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR/kg`);
 
 /** "5 h", "3 days" */
@@ -152,7 +153,7 @@ const plural = (n: number, one: string, few: string, many: string) => {
   const h = n % 100;
   return t >= 2 && t <= 4 && (h < 12 || h > 14) ? few : many;
 };
-const FOOTER_OWNER = 'Dostajesz tę wiadomość, bo obsługujesz tablicę BID BUY w Purchase Manager.';
+const FOOTER_OWNER = 'Dostajesz tę wiadomość, bo obsługujesz tablicę BID BUY w module Purchase.';
 
 /** The hourly e-mail (B1, B2): new cards and offers since the last one; null when there is nothing. */
 export function hourlyMail(events: BoardEvent[]): BoardMail | null {

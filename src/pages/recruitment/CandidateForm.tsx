@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { usePageHead } from '../../lib/breadcrumbs';
 import { MAX_FILES, MAX_FILE_MB, cleanCandidate, cleanUpload, RecruitmentError } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
@@ -12,6 +13,7 @@ import { post, uploadFiles, useSetup } from './common';
 export function CandidateForm() {
   const { setup } = useSetup();
   const navigate = useNavigate();
+  usePageHead('Add candidate');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -50,7 +52,7 @@ export function CandidateForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Section title="New candidate">
+      <Section title="Candidate">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" value={fullName} onChange={(e) => setFullName(e.target.value)} required className="text-base sm:text-sm" />
           <Select id="candidate-position" label="Position" value={positionId} onChange={(e) => setPositionId(e.target.value)} className="text-base sm:text-sm">
@@ -86,12 +88,12 @@ export function CandidateForm() {
       </Section>
       <p className="text-xs text-gray-500">Add only people who sent you their CV for a recruitment. Their data is deleted after the time set in Recruitment (GDPR).</p>
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" isLoading={Boolean(busy)} className="min-h-11 sm:min-h-0">
-          {busy || 'Add candidate'}
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => navigate('/recruitment')} disabled={Boolean(busy)}>
           Cancel
+        </Button>
+        <Button type="submit" isLoading={Boolean(busy)} className="min-h-11 sm:min-h-0">
+          {busy || 'Add candidate'}
         </Button>
       </div>
     </form>

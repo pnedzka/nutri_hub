@@ -102,16 +102,16 @@ function Form({ proposalId, saved, onSaved }: { proposalId: number; saved: Ticke
   };
   return (
     <div className="mt-2 grid gap-2 sm:grid-cols-3">
-      <label className="text-xs text-gray-600">
-        Latin name
+      <label className="block">
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Latin name</span>
         <input value={latinName} onChange={(e) => setLatin(e.target.value)} maxLength={200} placeholder="e.g. Withania somnifera" className={`${field} mt-1`} />
       </label>
-      <label className="text-xs text-gray-600">
-        Part of the plant or organism
+      <label className="block">
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Part of the plant or organism</span>
         <input value={plantPart} onChange={(e) => setPart(e.target.value)} maxLength={200} placeholder="e.g. root" className={`${field} mt-1`} />
       </label>
-      <label className="text-xs text-gray-600">
-        Standardisation or form
+      <label className="block">
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Standardisation or form</span>
         <input value={standardisation} onChange={(e) => setStd(e.target.value)} maxLength={300} placeholder="e.g. 5% withanolides, water extract" className={`${field} mt-1`} />
       </label>
       {hint && (
@@ -132,7 +132,7 @@ function Form({ proposalId, saved, onSaved }: { proposalId: number; saved: Ticke
           {saved ? 'Save and check again' : 'Save and check'}
         </Button>
         {latinName.trim().length >= 3 && (
-          <Link to={`/regulatory?q=${encodeURIComponent(latinName.trim())}`} target="_blank" className="inline-flex items-center gap-1 text-sm text-[#CC1F1F] hover:underline">
+          <Link to={`/regulatory?q=${encodeURIComponent(latinName.trim())}`} target="_blank" className="inline-flex items-center gap-1 text-sm link">
             Open in Check <ExternalLink size={12} aria-hidden />
           </Link>
         )}
