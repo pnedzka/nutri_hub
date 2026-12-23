@@ -200,10 +200,11 @@ export function ContestsPage() {
       {data && !data.contests.length && !editing && <Empty card>No contests yet.</Empty>}
       {data?.contests.map((contest) => (
         <Card key={contest.id}>
-          <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
-            <Medal size={18} className="shrink-0 text-[#CC1F1F]" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-gray-900">{contest.name}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
+            <Medal size={18} className="shrink-0 text-[#CC1F1F] max-sm:self-start max-sm:mt-0.5" aria-hidden="true" />
+            {/* On a phone the name and the details take the row, the status and the buttons go under them. */}
+            <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2rem)]">
+              <p className="font-semibold text-gray-900 [overflow-wrap:anywhere] sm:truncate">{contest.name}</p>
               <p className="text-xs text-gray-500">
                 {day(contest.startsOn)} – {day(contest.endsOn)} · {contest.participantIds.length} participants · {contest.weightCount}% count,{' '}
                 {100 - contest.weightCount}% value
@@ -211,7 +212,7 @@ export function ContestsPage() {
               </p>
             </div>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[contest.status]}`}>{STATUS[contest.status]}</span>
-            <div className="flex gap-1">
+            <div className="flex gap-1 max-sm:ml-auto">
               <Button variant="ghost" size="sm" onClick={() => setOpen(open === contest.id ? null : contest.id)} aria-expanded={open === contest.id}>
                 {open === contest.id ? 'Hide ranking' : 'Ranking'}
               </Button>

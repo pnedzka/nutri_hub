@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { Pill as SharedPill } from '../../components/Pill';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
+import { useCopyCardLink } from './copyLink';
 import { PURCHASE_API, offersText, sourceName, whole } from './format';
 import { useNbpRates } from './nbp';
 
@@ -250,18 +251,9 @@ export function TicketCopy({ ticket, line }: { ticket: string; line: string }) {
   );
 }
 
-/** Copies the address that opens the card on the board (/purchase?card=BID-0587). */
+/** "Copy link" of a card, as a button. */
 export function CopyCardLink({ ticket }: { ticket: string }) {
-  const toast = useToast();
-  const url = `${window.location.origin}/purchase?card=${ticket}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied', url);
-    } catch {
-      toast.error('Could not copy', url);
-    }
-  };
+  const copy = useCopyCardLink(ticket);
   return (
     <button
       type="button"

@@ -693,7 +693,7 @@ function TraderReport() {
   const { data, error } = useApi<SalesTrader>(`${SALES_API}&trader=${id ?? 'x'}${apiQuery}`);
   const header = (name?: string, sub?: ReactNode) => (
     <>
-      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} trail={[HOME, { to: withQuery('/sales', query), label: 'Sales performance' }]}>
+      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} trail={[HOME, { to: withQuery('/sales', query), label: 'Sales performance' }]} facts>
         {sub}
       </PageHeader>
       <PeriodPicker shown={data?.period ?? null} />

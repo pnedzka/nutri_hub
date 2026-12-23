@@ -157,7 +157,7 @@ function Rows({ rows }: { rows: [string, string | null | undefined][] }) {
   const shown = rows.filter(([, v]) => filled(v));
   if (!shown.length) return <p className="text-sm text-gray-500">Nothing filled in.</p>;
   return (
-    <dl className="grid grid-cols-1 sm:grid-cols-[12rem_1fr] gap-x-4 gap-y-1.5 text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-cols-[12rem_1fr] gap-x-4 gap-y-2.5 sm:gap-y-1.5 text-sm">
       {shown.map(([label, value]) => (
         <div key={label} className="contents">
           <dt className="text-gray-500">{label}</dt>

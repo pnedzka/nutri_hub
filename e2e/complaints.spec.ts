@@ -6,6 +6,7 @@ import {
   cleanDetails,
   cleanStatusChange,
   complaintNumber,
+  contractPath,
   maySee,
   nextStatuses,
   type Complaint,
@@ -56,7 +57,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
   });
   const contractInfo = (id: string) => {
     const c = CONTRACTS[id];
-    return c ? { id, type: id.includes('-S-') ? 'S' : 'P', companyName: c.companyName, products: c.products, ownerName: c.owner.name, ownerEmail: c.owner.email, source: 'hub', owner: person(c.owner) } : null;
+    return c ? { id, type: (id.includes('-S-') ? 'S' : 'P') as 'S' | 'P', companyName: c.companyName, products: c.products, ownerName: c.owner.name, ownerEmail: c.owner.email, source: 'hub' as const, owner: person(c.owner) } : null;
   };
 
   await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('resource') === 'complaints', async (route) => {
@@ -74,7 +75,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
         case 'one': {
           const c = complaints.get(url.searchParams.get('id') ?? '');
           if (!c || !maySee(c, viewer())) return json(route, { error: 'This complaint does not concern you.' }, 403);
-          return json(route, { complaint: c, can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()) });
+          return json(route, { complaint: c, can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()), links: { sales: contractPath(contractInfo(c.salesContractId), who()), purchase: contractPath(contractInfo(c.purchaseContractId), who()) } });
         }
         default: return json(route, { error: 'Unknown view' }, 400);
       }
@@ -260,4 +261,19 @@ test('a missed date to answer the client is marked overdue in the complaint and 
   await expect(page.getByRole('link', { name: /Settled Foods/ })).not.toContainText('overdue');
   await page.goto(`/complaints/${late.id}`);
   await expect(page.locator('dd').filter({ hasText: 'Overdue' })).toBeVisible();
+});
+
+// Review of the views, 23.12.2026 (B11): the contract number was plain text; now it opens the contract, for people who may see it.
+test('the contract numbers of a complaint open the contracts this person may see', async ({ page }) => {
+  const c = stub.seed({ purchaseContractId: '100-P-TT-2026' });
+  await signInAs({ ...TRADER, apps: ['complaints', 'contracts'] });
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveAttribute('href', '/contracts/64-S-TT-2026');
+  await expect(page.locator('dd').filter({ hasText: '100-P-TT-2026' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '100-P-TT-2026' })).toHaveCount(0);
+
+  await signInAs(TRADER); // without Contracts
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.locator('dd').filter({ hasText: '64-S-TT-2026' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveCount(0);
 });

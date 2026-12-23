@@ -7,7 +7,8 @@ import { useFocusTrap } from '../lib/focusTrap';
 import { isSsoApp } from '../lib/sso';
 
 // The hub's side menu (decision of 23.11.2026): the apps moved here from the home page, which became a dashboard.
-// Desktop: a column next to the content. Phone and tablet: a bar under the header opens the same menu as a drawer.
+// Desktop: a column next to the content. Phone and tablet: a button in the top bar opens the same menu
+// as a drawer (23.12.2026; it had a bar of its own under the header, which took room from every page).
 
 const ITEM =
   'flex items-center gap-3 min-h-11 lg:min-h-9 pointer-coarse:min-h-11 rounded-lg px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
@@ -84,7 +85,24 @@ export function SideNav() {
   );
 }
 
-/** The bar with the menu button on phones and tablets, and the drawer it opens. */
+/** The menu button in the top bar on phones (the icon alone) and tablets. */
+export function MenuButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="lg:hidden -ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+      aria-label="Menu"
+      aria-expanded={open}
+      aria-controls="mobile-nav"
+    >
+      <Menu size={20} aria-hidden="true" />
+      <span className="hidden sm:inline">Menu</span>
+    </button>
+  );
+}
+
+/** The drawer with the menu on phones and tablets. */
 export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { pathname } = useLocation();
   // Close when a link changes the page, and with Escape.
@@ -95,18 +113,6 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
   useFocusTrap(drawer, open, { onEscape: () => onOpenChange(false) });
   return (
     <>
-      <div className="lg:hidden border-b border-gray-100 bg-white safe-x px-4 sm:px-6">
-        <button
-          type="button"
-          onClick={() => onOpenChange(true)}
-          className="inline-flex min-h-11 items-center gap-2 -ml-2 px-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-        >
-          <Menu size={18} aria-hidden="true" />
-          Menu
-        </button>
-      </div>
       {open && (
         <div ref={drawer} className="lg:hidden fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Apps" id="mobile-nav">
           <div className="absolute inset-0 bg-black/30" onClick={() => onOpenChange(false)} aria-hidden="true" />

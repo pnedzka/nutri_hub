@@ -39,11 +39,21 @@ const todayIso = () => {
 function PlaceLine({ label, place }: { label: string; place: Place }) {
   const where = [place.city, place.country ? countryName(place.country) : ''].filter(Boolean).join(', ');
   return (
-    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm">
+    <p className="flex items-baseline gap-x-1.5 text-sm">
       <span className="w-10 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-500">{label}</span>
-      {place.country && <span aria-hidden="true">{flagOf(place.country)}</span>}
-      <span className="font-medium text-gray-900">{place.name}</span>
-      <span className="text-gray-600">{where ? `· ${where}` : place.note ? `· ${place.note}` : ''}</span>
+      {/* The flag stays with the company; the town goes under it on phones and tablets, beside it on a computer. */}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="font-medium text-gray-900">
+          {place.country && <span aria-hidden="true">{flagOf(place.country)}&nbsp;</span>}
+          {place.name}
+        </span>
+        {(where || place.note) && (
+          <span className="block text-gray-600 xl:inline">
+            <span className="hidden xl:inline"> · </span>
+            {where || place.note}
+          </span>
+        )}
+      </span>
     </p>
   );
 }

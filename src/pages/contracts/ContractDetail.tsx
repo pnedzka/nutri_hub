@@ -225,7 +225,7 @@ function Changes({ changes }: { changes: ContractChange[] }) {
 
 function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (

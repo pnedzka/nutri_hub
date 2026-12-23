@@ -159,7 +159,7 @@ export function Employees({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">Everyone with access to Leave. Set each person's days of leave and who approves business trips (the manager is set in User management); people not set up yet use 26 days a year.</p>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
         {data.employees.map((row) => (
           <Card key={row.person.id}>
             <CardBody>

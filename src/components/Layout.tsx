@@ -8,7 +8,7 @@ import { ApexAssistant } from './apex/ApexAssistant';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Footer } from './Footer';
 import { NotificationBell } from './NotificationBell';
-import { MobileNav, SideNav } from './SideNav';
+import { MenuButton, MobileNav, SideNav } from './SideNav';
 
 /** Links inside the hub go through the router, so the page does not reload. */
 const HubLink: HeaderLink = ({ href, ...props }) => {
@@ -44,14 +44,15 @@ export function Layout({ children }: { children: ReactNode }) {
         hubUrl=""
         user={user && { name: user.name, email: user.email, role: user.role, avatarUrl: profile?.avatarUrl ?? null }}
         onSignOut={() => void signOut()}
+        menu={<MenuButton open={menuOpen} onOpen={() => setMenuOpen(true)} />}
         actions={<NotificationBell />}
         Link={HubLink}
       />
       <MobileNav open={menuOpen} onOpenChange={setMenuOpen} />
-      {/* The side menu (apps) next to the page; on phones and tablets it opens from the bar above. */}
+      {/* The side menu (apps) next to the page; on phones and tablets it opens from the top bar. */}
       <div className="flex-1 w-full max-w-[1400px] mx-auto flex">
         <SideNav />
-        <main className="flex-1 min-w-0 safe-x sm:px-6 py-6 sm:py-12">
+        <main className="flex-1 min-w-0 safe-x sm:px-6 py-4 sm:py-8 lg:py-12">
           <div className="max-w-6xl mx-auto">
             {/* A crash on one page keeps the header and the menu (and clears when another page opens). */}
             <ErrorBoundary where="page" resetKey={pathname}>

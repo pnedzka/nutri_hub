@@ -90,7 +90,7 @@ function Tick({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-const small = 'inline-flex items-center justify-center rounded-lg px-3 text-xs font-medium min-h-8 pointer-coarse:min-h-11';
+const small = 'inline-flex items-center justify-center rounded-lg px-3 text-sm font-medium min-h-8 min-w-20 pointer-coarse:min-h-11 pointer-coarse:min-w-24 pointer-coarse:px-4';
 
 /** Quick answers inside a to-do: a leave request (Approve / Reject) and an invitation (Going / Not going). */
 function QuickActions({ item, onDone, onOpen }: { item: NotificationItem; onDone: () => void; onOpen: () => void }) {

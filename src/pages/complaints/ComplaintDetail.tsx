@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Download, Paperclip, Trash2 } from 'lucide-react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   answerOverdue,
   CURRENCIES,
@@ -20,6 +20,7 @@ import {
   type ComplaintAction,
   type ComplaintEvent,
   type ComplaintStatus,
+  type ContractLinks,
   type FileCategory,
   type Outcome,
   type Settlement,
@@ -41,11 +42,18 @@ interface Detail {
   complaint: Complaint;
   can: ComplaintAction[];
   next: ComplaintStatus[];
+  /** Where the contracts open, for people who may see them. */
+  links?: ContractLinks;
+}
+
+/** A contract number, as a link when this person may open the contract. */
+function ContractNumber({ id, to }: { id: string; to?: string | null }) {
+  return to ? <Link to={to} className="tap font-medium text-[#CC1F1F] hover:underline">{id}</Link> : id;
 }
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[11rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[11rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (
@@ -437,9 +445,9 @@ export function ComplaintDetail() {
         <Rows
           rows={[
             ['Client', c.clientName],
-            ['Sales contract', c.salesContractId],
+            ['Sales contract', <ContractNumber id={c.salesContractId} to={detail.links?.sales} />],
             ['Trader', c.trader?.name ?? ''],
-            ['Purchase contract', c.purchaseContractId],
+            ['Purchase contract', c.purchaseContractId ? <ContractNumber id={c.purchaseContractId} to={detail.links?.purchase} /> : ''],
             ['Supplier', c.supplierName],
             ['Purchase contract owner', c.purchaseOwner?.name ?? ''],
             ['Product', c.productName],

@@ -53,13 +53,13 @@ type Peek = ReturnType<typeof useEventPeek>['bind'];
 function Chip({ item, label, day, onOpen, peek }: { item: CalendarItem; label?: CalendarLabel; day: string; onOpen: (item: CalendarItem) => void; peek: Peek }) {
   const text = (
     <>
-      {item.kind === 'event' && !item.allDay && <span className="mr-1 text-gray-500">{when(item, day).split('–')[0]}</span>}
+      {item.kind === 'event' && !item.allDay && <span className="text-gray-500">{when(item, day).split('–')[0]} </span>}
       <span className="font-medium">{item.title}</span>
       {item.recurring && <Repeat size={10} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
       {item.detail && <span className="opacity-80"> · {item.detail}</span>}
     </>
   );
-  const className = `block w-full truncate rounded px-1.5 py-1 text-left text-xs ${STYLE[item.kind]} ${label ? 'border-l-4' : ''}`;
+  const className = `block w-full truncate md:max-lg:whitespace-normal md:max-lg:[overflow-wrap:anywhere] rounded px-1.5 py-1 text-left text-xs ${STYLE[item.kind]} ${label ? 'border-l-4' : ''}`;
   const style = label ? { borderLeftColor: LABEL_COLORS[label.color].hex } : undefined;
   return (
     <li data-kind={item.kind}>
@@ -71,7 +71,7 @@ function Chip({ item, label, day, onOpen, peek }: { item: CalendarItem; label?: 
           onClick={() => onOpen(item)}
           aria-haspopup="dialog"
           aria-label={`Details of ${item.title}`}
-          className={`${className} min-h-11 lg:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]`}
+          className={`${className} touch-compact min-h-11 md:min-h-8 lg:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]`}
           style={style}
         >
           {text}
@@ -96,25 +96,25 @@ function MonthView({ data, month, today, onOpen, labelOf, peek }: {
   const empty = days.filter((d) => inMonth(d.day)).every((d) => d.items.length === 0);
   return (
     <Card className="overflow-hidden">
-      <div className="hidden grid-cols-7 border-b border-gray-100 lg:grid" aria-hidden="true">
+      <div className="hidden grid-cols-7 border-b border-gray-100 md:grid" aria-hidden="true">
         {WEEKDAYS.map((w) => (
           <p key={w} className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500">{w}</p>
         ))}
       </div>
-      {empty && <p className="px-4 py-6 text-center text-sm text-gray-500 lg:hidden">Nothing in the calendar this month.</p>}
-      {/* On a phone only the days with entries, as a list; on a computer the whole month as a grid. */}
-      <ol className="grid grid-cols-1 lg:grid-cols-7" data-testid="calendar-month">
+      {empty && <p className="px-4 py-6 text-center text-sm text-gray-500 md:hidden">Nothing in the calendar this month.</p>}
+      {/* On a phone only the days with entries, as a list; on a tablet and a computer the whole month as a grid. */}
+      <ol className="grid grid-cols-1 md:grid-cols-7" data-testid="calendar-month">
         {days.map(({ day, items }) => (
           <li
             key={day}
             aria-label={DAY.format(new Date(`${day}T00:00:00Z`))}
-            className={`min-w-0 border-gray-100 px-4 py-3 lg:min-h-28 lg:border-b lg:border-r lg:px-1.5 lg:py-1.5 lg:[&:nth-child(7n)]:border-r-0 ${
-              items.length && inMonth(day) ? 'border-b' : 'hidden lg:block'
-            } ${inMonth(day) ? '' : 'lg:bg-gray-50/70'}`}
+            className={`min-w-0 border-gray-100 px-4 py-3 md:min-h-28 md:border-b md:border-r md:px-1.5 md:py-1.5 md:[&:nth-child(7n)]:border-r-0 ${
+              items.length && inMonth(day) ? 'border-b' : 'hidden md:block'
+            } ${inMonth(day) ? '' : 'md:bg-gray-50/70'}`}
           >
             <p className={`mb-1 text-xs font-semibold ${day === today ? 'text-[#CC1F1F]' : inMonth(day) ? 'text-gray-700' : 'text-gray-400'}`}>
-              <span className="lg:hidden">{day === today ? 'Today · ' : ''}{DAY.format(new Date(`${day}T00:00:00Z`))}</span>
-              <span className={`hidden lg:inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 ${day === today ? 'bg-[#CC1F1F] text-white' : ''}`}>
+              <span className="md:hidden">{day === today ? 'Today · ' : ''}{DAY.format(new Date(`${day}T00:00:00Z`))}</span>
+              <span className={`hidden md:inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 ${day === today ? 'bg-[#CC1F1F] text-white' : ''}`}>
                 {Number(day.slice(8))}
               </span>
             </p>

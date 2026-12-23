@@ -287,7 +287,7 @@ function TransferRow({ t, onDone }: { t: TransferItem; onDone: () => void }) {
       </div>
       <p className="text-sm text-gray-700">
         {t.fromName} → <span className="font-medium">{t.toName}</span> · asked by {t.requestedByName} on {formatDateTime(t.requestedAt)} ·{' '}
-        {t.contractId ? <Link className="underline hover:text-[#CC1F1F]" to={`/contracts/${encodeURIComponent(t.contractId)}`}>contract {t.contractId}</Link> : t.source === 'handover' ? 'handed over by the owner' : 'HubSpot owner lookup'}
+        {t.contractId ? <Link className="tap underline hover:text-[#CC1F1F]" to={`/contracts/${encodeURIComponent(t.contractId)}`}>contract {t.contractId}</Link> : t.source === 'handover' ? 'handed over by the owner' : 'HubSpot owner lookup'}
       </p>
       {t.reason && <p className="text-sm text-gray-600">{t.source === 'handover' ? 'Note' : 'Reason'}: {t.reason}</p>}
       {t.decidedByName && t.status !== 'pending' && (
