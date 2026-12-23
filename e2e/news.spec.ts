@@ -75,3 +75,83 @@ test('a comment can be just photos, added and removed before sending', async ({ 
   });
   await expect(form.getByRole('button', { name: /^Open added photo/ })).toHaveCount(0);
 });
+
+// Publication at a chosen day and time (23.12.2026): the time is Polish time, whatever the computer's own zone.
+test.describe('scheduling a post', () => {
+  test.use({ timezoneId: 'America/New_York' });
+  const EDITOR: TestPerson = { ...TRADER, role: 'admin', apps: [] };
+  const draft = {
+    id: 'post-9', title: 'Monday follow-ups', summary: '', body: 'Coming soon.', author: null, status: 'draft', createdAt: '2026-12-23T10:00:00Z', publishedAt: null,
+    scheduledAt: null as string | null, updatedAt: '2026-12-23T10:00:00Z', cover: null, images: [], likers: [], likedByMe: false, comments: [], canEdit: true,
+  };
+
+  async function newsServer(page: Page) {
+    const state = { post: { ...draft }, saved: [] as Record<string, unknown>[] };
+    await page.route((url) => url.pathname === '/api/news', (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        state.saved.push(body);
+        state.post = { ...state.post, ...body };
+        return route.fulfill({ status: 201, json: { id: 'post-9' } });
+      }
+      if (searchParams.get('view') === 'authors') return route.fulfill({ json: { authors: [] } });
+      return route.fulfill({ json: { posts: [{ ...state.post, likeCount: 0, commentCount: 0, imported: false }], isAdmin: true, authors: [] } });
+    });
+    await page.route((url) => url.pathname === '/api/news/post', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: state.post });
+      const body = route.request().postDataJSON();
+      state.saved.push(body);
+      state.post = { ...state.post, ...(body.action ? { status: body.status, scheduledAt: null } : body) };
+      return route.fulfill({ json: { ok: true } });
+    });
+    return state;
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-23T18:00:00Z'));
+    await backend.as(EDITOR);
+  });
+
+  test('a new post is scheduled for a day and time, seen in Manager and can be cancelled @phone', async ({ page }) => {
+    const state = await newsServer(page);
+    await page.goto('/news/new');
+    await page.getByLabel('Title').fill('Monday follow-ups');
+    await page.getByRole('textbox', { name: 'Text' }).fill('Coming soon.');
+    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'On a chosen day' }).click();
+    await expect(page.getByLabel('Day', { exact: true })).toHaveValue('2026-12-24');
+    await page.getByLabel('Day', { exact: true }).fill('2027-01-10');
+    await page.getByLabel('Time (Polish time)').fill('10:00');
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/news-schedule-${page.viewportSize()!.width}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await expect(page.getByText('This post will be published on 10 Jan 2027, 10:00 (Polish time).')).toBeVisible();
+    expect(state.saved[0]).toMatchObject({ status: 'draft', scheduledAt: '2027-01-10T09:00:00.000Z' });
+
+    await page.goto('/news/manage');
+    const row = page.getByRole('listitem').filter({ hasText: 'Monday follow-ups' });
+    await expect(row.getByText('Scheduled', { exact: true })).toBeVisible();
+    await expect(row.getByText('10 Jan 2027, 10:00')).toBeVisible();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/news-manager-${page.viewportSize()!.width}.png` });
+    await row.getByRole('button', { name: 'Actions for Monday follow-ups' }).click();
+    await page.getByRole('menuitem', { name: 'Cancel schedule' }).click();
+    await expect(row.getByText('Draft', { exact: true })).toBeVisible();
+    expect(state.saved[1]).toEqual({ action: 'set-status', postId: 'post-9', status: 'draft' });
+  });
+
+  test('a time that has passed is refused; a scheduled post opens with its time and can go out now', async ({ page }) => {
+    const state = await newsServer(page);
+    state.post.scheduledAt = '2027-01-10T09:00:00.000Z';
+    await page.goto('/news/post-9/edit');
+    await expect(page.getByLabel('Day', { exact: true })).toHaveValue('2027-01-10');
+    await expect(page.getByLabel('Time (Polish time)')).toHaveValue('10:00');
+    await page.getByLabel('Day', { exact: true }).fill('2026-12-23');
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await expect(page.getByText('The time of publication has already passed.')).toBeVisible();
+    expect(state.saved).toHaveLength(0);
+    await page.getByRole('button', { name: 'Now', exact: true }).click();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect.poll(() => state.saved.length).toBe(1);
+    expect(state.saved[0]).toMatchObject({ status: 'published', scheduledAt: null });
+  });
+});

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { Eye, EyeOff, FileUp, Heart, MessageCircle, Newspaper, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { CalendarX, Eye, EyeOff, FileUp, Heart, MessageCircle, Newspaper, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { formatDay } from '../../../shared/format.ts';
+import { formatDay, formatDayTime } from '../../../shared/format.ts';
 import { NewsCover } from '../../components/NewsCover';
 import { ActionsMenu, type MenuAction } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
@@ -19,7 +19,7 @@ import { HOME } from '../../lib/breadcrumbs';
 import { useDebounced } from './useDebounced';
 import { askConfirm } from '../../lib/confirm';
 
-type Filter = 'all' | PostStatus;
+type Filter = 'all' | 'scheduled' | PostStatus;
 
 const interact = (body: NewsInteraction) => api('/api/news/post', { method: 'POST', body });
 
@@ -105,7 +105,7 @@ function Row({ post, reload }: { post: ManagedPost; reload: () => void }) {
     setBusy(true);
     try {
       await interact({ action: 'set-status', postId: post.id, status });
-      toast.success(status === 'published' ? 'Post published' : 'Moved to drafts', post.title);
+      toast.success(status === 'published' ? 'Post published' : post.scheduledAt ? 'Schedule cancelled' : 'Moved to drafts', post.title);
       reload();
     } catch (e) {
       toast.error('Could not save', (e as Error).message);
@@ -131,8 +131,9 @@ function Row({ post, reload }: { post: ManagedPost; reload: () => void }) {
     ? [
         { label: 'Edit', icon: <Pencil size={16} />, to: `/news/${post.id}/edit` },
         post.status === 'draft'
-          ? { label: 'Publish', icon: <Eye size={16} />, onSelect: () => void setStatus('published') }
+          ? { label: post.scheduledAt ? 'Publish now' : 'Publish', icon: <Eye size={16} />, onSelect: () => void setStatus('published') }
           : { label: 'Move to drafts', icon: <EyeOff size={16} />, onSelect: () => void setStatus('draft') },
+        ...(post.scheduledAt ? [{ label: 'Cancel schedule', icon: <CalendarX size={16} />, onSelect: () => void setStatus('draft') }] : []),
         { label: 'Delete', icon: <Trash2 size={16} />, danger: true, onSelect: () => void remove() },
       ]
     : [{ label: 'Edit', icon: <Pencil size={16} />, disabledReason: 'Only its author or an administrator can change this post.' }];
@@ -147,8 +148,8 @@ function Row({ post, reload }: { post: ManagedPost; reload: () => void }) {
           {post.title}
         </Link>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
-          {post.status === 'draft' ? <DraftBadge /> : <span className="text-green-700">Published</span>}
-          <span>{formatDay(post.publishedAt ?? post.createdAt)}</span>
+          {post.status === 'draft' ? <DraftBadge scheduled={Boolean(post.scheduledAt)} /> : <span className="text-green-700">Published</span>}
+          <span>{post.scheduledAt ? formatDayTime(post.scheduledAt) : formatDay(post.publishedAt ?? post.createdAt)}</span>
           <span>· {post.author?.name ?? 'Former user'}</span>
           {post.imported && <span>· from the old intranet</span>}
           <span className="inline-flex items-center gap-1">
@@ -208,6 +209,7 @@ export function Manager() {
           <Select aria-label="Status" value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className="text-base sm:text-sm">
             <option value="all">All posts</option>
             <option value="published">Published</option>
+            <option value="scheduled">Scheduled</option>
             <option value="draft">Drafts</option>
           </Select>
         </div>

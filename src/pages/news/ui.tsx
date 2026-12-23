@@ -89,7 +89,8 @@ export function FormattedText({ text, className = '' }: { text: string; classNam
   );
 }
 
-/** "Draft" next to a post that is not published. */
-export function DraftBadge() {
+/** "Draft" next to a post that is not published, or "Scheduled" when it will publish itself. */
+export function DraftBadge({ scheduled = false }: { scheduled?: boolean }) {
+  if (scheduled) return <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 ring-1 ring-blue-200">Scheduled</span>;
   return <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Draft</span>;
 }

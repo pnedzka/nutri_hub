@@ -273,14 +273,16 @@ export function PostView({ id }: { id: string }) {
       />
       {post.status === 'draft' && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          This post is a draft: only editors see it. Publish it in the editor or in News → Manager.
+          {post.scheduledAt
+            ? `This post will be published on ${formatDayTime(post.scheduledAt)} (Polish time). Until then only editors see it.`
+            : 'This post is a draft: only editors see it. Publish it in the editor or in News → Manager.'}
         </p>
       )}
       <Card className="overflow-hidden">
         {post.cover && <img src={post.cover.url} alt="" className="max-h-[420px] w-full bg-gray-100 object-cover" />}
         <CardBody className="space-y-5 py-5">
           <p className="flex flex-wrap items-center gap-2 text-sm text-gray-500">
-            {post.status === 'draft' && <DraftBadge />}
+            {post.status === 'draft' && <DraftBadge scheduled={Boolean(post.scheduledAt)} />}
             <span>
               {post.author?.name ?? 'Former user'} · {formatDayTime(post.createdAt)}
               {new Date(post.updatedAt).getTime() - new Date(post.createdAt).getTime() > 60_000 && ` · edited ${formatDayTime(post.updatedAt)}`}
