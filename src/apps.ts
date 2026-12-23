@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PenLine, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
@@ -6,7 +6,7 @@ import type { AppUser } from './lib/user';
 
 export interface AppTile {
   /** 'users', 'calls' and 'sales' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'calendar' | 'regulatory';
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'calendar' | 'regulatory' | 'client-transfers';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -17,9 +17,10 @@ export interface AppTile {
    * 'everyone': every signed-in person (Team).
    * 'calendar': the Calendar module, for the people who see the calendar widget (seesCalendar).
    * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
+   * 'transfers': Client transfers, for the people who ask for a client, decide or hand over (seesClientTransfers).
    * 'admin': administrators, and people with the permission of the same id if there is one (Sales contests). Hiding a tile is only a convenience: each app checks access itself.
    */
-  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'admin';
+  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'transfers' | 'admin';
   /**
    * Opens in a new tab: apps outside our user base (the intranet). Our own apps open in the same tab and link back
    * to the hub from their header.
@@ -56,7 +57,7 @@ export const APPS: AppTile[] = [
   },
   {
     id: 'signatures',
-    name: 'E-mail signature generator',
+    name: 'E-mail signatures',
     description: 'Create your Nutri Partners e-mail signature.',
     url: SIGNATURES_URL,
     icon: PenLine,
@@ -97,7 +98,7 @@ export const APPS: AppTile[] = [
   },
   {
     id: 'purchase',
-    name: 'Purchase Manager',
+    name: 'Purchase',
     description: 'The BID BUY board and ticket list, and products AI proposed.',
     url: '/purchase',
     icon: PackageSearch,
@@ -110,6 +111,15 @@ export const APPS: AppTile[] = [
     url: '/contracts',
     icon: FileSignature,
     audience: 'app',
+  },
+  {
+    // Client transfers (in the menu since 23.12.2026; before, only links led to it).
+    id: 'client-transfers',
+    name: 'Client transfers',
+    description: 'Ask to take over a client in HubSpot, and follow or decide on the requests.',
+    url: '/client-transfers',
+    icon: ArrowLeftRight,
+    audience: 'transfers',
   },
   {
     // Regulatory status (11.12.2026): may a product be sold in Poland (EU novel food).
@@ -234,6 +244,17 @@ export interface AppSection {
 export const seesCalendar = (user: Pick<AppUser, 'role' | 'apps'>, enabledModules: string | undefined = env.VITE_HUB_MODULES) =>
   canSeeWidget({ role: user.role, apps: user.apps, department: null }, 'calendar', available('leave', enabledModules));
 
+/**
+ * Client transfers in the menu: administrators, contract administration (they decide), and the people who may ask
+ * (Contracts or HubSpot owner lookup) or hand over their own clients, as the server checks (api/_lib/clientTransfers.ts).
+ * A manager with none of these decides from the notification; the browser does not know who manages whom here.
+ */
+export const seesClientTransfers = (user: Pick<AppUser, 'role' | 'apps'>, enabledModules: string | undefined = env.VITE_HUB_MODULES) =>
+  user.role === 'admin' ||
+  canUse(user, 'owner-lookup') ||
+  canUse(user, 'client-handover') ||
+  (available('contracts', enabledModules) && (canUse(user, 'contracts') || canUse(user, 'contracts-admin')));
+
 /** The tiles a person sees, in sections; admins also get "Administration". Empty sections are left out. */
 export function sectionsFor(
   user: Pick<AppUser, 'role' | 'apps'>,
@@ -247,6 +268,7 @@ export function sectionsFor(
         (a) =>
           a.audience === 'everyone' ||
           (a.audience === 'calendar' && seesCalendar(user, enabledModules)) ||
+          (a.audience === 'transfers' && seesClientTransfers(user, enabledModules)) ||
           (a.audience === 'regulatory' && available('regulatory', enabledModules) && seesRegulatory(user)) ||
           // An administrators' tool given to someone else (Sales contests, 22.12.2026).
           (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && canUse(user, a.id)) ||

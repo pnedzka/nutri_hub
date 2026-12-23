@@ -59,8 +59,10 @@ export function AppHeader({
   onSignOut,
   lang = 'en',
   logoSrc = '/logo.png',
+  menu,
   nav,
   actions,
+  wide = false,
   Link = PlainLink,
 }: {
   /** Shown next to the logo, e.g. "HubSpot owner lookup" ("Intranet" in the Intranet). */
@@ -71,17 +73,22 @@ export function AppHeader({
   onSignOut: () => void;
   lang?: keyof typeof TEXT;
   logoSrc?: string;
+  /** A menu button before the logo (the hub on phones and tablets). With it the role badge shows from tablets up. */
+  menu?: ReactNode;
   /** The app's own sections (tabs), shown as a second row. */
   nav?: ReactNode;
   /** Buttons before the person, e.g. the notification bell. */
   actions?: ReactNode;
+  /** The whole width of the screen, like the page under it (the BID board in the Intranet). */
+  wide?: boolean;
   Link?: HeaderLink;
 }) {
   const t = TEXT[lang];
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className={`${wide ? '' : 'max-w-[1400px]'} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4`}>
+        <div className={`flex items-center min-w-0 ${menu ? 'gap-1 sm:gap-3' : 'gap-3'}`}>
+          {menu}
           <Link href={`${hubUrl}/`} className="shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]" title={t.apps}>
             <img src={logoSrc} alt="Nutri Partners" width={150} height={29} className="w-[130px] h-auto sm:w-[150px]" />
           </Link>
@@ -97,7 +104,11 @@ export function AppHeader({
           >
             {user && <Person user={user} />}
             <span className="hidden sm:inline max-w-[200px] truncate">{user?.name || user?.email}</span>
-            {user && <RoleBadge role={user.role} lang={lang} />}
+            {user && (
+              <span className={menu ? 'hidden sm:inline-flex' : 'inline-flex'}>
+                <RoleBadge role={user.role} lang={lang} />
+              </span>
+            )}
           </Link>
           <button
             type="button"

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { formatDay, formatDayTime, formatNumber } from '../../../shared/format.ts';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { SettingsPage } from './SettingsPage';
 import { ReportView, ReportsList } from './ReportsPage';
@@ -50,9 +51,8 @@ import { REFERENCE, SERIES_1, SERIES_2 } from './chartScale';
 
 const SALES_API = '/api/admin/users?resource=sales';
 
-const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const shortDate = (iso: string | null | undefined) => (iso ? DATE.format(new Date(iso)) : '–');
-const num = (v: number | null | undefined) => (v == null ? '–' : Number(v).toLocaleString('en-GB'));
+const shortDate = (iso: string | null | undefined) => formatDay(iso, '–');
+const num = (v: number | null | undefined) => (v == null ? '–' : formatNumber(Number(v)));
 
 function SectionCard({ title, icon, note, children, className = '' }: { title: ReactNode; icon?: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -80,7 +80,7 @@ function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: Rea
 }
 
 function Change({ value }: { value: number | null }) {
-  if (value == null) return <span className="text-gray-400">–</span>;
+  if (value == null) return <span className="text-gray-500">–</span>;
   const down = value < 0;
   return (
     <span className={`inline-flex items-center gap-0.5 tabular-nums ${down ? 'text-red-700' : 'text-green-700'}`}>
@@ -113,7 +113,7 @@ function AlertList({ alerts, linkTraders = true }: { alerts: SalesAlert[]; linkT
                 <>
                   {' · '}
                   {linkTraders && a.employee_id != null && a.code !== 'client_share' ? (
-                    <Link className="text-[#CC1F1F] hover:underline" to={`/sales/${a.employee_id}`}>
+                    <Link className="link" to={`/sales/${a.employee_id}`}>
                       {a.full_name}
                     </Link>
                   ) : (
@@ -163,7 +163,7 @@ const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[
 
 /** LinkedIn connections in the ranking: the count (≈ above 500), the change in 30 days, or "hidden". */
 function LinkedinCell({ l }: { l: LinkedinLatest | null | undefined }) {
-  if (!l) return <span className="text-gray-400">–</span>;
+  if (!l) return <span className="text-gray-500">–</span>;
   const change = l.connections30d == null ? null : Number(l.connections30d);
   return (
     <span title={`Measured ${shortDate(l.checkedOn)}${l.reached500On ? ` · 500+ since ${shortDate(l.reached500On)}` : ''}`}>
@@ -189,16 +189,16 @@ function Ranking({ board, query }: { board: SalesBoard; query: string }) {
       <div className="-mx-6 hidden overflow-x-auto md:block">
       <table className="min-w-full text-sm">
         <thead>
-          <tr className="border-b border-gray-100 text-xs text-gray-500">
+          <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
             {COLUMNS.map((c) => (
-              <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium first:pl-6 ${c.align === 'right' ? 'text-right' : 'text-left'}`} title={c.title}>
+              <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2 font-semibold first:pl-6 ${c.align === 'right' ? 'text-right' : 'text-left'}`} title={c.title}>
                 <button type="button" className="inline-flex items-center gap-1 hover:text-gray-900" onClick={() => toggle(c.key)} aria-sort={sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
                   {c.label}
                   {sort.key === c.key && (sort.desc ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" />)}
                 </button>
               </th>
             ))}
-            <th scope="col" className="px-3 py-2 pr-6 text-left text-xs font-medium text-gray-500" title={`${months[0]} – ${months[months.length - 1]}`}>
+            <th scope="col" className="px-3 py-2 pr-6 text-left text-xs font-semibold text-gray-500" title={`${months[0]} – ${months[months.length - 1]}`}>
               Months
             </th>
           </tr>
@@ -207,7 +207,7 @@ function Ranking({ board, query }: { board: SalesBoard; query: string }) {
           {rows.map((r) => (
             <tr key={r.employee_id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50">
               <td className="whitespace-nowrap px-3 py-2 pl-6">
-                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:link">
                   {r.full_name}
                 </Link>
                 <div className="flex gap-1 text-xs text-gray-500">
@@ -305,7 +305,7 @@ function RankingCards({
           <li key={r.employee_id} className="py-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="inline-flex min-h-11 items-center font-medium text-gray-900 hover:link">
                   {i + 1}. {r.full_name}
                 </Link>
                 <p className="-mt-2 text-xs text-gray-500">{r.ict_level ?? 'Position not set'}</p>
@@ -394,7 +394,7 @@ function Concentration({ board }: { board: SalesBoard }) {
               )}
             </span>
             <span className="shrink-0 tabular-nums text-gray-600">
-              {pct(c.share_pct, 1)} <span className="text-gray-400">· total {pct(c.cumulative_pct, 0)}</span>
+              {pct(c.share_pct, 1)} <span className="text-gray-500">· total {pct(c.cumulative_pct, 0)}</span>
             </span>
           </div>
           <ShareBar value={Number(c.share_pct)} label={`${c.customer_name}: ${pct(c.share_pct, 1)} of the team's sales`} />
@@ -415,12 +415,12 @@ function ApexTable({ board }: { board: SalesBoard }) {
     <div className="-mx-6 overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead>
-          <tr className="border-b border-gray-100 text-xs text-gray-500">
-            <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Trader</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Proposals</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium" title="The trader reacted to the proposal">Reacted</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium" title="The client signed any sales contract within 30 days">Client bought</th>
-            <th scope="col" className="px-3 py-2 pr-6 text-right font-medium" title="A sales contract for the same product within 30 days">Same product</th>
+          <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
+            <th scope="col" className="px-3 py-2 pl-6 text-left font-semibold">Trader</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold">Proposals</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold" title="The trader reacted to the proposal">Reacted</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold" title="The client signed any sales contract within 30 days">Client bought</th>
+            <th scope="col" className="px-3 py-2 pr-6 text-right font-semibold" title="A sales contract for the same product within 30 days">Same product</th>
           </tr>
         </thead>
         <tbody>
@@ -429,7 +429,7 @@ function ApexTable({ board }: { board: SalesBoard }) {
               <td className="px-3 py-2 pl-6">{a.fullName}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{a.proposals}</td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                {a.withReaction} <span className="text-gray-400">({pct((100 * a.withReaction) / Math.max(a.proposals, 1))})</span>
+                {a.withReaction} <span className="text-gray-500">({pct((100 * a.withReaction) / Math.max(a.proposals, 1))})</span>
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{a.boughtAny}</td>
               <td className="whitespace-nowrap px-3 py-2 pr-6 text-right tabular-nums">{a.boughtSameProduct}</td>
@@ -442,20 +442,20 @@ function ApexTable({ board }: { board: SalesBoard }) {
 }
 
 function IctLevels({ board }: { board: SalesBoard }) {
-  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-400">not set</span> : num(v));
+  const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-500">not set</span> : num(v));
   return (
     <>
       <div className="-mx-6 overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead>
-            <tr className="border-b border-gray-100 text-xs text-gray-500">
-              <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Position</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Calls / day</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Meetings / month</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Active customers / quarter</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Transactions / quarter</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium" title="The result that covers the trader's cost, per quarter">Break-even / quarter</th>
-              <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Target / quarter</th>
+            <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
+              <th scope="col" className="px-3 py-2 pl-6 text-left font-semibold">Position</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Calls / day</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Meetings / month</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Active customers / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Transactions / quarter</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold" title="The result that covers the trader's cost, per quarter">Break-even / quarter</th>
+              <th scope="col" className="px-3 py-2 pr-6 text-right font-semibold">Target / quarter</th>
             </tr>
           </thead>
           <tbody>
@@ -500,7 +500,7 @@ function forecastLine(pace: QuarterPace | null | undefined, employeeId: number):
 }
 
 const syncedNote = (at: string | null | undefined) =>
-  at ? `Margins from NutriFlow as of ${new Date(at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Margins from NutriFlow are not copied yet';
+  at ? `Margins from NutriFlow as of ${formatDayTime(at)}` : 'Margins from NutriFlow are not copied yet';
 
 /**
  * Break-even and target (owner's decision of 5.12.2026: he watches 100% break-even, when each trader starts earning
@@ -538,7 +538,7 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
               return (
                 <li key={r.employee_id} className="py-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline">
+                    <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:link">
                       {r.full_name}
                     </Link>
                     <span className="text-sm tabular-nums text-gray-900">
@@ -663,7 +663,7 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
       <SectionCard
         title="Positions and KPIs"
         note={
-          <Link to="/sales/settings" className="text-[#CC1F1F] hover:underline">
+          <Link to="/sales/settings" className="link">
             Edit in Settings
           </Link>
         }
@@ -678,7 +678,7 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
           {data.ownership.auto} set automatically from the last 12 months' contracts, {data.ownership.toReview} bought from several traders and need a
           check); countries are for information only. Until 1 January 2027 the numbers include the old intranet's contracts; margins before 2027 are shown
           by the 2027 rules for comparison. Data as of{' '}
-          {new Date(data.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. Alerts and e-mails do not depend on the period.
+          {formatDayTime(data.generatedAt)}. Alerts and e-mails do not depend on the period.
         </span>
       </p>
     </>
@@ -693,7 +693,7 @@ function TraderReport() {
   const { data, error } = useApi<SalesTrader>(`${SALES_API}&trader=${id ?? 'x'}${apiQuery}`);
   const header = (name?: string, sub?: ReactNode) => (
     <>
-      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} trail={[HOME, { to: withQuery('/sales', query), label: 'Sales performance' }]}>
+      <PageHeader title={name ?? 'Trader report'} icon={BarChart3} trail={[HOME, { to: withQuery('/sales', query), label: 'Sales performance' }]} facts>
         {sub}
       </PageHeader>
       <PeriodPicker shown={data?.period ?? null} />
@@ -825,7 +825,7 @@ function TraderReport() {
                 <li key={`${c.customerId}-${c.name}`} className="text-sm">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 truncate text-gray-900" title={c.name ?? undefined}>
-                      {c.name ?? 'Unknown client'} {c.country && <span className="text-xs text-gray-400">{c.country}</span>}
+                      {c.name ?? 'Unknown client'} {c.country && <span className="text-xs text-gray-500">{c.country}</span>}
                       {!c.owned && (
                         <Pill tone="muted" className="ml-2" title="The client is assigned to another trader or to nobody">
                           not assigned
@@ -877,13 +877,13 @@ function TraderReport() {
           <div className="-mx-6 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-100 text-xs text-gray-500">
-                  <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Contract</th>
-                  <th scope="col" className="px-3 py-2 text-left font-medium">Date</th>
-                  <th scope="col" className="px-3 py-2 text-left font-medium">Client</th>
-                  <th scope="col" className="hidden px-3 py-2 text-left font-medium sm:table-cell">Products</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">kg</th>
-                  <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Value</th>
+                <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
+                  <th scope="col" className="px-3 py-2 pl-6 text-left font-semibold">Contract</th>
+                  <th scope="col" className="px-3 py-2 text-left font-semibold">Date</th>
+                  <th scope="col" className="px-3 py-2 text-left font-semibold">Client</th>
+                  <th scope="col" className="hidden px-3 py-2 text-left font-semibold sm:table-cell">Products</th>
+                  <th scope="col" className="px-3 py-2 text-right font-semibold">kg</th>
+                  <th scope="col" className="px-3 py-2 pr-6 text-right font-semibold">Value</th>
                 </tr>
               </thead>
               <tbody>
@@ -891,11 +891,11 @@ function TraderReport() {
                   <tr key={c.contractId} className="border-b border-gray-50 last:border-0">
                     <td className="whitespace-nowrap px-3 py-2 pl-6 font-medium text-gray-900">
                       {c.contractId}
-                      {!c.newIntranet && <span className="ml-1 text-xs font-normal text-gray-400" title="From the old intranet">old</span>}
+                      {!c.newIntranet && <span className="ml-1 text-xs font-normal text-gray-500" title="From the old intranet">old</span>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{shortDate(c.closedOn)}</td>
                     <td className="px-3 py-2">
-                      {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-400">{c.country}</span>}
+                      {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-500">{c.country}</span>}
                     </td>
                     <td className="hidden max-w-xs truncate px-3 py-2 text-gray-600 sm:table-cell" title={c.products ?? undefined}>
                       {c.products ?? '–'}
@@ -1006,7 +1006,7 @@ function LinkedinCard({ data, name }: { data: NonNullable<SalesTrader['linkedin'
             <div className="flex flex-col justify-center gap-1">
               {counts.length > 1 && <Sparkline values={counts} label={`${name}: LinkedIn connections by week`} />}
               {l.profileUrl && /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(l.profileUrl) && (
-              <a href={l.profileUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-gray-600 hover:text-[#CC1F1F] hover:underline">
+              <a href={l.profileUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-gray-600 hover:link">
                   Profile on LinkedIn
                 </a>
               )}
@@ -1015,10 +1015,10 @@ function LinkedinCard({ data, name }: { data: NonNullable<SalesTrader['linkedin'
           <div className="-mx-6 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-100 text-xs text-gray-500">
-                  <th scope="col" className="px-3 py-2 pl-6 text-left font-medium">Measured</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Connections</th>
-                  <th scope="col" className="px-3 py-2 pr-6 text-right font-medium">Followers</th>
+                <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
+                  <th scope="col" className="px-3 py-2 pl-6 text-left font-semibold">Measured</th>
+                  <th scope="col" className="px-3 py-2 text-right font-semibold">Connections</th>
+                  <th scope="col" className="px-3 py-2 pr-6 text-right font-semibold">Followers</th>
                 </tr>
               </thead>
               <tbody>
@@ -1045,14 +1045,14 @@ const TABS = [
 ];
 
 function WithTabs({ children }: { children: ReactNode }) {
-  const { trail, setExtra } = useModuleTrail({ to: '/sales', label: 'Sales performance' }, TABS.map((t) => t.to));
+  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/sales', label: 'Sales performance' }, TABS.map((t) => t.to));
   return (
     <div className="space-y-6">
-      <PageHeader title="Sales performance" icon={BarChart3} trail={trail}>
-        The sales team at a glance. Board only (pilot).
+      <PageHeader title={title} icon={BarChart3} trail={trail} facts={!onTab}>
+        {onTab ? 'The sales team at a glance. Board only (pilot).' : facts}
       </PageHeader>
       <ModuleTabs label="Sales performance" tabs={TABS} />
-      <CrumbsContext.Provider value={setExtra}>{children}</CrumbsContext.Provider>
+      <CrumbsContext.Provider value={context}>{children}</CrumbsContext.Provider>
     </div>
   );
 }

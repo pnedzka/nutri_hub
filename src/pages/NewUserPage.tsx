@@ -83,14 +83,14 @@ function Check({ checked, onChange, title, children }: { checked: boolean; onCha
 function SummaryRow({ number, title, onEdit, children }: { number: number; title: string; onEdit: () => void; children: ReactNode }) {
   return (
     <li className="flex items-start gap-3 rounded-lg border border-gray-100 px-4 py-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-[11px] font-semibold text-white" aria-hidden>
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-xs font-semibold text-white" aria-hidden>
         {number}
       </span>
       <div className="min-w-0 flex-1 text-sm text-gray-700">
         <h3 className="font-semibold text-gray-900">{title}</h3>
         <div className="mt-0.5 break-words">{children}</div>
       </div>
-      <button type="button" onClick={onEdit} className="shrink-0 rounded-lg px-2 py-1 min-h-11 sm:min-h-0 text-xs font-semibold text-[#CC1F1F] hover:bg-[#CC1F1F]/5" aria-label={`Edit ${title}`}>
+      <button type="button" onClick={onEdit} className="shrink-0 rounded-lg px-2 py-1 min-h-11 sm:min-h-0 text-xs font-semibold text-gray-700 hover:bg-gray-100" aria-label={`Edit ${title}`}>
         Edit
       </button>
     </li>
@@ -352,8 +352,8 @@ export function NewUserPage() {
   const indicator = steps.map((s) => ({ ...s, title: STEP_TITLES[s.id], hint: hints[s.id], problem: problemSteps.includes(s.id) }));
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <PageHeader title="Add user" trail={trail}>
+    <div className="space-y-6">
+      <PageHeader title="Add user" icon={UserPlus} trail={trail}>
         {created
           ? undefined
           : isAdmin
@@ -576,7 +576,7 @@ export function NewUserPage() {
                             />
                           </div>
                           {form.mobile && !form.phone && (
-                            <button type="button" className="text-xs font-semibold text-[#CC1F1F] hover:underline" onClick={() => set({ phone: form.mobile })}>
+                            <button type="button" className="text-xs font-semibold link" onClick={() => set({ phone: form.mobile })}>
                               Use their mobile ({form.mobile})
                             </button>
                           )}
@@ -719,7 +719,7 @@ export function NewUserPage() {
                 {discarding ? (
                   <span className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
                     Discard this new user?
-                    <Link to={backLink.to} className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 inline-flex items-center font-medium text-[#CC1F1F] hover:bg-[#CC1F1F]/5">
+                    <Link to={backLink.to} className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 inline-flex items-center font-medium text-gray-700 hover:bg-gray-100">
                       Discard
                     </Link>
                     <button type="button" className="rounded-lg px-3 py-2 min-h-11 sm:min-h-0 font-medium text-gray-700 hover:bg-gray-100" onClick={() => setDiscarding(false)}>
@@ -746,7 +746,8 @@ export function NewUserPage() {
                       form.invite ? 'Send invitation' : 'Create account'
                     ) : (
                       <>
-                        Next<span className="hidden sm:inline">: {STEP_TITLES[steps.slice(current + 1).find((s) => !s.skipped)?.id ?? 'summary']}</span> <ArrowRight size={16} />
+                        {/* One element, so the button's gap does not open before the colon. */}
+                        <span>Next<span className="hidden sm:inline">: {STEP_TITLES[steps.slice(current + 1).find((s) => !s.skipped)?.id ?? 'summary']}</span></span> <ArrowRight size={16} />
                       </>
                     )}
                   </Button>

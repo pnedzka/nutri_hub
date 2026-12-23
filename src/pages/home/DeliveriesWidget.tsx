@@ -55,7 +55,7 @@ function Row({ item, overdue }: { item: DeliveryItem; overdue: boolean }) {
         to={`/contracts/${encodeURIComponent(item.id)}`}
         className="flex flex-col gap-1 px-1 py-2.5 hover:bg-gray-50 sm:flex-row sm:items-center sm:gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] rounded-lg"
       >
-        <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm sm:w-40 font-semibold tabular-nums ${overdue ? 'text-red-700' : 'text-gray-900'}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm sm:w-48 font-semibold tabular-nums ${overdue ? 'text-red-700' : 'text-gray-900'}`}>
           {sale ? <ArrowUpFromLine size={14} className="text-[#CC1F1F]" aria-label="Outgoing" /> : <ArrowDownToLine size={14} className="text-blue-700" aria-label="Incoming" />}
           {deliveryWindow(item.delivery)}
         </span>
@@ -136,7 +136,7 @@ export function DeliveriesWidget({ className }: { className?: string }) {
           <p className="mt-3 text-xs text-gray-500">
             {more > 0 && (
               <>
-                <Link to={link} className="font-medium text-[#CC1F1F] hover:underline">{more} more in Deliveries.</Link>{' '}
+                <Link to={link} className="font-medium link">{more} more in Deliveries.</Link>{' '}
               </>
             )}
             {own && 'Your contracts only. '}

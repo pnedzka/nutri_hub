@@ -81,7 +81,7 @@ export function ApexAssistant() {
                     {s.question}
                   </button>
                 ))}
-                <p className="pt-1 text-xs text-gray-400">Administrators can read conversations and answers are reviewed automatically, to improve the assistant.</p>
+                <p className="pt-1 text-xs text-gray-500">Administrators can read conversations and answers are reviewed automatically, to improve the assistant.</p>
               </div>
             }
           />
@@ -95,11 +95,15 @@ export function ApexAssistant() {
 
   if (hidden) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)]">
+    <>
+    {/* Room at the end of the page, so the last rows, buttons and the footer scroll out from under the button. */}
+    <div className="h-16 shrink-0 bg-white" aria-hidden="true" />
+    {/* .ask-apex hides under an open window, drawer or gallery (src/index.css). */}
+    <div className="ask-apex fixed bottom-3 right-3 sm:right-4 z-40 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)]">
       {menu && (
-        <div role="menu" aria-label="Ask APEX about this screen" className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-gray-100 bg-white p-3 shadow-xl">
+        <div role="menu" aria-label="Ask AI Assistant about this screen" className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-gray-100 bg-white p-3 shadow-xl">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-700">Ask APEX about this screen</p>
+            <p className="text-xs font-semibold text-gray-700">Ask AI Assistant about this screen</p>
             <button
               type="button"
               aria-label="Hide for today"
@@ -119,7 +123,7 @@ export function ApexAssistant() {
                 {s.question}
               </button>
             ))}
-            <button role="menuitem" type="button" onClick={() => openWith('')} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-[#CC1F1F] hover:bg-red-50">
+            <button role="menuitem" type="button" onClick={() => openWith('')} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-100">
               Ask your own question…
             </button>
           </div>
@@ -129,12 +133,13 @@ export function ApexAssistant() {
         type="button"
         aria-expanded={menu}
         onClick={() => setMenuAt(menu ? null : pathname)}
-        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#CC1F1F] px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-[#A01818]"
+        aria-label="Ask AI Assistant"
+        title="Ask AI Assistant"
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#CC1F1F] text-white shadow-lg hover:bg-[#A01818] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] focus-visible:ring-offset-2"
       >
-        <Sparkles size={16} aria-hidden />
-        Ask APEX
-        <span className="rounded-full bg-white/25 px-1.5 text-xs" aria-label={`${suggestions.length} suggestions`}>{suggestions.length}</span>
+        <Sparkles size={20} aria-hidden />
       </button>
     </div>
+    </>
   );
 }

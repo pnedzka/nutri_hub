@@ -84,7 +84,7 @@ export function Message({ message, readOnly = false }: { message: ApexMessage; r
         </div>
       )}
       {lookup && (
-        <a href={ownerLookupLink(lookup)} className="inline-flex items-center gap-1 text-xs font-medium text-[#CC1F1F] hover:underline">
+        <a href={ownerLookupLink(lookup)} className="inline-flex items-center gap-1 text-xs font-medium link">
           <ExternalLink size={12} aria-hidden />
           For more information, open HubSpot owner lookup
         </a>

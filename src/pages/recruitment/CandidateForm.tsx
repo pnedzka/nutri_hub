@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { usePageHead } from '../../lib/breadcrumbs';
 import { MAX_FILES, MAX_FILE_MB, cleanCandidate, cleanUpload, RecruitmentError } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
@@ -7,11 +8,14 @@ import { Input } from '../../components/Input';
 import { ErrorNote } from '../../components/States';
 import { Section } from '../contracts/ui';
 import { post, uploadFiles, useSetup } from './common';
+import { X } from 'lucide-react';
+import { FileButton } from '../../components/FileButton';
 
 /** A candidate added by hand (e.g. from LinkedIn or a recommendation), with the CV; Claude writes the summary. */
 export function CandidateForm() {
   const { setup } = useSetup();
   const navigate = useNavigate();
+  usePageHead('Add candidate');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -50,7 +54,7 @@ export function CandidateForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Section title="New candidate">
+      <Section title="Candidate">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" value={fullName} onChange={(e) => setFullName(e.target.value)} required className="text-base sm:text-sm" />
           <Select id="candidate-position" label="Position" value={positionId} onChange={(e) => setPositionId(e.target.value)} className="text-base sm:text-sm">
@@ -69,29 +73,44 @@ export function CandidateForm() {
         <div className="mt-4 space-y-4">
           <Textarea id="candidate-note" label="Where the candidate comes from (optional)" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. LinkedIn, recommended by …" className="text-base sm:text-sm" />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="candidate-files" className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              CV and other files
-            </label>
-            <input
-              id="candidate-files"
-              type="file"
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">CV and other files</p>
+            <FileButton
+              label="CV and other files"
               multiple
               accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp"
-              onChange={(e) => setFiles([...(e.target.files ?? [])])}
-              className="text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border file:border-gray-300 file:bg-white file:px-4 file:text-sm file:font-medium"
-            />
+              onFiles={(added) => setFiles((now) => [...now, ...added])}
+            >
+              Add files
+            </FileButton>
+            {files.length > 0 && (
+              <ul className="divide-y divide-gray-100 text-sm">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${f.name}`}
+                      onClick={() => setFiles((now) => now.filter((_, j) => j !== i))}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center text-gray-400 hover:text-red-600"
+                    >
+                      <X size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="text-xs text-gray-500">PDF, Word, ODT, RTF, TXT or photos, up to {MAX_FILE_MB} MB each.</p>
           </div>
         </div>
       </Section>
       <p className="text-xs text-gray-500">Add only people who sent you their CV for a recruitment. Their data is deleted after the time set in Recruitment (GDPR).</p>
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" isLoading={Boolean(busy)} className="min-h-11 sm:min-h-0">
-          {busy || 'Add candidate'}
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => navigate('/recruitment')} disabled={Boolean(busy)}>
           Cancel
+        </Button>
+        <Button type="submit" isLoading={Boolean(busy)} className="min-h-11 sm:min-h-0">
+          {busy || 'Add candidate'}
         </Button>
       </div>
     </form>

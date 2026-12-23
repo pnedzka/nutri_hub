@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, MoreHorizontal } from 'lucide-react';
+import { chipClass } from '../lib/chip';
 import { isOpenTodo, MODULE_NAMES, NOTIFICATION_MODULES, type NotificationItem, type NotificationModule } from '../../shared/notifications.ts';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -106,7 +107,7 @@ export function NotificationsPage() {
           </div>
         }
       >
-        {todos.length ? `${todos.length} to do.` : 'Nothing to do.'} {unreadUpdates ? `${unreadUpdates} new updates.` : ''} Notifications are kept for 180 days.
+        {todos.length ? `${todos.length} to do.` : 'Nothing to do.'} {unreadUpdates ? `${unreadUpdates} new ${unreadUpdates === 1 ? 'update' : 'updates'}.` : ''} Notifications are kept for 180 days.
       </PageHeader>
 
       <div className="-mx-4 sm:mx-0">
@@ -118,9 +119,7 @@ export function NotificationsPage() {
             type="button"
             onClick={() => setModule(m)}
             aria-pressed={module === m}
-            className={`shrink-0 rounded-full px-3 py-1.5 min-h-11 sm:min-h-0 pointer-coarse:min-h-11 text-sm border ${
-              module === m ? 'bg-[#CC1F1F] border-[#CC1F1F] text-white' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-            }`}
+            className={chipClass(module === m)}
           >
             {m ? MODULE_NAMES[m] : 'All'}
           </button>

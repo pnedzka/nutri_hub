@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { formatDay, formatDayTime } from '../../../shared/format.ts';
 import type { ContractSetup } from '../../../shared/contractsApi.ts';
 
 export const CONTRACTS_API = '/api/people?resource=contracts';
@@ -7,11 +8,9 @@ export const CONTRACTS_API = '/api/people?resource=contracts';
 export const SetupContext = createContext<ContractSetup | null>(null);
 export const useSetup = () => useContext(SetupContext);
 
-export const shortDate = (iso: string) =>
-  iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+export const shortDate = (iso: string) => formatDay(iso);
 
-export const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const dateTime = (iso: string) => formatDayTime(iso);
 
 /** Uploads a file to a signed upload link of the central database's storage. */
 export async function uploadTo(signedUrl: string, file: File): Promise<void> {

@@ -172,8 +172,8 @@ test('@phone an employee asks for remote work, and the calendar shows it as remo
 
   await page.goto('/leave/calendar');
   await expect(page.getByText('Remote work', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/14 Dec 2026 – 15 Dec 2026 · Remote work/)).toBeVisible();
-  await expect(page.getByText(/21 Dec 2026 – 23 Dec 2026 · Absent/)).toBeVisible();
+  await expect(page.getByText(/14–15 Dec 2026 · Remote work/)).toBeVisible();
+  await expect(page.getByText(/21–23 Dec 2026 · Absent/)).toBeVisible();
 });
 
 // Out of office (13.12.2026, owner's request): with the request the person chooses who takes over their e-mails, and an
@@ -253,5 +253,5 @@ test('@phone the Leave calendar shows who covers a person on leave', async ({ pa
   );
   await backend.as(CEO);
   await page.goto('/leave/calendar');
-  await expect(page.getByText(`21 Dec 2026 – 23 Dec 2026 · Absent · Covered by ${tom.name}`)).toBeVisible();
+  await expect(page.getByText(`21–23 Dec 2026 · Absent · Covered by ${tom.name}`)).toBeVisible();
 });

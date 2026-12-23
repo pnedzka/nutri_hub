@@ -1,14 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarRange } from 'lucide-react';
+import { chipClass } from '../../lib/chip';
 import { PERIOD_MIN_DATE, PERIOD_PRESETS, periodProblem, rangeLabel, type SalesPeriod } from '../../../shared/salesApi.ts';
 import { usePeriod } from './usePeriod';
 
 // Shortcuts and a custom range (owner's decision of 4.12.2026); the period itself lives in the address (usePeriod).
-
-const chip = (active: boolean) =>
-  `inline-flex min-h-9 items-center rounded-full border px-3 text-sm pointer-coarse:min-h-11 ${
-    active ? 'border-[#CC1F1F] bg-red-50 font-medium text-[#CC1F1F]' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:text-gray-900'
-  }`;
 
 export function PeriodPicker({ shown }: { shown?: SalesPeriod | null }) {
   const { period, choose, today } = usePeriod();
@@ -32,7 +28,7 @@ export function PeriodPicker({ shown }: { shown?: SalesPeriod | null }) {
           <button
             key={p.id}
             type="button"
-            className={chip(!custom && period.preset === p.id)}
+            className={chipClass(!custom && period.preset === p.id)}
             aria-pressed={!custom && period.preset === p.id}
             onClick={() => {
               setCustom(false);
@@ -45,7 +41,7 @@ export function PeriodPicker({ shown }: { shown?: SalesPeriod | null }) {
         ))}
         <button
           type="button"
-          className={chip(custom)}
+          className={chipClass(custom)}
           aria-pressed={custom}
           aria-expanded={custom}
           onClick={() => {
@@ -59,8 +55,8 @@ export function PeriodPicker({ shown }: { shown?: SalesPeriod | null }) {
       </div>
       {custom && (
         <form onSubmit={apply} className="flex flex-wrap items-end gap-3" noValidate>
-          <label className="flex flex-col text-xs font-medium text-gray-500">
-            From
+          <label className="flex flex-col">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">From</span>
             <input
               type="date"
               className="mt-1 min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 md:min-h-9 md:text-sm"
@@ -71,8 +67,8 @@ export function PeriodPicker({ shown }: { shown?: SalesPeriod | null }) {
               required
             />
           </label>
-          <label className="flex flex-col text-xs font-medium text-gray-500">
-            To
+          <label className="flex flex-col">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">To</span>
             <input
               type="date"
               className="mt-1 min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 md:min-h-9 md:text-sm"

@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { CONTRACTS_API, dateTime, shortDate } from './common';
 import { StatusPill } from './ui';
-import { EmptyState } from '../../components/States';
+import { ErrorNote, EmptyState } from '../../components/States';
 
 const EMPTY: Record<ListScope, string> = {
   mine: 'You have no contracts yet. Generate the first one with “New contract”.',
@@ -88,8 +88,8 @@ function MonthFilter({ month, type, intranet }: { month: string; type: 'S' | 'P'
       {intranet > 0 && (
         <p className="w-full text-xs text-gray-500">
           {intranet} more {intranet === 1 ? 'contract' : 'contracts'} of this month from the old intranet:{' '}
-          <Link to={`/contracts/archive?year=${year}${type ? `&type=${type}` : ''}`} className="font-medium text-[#CC1F1F] hover:underline">
-            Archive (intranet)
+          <Link to={`/contracts/archive?year=${year}${type ? `&type=${type}` : ''}`} className="font-medium link">
+            Archive (old intranet)
           </Link>
         </p>
       )}
@@ -155,7 +155,7 @@ export function ContractList({ scope }: { scope: ListScope }) {
         onChange={(e) => setQ(e.target.value)}
         className="text-base sm:text-sm"
       />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {list && shownQ && list.items.length > 0 && (
         <p className="text-xs text-gray-500" aria-live="polite">
           {list.total === 1 ? '1 contract matches' : `${list.total} contracts match`} “{shownQ}”
@@ -166,19 +166,21 @@ export function ContractList({ scope }: { scope: ListScope }) {
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {list.items.map((c) => (
             <li key={c.id}>
-              <Link to={`/contracts/${encodeURIComponent(c.id)}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-gray-900 truncate">{c.companyName}</p>
+              <Link to={`/contracts/${encodeURIComponent(c.id)}`} className="flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
+                {/* Phones: the company and number take the whole first line, the amount and status go below (23.12.2026). */}
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                  <p className="font-medium text-gray-900 sm:truncate [overflow-wrap:anywhere]">{c.companyName}</p>
                   <p className="text-xs text-gray-500">
                     {c.id} · {c.type === 'S' ? 'Sales' : 'Purchase'} · {c.ownerName} · {shortDate(c.submissionDate)}
                   </p>
                   {c.match && shownQ && <Match match={c.match} q={shownQ} />}
                 </div>
-                <div className="text-right">
+                {/* The amount and the status in columns of a fixed width, so they line up (K1, 23.12.2026). */}
+                <div className="flex-1 sm:w-36 sm:flex-none sm:text-right">
                   <p className="text-sm font-medium text-gray-900 whitespace-nowrap">{money(c.amountNet, c.currency)}</p>
                   {c.boardRequired && <p className="text-xs text-gray-500">Board signs</p>}
                 </div>
-                <StatusPill status={c.status} />
+                <span className="sm:w-44 sm:shrink-0"><StatusPill status={c.status} /></span>
               </Link>
             </li>
           ))}

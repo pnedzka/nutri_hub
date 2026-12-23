@@ -5,7 +5,8 @@ import { monthListLink } from '../../../shared/contractsApi';
 import { monthLabel, monthOf, type ContractsSummary, type ContractTotals } from '../../../shared/dashboard';
 import { formatChange, formatEur } from './format';
 import { useWidget } from './useWidget';
-import { MonthSwitch, Widget, WidgetState } from './Widget';
+import { MonthSwitch } from '../../components/MonthSwitch';
+import { Widget, WidgetState } from './Widget';
 
 /** One side of the widget; a click opens that month's contracts of this type in the Contracts module. */
 function Side({ label, to, now, before, previousMonth }: { label: string; to: string; now: ContractTotals; before: ContractTotals; previousMonth: string }) {
@@ -36,7 +37,7 @@ export function ContractsWidget({ className }: { className?: string }) {
   const [month, setMonth] = useState(current);
   const { data, error, loading } = useWidget<ContractsSummary>('contracts', month);
   return (
-    <Widget id="contracts" title="Contracts" icon={FileSignature} className={className} action={<MonthSwitch month={month} current={current} onChange={setMonth} />}>
+    <Widget id="contracts" title="Contracts" icon={FileSignature} className={className} action={<MonthSwitch month={month} max={current} onChange={setMonth} short />}>
       {loading ? (
         <WidgetState kind="loading" />
       ) : error || !data ? (
@@ -50,7 +51,7 @@ export function ContractsWidget({ className }: { className?: string }) {
           <p className="mt-3 text-xs text-gray-500">
             {data.pending > 0 ? (
               <>
-                <Link to="/contracts" className="font-medium text-[#CC1F1F] hover:underline">{data.pending} waiting for approval.</Link>{' '}
+                <Link to="/contracts" className="font-medium link">{data.pending} waiting for approval.</Link>{' '}
               </>
             ) : null}
             Contracts made in the chosen month, without cancelled ones (from 1 December 2026 only those made in the Intranet; earlier ones also from the old intranet); values in EUR at the rate of the contract's day.

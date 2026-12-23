@@ -68,7 +68,7 @@ function EditForm({
     <form onSubmit={submit} className="mt-4 space-y-4 border-t border-gray-100 pt-4">
       <p className="text-sm text-gray-600">
         Manager: {row.manager?.name ?? 'none (administrators approve)'}.{' '}
-        <Link to={`/users/${row.person.id}`} className="font-medium text-[#CC1F1F] hover:underline">
+        <Link to={`/users/${row.person.id}`} className="font-medium link">
           Change in User management
         </Link>
       </p>
@@ -136,13 +136,13 @@ function EditForm({
           </span>
         </span>
       </label>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="min-h-11" isLoading={busy}>
-          Save
-        </Button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>
           Cancel
+        </Button>
+        <Button type="submit" className="min-h-11" isLoading={busy}>
+          Save
         </Button>
       </div>
     </form>
@@ -159,13 +159,13 @@ export function Employees({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">Everyone with access to Leave. Set each person's days of leave and who approves business trips (the manager is set in User management); people not set up yet use 26 days a year.</p>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
         {data.employees.map((row) => (
           <Card key={row.person.id}>
             <CardBody>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="truncate text-base font-semibold text-gray-900">
+                  <h3 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">
                     {row.person.name}
                     {row.managesLeave && (
                       <span className="ml-2 align-middle rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{row.isAdmin ? 'Admin' : 'Leave admin'}</span>

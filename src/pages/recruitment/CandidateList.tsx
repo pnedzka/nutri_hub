@@ -47,9 +47,10 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
     );
 
   useEffect(() => {
+    // Nothing to copy: writing the same address again could undo a filter chosen a moment ago.
+    if ((params.get('q') ?? '') === q) return;
     setParams(
       (prev) => {
-        if ((prev.get('q') ?? '') === q) return prev;
         const next = new URLSearchParams(prev);
         if (q) next.set('q', q);
         else next.delete('q');
@@ -57,7 +58,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
       },
       { replace: true },
     );
-  }, [q, setParams]);
+  }, [q, params, setParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,7 +168,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                   </p>
                   {c.headline && <p className="mt-0.5 text-xs text-gray-600 line-clamp-2">{c.headline}</p>}
                   {c.summaryState === 'pending' && (
-                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-gray-400">
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-gray-500">
                       <Sparkles size={12} />
                       Summary in a moment
                     </p>

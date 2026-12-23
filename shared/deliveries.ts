@@ -4,6 +4,7 @@
 // (db/central/contracts_deliveries.sql).
 
 import { STATUS_LABELS, countryName, searchNorm, searchWords, type Contract, type ContractStatus, type Delivery, type ProductLine, type SearchMatch, type ShippingInfo } from './contractsApi.js';
+import { formatDay, formatDayRange } from './format.js';
 import { shipmentProgress, type PackingList } from './packingList.js';
 
 export interface DeliveryItem {
@@ -101,17 +102,12 @@ export function deliveryPlan<T extends DeliveryItem>(items: T[], today: string):
   })).filter((g) => g.items.length > 0);
 }
 
-/** "12.12–19.12.2026", "12.12.2026" or "–". */
+/** "12–19 Dec 2026", "12 Dec 2026" or "–". */
 export function deliveryWindow(d: Pick<Delivery, 'dateFrom' | 'dateTo'>): string {
-  const fmt = (iso: string, year: boolean) => {
-    const [y, m, dd] = iso.slice(0, 10).split('-');
-    return year ? `${dd}.${m}.${y}` : `${dd}.${m}`;
-  };
   const from = d.dateFrom || d.dateTo;
   const to = d.dateTo || d.dateFrom;
   if (!from) return '–';
-  if (from === to) return fmt(from, true);
-  return `${fmt(from, from.slice(0, 4) !== to.slice(0, 4))}–${fmt(to, true)}`;
+  return formatDayRange(from, to);
 }
 
 /** One end of a delivery: who, in which city and country (ISO code); `note` when the contract does not say where. */
@@ -182,8 +178,8 @@ export function shipments(item: Pick<DeliveryItem, 'packingLists'>): { id: strin
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** "05.12.2026". */
-export const dayLabel = (iso: string) => {
+/** "05.12.2026": the way people type a date, so the search finds it next to the day on the screen. */
+const typedDay = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split('-');
   return `${d}.${m}.${y}`;
 };
@@ -204,7 +200,8 @@ function rowText(item: DeliveryItem): string {
     item.type === 'S' ? 'Outgoing sales' : 'Incoming purchase',
     ...[from, to].flatMap((p) => [p.name, p.city, p.country, p.country ? countryName(p.country) : '']),
     item.delivery.incoterm, item.delivery.city, deliveryWindow(item.delivery), item.delivery.dateFrom, item.delivery.dateTo,
-    ...shipments(item).map((s) => dayLabel(s.date)),
+    ...shipments(item).flatMap((s) => [formatDay(s.date), typedDay(s.date)]),
+    ...[item.delivery.dateFrom, item.delivery.dateTo].filter(Boolean).map(typedDay),
     ...item.products.map((p) => `${p.name} ${p.quantity} ${p.unit}`),
     item.shipping?.trackingNumber ?? '',
     customerPickup(item) ? 'Customer pickup' : '',

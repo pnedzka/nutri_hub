@@ -276,7 +276,7 @@ returns jsonb language sql stable security definer set search_path = complaints,
     select jsonb_agg(jsonb_build_object('id', id, 'status', status, 'type', type, 'salesContractId', sales_contract_id,
       'purchaseContractId', purchase_contract_id, 'clientName', client_name, 'supplierName', supplier_name,
       'productName', product_name, 'handler', jsonb_build_object('email', handler_email, 'name', handler_name),
-      'createdAt', created_at, 'updatedAt', updated_at) order by created_at desc)
+      'clientResponseDue', client_response_due, 'createdAt', created_at, 'updatedAt', updated_at) order by created_at desc)
     from (select * from f order by created_at desc limit least(greatest(p_limit, 1), 200) offset greatest(p_offset, 0)) p), '[]'::jsonb));
 $$;
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ExternalLink, Merge, Paperclip, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { ExternalLink, Merge, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useExtraCrumbs } from '../../lib/breadcrumbs';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
   MAX_FILE_MB,
   RECRUITMENT_API,
@@ -27,10 +27,11 @@ import { post, uploadFiles, useSetup } from './common';
 import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
 import { Stars, StatusPill } from './ui';
+import { FileButton } from '../../components/FileButton';
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (
@@ -97,6 +98,7 @@ export function CandidateDetail() {
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
   useExtraCrumbs(c?.kind === 'other' ? [{ to: '/recruitment/other', label: 'Other e-mails' }] : [{ to: '/recruitment', label: 'Candidates' }]);
+  usePageHead(c ? candidateName(c) : undefined, c ? [c.positionTitle ?? (c.appliedFor ? `Applies for: ${c.appliedFor}` : c.kind === 'other' ? '' : 'Spontaneous application'), `received ${shortDate(c.receivedAt)}`].filter(Boolean).join(' · ') : undefined);
 
   const load = useCallback(
     () =>
@@ -139,8 +141,8 @@ export function CandidateDetail() {
     }
   }
 
-  async function addFiles(list: FileList | null) {
-    const files = [...(list ?? [])];
+  async function addFiles(list: File[]) {
+    const files = [...list];
     if (!files.length) return;
     setBusy('upload');
     try {
@@ -206,7 +208,11 @@ export function CandidateDetail() {
         </div>
       )}
 
-      <Section title={candidateName(c)} aside={c.kind === 'application' && <StatusPill status={c.status} />}>
+      {/* Two columns on a computer (K5, 23.12.2026): the person on the left, the correspondence and interviews on the
+          right. On smaller screens one column, with data protection and the history at the end. */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+      <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+      <Section title="Candidate" aside={c.kind === 'application' && <StatusPill status={c.status} />}>
         {editing ? (
           <form
             className="grid gap-3 sm:grid-cols-3"
@@ -218,12 +224,12 @@ export function CandidateDetail() {
             <Input label="Name" value={contact.fullName} onChange={(e) => setContact({ ...contact, fullName: e.target.value })} className="text-base sm:text-sm" />
             <Input label="E-mail" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className="text-base sm:text-sm" />
             <Input label="Phone" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className="text-base sm:text-sm" />
-            <div className="flex gap-2 sm:col-span-3">
-              <Button type="submit" size="sm" isLoading={busy === 'edit'} className="min-h-11 sm:min-h-0">
-                Save
-              </Button>
+            <div className="flex justify-end gap-2 sm:col-span-3">
               <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>
                 Cancel
+              </Button>
+              <Button type="submit" size="sm" isLoading={busy === 'edit'} className="min-h-11 sm:min-h-0">
+                Save
               </Button>
             </div>
           </form>
@@ -231,8 +237,8 @@ export function CandidateDetail() {
           <div className="space-y-4">
             <Rows
               rows={[
-                ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="text-[#CC1F1F] hover:underline">{c.email}</a> : '–'],
-                ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="text-[#CC1F1F] hover:underline">{c.phone}</a> : '–'],
+                ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="tap link">{c.email}</a> : '–'],
+                ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="tap link">{c.phone}</a> : '–'],
                 ['Applies for', c.appliedFor],
                 ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : 'join@'}`],
                 ['Applications', c.applications > 1 ? `${c.applications} e-mails${c.lastReceivedAt ? `, last ${dateTime(c.lastReceivedAt)}` : ''}` : null],
@@ -307,7 +313,7 @@ export function CandidateDetail() {
                 ['Fit', c.summary.fit],
               ]}
             />
-            <p className="inline-flex items-center gap-1 text-xs text-gray-400">
+            <p className="inline-flex items-center gap-1 text-xs text-gray-500">
               <Sparkles size={12} />
               Written by AI from the e-mail and files. It does not decide: always check the CV.
             </p>
@@ -326,22 +332,9 @@ export function CandidateDetail() {
       <Section
         title={`Files (${c.files.length})`}
         aside={
-          <label className={`inline-flex min-h-11 sm:min-h-0 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 ${busy === 'upload' ? 'opacity-50' : ''}`}>
-            <Paperclip size={14} />
-            {busy === 'upload' ? 'Uploading…' : 'Add file'}
-            <input
-              type="file"
-              multiple
-              className="sr-only"
-              aria-label="Add files"
-              disabled={Boolean(busy)}
-              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp"
-              onChange={(e) => {
-                addFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
+          <FileButton label="Add files" multiple disabled={Boolean(busy)} accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,.webp" onFiles={addFiles}>
+            {busy === 'upload' ? 'Uploading…' : 'Add files'}
+          </FileButton>
         }
       >
         {c.files.length ? (
@@ -364,48 +357,10 @@ export function CandidateDetail() {
         ) : (
           <p className="text-sm text-gray-500">No files. Add the CV (up to {MAX_FILE_MB} MB).</p>
         )}
-        <p className="mt-3 text-xs text-gray-400">Who opens a file is noted in the history.</p>
+        <p className="mt-3 text-xs text-gray-500">Who opens a file is noted in the history.</p>
       </Section>
 
-      {(c.message || c.mailSubject) && (
-        <Section title={c.source === 'manual' ? 'Where the candidate comes from' : 'E-mail to join@'}>
-          <div className="space-y-2 text-sm">
-            {c.mailSubject && <p className="font-medium text-gray-900">{c.mailSubject}</p>}
-            {c.mailFrom && <p className="text-xs text-gray-500">From: {c.mailFrom}</p>}
-            {c.message && <p className="whitespace-pre-wrap break-words text-gray-700 max-h-96 overflow-y-auto">{c.message}</p>}
-          </div>
-        </Section>
-      )}
-
-      {c.kind === 'application' && <InterviewSection c={c} onChange={load} />}
-
-      {c.kind === 'application' && <MailSection c={c} onSent={load} />}
-
-      <Section title={`Notes (${c.notes.length})`}>
-        <div className="space-y-3">
-          {c.notes.map((n) => (
-            <div key={n.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
-              <p className="whitespace-pre-wrap break-words text-gray-900">{n.body}</p>
-              <p className="mt-1 text-xs text-gray-500">
-                {n.author ?? 'Someone'} · {dateTime(n.createdAt)}
-              </p>
-            </div>
-          ))}
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (note.trim()) act('note', { action: 'note', body: note }, () => setNote(''));
-            }}
-          >
-            <Textarea id="candidate-note" aria-label="New note" rows={2} placeholder="e.g. after the interview: …" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
-            <Button type="submit" size="sm" isLoading={busy === 'note'} disabled={!note.trim()} className="min-h-11 sm:min-h-0">
-              Add note
-            </Button>
-          </form>
-        </div>
-      </Section>
-
+      <div className="order-last min-w-0 space-y-4 lg:order-none">
       <Section title="Data protection (GDPR)">
         <div className="space-y-3 text-sm">
           <p className="text-gray-700">
@@ -465,6 +420,52 @@ export function CandidateDetail() {
           ))}
         </ul>
       </Section>
+      </div>
+      </div>
+
+      <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+      {(c.message || c.mailSubject) && (
+        <Section title={c.source === 'manual' ? 'Where the candidate comes from' : 'E-mail to join@'}>
+          <div className="space-y-2 text-sm">
+            {c.mailSubject && <p className="font-medium text-gray-900">{c.mailSubject}</p>}
+            {c.mailFrom && <p className="text-xs text-gray-500">From: {c.mailFrom}</p>}
+            {c.message && <p className="whitespace-pre-wrap break-words text-gray-700 max-h-96 overflow-y-auto">{c.message}</p>}
+          </div>
+        </Section>
+      )}
+
+      {c.kind === 'application' && <InterviewSection c={c} onChange={load} />}
+
+      {c.kind === 'application' && <MailSection c={c} onSent={load} />}
+
+      <Section title={`Notes (${c.notes.length})`}>
+        <div className="space-y-3">
+          {c.notes.map((n) => (
+            <div key={n.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
+              <p className="whitespace-pre-wrap break-words text-gray-900">{n.body}</p>
+              <p className="mt-1 text-xs text-gray-500">
+                {n.author ?? 'Someone'} · {dateTime(n.createdAt)}
+              </p>
+            </div>
+          ))}
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (note.trim()) act('note', { action: 'note', body: note }, () => setNote(''));
+            }}
+          >
+            <Textarea id="candidate-note" aria-label="New note" rows={2} placeholder="e.g. after the interview: …" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" isLoading={busy === 'note'} disabled={!note.trim()} className="min-h-11 sm:min-h-0">
+                Add note
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Section>
+      </div>
+      </div>
     </div>
   );
 }

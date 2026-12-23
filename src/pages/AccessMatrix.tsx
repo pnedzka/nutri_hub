@@ -24,7 +24,7 @@ export function AccessMatrix({ users }: { users: UserRow[] }) {
   return (
     <div>
       <div className="flex flex-col gap-2 border-b border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:px-6">
-        <label htmlFor="access-only" className="text-sm font-medium text-gray-700">
+        <label htmlFor="access-only" className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
           Who has
         </label>
         <select
@@ -49,7 +49,37 @@ export function AccessMatrix({ users }: { users: UserRow[] }) {
           {only && ' (administrators have everything)'}
         </span>
       </div>
-      <div className="overflow-x-auto">
+      {/* Phones: each person with what they have, by name; the table needs a wide screen. */}
+      <ul className="divide-y divide-gray-100 sm:hidden" aria-label="People and their access">
+        {people.map((u) => {
+          const own = columns.filter((id) => has(u, id));
+          return (
+            <li key={u.id}>
+              <Link to={`/users/${u.id}`} className="block px-4 py-3 active:bg-gray-50">
+                <span className="block font-medium text-gray-900 [overflow-wrap:anywhere]">{u.full_name || u.email}</span>
+                <span className="flex items-center gap-1 text-xs text-gray-500">
+                  {u.role === 'admin' && <ShieldCheck size={12} className="text-[#CC1F1F]" />}
+                  {u.role === 'admin' ? 'Admin' : u.profile.department || 'No department'}
+                </span>
+                <span className="mt-2 flex flex-wrap gap-1.5">
+                  {u.role === 'admin' ? (
+                    <span className="text-sm text-gray-600">Everything</span>
+                  ) : own.length === 0 ? (
+                    <span className="text-sm text-gray-500">No apps</span>
+                  ) : (
+                    own.map((id) => (
+                      <span key={id} className={`rounded-full px-2 py-0.5 text-xs ${only === id ? 'bg-[#CC1F1F]/10 font-medium text-[#CC1F1F]' : 'bg-gray-100 text-gray-700'}`}>
+                        {APP_NAMES[id]}
+                      </span>
+                    ))
+                  )}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs font-semibold uppercase tracking-wider text-gray-500">

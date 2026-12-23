@@ -4,6 +4,8 @@
 // food matching"). Paweł's decisions (11.12.2026): the status is set by the automation alone; a sales contract with a
 // product that is not allowed shows a warning and needs a reason, it is never blocked. Data: db/central/regulatory_*.sql.
 
+import { formatDay, formatNumber } from './format.js';
+
 export const REG_STATUSES = ['forbidden', 'pending', 'conditional', 'unchecked', 'allowed', 'not_applicable'] as const;
 export type RegStatus = (typeof REG_STATUSES)[number];
 
@@ -209,7 +211,7 @@ export function badge(r: Pick<ProductRegulatory, 'status' | 'items'>): { label: 
     case 'forbidden':
       return { label: polandOnly(r) ? 'Not allowed in Poland' : 'Not allowed in EU', tone: 'red' };
     case 'conditional':
-      return { label: supplementsOnly(r) ? 'Supplements only' : 'Conditional', tone: 'amber' };
+      return { label: supplementsOnly(r) ? 'Conditional: supplements only' : 'Conditional', tone: 'amber' };
     case 'pending':
       return { label: 'Unclear', tone: 'gray' };
     case 'unchecked':
@@ -276,7 +278,7 @@ export const productIds = (lines: { productId: number | null }[]) =>
   [...new Set(lines.map((l) => l.productId).filter((id): id is number => Number.isInteger(id) && (id as number) > 0))];
 
 /** A date as "11 Dec 2026". */
-export const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+export const day = (iso: string | null) => formatDay(iso);
 
 /** Where the status comes from: the sources of the items and when the automation checked the product. */
 export function sourceLine(r: Pick<ProductRegulatory, 'items' | 'checkedAt'>) {
@@ -362,7 +364,7 @@ export interface ProductCardView {
   card: ProductCard | null;
 }
 
-/** Where a contract on the card opens: the contract itself, or its read-only copy in Archive (intranet). */
+/** Where a contract on the card opens: the contract itself, or its read-only copy in Archive (old intranet). */
 export const contractLink = (c: Pick<ProductCardContract, 'id' | 'inHub'>) =>
   c.inHub ? `/contracts/${encodeURIComponent(c.id)}` : `/contracts/archive/${encodeURIComponent(c.id)}`;
 
@@ -382,7 +384,7 @@ export function historyReason(h: Pick<ProductCardHistory, 'status' | 'items' | '
 /** "1,800 kg", "7.2 t" for a contract line. */
 export function quantity(kg: number | null): string {
   if (kg === null || !Number.isFinite(kg) || kg <= 0) return '';
-  if (kg >= 1000) return `${(Math.round(kg / 100) / 10).toLocaleString('en-GB')} t`;
+  if (kg >= 1000) return `${formatNumber(Math.round(kg / 100) / 10)} t`;
   return `${Math.round(kg * 10) / 10} kg`;
 }
 

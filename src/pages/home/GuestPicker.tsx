@@ -24,7 +24,7 @@ export function GuestPicker({ people, value, onChange }: { people: CalendarPerso
 
   return (
     <fieldset>
-      <legend className="mb-1.5 text-sm font-medium text-gray-700">Invite people (optional)</legend>
+      <legend className="mb-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wider">Invite people (optional)</legend>
       {value.length > 0 && (
         <ul className="mb-2 flex flex-wrap gap-1.5" aria-label="Invited">
           {value.map((id) => {

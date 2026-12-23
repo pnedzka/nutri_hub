@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { formatDay, formatNumber, formatUnit } from '../../../shared/format.ts';
+import { chipClass } from '../../lib/chip';
 import { Match } from './ContractList';
 import { countryName, type SearchMatch } from '../../../shared/contractsApi.ts';
 import {
   DELIVERY_GROUP_LABELS,
   customerPickup,
-  dayLabel,
   deliveryPlan,
   deliveryRoute,
   deliverySearch,
@@ -30,7 +31,7 @@ import { StatusPill } from './ui';
 
 type Direction = 'all' | 'S' | 'P';
 
-const fmtQty = (n: number) => n.toLocaleString('pl-PL', { maximumFractionDigits: 3 });
+const fmtQty = (n: number) => formatNumber(n);
 const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -39,11 +40,21 @@ const todayIso = () => {
 function PlaceLine({ label, place }: { label: string; place: Place }) {
   const where = [place.city, place.country ? countryName(place.country) : ''].filter(Boolean).join(', ');
   return (
-    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm">
+    <p className="flex items-baseline gap-x-1.5 text-sm">
       <span className="w-10 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-500">{label}</span>
-      {place.country && <span aria-hidden="true">{flagOf(place.country)}</span>}
-      <span className="font-medium text-gray-900">{place.name}</span>
-      <span className="text-gray-600">{where ? `· ${where}` : place.note ? `· ${place.note}` : ''}</span>
+      {/* The flag stays with the company; the town goes under it on phones and tablets, beside it on a computer. */}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="font-medium text-gray-900">
+          {place.country && <span aria-hidden="true">{flagOf(place.country)}&nbsp;</span>}
+          {place.name}
+        </span>
+        {(where || place.note) && (
+          <span className="block text-gray-600 xl:inline">
+            <span className="hidden xl:inline"> · </span>
+            {where || place.note}
+          </span>
+        )}
+      </span>
     </p>
   );
 }
@@ -65,7 +76,7 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
           <p className="text-xs text-gray-500">Delivery</p>
           <p className="text-sm font-semibold text-gray-900 tabular-nums">{deliveryWindow(item.delivery)}</p>
           {sent.map((s) => (
-            <p key={s.id} className="text-xs text-gray-600 tabular-nums">{s.issued ? 'Shipped' : 'Planned shipment'} {dayLabel(s.date)}</p>
+            <p key={s.id} className="text-xs text-gray-600 tabular-nums">{s.issued ? 'Shipped' : 'Planned shipment'} {formatDay(s.date)}</p>
           ))}
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
@@ -86,7 +97,7 @@ function Row({ item, match, q }: { item: DeliveryItem; match: SearchMatch | null
           <p className="pt-1 text-sm text-gray-700">
             {item.products.map((p, i) => (
               <span key={i} className="mr-3 inline-block">
-                {p.name} <span className="whitespace-nowrap tabular-nums text-gray-500">{fmtQty(p.quantity)} {p.unit}</span>
+                {p.name} <span className="whitespace-nowrap tabular-nums text-gray-500">{fmtQty(p.quantity)} {formatUnit(p.unit)}</span>
               </span>
             ))}
           </p>
@@ -152,10 +163,10 @@ export function Deliveries() {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm" role="group" aria-label="Direction">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Direction">
           {([['all', 'All'], ['S', 'Outgoing (sales)'], ['P', 'Incoming (purchases)']] as [Direction, string][]).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={direction === id} onClick={() => setDirection(id)}
-              className={`min-h-11 sm:min-h-0 rounded-md px-3 py-1.5 font-medium ${direction === id ? 'bg-[#CC1F1F] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+              className={chipClass(direction === id)}>
               {label}
             </button>
           ))}
@@ -181,7 +192,7 @@ export function Deliveries() {
       ))}
       {hiddenDone > 0 && (
         <div className="text-center">
-          <button type="button" onClick={() => setShowDone(!showDone)} className="min-h-11 sm:min-h-0 text-sm font-medium text-[#CC1F1F] hover:underline">
+          <button type="button" onClick={() => setShowDone(!showDone)} className="min-h-11 sm:min-h-0 text-sm font-medium link">
             {showDone ? 'Hide shipped and past' : `Show shipped and past (${hiddenDone})`}
           </button>
         </div>

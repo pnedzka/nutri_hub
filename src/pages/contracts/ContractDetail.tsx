@@ -1,3 +1,5 @@
+import { formatDayRange, formatNumber, formatWholeMoney, formatUnit } from '../../../shared/format.ts';
+import { usePageHead } from '../../lib/breadcrumbs';
 import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
@@ -6,6 +8,7 @@ import {
   BOARD_THRESHOLD_EUR,
   INCOTERM_NAMES,
   STATUS_LABELS,
+  anyOf,
   approvalPath,
   contractChanges,
   editStarts,
@@ -205,7 +208,7 @@ function Changes({ changes }: { changes: ContractChange[] }) {
   if (!changes.length) return <span className="w-full text-xs text-gray-500">No changes to the content.</span>;
   return (
     <div className="w-full">
-      <button type="button" className="min-h-11 sm:min-h-0 text-xs font-medium text-[#CC1F1F] hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="min-h-11 sm:min-h-0 text-xs font-medium link" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Hide changes' : `Show changes (${changes.length})`}
       </button>
       {open && (
@@ -224,7 +227,7 @@ function Changes({ changes }: { changes: ContractChange[] }) {
 
 function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (
@@ -274,6 +277,10 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
     : `${afterAcceptance ? 'Changes clear the acceptance and the signatures. ' : ''}${
         author ? 'After saving, the contract goes to administration again.' : `After saving, the contract goes back to ${contract.ownerName} to check and send again.`
       }`;
+  const signer = anyOf(detail.path?.signers ?? [], 'a signer');
+  const next = contract.boardRequired
+    ? `It goes to ${signer} for approval, then ${anyOf(detail.path?.board ?? [], 'a board member')} signs it.`
+    : `It goes to ${signer} for signature.`;
   if (!main && !can.includes('edit') && !can.includes('return') && !can.includes('cancel')) return null;
 
   return (
@@ -281,7 +288,7 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
       <div className="space-y-4">
         {main === 'accept' && (
           <div className="space-y-3">
-            <p className="text-sm text-gray-700">Enter the order in enova, then accept the contract. It goes to Marcin Niećko for signature.</p>
+            <p className="text-sm text-gray-700">Enter the order in enova, then accept the contract. {next}</p>
             <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
               <div className="sm:w-64">
                 <Input label="Internal order number (enova)" required maxLength={60} value={enovaOrder} onChange={(e) => setEnovaOrder(e.target.value)} className="text-base sm:text-sm" />
@@ -295,7 +302,7 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
         {main === 'approve' && (
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
-              The contract is above {BOARD_THRESHOLD_EUR.toLocaleString('en-GB')} EUR net ({money(contract.amountEur, 'EUR')}). Approve it and a board member signs it.
+              The contract is above {formatWholeMoney(BOARD_THRESHOLD_EUR)} net ({money(contract.amountEur, 'EUR')}). Approve it and a board member signs it.
             </p>
             <Button className="min-h-11" isLoading={busy === 'approve'} onClick={() => run('approve')}>
               Approve for the board
@@ -329,7 +336,7 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
               </Button>
             )}
             {can.includes('cancel') && (
-              <Button variant="ghost" className="min-h-11 sm:min-h-0 text-red-700" onClick={() => setMode(mode === 'cancel' ? null : 'cancel')}>
+              <Button variant="danger" className="min-h-11 sm:min-h-0" onClick={() => setMode(mode === 'cancel' ? null : 'cancel')}>
                 Cancel the contract
               </Button>
             )}
@@ -339,9 +346,11 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
           <div className="space-y-3">
             <Textarea id="step-comment" label={mode === 'return' ? 'What should the trader correct?' : 'Why is it cancelled?'} rows={3} value={comment}
               onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-            <Button variant={mode === 'cancel' ? 'danger' : 'primary'} className="min-h-11" disabled={!comment.trim()} isLoading={busy === mode} onClick={() => run(mode, { comment })}>
-              {mode === 'return' ? 'Return to the trader' : 'Cancel the contract'}
-            </Button>
+            <div className="flex justify-end">
+              <Button variant={mode === 'cancel' ? 'danger' : 'primary'} className="min-h-11" disabled={!comment.trim()} isLoading={busy === mode} onClick={() => run(mode, { comment })}>
+                {mode === 'return' ? 'Return to the trader' : 'Cancel the contract'}
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -417,7 +426,7 @@ function ShippingDetails({ detail, onDone }: { detail: Detail; onDone: () => voi
             ['Delivery', pickup ? 'Customer pickup from our warehouse' : ''],
             ['Tracking number', saved.trackingNumber],
             ['Tracking link', saved.trackingLink && (
-              <a href={saved.trackingLink} target="_blank" rel="noreferrer noopener" className="font-medium text-[#CC1F1F] hover:underline break-all">
+              <a href={saved.trackingLink} target="_blank" rel="noreferrer noopener" className="font-medium link break-all">
                 {saved.trackingLink}
               </a>
             )],
@@ -562,7 +571,7 @@ function Documents({ detail, onDone }: { detail: Detail; onDone: () => void }) {
         {contract.clientScan && files.scan && (
           <p className="text-sm text-gray-700">
             Signed by the client:{' '}
-            <button type="button" className="text-[#CC1F1F] hover:underline" onClick={() => wrap('scan-dl', async () => downloadFile((await freshFiles()).scan ?? files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
+            <button type="button" className="link" onClick={() => wrap('scan-dl', async () => downloadFile((await freshFiles()).scan ?? files.scan!, contract.clientScan!.fileName || `${contract.id} - signed.pdf`))}>
               {contract.clientScan.fileName}
             </button>{' '}
             <span className="text-gray-500">({contract.clientScan.email}, {dateTime(contract.clientScan.at)})</span>
@@ -606,6 +615,14 @@ export function ContractDetail() {
   }, [id]);
   useEffect(load, [load]);
 
+  const shown = detail?.contract;
+  // The title is the contract itself (D2, 23.12.2026): the company and the number.
+  usePageHead(
+    shown && `${shown.companyName} · ${shown.id}`,
+    shown &&
+      `${shown.type === 'S' ? 'Sales' : 'Purchase'} contract${shown.version > 1 ? `, version ${shown.version}` : ''} · ${money(shown.amountNet, shown.currency)} net${shown.currency !== 'EUR' ? ` (${money(shown.amountEur, 'EUR')})` : ''} · ${shown.ownerName} · ${shortDate(shown.submissionDate)}`,
+  );
+
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!detail) return <Loading />;
   const c = detail.contract;
@@ -623,28 +640,19 @@ export function ContractDetail() {
   return (
     <div className="space-y-5">
       <ApexContextOf context={{ label: `${sale ? 'Sales' : 'Purchase'} contract ${c.id} · ${c.companyName}`, client: sale ? c.companyName : null, product: products[0]?.name || null }} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs text-gray-500">{sale ? 'Sales' : 'Purchase'} contract {c.id}{c.version > 1 ? ` · version ${c.version}` : ''}</p>
-          <h2 className="text-lg font-semibold text-gray-900">{c.companyName}</h2>
-          <p className="text-sm text-gray-500">
-            {money(c.amountNet, c.currency)} net{c.currency !== 'EUR' ? ` (${money(c.amountEur, 'EUR')})` : ''} · {c.ownerName} · {shortDate(c.submissionDate)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {c.factoring && <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Factoring</span>}
-          {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
-          {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
-          {c.data.regulatory && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Not allowed in EU</span>}
-          <StatusPill status={c.status} />
-          {/* A new contract from this one (Paweł, 9.12.2026): everyone who may create contracts. */}
-          {setup && setup.owners.length > 0 && (
-            <Button variant="secondary" className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5"
-              onClick={() => navigate(`/contracts/new?similar=${encodeURIComponent(c.id)}`)}>
-              <Copy size={16} /> Create similar
-            </Button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {c.factoring && <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Factoring</span>}
+        {c.boardRequired && <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800">Board signs</span>}
+        {c.data.clientOwner && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Client of {c.data.clientOwner.name}</span>}
+        {c.data.regulatory && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Not allowed in EU</span>}
+        <StatusPill status={c.status} />
+        {/* A new contract from this one (Paweł, 9.12.2026): everyone who may create contracts. */}
+        {setup && setup.owners.length > 0 && (
+          <Button variant="secondary" className="min-h-11 sm:min-h-0 sm:ml-auto inline-flex items-center gap-1.5"
+            onClick={() => navigate(`/contracts/new?similar=${encodeURIComponent(c.id)}`)}>
+            <Copy size={16} /> Create similar
+          </Button>
+        )}
       </div>
 
       {c.data.clientOwner && (
@@ -725,8 +733,8 @@ export function ContractDetail() {
                     {line.cnCode && <span className="block text-xs text-gray-500 tabular-nums">CN {formatCn(line.cnCode)}</span>}
                     {line.notes && <span className="block text-xs text-gray-600 whitespace-pre-line">{line.notes}</span>}
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{line.quantity.toLocaleString('en-GB')} {line.unit}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{money(line.unitPrice, c.currency)} / {line.priceUnit === '1000PCS' ? '1000 PCS' : line.priceUnit}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatNumber(line.quantity)} {formatUnit(line.unit)}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{money(line.unitPrice, c.currency)} / {formatUnit(line.priceUnit)}</td>
                   <td className="px-4 sm:px-0 py-2 text-right whitespace-nowrap font-medium">{money(lineTotal(line) ?? 0, c.currency)}</td>
                 </tr>
               ))}
@@ -739,7 +747,7 @@ export function ContractDetail() {
         <Rows rows={[
           ['Incoterms 2020', `${delivery.incoterm} – ${INCOTERM_NAMES[delivery.incoterm]}${delivery.byAir ? ' (by air)' : ''}`],
           ['Address', `${delivery.street}, ${delivery.postalCode} ${delivery.city}, ${countryName(delivery.country)}`],
-          ['Delivery', `${shortDate(delivery.dateFrom)}${delivery.dateTo !== delivery.dateFrom ? ` – ${shortDate(delivery.dateTo)}` : ''}`],
+          ['Delivery', formatDayRange(delivery.dateFrom, delivery.dateTo || delivery.dateFrom)],
           ['Delivery contact', [delivery.contactName, delivery.contactEmail, delivery.contactPhone].filter(Boolean).join(', ')],
           ['Instructions', delivery.instructions],
           ['Payment', paymentText(payment)],

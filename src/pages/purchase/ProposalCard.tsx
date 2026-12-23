@@ -12,30 +12,30 @@ import {
   type OptionSort,
   type OptionSortKey,
   type Proposal,
-  type ProposalStatus,
   type PurchaseAction,
 } from '../../../shared/purchaseApi.ts';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { formatDateTime } from '../../lib/format';
 import { RegulatoryBadge } from '../../components/Regulatory';
 import { reasons, sourceLine, warns } from '../../../shared/regulatory.ts';
 import { dateAgo, day, money, kg, sourceName } from './format';
 import { OfferSearch } from './OfferSearch';
 import { useNbpRates } from './nbp';
-import { CopyBidSell, CopyEmail, OpenInSpark, Pill, Price, TicketCopy } from './ui';
-import { ticketId, ticketLine } from '../../../shared/bidBoard.ts';
+import { CopyBidSell, CopyEmail, OpenInSpark, Pill, Price } from './ui';
+import { ticketId } from '../../../shared/bidBoard.ts';
 
-const STATUS_TONE: Record<ProposalStatus, 'amber' | 'green' | 'red' | 'gray' | 'blue'> = {
-  pending_review: 'amber',
-  approved: 'green',
-  rejected: 'red',
-  sent: 'blue',
-  expired: 'gray',
-};
+const th = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 whitespace-nowrap';
+const td = 'px-3 py-2.5 align-top max-sm:block max-sm:p-0';
 
-const th = 'px-3 py-2 text-left text-xs font-medium text-gray-500 whitespace-nowrap';
-const td = 'px-3 py-2.5 align-top';
+/** The offers' sort on a phone, where they are cards without column headers. */
+const SORT_NAMES: [OptionSortKey, string][] = [
+  ['rank', 'Best offers first'],
+  ['supplier', 'Supplier'],
+  ['price', 'Purchase price'],
+  ['quantity', 'Quantity'],
+  ['terms', 'Terms'],
+  ['offered', 'Offer date'],
+];
 
 /** A column header that sorts the card's offers on a click; the arrow shows the current order. */
 function SortHeader({ label, column, sort, onSort, className = '' }: { label: string; column: OptionSortKey; sort: OptionSort; onSort: (key: OptionSortKey) => void; className?: string }) {
@@ -47,7 +47,7 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
         type="button"
         onClick={() => onSort(column)}
         title={`Sort by ${label.toLowerCase()}`}
-        className={`-mx-1 inline-flex min-h-11 items-center gap-1 rounded px-1 hover:text-gray-900 sm:min-h-0 ${active ? 'text-gray-900' : ''}`}
+        className={`-mx-1 inline-flex min-h-11 items-center gap-1 rounded px-1 uppercase tracking-wider hover:text-gray-900 sm:min-h-0 ${active ? 'text-gray-900' : ''}`}
       >
         {label}
         <Icon className={`h-3.5 w-3.5 ${active ? '' : 'text-gray-300'}`} aria-hidden />
@@ -56,18 +56,16 @@ function SortHeader({ label, column, sort, onSort, className = '' }: { label: st
   );
 }
 
-/** A full BID BUY card with its offers; also the panel of a card opened on the board (Board.tsx). */
+/** A BID BUY card with its offers, in the panel opened on the board (Board.tsx), which shows the ticket number and the stage. */
 export function ProposalCard({
   proposal: p,
   onDecide,
   onLost,
-  bare = false,
 }: {
   proposal: Proposal;
   onDecide: (action: PurchaseAction, done: string) => Promise<boolean>;
   /** "Move to Lost…": the board's dialog that asks why (every lost card has a reason, Paweł 16.12.2026). */
   onLost: () => void;
-  bare?: boolean;
 }) {
   const [option, setOption] = useState<number | null>(p.chosenOptionId ?? p.options[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
@@ -108,13 +106,11 @@ export function ProposalCard({
     .join(' · ');
 
   const ticket = ticketId(p.id);
-  const Wrapper = bare ? 'div' : Card;
 
   return (
-    <Wrapper className={bare ? '' : 'p-4 sm:p-5'}>
+    <div>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <TicketCopy ticket={ticket} line={ticketLine({ ticket, product: p.product, salesRep: p.salesRep })} />
           <h3 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">{p.product}</h3>
           <p className="mt-0.5 text-xs text-gray-500">
             {[p.category, `BID BUY ${dateAgo(p.bidBuyAt)}`, open && p.openUntil && `open until ${day(p.openUntil)}`].filter(Boolean).join(' · ')}
@@ -122,7 +118,6 @@ export function ProposalCard({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {p.regulatory && p.regulatory.status !== 'unchecked' && <RegulatoryBadge status={p.regulatory} />}
-          <Pill tone={STATUS_TONE[p.status]}>{PROPOSAL_STATUS_NAMES[p.status]}</Pill>
         </div>
       </div>
       {p.regulatory && warns(p.regulatory) && (
@@ -205,9 +200,26 @@ export function ProposalCard({
       )}
 
       {/* The best offers by rank (decision of 10.11.2026); "Show all" brings every offer for the product, scrolling inside the card. */}
-      <div className="mt-3 -mx-4 max-h-[22rem] overflow-auto sm:mx-0">
-        <table className="w-full min-w-[42rem] text-sm">
-          <thead className="sticky top-0 z-10 border-y border-gray-100 bg-gray-50">
+      {p.options.length > 1 && (
+        <label className="mt-3 flex items-center gap-2 text-xs text-gray-500 sm:hidden">
+          Sort
+          <select
+            value={sort.key}
+            onChange={(e) => setSort(nextOptionSort(sort, e.target.value as OptionSortKey))}
+            className="min-h-11 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-gray-900"
+          >
+            {SORT_NAMES.map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {/* On a phone every offer is a card (one table in the page, laid out as blocks), so nothing hides to the right. */}
+      <div className="mt-3 sm:max-h-[22rem] sm:overflow-auto">
+        <table className="w-full text-sm max-sm:block sm:min-w-[42rem]">
+          <thead className="max-sm:hidden sticky top-0 z-10 border-y border-gray-100 bg-gray-50">
             <tr>
               <SortHeader label="#" column="rank" sort={sort} onSort={onSort} className="w-14" />
               <SortHeader label="Supplier" column="supplier" sort={sort} onSort={onSort} />
@@ -222,12 +234,15 @@ export function ProposalCard({
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="sm:divide-y sm:divide-gray-100 max-sm:block max-sm:space-y-2">
             {options.map((o) => {
               const chosen = p.chosenOptionId === o.id;
               return (
-                <tr key={o.id} className={chosen ? 'bg-green-50/60' : undefined}>
-                  <td className={`${td} whitespace-nowrap`}>
+                <tr
+                  key={o.id}
+                  className={`max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:rounded-lg max-sm:border max-sm:border-gray-200 max-sm:p-3 ${chosen ? 'bg-green-50/60' : ''}`}
+                >
+                  <td className={`${td} whitespace-nowrap max-sm:row-start-1`}>
                     {open ? (
                       <label className="inline-flex items-center gap-1.5">
                         <input
@@ -244,7 +259,7 @@ export function ProposalCard({
                       <span className="text-gray-500">{o.rank}</span>
                     )}
                   </td>
-                  <td className={`${td} min-w-40`}>
+                  <td className={`${td} sm:min-w-40 max-sm:col-start-2 max-sm:row-start-1`}>
                     <p className="font-medium text-gray-900">{o.supplier ?? (o.trader ? `BID SELL from ${o.trader}` : 'Unknown supplier')}</p>
                     {o.productName && <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">{o.productName}</p>}
                     {o.bidSell && (
@@ -266,20 +281,22 @@ export function ProposalCard({
                       <CopyBidSell text={bidSellMessage(o, p.product, ticket)} />
                     </div>
                   </td>
-                  <td className={td}>
+                  <td className={`${td} max-sm:col-span-2 max-sm:col-start-2`}>
                     <Price price={o} />
                   </td>
-                  <td className={`${td} whitespace-nowrap text-gray-700`}>{o.quantityKg !== null ? kg(o.quantityKg) : '—'}</td>
-                  <td className={`${td} text-gray-700`}>
+                  <td className={`${td} whitespace-nowrap text-gray-700 max-sm:col-span-2 max-sm:col-start-2 ${o.quantityKg === null ? 'max-sm:hidden' : ''}`}>
+                    {o.quantityKg !== null ? kg(o.quantityKg) : '—'}
+                  </td>
+                  <td className={`${td} text-gray-700 max-sm:col-span-2 max-sm:col-start-2 ${o.incoterms || o.location || o.leadTime ? '' : 'max-sm:hidden'}`}>
                     {[o.incoterms, o.location].filter(Boolean).join(' ') || '—'}
                     {o.leadTime && <p className="text-xs text-gray-500">{o.leadTime}</p>}
                   </td>
-                  <td className={`${td} text-gray-700`}>
+                  <td className={`${td} text-gray-700 max-sm:col-span-2 max-sm:col-start-2`}>
                     <p className="whitespace-nowrap">{dateAgo(o.offeredAt)}</p>
                     <p className="text-xs text-gray-500">{sourceName(o.source)}</p>
                   </td>
                   {open && (
-                    <td className={`${td} text-right`}>
+                    <td className={`${td} text-right max-sm:col-start-3 max-sm:row-start-1`}>
                       <button
                         type="button"
                         disabled={busy}
@@ -377,6 +394,6 @@ export function ProposalCard({
           </Button>
         </div>
       )}
-    </Wrapper>
+    </div>
   );
 }

@@ -7,8 +7,8 @@ import { HOME, type Crumb } from '../lib/breadcrumbs';
 // and the page's buttons on the right.
 //
 // Breadcrumbs (Paweł 15.12.2026, "full path"): the trail lists the pages above this one, from Home down, each a link;
-// the page itself is the title under it. On a computer the whole trail shows ("Home › Contracts › Archive (intranet)"),
-// on a phone only a link one level up ("← Archive (intranet)"). Pages use this trail only, with no back links of their
+// the page itself is the title under it. On a computer the whole trail shows ("Home › Contracts › Archive (old intranet)"),
+// on a phone only a link one level up ("← Archive (old intranet)"). Pages use this trail only, with no back links of their
 // own, so there is never more than one way back at the top. A module page sets it with useModuleTrail and a page inside
 // the module adds its steps with useExtraCrumbs (src/lib/breadcrumbs.ts).
 
@@ -41,6 +41,7 @@ export function PageHeader({
   icon: Icon,
   trail = [HOME],
   actions,
+  facts = false,
   children,
 }: {
   title: ReactNode;
@@ -48,7 +49,9 @@ export function PageHeader({
   /** The pages above this one, from Home down. Empty: no breadcrumbs (the home page). */
   trail?: Crumb[];
   actions?: ReactNode;
-  /** A line under the title. */
+  /** The line under the title says something about this very page (a person's e-mail, a count), so phones show it too. */
+  facts?: boolean;
+  /** A line under the title: what the module is for. Phones leave it out, the page starts higher (23.12.2026). */
   children?: ReactNode;
 }) {
   return (
@@ -59,7 +62,7 @@ export function PageHeader({
           {Icon && <Icon size={24} className="shrink-0 text-[#CC1F1F]" />}
           <span className="min-w-0">{title}</span>
         </h1>
-        {children && <div className="mt-1 text-sm text-gray-500">{children}</div>}
+        {children && <div className={`mt-1 text-sm text-gray-500 ${facts ? '' : 'hidden sm:block'}`}>{children}</div>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
     </div>

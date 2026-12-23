@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Download, Paperclip, Trash2 } from 'lucide-react';
-import { useParams } from 'react-router-dom';
+import { Download, Trash2 } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { formatNumber } from '../../../shared/format.ts';
+import { usePageHead } from '../../lib/breadcrumbs';
 import {
+  answerOverdue,
   CURRENCIES,
   FILE_CATEGORIES,
   FILE_CATEGORY_LABELS,
@@ -19,6 +22,7 @@ import {
   type ComplaintAction,
   type ComplaintEvent,
   type ComplaintStatus,
+  type ContractLinks,
   type FileCategory,
   type Outcome,
   type Settlement,
@@ -31,19 +35,28 @@ import { useToast } from '../../lib/toast';
 import { dateTime, shortDate, uploadTo } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { COMPLAINTS_API, useSetup } from './common';
+import { Pill } from '../../components/Pill';
 import { StatusPill } from './StatusPill';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
+import { FileButton } from '../../components/FileButton';
 
 interface Detail {
   complaint: Complaint;
   can: ComplaintAction[];
   next: ComplaintStatus[];
+  /** Where the contracts open, for people who may see them. */
+  links?: ContractLinks;
+}
+
+/** A contract number, as a link when this person may open the contract. */
+function ContractNumber({ id, to }: { id: string; to?: string | null }) {
+  return to ? <Link to={to} className="tap font-medium link">{id}</Link> : id;
 }
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[11rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[11rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (
@@ -118,33 +131,35 @@ function StatusPanel({ detail, onDone }: { detail: Detail; onDone: () => void })
               {to && (
                 <div className="space-y-3">
                   <Textarea id="status-comment" label="Comment (optional)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-                  <Button
-                    type="button"
-                    className="min-h-11 sm:min-h-0"
-                    isLoading={busy}
-                    disabled={to === 'resolved' && (!outcome || !settlement)}
-                    onClick={() => run({ action: 'status', to, comment, outcome: outcome || null, settlement: settlement || null, resolutionNotes: notes }, `Status: ${STATUS_LABELS[to]}`)}
-                  >
-                    Save status
-                  </Button>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      className="min-h-11 sm:min-h-0"
+                      isLoading={busy}
+                      disabled={to === 'resolved' && (!outcome || !settlement)}
+                      onClick={() => run({ action: 'status', to, comment, outcome: outcome || null, settlement: settlement || null, resolutionNotes: notes }, `Status: ${STATUS_LABELS[to]}`)}
+                    >
+                      Save status
+                    </Button>
+                  </div>
                 </div>
               )}
             </>
           )}
           {can.includes('cancel') && (
-            <button type="button" className="min-h-11 sm:min-h-0 text-sm text-gray-500 underline hover:text-red-700" onClick={() => setCancelling(true)}>
+            <Button type="button" variant="danger" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(true)}>
               Cancel the complaint
-            </button>
+            </Button>
           )}
         </div>
       ) : (
         <div className="space-y-3">
           <Textarea id="cancel-reason" label="Why is it cancelled? (e.g. a duplicate)" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} className="text-base sm:text-sm" />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(false)}>Keep it</Button>
             <Button type="button" variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy} disabled={!comment.trim()} onClick={() => run({ action: 'cancel', comment }, 'Complaint cancelled')}>
               Cancel the complaint
             </Button>
-            <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setCancelling(false)}>Keep it</Button>
           </div>
         </div>
       )}
@@ -198,7 +213,7 @@ function Handling({ detail, onDone }: { detail: Detail; onDone: () => void }) {
       <Section title="Client and supplier" aside={editable && <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => { setForm(initial()); setEditing(true); }}>Edit</Button>}>
         <Rows
           rows={[
-            ['Answer the client by', c.clientResponseDue ? shortDate(c.clientResponseDue) : ''],
+            ['Answer the client by', c.clientResponseDue ? <>{shortDate(c.clientResponseDue)}{answerOverdue(c) && <Pill tone="red" className="ml-2">Overdue</Pill>}</> : ''],
             ['Claimed by the client', money(c.clientClaimed, c.clientCurrency)],
             ['Agreed with the client', money(c.clientAgreed, c.clientCurrency)],
             ['Reported to the supplier', c.supplierReportedOn ? shortDate(c.supplierReportedOn) : ''],
@@ -235,9 +250,9 @@ function Handling({ detail, onDone }: { detail: Detail; onDone: () => void }) {
         <Input id="d-supplier-accepted" label="Accepted by the supplier" inputMode="decimal" value={form.supplierAccepted} onChange={set('supplierAccepted')} className="text-base sm:text-sm" />
         {cur('supplierCurrency', 'd-supplier-currency')}
       </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={save}>Save</Button>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>Cancel</Button>
+        <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={save}>Save</Button>
       </div>
     </Section>
   );
@@ -251,7 +266,7 @@ function Files({ detail, onDone }: { detail: Detail; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const canAttach = detail.can.includes('attach');
 
-  async function upload(list: FileList | null) {
+  async function upload(list: File[]) {
     if (!list?.length) return;
     setBusy(true);
     try {
@@ -312,11 +327,7 @@ function Files({ detail, onDone }: { detail: Detail; onDone: () => void }) {
           <Select id="add-category" label="Category" value={category} onChange={(e) => setCategory(e.target.value as FileCategory)} className="text-base sm:text-sm">
             {FILE_CATEGORIES.map((x) => <option key={x} value={x}>{FILE_CATEGORY_LABELS[x]}</option>)}
           </Select>
-          <label className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 ${busy ? 'opacity-50' : ''}`}>
-            <Paperclip size={16} />
-            {busy ? 'Uploading…' : 'Add files'}
-            <input type="file" multiple className="sr-only" aria-label="Add files" disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-          </label>
+          <FileButton label="Add files" multiple disabled={Boolean(busy)} onFiles={upload}>{busy ? 'Uploading…' : 'Add files'}</FileButton>
         </div>
       )}
     </Section>
@@ -417,6 +428,12 @@ export function ComplaintDetail() {
   }, [id]);
   useEffect(load, [load]);
 
+  const shown = detail?.complaint;
+  usePageHead(
+    shown && [shown.clientName, shown.id].filter(Boolean).join(' · '),
+    shown && [TYPE_LABELS[shown.type], shown.salesContractId && `contract ${shown.salesContractId}`].filter(Boolean).join(' · '),
+  );
+
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!detail) return <Loading />;
   const c = detail.complaint;
@@ -425,7 +442,6 @@ export function ComplaintDetail() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-gray-900">{c.id}</h2>
         <StatusPill status={c.status} />
         {active && <span className="text-xs text-gray-500">open for {daysOpen(c.createdAt)} days</span>}
         {c.legacyId && <span className="text-xs text-gray-500">intranet: {c.legacyId}</span>}
@@ -435,15 +451,15 @@ export function ComplaintDetail() {
         <Rows
           rows={[
             ['Client', c.clientName],
-            ['Sales contract', c.salesContractId],
+            ['Sales contract', <ContractNumber id={c.salesContractId} to={detail.links?.sales} />],
             ['Trader', c.trader?.name ?? ''],
-            ['Purchase contract', c.purchaseContractId],
+            ['Purchase contract', c.purchaseContractId ? <ContractNumber id={c.purchaseContractId} to={detail.links?.purchase} /> : ''],
             ['Supplier', c.supplierName],
             ['Purchase contract owner', c.purchaseOwner?.name ?? ''],
             ['Product', c.productName],
             ['Type', TYPE_LABELS[c.type]],
             ['Batch number', c.batchNumber],
-            ['Quantity concerned', c.quantityKg === null ? '' : `${c.quantityKg.toLocaleString('en-GB')} kg`],
+            ['Quantity concerned', c.quantityKg === null ? '' : `${formatNumber(c.quantityKg)} kg`],
             ['Registered by', `${c.createdBy.name} · ${dateTime(c.createdAt)}`],
             ['Handled by', detail.can.includes('assign') ? '' : c.handler.name],
             ['Outcome', c.outcome ? `${OUTCOME_LABELS[c.outcome]}${c.settlement ? ` · ${SETTLEMENT_LABELS[c.settlement]}` : ''}` : ''],

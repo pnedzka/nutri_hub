@@ -1,4 +1,4 @@
-// Contracts → "Archive (intranet)": contracts from the old intranet, read only. The data comes from the central database
+// Contracts → "Archive (old intranet)": contracts from the old intranet, read only. The data comes from the central database
 // (raw.intranet_records, refreshed every hour by n8n) through contracts_api.archive_list / archive_get
 // (db/central/contracts_archive.sql). The shapes follow the intranet, so most fields are optional.
 

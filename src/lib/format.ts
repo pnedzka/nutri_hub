@@ -1,3 +1,4 @@
-const dateTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+import { formatDayTime } from '../../shared/format.ts';
 
-export const formatDateTime = (iso: string | null) => (iso ? dateTime.format(new Date(iso)) : '—');
+/** "24 Nov 2026, 07:14", or a dash. */
+export const formatDateTime = (iso: string | null) => formatDayTime(iso, '—');

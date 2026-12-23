@@ -4,6 +4,7 @@
 // door codes" enter them. Rules and types only; the server is api/_lib/doorCodes.ts, the widget
 // src/pages/home/DoorCodesWidget.tsx. README "Kody do drzwi".
 
+import { formatDayTime } from './format.js';
 import { canUse, type AppId, type Role } from './access.js';
 
 /** How long revealed codes stay on the screen. */
@@ -113,7 +114,7 @@ export function resolveDoorCodes(rows: readonly DoorCodeInput[], saved: readonly
   });
 }
 
-/** "3 Dec, 12:31" in Polish time, for the "Changed" line and Activity. */
+/** "3 Dec 2026, 12:31" in Polish time, for the "Changed" line and Activity. */
 export function shortWhen(iso: string): string {
-  return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Warsaw' });
+  return formatDayTime(iso);
 }

@@ -44,7 +44,7 @@ export function EventDetails({ item, label, onClose, onEdit, onDelete, onRespond
               </Button>
             </>
           )}
-          <Button data-autofocus onClick={onClose}>Close</Button>
+          <Button variant="secondary" data-autofocus onClick={onClose}>Close</Button>
         </>
       }
     >
@@ -64,7 +64,7 @@ export function EventDetails({ item, label, onClose, onEdit, onDelete, onRespond
           <div className="flex gap-2.5">
             <dt className="pt-0.5 text-gray-400"><MapPin size={16} aria-label="Place" /></dt>
             <dd className="min-w-0">
-              <a href={mapsLink(item.location)} target="_blank" rel="noreferrer" className="text-[#CC1F1F] hover:underline [overflow-wrap:anywhere]">
+              <a href={mapsLink(item.location)} target="_blank" rel="noreferrer" className="link [overflow-wrap:anywhere]">
                 {item.location}
               </a>
             </dd>
@@ -127,7 +127,7 @@ export function EventDetails({ item, label, onClose, onEdit, onDelete, onRespond
               href={googleCalendarLink(item)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm text-[#CC1F1F] hover:underline sm:min-h-9"
+              className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm link sm:min-h-9"
             >
               <Calendar size={14} /> Add to my Google Calendar
             </a>

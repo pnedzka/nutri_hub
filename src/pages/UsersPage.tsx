@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, Check, Copy, KeyRound, Mail, RotateCcw, Search, ShieldCheck, SquarePen, Trash2, UserPlus, Users } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { ViewTabs } from '../components/ModuleTabs';
 import { AccessMatrix } from './AccessMatrix';
 import { APP_NAMES, canEditProfiles, canUse, type AppId, type Role } from '../../shared/access.ts';
 import type { TeamMember } from '../../shared/profile.ts';
@@ -155,7 +156,8 @@ export function UsersPage() {
   const [passwordFor, setPasswordFor] = useState<UserRow | null>(null);
   const resetPassword = (u: UserRow) => setPasswordFor(u);
 
-  const statusPill = (u: UserRow) => (
+  // Nearly every account is active, so only the other states get a pill (K14, 23.12.2026).
+  const statusPill = (u: UserRow) => u.status !== 'active' && (
     <Pill tone={STATUS[u.status].tone} title={u.last_sign_in_at ? `Last sign-in: ${formatDateTime(u.last_sign_in_at)}` : undefined}>
       {STATUS[u.status].label}
     </Pill>
@@ -218,6 +220,7 @@ export function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title="User management"
+        icon={Users}
         actions={
           canAdd && (
             <Link
@@ -237,25 +240,22 @@ export function UsersPage() {
         {canList && (
           <Card>
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-1" role="tablist" aria-label="View">
-                {(['accounts', 'access'] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === v}
-                    onClick={() => setParams(v === 'access' ? { view: 'access' } : {}, { replace: true })}
-                    className={`inline-flex items-center gap-2 min-h-11 sm:min-h-9 rounded-lg px-3 text-sm font-semibold ${
-                      view === v ? 'bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    {v === 'accounts' ? <Users size={16} /> : <KeyRound size={16} />}
-                    {v === 'accounts'
-                      ? `Accounts ${users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}`
-                      : 'Access'}
-                  </button>
-                ))}
-              </div>
+              <ViewTabs
+                label="View"
+                value={view}
+                onChange={(v) => setParams(v === 'access' ? { view: 'access' } : {}, { replace: true })}
+                tabs={[
+                  {
+                    id: 'accounts',
+                    label: (
+                      <>
+                        <Users size={16} /> Accounts {users ? `(${words.length ? `${shown.length} of ${users.length}` : users.length})` : ''}
+                      </>
+                    ),
+                  },
+                  { id: 'access', label: (<><KeyRound size={16} /> Access</>) },
+                ]}
+              />
               <div className="sm:w-72">
                 <Input
                   id="users-search"
@@ -270,8 +270,8 @@ export function UsersPage() {
             </CardHeader>
             {view === 'access' && <AccessMatrix users={shown} />}
             {view === 'accounts' && (<>
-            {/* Phones: one card per account. */}
-            <ul className="md:hidden divide-y divide-gray-100">
+            {/* Phones and upright tablets: one card per account (in the table e-mails broke in half). */}
+            <ul className="lg:hidden divide-y divide-gray-100">
               {shown.map((u) => (
                 <li key={u.id} className="px-4 py-4 space-y-3">
                   <div className="flex items-start gap-2">
@@ -289,7 +289,7 @@ export function UsersPage() {
                 </li>
               ))}
             </ul>
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-100">
@@ -305,7 +305,7 @@ export function UsersPage() {
                     <tr key={u.id} className="border-b border-gray-50 last:border-0">
                       <td className="px-6 py-3">
                         <UserName user={u} />
-                        <div className="mt-1">{statusPill(u)}</div>
+                        {u.status !== 'active' && <div className="mt-1">{statusPill(u)}</div>}
                       </td>
                       <td className="px-4 py-3">{roleSelect(u)}</td>
                       <td className="px-4 py-3 max-w-[260px]"><UserApps user={u} /></td>

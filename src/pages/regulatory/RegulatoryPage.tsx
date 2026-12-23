@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { Search, ShieldCheck } from 'lucide-react';
+import { chipClass } from '../../lib/chip';
 import { asStatus, badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
@@ -20,13 +21,13 @@ import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 const API = '/api/people?resource=regulatory';
 const PAGE = 50;
 
-const FILTERS: { id: 'all' | RegStatus; label: string; tone: string }[] = [
-  { id: 'all', label: 'All', tone: 'border-gray-200 text-gray-700' },
-  { id: 'forbidden', label: 'Not allowed', tone: 'border-red-200 text-red-700' },
-  { id: 'conditional', label: 'Conditional', tone: 'border-amber-200 text-amber-800' },
-  { id: 'allowed', label: 'Allowed', tone: 'border-green-200 text-green-700' },
-  { id: 'pending', label: 'Unclear', tone: 'border-gray-200 text-gray-600' },
-  { id: 'unchecked', label: 'Not checked yet', tone: 'border-gray-200 text-gray-500' },
+const FILTERS: { id: 'all' | RegStatus; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'forbidden', label: 'Not allowed' },
+  { id: 'conditional', label: 'Conditional' },
+  { id: 'allowed', label: 'Allowed' },
+  { id: 'pending', label: 'Unclear' },
+  { id: 'unchecked', label: 'Not checked yet' },
 ];
 
 function count(board: RegulatoryBoard | null, id: 'all' | RegStatus) {
@@ -62,7 +63,7 @@ function Products() {
         <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
           {FILTERS.map((f) => (
             <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => { setStatus(f.id); setLimit(PAGE); }}
-              className={`min-h-11 sm:min-h-8 rounded-full border px-3 text-sm font-medium ${status === f.id ? 'border-[#CC1F1F] bg-red-50 text-[#CC1F1F]' : `bg-white ${f.tone} hover:bg-gray-50`}`}>
+              className={chipClass(status === f.id)}>
               {f.label}
               {count(data, f.id) !== null && <span className="ml-1.5 text-xs opacity-70">{count(data, f.id)}</span>}
             </button>
@@ -84,7 +85,7 @@ function Products() {
             <thead className="hidden sm:table-header-group bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-4 py-2">Product</th>
-                <th className="px-4 py-2">Status in PL</th>
+                <th className="px-4 py-2">Status</th>
                 <th className="px-4 py-2">Why</th>
                 <th className="px-4 py-2 text-right whitespace-nowrap">Sold in 12 months</th>
               </tr>
@@ -96,7 +97,7 @@ function Products() {
                   <tr key={r.productId} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navigate(`/regulatory/products/${r.productId}`); }}
                     className="grid grid-cols-1 gap-1 px-4 py-3 sm:table-row sm:p-0 cursor-pointer hover:bg-gray-50">
                     <td className="sm:px-4 sm:py-3 align-top">
-                      <Link to={`/regulatory/products/${r.productId}`} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline [overflow-wrap:anywhere]">{r.product}</Link>
+                      <Link to={`/regulatory/products/${r.productId}`} className="tap font-medium text-gray-900 hover:link [overflow-wrap:anywhere]">{r.product}</Link>
                       {r.category && <p className="text-xs text-gray-500">{r.category}</p>}
                     </td>
                     <td className="sm:px-4 sm:py-3 align-top"><RegulatoryBadge status={r} /></td>
@@ -105,7 +106,7 @@ function Products() {
                       {why.length > 0 ? why.slice(0, 2).map((w) => <p key={w}>{w}</p>) : (
                         <p className="text-gray-500">{r.status === 'unchecked' ? 'Waiting for the automatic check.' : r.status === 'not_applicable' ? 'Not a novel food (regular food ingredient).' : r.note ?? '—'}</p>
                       )}
-                      {r.status !== 'unchecked' && <p className="text-xs text-gray-400">{sourceLine(r)}</p>}
+                      {r.status !== 'unchecked' && <p className="text-xs text-gray-500">{sourceLine(r)}</p>}
                     </td>
                     <td className="sm:px-4 sm:py-3 align-top sm:text-right text-gray-700">
                       <span className="sm:hidden text-xs text-gray-500">Sold in 12 months: </span>
@@ -118,7 +119,7 @@ function Products() {
           </table>
           {data.total > data.items.length && (
             <div className="border-t border-gray-100 p-3 text-center">
-              <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="min-h-11 px-3 text-sm font-medium text-[#CC1F1F] hover:underline">
+              <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="min-h-11 px-3 text-sm font-medium link">
                 Show more ({data.total - data.items.length} left)
               </button>
             </div>
@@ -220,12 +221,14 @@ export function RegulatoryPage() {
     { to: '/regulatory/changes', label: 'Changes in sources' },
     { to: '/regulatory/restrictions', label: 'Restrictions' },
   ];
-  const { trail, setExtra } = useModuleTrail({ to: '/regulatory', label: 'Regulatory status' }, tabs.map((t) => t.to));
+  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/regulatory', label: 'Regulatory status' }, tabs.map((t) => t.to));
   return (
     <div className="space-y-6">
-      <PageHeader title="Regulatory status" icon={ShieldCheck} trail={trail}>May a product be sold as food in Poland and the EU (novel food).</PageHeader>
+      <PageHeader title={title} icon={ShieldCheck} trail={trail} facts={!onTab}>
+        {onTab ? 'May a product be sold as food in Poland and the EU (novel food).' : facts}
+      </PageHeader>
       <ModuleTabs label="Regulatory status" tabs={tabs} />
-      <CrumbsContext.Provider value={setExtra}>
+      <CrumbsContext.Provider value={context}>
       <Routes>
         <Route index element={<CheckTab />} />
         <Route path="products" element={<Products />} />

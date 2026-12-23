@@ -6,8 +6,10 @@ import { Button } from '../../components/Button';
 import { Pill as SharedPill } from '../../components/Pill';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
-import { PURCHASE_API, sourceName, whole } from './format';
+import { useCopyCardLink } from './copyLink';
+import { PURCHASE_API, offersText, sourceName, whole } from './format';
 import { useNbpRates } from './nbp';
+import { ErrorNote } from '../../components/States';
 
 /** The hub's pill in the Purchase Manager's tones (the original gray here is the muted one). */
 export function Pill({ children, tone = 'gray', title }: { children: React.ReactNode; tone?: 'gray' | 'green' | 'amber' | 'red' | 'blue'; title?: string }) {
@@ -100,7 +102,7 @@ export function ProductPicker({
           className="w-full min-h-11 rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent"
         />
       </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {hits && hits.length === 0 && <p className="py-2 text-sm text-gray-500">No products found.</p>}
       {hits && hits.length > 0 && (
         <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100 bg-white">
@@ -111,7 +113,7 @@ export function ProductPicker({
                 <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
                   <ProductStatus product={p} />
                   {p.category && <span>{p.category}</span>}
-                  <span>· {whole(p.offers)} offers</span>
+                  <span>· {offersText(p.offers)}</span>
                 </p>
               </div>
               <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={busy} onClick={() => onPick(p)}>
@@ -250,18 +252,9 @@ export function TicketCopy({ ticket, line }: { ticket: string; line: string }) {
   );
 }
 
-/** Copies the address that opens the card on the board (/purchase?card=BID-0587). */
+/** "Copy link" of a card, as a button. */
 export function CopyCardLink({ ticket }: { ticket: string }) {
-  const toast = useToast();
-  const url = `${window.location.origin}/purchase?card=${ticket}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied', url);
-    } catch {
-      toast.error('Could not copy', url);
-    }
-  };
+  const copy = useCopyCardLink(ticket);
   return (
     <button
       type="button"

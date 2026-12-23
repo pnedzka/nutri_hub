@@ -1,8 +1,9 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileText, FileUp, PhoneCall, Upload, X } from 'lucide-react';
+import { formatDayRange, formatNumber } from '../../../shared/format.ts';
+import { chipClass } from '../../lib/chip';
 import type { CallsImportBody, CallsImportResult, CallsPeriod, CallsPreview, CallsReport, PersonCalls } from '../../../shared/callsApi.ts';
 import { byDepartment } from '../../../shared/calls.ts';
-import { formatDate } from '../../../shared/leave.ts';
 import { InvoiceParseError, type ParsedInvoice } from '../../../shared/tmobile.ts';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
@@ -19,11 +20,11 @@ const CALLS_API = '/api/admin/users?resource=calls';
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** A billing period by the month it mostly covers ("2 Aug – 1 Sep 2026" → "Aug 2026"). */
 const monthOf = (period: { periodStart: string }) => MONTH.format(new Date(`${period.periodStart}T00:00:00Z`));
-const periodRange = (period: { periodStart: string; periodEnd: string }) => `${formatDate(period.periodStart)} – ${formatDate(period.periodEnd)}`;
+const periodRange = (period: { periodStart: string; periodEnd: string }) => formatDayRange(period.periodStart, period.periodEnd);
 
-const decimal = (value: number, digits = 1) => value.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const minutes = (seconds: number) => Math.round(seconds / 60).toLocaleString('en-GB');
-const whole = (value: number) => value.toLocaleString('en-GB');
+const decimal = (value: number, digits = 1) => formatNumber(value, digits, digits);
+const minutes = (seconds: number) => formatNumber(seconds / 60, 0);
+const whole = (value: number) => formatNumber(value);
 
 /** At most this many PDFs in one go (a year of invoices and some to spare). */
 const MAX_FILES = 24;
@@ -282,9 +283,7 @@ function PeriodPicker({ periods, current, onPick }: { periods: CallsPeriod[]; cu
               onClick={() => onPick(p.invoiceId)}
               aria-current={active ? 'true' : undefined}
               title={periodRange(p)}
-              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors sm:min-h-9 ${
-                active ? 'border-[#CC1F1F] bg-[#CC1F1F] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-              }`}
+              className={chipClass(active)}
             >
               {monthOf(p)}
             </button>
@@ -343,7 +342,7 @@ function Bar({ value, most }: { value: number; most: number }) {
   );
 }
 
-const th = 'px-3 py-2.5 text-xs font-medium text-gray-500 whitespace-nowrap';
+const th = 'px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-gray-500 whitespace-nowrap';
 const td = 'px-3 py-3 whitespace-nowrap';
 
 const COLUMNS: { label: string; title?: string; value: (p: PersonCalls) => string }[] = [
@@ -659,9 +658,9 @@ export function CallsPage() {
         actions={
           hasInvoices &&
           !importing && (
-            <Button className="min-h-11 shrink-0 sm:min-h-0" onClick={() => setImporting(true)} aria-label="Import invoices">
+            <Button className="min-h-11 shrink-0 sm:min-h-0" onClick={() => setImporting(true)}>
               <Upload size={16} />
-              <span className="hidden sm:inline">Import invoices</span>
+              Import invoices
             </Button>
           )
         }

@@ -1,6 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
+/* A little darker than Tailwind's gray-500, which has only 4.43:1 on the page background #F5F5F5 (WCAG AA asks for
+   4.5:1; review of the views, 23.12.2026, W15). */
+@theme {
+  --color-gray-500: #667080;
+}
+
 @layer base {
   * {
     box-sizing: border-box;
@@ -49,11 +55,22 @@ html {
   textarea {
     font-size: 16px;
   }
+  /* A link inside a text or a table: the finger gets about 44 px, the lines stay where they were (an inline element's
+     padding does not move them). */
+  .tap {
+    padding-block: 0.75rem;
+  }
   button:not(.touch-compact),
   select,
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']) {
     min-height: 44px;
   }
+}
+
+/* A box beside a long label keeps its size. */
+input[type='checkbox'],
+input[type='radio'] {
+  flex-shrink: 0;
 }
 
 /* Date and time fields (Leave, Contracts, Calendar, Packing lists…). Safari on iPad and iPhone gives them a wide
@@ -245,6 +262,23 @@ select:disabled {
 }
 .login-reveal-late {
   animation-delay: 150ms;
+}
+
+/* A link in the text (review of the views, 23.12.2026): dark and underlined, because red is only for the main action. */
+@utility link {
+  color: #1a1a1a;
+  text-decoration-line: underline;
+  text-decoration-color: #d1d5db;
+  text-underline-offset: 3px;
+  &:hover {
+    color: #cc1f1f;
+    text-decoration-color: currentcolor;
+  }
+}
+
+/* The assistant button never lies on an open window, drawer or photo gallery (review of the views, 23.12.2026). */
+body:has([aria-modal='true']) .ask-apex {
+  display: none;
 }
 
 /* Forms stay minimal (21.12.2026): the field in focus lights up (Input, Field), a field or form with a new error

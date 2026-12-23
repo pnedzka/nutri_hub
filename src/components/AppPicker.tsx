@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
+import { chipClass } from '../lib/chip';
 import { APP_IDS, APP_NAMES, type AppId } from '../../shared/access.ts';
 import { GROUPS, SUB, TEMPLATES, applyTemplate, matchesSearch, matchingTemplate, moduleSummary, parentsOf, toggleApp } from '../../shared/accessGroups.ts';
 import { APPS, available } from '../apps';
@@ -16,8 +17,8 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'contracts-admin': 'Accepts contracts after entering the order in enova; sees all contracts.',
   'contracts-sign': 'Signs contracts; board members sign those above 100 000 EUR.',
   'contracts-for-others': 'Creates contracts on behalf of other traders; they go through the usual approval.',
-  'contracts-archive': 'Sees every old contract from the intranet in Archive (intranet); without it a trader sees only their own.',
-  'contracts-archive-pdf': 'Downloads the old contracts they see in Archive (intranet) as a PDF.',
+  'contracts-archive': 'Sees every old contract from the intranet in Archive (old intranet); without it a trader sees only their own.',
+  'contracts-archive-pdf': 'Downloads the old contracts they see in Archive (old intranet) as a PDF.',
   'contracts-packing': 'Prepares and corrects packing lists of every accepted sales contract (e.g. logistics); signing stays with Sign packing lists, Contract signing and the board.',
   'contracts-packing-sign': 'Signs and issues packing lists (their signature goes into the PDF) and gets the e-mail when one waits for a signature. Does not sign contracts.',
   'contracts-view': 'Sees every contract and the whole intranet archive, its stage and shipments, without files (PDFs, scans). For logistics; with the packing lists role (under Contracts) it also prepares packing lists, still without files.',
@@ -133,9 +134,7 @@ export function AppPicker({
               title={t.description}
               aria-pressed={current?.id === t.id}
               onClick={() => onChange(applyTemplate(t, value, shown))}
-              className={`min-h-11 sm:min-h-9 rounded-full border px-3 text-sm font-medium ${
-                current?.id === t.id ? 'border-[#CC1F1F] bg-[#CC1F1F]/10 text-[#CC1F1F]' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
+              className={chipClass(current?.id === t.id)}
             >
               {t.label}
             </button>
@@ -159,7 +158,7 @@ export function AppPicker({
           <span>
             {chosen} of {shown.length} selected
           </span>
-          <button type="button" className="font-medium text-[#CC1F1F] hover:underline" onClick={() => onChange(APP_IDS.filter((id) => shown.includes(id) || value.includes(id)))}>
+          <button type="button" className="font-medium link" onClick={() => onChange(APP_IDS.filter((id) => shown.includes(id) || value.includes(id)))}>
             Select all
           </button>
           <button type="button" className="font-medium text-gray-600 hover:underline" onClick={() => onChange(value.filter((id) => !shown.includes(id)))}>

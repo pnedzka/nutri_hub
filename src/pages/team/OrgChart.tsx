@@ -87,7 +87,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches }: Props) {
         <p className="mt-1 text-sm text-gray-500">
           {isAdmin ? (
             <>
-              Set each person&apos;s manager in <Link to="/users" className="text-[#CC1F1F] hover:underline">User management</Link> (Edit → Manager).
+              Set each person&apos;s manager in <Link to="/users" className="link">User management</Link> (Edit → Manager).
             </>
           ) : (
             'Administrators set who reports to whom in User management.'
@@ -138,7 +138,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches }: Props) {
           <p className="mt-0.5 text-xs text-gray-500">
             {isAdmin ? (
               <>
-                Not on the chart yet. Set their manager in <Link to="/users" className="text-[#CC1F1F] hover:underline">User management</Link>.
+                Not on the chart yet. Set their manager in <Link to="/users" className="link">User management</Link>.
               </>
             ) : (
               'Not on the chart yet: an administrator has not set their manager.'
@@ -405,7 +405,10 @@ function Canvas({ tree, byId, me, matches, path, selected, collapsed, onSelect, 
           {allOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
         </Control>
       </div>
-      <p className="pointer-events-none absolute bottom-4 right-4 text-xs text-gray-500">Drag or scroll to move · Ctrl + scroll to zoom</p>
+      <p className="pointer-events-none absolute bottom-4 right-4 text-xs text-gray-500">
+        <span className="pointer-coarse:hidden">Drag or scroll to move · Ctrl + scroll to zoom</span>
+        <span className="hidden pointer-coarse:inline">Drag to move · zoom with the buttons</span>
+      </p>
     </div>
   );
 }
@@ -472,7 +475,7 @@ function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isS
             aria-expanded={!collapsed}
             aria-label={`${collapsed ? 'Show' : 'Hide'} the team of ${name}`}
             title={`${team} ${team === 1 ? 'person' : 'people'} in the team`}
-            className={`absolute -bottom-3 left-1/2 inline-flex h-6 min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-[11px] font-semibold shadow-sm transition hover:scale-110 ${
+            className={`touch-compact absolute -bottom-3 left-1/2 inline-flex h-6 after:absolute after:-inset-2.5 after:content-[''] min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-xs font-semibold shadow-sm transition hover:scale-110 ${
               collapsed ? 'border-[#CC1F1F] bg-[#CC1F1F] text-white' : 'border-gray-200 bg-white text-gray-600 hover:text-[#CC1F1F]'
             }`}
           >

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, History, MessageSquarePlus, Sparkles, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { suggestionsFor, type ApexConversationSummary, type ApexUsage } from '../../../shared/apexChat.ts';
 import { Card } from '../../components/Card';
-import { PageHeader } from '../../components/PageHeader';
 import { ErrorNote } from '../../components/States';
+import { ApexHeader } from './ApexHeader';
 import { ApexInput, ApexThread } from '../../components/apex/ApexChat';
 import { api } from '../../lib/api';
 import { useApex } from '../../lib/apex';
@@ -54,23 +53,13 @@ export function ApexPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="AI Assistant" icon={Sparkles}>
+      <ApexHeader>
         Ask about your clients, contracts, supplier offers, BIDs and your e-mails. You see only what you may see in the Intranet.
-      </PageHeader>
-      {isAdmin && (
-        <div className="flex flex-wrap gap-2">
-          <Link to="/apex/history" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
-            <History size={16} /> Team history
-          </Link>
-          <Link to="/apex/insights" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
-            <BarChart3 size={16} /> Insights
-          </Link>
-        </div>
-      )}
+      </ApexHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
         <Card className="min-w-0 p-3 space-y-2 self-start">
-          <button type="button" onClick={newConversation} className="flex w-full min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#CC1F1F] hover:bg-red-50">
+          <button type="button" onClick={newConversation} className="flex w-full min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100">
             <MessageSquarePlus size={16} /> New conversation
           </button>
           <nav aria-label="Conversations" className="space-y-0.5">
@@ -86,7 +75,7 @@ export function ApexPage() {
               </div>
             ))}
           </nav>
-          <p className="px-3 pt-2 text-xs text-gray-400">Conversations are kept for 90 days. Administrators can read them, and every answer is reviewed automatically for quality and safety, to improve the assistant.</p>
+          <p className="px-3 pt-2 text-xs text-gray-500">Conversations are kept for 90 days. Administrators can read them, and every answer is reviewed automatically for quality and safety, to improve the assistant.</p>
         </Card>
         <Card className="min-w-0 flex flex-col p-4 sm:p-5 min-h-[60vh]">
           {isAdmin && !conversationId && (
@@ -117,7 +106,7 @@ export function ApexPage() {
           </div>
           <div className="mt-4 border-t border-gray-100 pt-4 space-y-1">
             <ApexInput />
-            {usage && <p className="text-xs text-gray-400">Used in the last 24 hours: ${usage.spentToday.toFixed(2)} of ${usage.limit.toFixed(2)}</p>}
+            {usage && <p className="text-xs text-gray-500">Used in the last 24 hours: ${usage.spentToday.toFixed(2)} of ${usage.limit.toFixed(2)}</p>}
           </div>
         </Card>
       </div>

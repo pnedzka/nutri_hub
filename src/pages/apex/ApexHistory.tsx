@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { History, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ThumbsDown, ThumbsUp } from 'lucide-react';
+import { formatDayTime } from '../../../shared/format.ts';
 import type { ApexConversation, ApexTeamList } from '../../../shared/apexChat.ts';
 import { Card } from '../../components/Card';
-import { PageHeader } from '../../components/PageHeader';
-import { HOME } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
+import { ApexHeader } from './ApexHeader';
 import { Message } from '../../components/apex/ApexChat';
 import { api } from '../../lib/api';
 
@@ -14,7 +14,7 @@ import { api } from '../../lib/api';
 
 const URL = '/api/people?resource=apex&view=team';
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => formatDayTime(iso);
 
 export function ApexHistory() {
   const [person, setPerson] = useState('');
@@ -54,15 +54,14 @@ export function ApexHistory() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Team history" icon={History} trail={[HOME, { to: '/apex', label: 'AI Assistant' }]}>
-        Conversations of everyone with the AI Assistant, read only. Conversations are kept for 90 days; one the person deleted is gone here too.{' '}
-        <Link to="/apex/insights" className="text-[#CC1F1F] hover:underline">Insights</Link> shows what Claude found in them.
-      </PageHeader>
+      <ApexHeader>
+        Conversations of everyone with the AI Assistant, read only. Conversations are kept for 90 days; one the person deleted is gone here too.
+      </ApexHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <Card className="min-w-0 p-3 space-y-3 self-start">
           <div className="flex flex-wrap items-center gap-3 px-1">
-            <label className="flex items-center gap-2 text-sm text-gray-600">
+            <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-gray-600">
               Person
               <select
                 aria-label="Person"
@@ -71,7 +70,7 @@ export function ApexHistory() {
                   setPerson(e.target.value);
                   setPage(1);
                 }}
-                className="min-h-9 rounded-lg border border-gray-300 px-2 text-sm pointer-coarse:text-base"
+                className="min-h-9 min-w-0 rounded-lg border border-gray-300 px-2 text-sm pointer-coarse:text-base"
               >
                 <option value="">Everyone</option>
                 {list?.people.map((p) => (
@@ -135,7 +134,7 @@ export function ApexHistory() {
                 {open.conversation.messages.map((m) => (
                   <div key={m.id} className="space-y-1">
                     <Message message={m} readOnly />
-                    <p className={`text-[11px] text-gray-400 ${m.role === 'user' ? 'text-right' : ''}`}>{when(m.createdAt)}</p>
+                    <p className={`text-xs text-gray-500 ${m.role === 'user' ? 'text-right' : ''}`}>{when(m.createdAt)}</p>
                   </div>
                 ))}
               </div>

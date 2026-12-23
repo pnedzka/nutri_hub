@@ -6,6 +6,7 @@ import {
   cleanDetails,
   cleanStatusChange,
   complaintNumber,
+  contractPath,
   maySee,
   nextStatuses,
   type Complaint,
@@ -56,7 +57,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
   });
   const contractInfo = (id: string) => {
     const c = CONTRACTS[id];
-    return c ? { id, type: id.includes('-S-') ? 'S' : 'P', companyName: c.companyName, products: c.products, ownerName: c.owner.name, ownerEmail: c.owner.email, source: 'hub', owner: person(c.owner) } : null;
+    return c ? { id, type: (id.includes('-S-') ? 'S' : 'P') as 'S' | 'P', companyName: c.companyName, products: c.products, ownerName: c.owner.name, ownerEmail: c.owner.email, source: 'hub' as const, owner: person(c.owner) } : null;
   };
 
   await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('resource') === 'complaints', async (route) => {
@@ -74,7 +75,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
         case 'one': {
           const c = complaints.get(url.searchParams.get('id') ?? '');
           if (!c || !maySee(c, viewer())) return json(route, { error: 'This complaint does not concern you.' }, 403);
-          return json(route, { complaint: c, can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()) });
+          return json(route, { complaint: c, can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()), links: { sales: contractPath(contractInfo(c.salesContractId), who()), purchase: contractPath(contractInfo(c.purchaseContractId), who()) } });
         }
         default: return json(route, { error: 'Unknown view' }, 400);
       }
@@ -181,7 +182,7 @@ test('a trader registers a complaint from the sales contract number', async ({ p
 
   await expect(page.getByRole('heading', { name: 'C-2026-001' })).toBeVisible();
   await expect(page.getByText('Supplier Ltd')).toBeVisible();
-  await expect(page.getByText('1,250.5 kg')).toBeVisible();
+  await expect(page.getByText('1 250.5 kg')).toBeVisible();
   await expect(page.getByText('Registered the complaint')).toBeVisible();
   const created = stub.complaints.get('C-2026-001');
   expect(created?.salesContractId).toBe('64-S-TT-2026');
@@ -204,7 +205,7 @@ test('the handler takes a complaint to the supplier and resolves it with an outc
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Claimed by the client').fill('1200,50');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('1 200.5 EUR')).toBeVisible();
+  await expect(page.getByText('1 200.50 EUR')).toBeVisible();
 
   // "Resolved" needs the outcome and how it was settled.
   await page.getByRole('group', { name: 'Move to' }).getByRole('button', { name: 'Resolved' }).click();
@@ -245,4 +246,34 @@ test('the handler starts on the open complaints, their own are one tab further',
   await page.getByRole('link', { name: 'My complaints' }).click();
   await expect(page).toHaveURL(/\/complaints\/mine$/);
   await expect(page.getByRole('link', { name: 'My complaints' })).toHaveAttribute('aria-current', 'page');
+});
+
+// Review of the views, 23.12.2026 (B10): a missed "Answer the client by" looked like any other date.
+test('a missed date to answer the client is marked overdue in the complaint and in the list, until it is resolved', async ({ page }) => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('sv-SE');
+  const late = stub.seed({ clientName: 'Late Foods', clientResponseDue: day(-2) });
+  stub.seed({ clientName: 'Today Foods', clientResponseDue: day(0) });
+  stub.seed({ clientName: 'Settled Foods', clientResponseDue: day(-9), status: 'resolved' });
+  await signInAs(HANDLER);
+  await page.goto('/complaints/all');
+  await expect(page.getByRole('link', { name: /Late Foods/ })).toContainText('Answer overdue');
+  await expect(page.getByRole('link', { name: /Today Foods/ })).not.toContainText('overdue');
+  await expect(page.getByRole('link', { name: /Settled Foods/ })).not.toContainText('overdue');
+  await page.goto(`/complaints/${late.id}`);
+  await expect(page.locator('dd').filter({ hasText: 'Overdue' })).toBeVisible();
+});
+
+// Review of the views, 23.12.2026 (B11): the contract number was plain text; now it opens the contract, for people who may see it.
+test('the contract numbers of a complaint open the contracts this person may see', async ({ page }) => {
+  const c = stub.seed({ purchaseContractId: '100-P-TT-2026' });
+  await signInAs({ ...TRADER, apps: ['complaints', 'contracts'] });
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveAttribute('href', '/contracts/64-S-TT-2026');
+  await expect(page.locator('dd').filter({ hasText: '100-P-TT-2026' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '100-P-TT-2026' })).toHaveCount(0);
+
+  await signInAs(TRADER); // without Contracts
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.locator('dd').filter({ hasText: '64-S-TT-2026' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveCount(0);
 });

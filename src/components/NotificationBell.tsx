@@ -25,8 +25,8 @@ export function NotificationTabs({ tab, onTab, todos, fresh }: { tab: Notificati
   );
   return (
     <div role="tablist" className="flex gap-1 border-b border-gray-100 px-2">
-      {item('todo', 'To do', todos > 0 && <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#CC1F1F] text-white text-[11px] font-semibold leading-5 text-center">{todos}</span>)}
-      {item('updates', 'Updates', fresh > 0 && <span className="h-5 px-1.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-medium leading-5">{fresh} new</span>)}
+      {item('todo', 'To do', todos > 0 && <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#CC1F1F] text-white text-xs font-semibold leading-5 text-center">{todos}</span>)}
+      {item('updates', 'Updates', fresh > 0 && <span className="h-5 px-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium leading-5">{fresh} new</span>)}
     </div>
   );
 }
@@ -41,7 +41,7 @@ export function UpdateList({ items, fresh, onOpen, onRead }: { items: Notificati
         const heading = i === 0 || labels[i] !== labels[i - 1] ? labels[i] : null;
         return (
           <div key={g.key}>
-            {heading && <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{heading}</p>}
+            {heading && <p className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{heading}</p>}
             <UpdateRow
               group={g}
               fresh={g.items.some((n) => fresh.has(n.id))}
@@ -113,7 +113,7 @@ export function NotificationBell() {
       >
         <Bell size={18} />
         {todos.length > 0 ? (
-          <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-[#CC1F1F] text-white text-[10px] font-semibold leading-4 text-center">
+          <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#CC1F1F] text-white text-xs font-semibold leading-[18px] text-center">
             {todos.length > 99 ? '99+' : todos.length}
           </span>
         ) : unreadUpdates > 0 ? (
@@ -142,7 +142,7 @@ export function NotificationBell() {
               <p className="px-4 py-8 text-center text-sm text-gray-500">No updates yet.</p>
             )}
           </div>
-          <Link to="/notifications" onClick={() => setOpen(false)} className="block px-4 py-3 border-t border-gray-100 text-center text-sm font-medium text-[#CC1F1F] hover:bg-gray-50">
+          <Link to="/notifications" onClick={() => setOpen(false)} className="block px-4 py-3 border-t border-gray-100 text-center text-sm font-medium text-gray-700 hover:bg-gray-100">
             See all notifications
           </Link>
         </div>

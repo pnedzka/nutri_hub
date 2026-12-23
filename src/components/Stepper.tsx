@@ -27,12 +27,12 @@ function stateOf(step: StepperStep, index: number, current: number, reached: num
 }
 
 function Dot({ state, number, small }: { state: State; number: number; small?: boolean }) {
-  const size = small ? 'h-6 w-6 text-[11px]' : 'h-8 w-8 text-[13px]';
+  const size = small ? 'h-6 w-6 text-xs' : 'h-8 w-8 text-[13px]';
   const look: Record<State, string> = {
     done: 'border-[#CC1F1F] bg-[#CC1F1F] text-white',
     current: 'border-[#CC1F1F] bg-white text-[#CC1F1F] ring-4 ring-[#CC1F1F]/15',
-    todo: 'border-gray-200 bg-white text-gray-400',
-    skipped: 'border-dashed border-gray-300 bg-white text-gray-400',
+    todo: 'border-gray-200 bg-white text-gray-500',
+    skipped: 'border-dashed border-gray-300 bg-white text-gray-500',
     problem: 'border-[#CC1F1F] bg-white text-[#CC1F1F]',
   };
   return (
@@ -86,8 +86,8 @@ export function Stepper({
                 className="group flex flex-col items-center rounded-lg px-1 outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]/40 disabled:cursor-default enabled:cursor-pointer"
               >
                 <Dot state={state} number={i + 1} />
-                <span className={`mt-2 text-xs font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-400' : 'text-gray-900'} group-enabled:group-hover:text-[#CC1F1F]`}>{s.label}</span>
-                <span className="mt-0.5 block max-w-[7.5rem] truncate text-[11px] text-gray-500">
+                <span className={`mt-2 text-xs font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'} group-enabled:group-hover:text-[#CC1F1F]`}>{s.label}</span>
+                <span className="mt-0.5 block max-w-[7.5rem] truncate text-xs text-gray-500">
                   {state === 'current' ? 'Now' : state === 'skipped' ? 'Not needed' : state === 'problem' ? 'Needs a fix' : state === 'done' ? s.hint ?? '' : ''}
                 </span>
               </button>
@@ -132,9 +132,9 @@ export function Stepper({
                   >
                     <Dot state={state} number={i + 1} small />
                     <span className="min-w-0">
-                      <span className={`block text-sm font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-400' : 'text-gray-900'}`}>{s.label}</span>
+                      <span className={`block text-sm font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'}`}>{s.label}</span>
                       {state === 'done' && s.hint && <span className="block truncate text-xs text-gray-500">{s.hint}</span>}
-                      {state === 'skipped' && <span className="block text-xs text-gray-400">Not needed</span>}
+                      {state === 'skipped' && <span className="block text-xs text-gray-500">Not needed</span>}
                       {state === 'problem' && <span className="block text-xs text-[#CC1F1F]">Needs a fix</span>}
                     </span>
                   </button>

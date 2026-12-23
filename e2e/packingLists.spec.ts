@@ -43,16 +43,20 @@ test('the trader prepares a packing list from the contract and the signer issues
   const goods = section(page, 'Goods');
   await expect(goods.getByLabel('Packages', { exact: true })).toHaveValue('40');
   await expect(goods.getByLabel('Gross weight (kg)')).toHaveValue('1010');
-  await expect(page.getByText('Before it can be issued:')).toBeVisible();
+  // What is missing shows after the first attempt to save, as in a contract (W13, 23.12.2026).
+  await expect(page.getByText('Before it can be issued:')).toHaveCount(0);
 
   // A draft is saved without what is needed only to issue it.
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByRole('heading', { name: 'Packing list PL-12-S-TT-2026-1' })).toBeVisible();
+  await expect(page.getByText('Before it can be issued:')).toBeVisible();
   await completeIt(page);
   await expect(page.getByText('Before it can be issued:')).toHaveCount(0);
   await page.getByRole('button', { name: 'Send for signature' }).last().click();
   await expect(page.getByText('Waiting for signature').first()).toBeVisible();
   expect(backend.packingLists[0].data.transport.vehiclePlate).toBe('RZ 12345');
+  // The people who sign come from the server, not from the text (review of the views, 23.12.2026, B5).
+  await expect(page.getByText(`Waiting for a signature: ${SIGNER.name} or ${PACKING_SIGNER.name}.`)).toBeVisible();
 
   await backend.as(SIGNER);
   await page.goto('/contracts/12-S-TT-2026/packing-lists/PL-12-S-TT-2026-1');

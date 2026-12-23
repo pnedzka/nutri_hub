@@ -1,6 +1,7 @@
 import { AlertTriangle, GripVertical, Search, StickyNote, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { chipClass } from '../../lib/chip';
 import {
   BID_STAGES,
   LOST_REASON_NAMES,
@@ -32,10 +33,12 @@ import { useFocusTrap } from '../../lib/focusTrap';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 import { CheckApexBid } from './CheckApexBid';
-import { PURCHASE_API, kg, money } from './format';
+import { PURCHASE_API, kg, money, offersText } from './format';
 import { ProposalCard } from './ProposalCard';
 import { TicketCheckPill, TicketRegulatorySection } from './TicketRegulatory';
+import { ActionsMenu } from '../../components/ActionsMenu';
 import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
+import { useCopyCardLink } from './copyLink';
 
 const field =
   'min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent';
@@ -142,7 +145,7 @@ function TicketCard({
           </Pill>
         ) : (
           (card.stage === 'new' || card.stage === 'sourcing') && (
-            <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? `${card.optionsCount} offers` : 'no offers yet'}</Pill>
+            <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? offersText(card.optionsCount) : 'no offers yet'}</Pill>
           )
         )}
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
@@ -172,7 +175,7 @@ function OfferPill({ card }: { card: BoardCard }) {
     );
   }
   if (card.stage !== 'new' && card.stage !== 'sourcing') return null;
-  return <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? `${card.optionsCount} offers` : 'no offers yet'}</Pill>;
+  return <Pill tone={card.optionsCount ? 'blue' : 'red'}>{card.optionsCount ? offersText(card.optionsCount) : 'no offers yet'}</Pill>;
 }
 
 const STAGE_TONE: Record<BidStage, 'blue' | 'amber' | 'green' | 'red' | 'gray'> = {
@@ -193,32 +196,32 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest('button, select, a')) onOpen();
       }}
-      className={`cursor-pointer border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-gray-50 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:items-center lg:gap-3 ${
+      className={`cursor-pointer border-b border-gray-100 px-3 py-3 last:border-b-0 hover:bg-gray-50 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:items-center xl:gap-3 ${
         overdue ? 'bg-red-50/40' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-2 lg:block">
+      <div className="flex items-center justify-between gap-2 xl:block">
         <TicketCopy ticket={card.ticket} line={ticketLine(card)} />
-        <span className="lg:hidden">
+        <span className="xl:hidden">
           <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
         </span>
       </div>
-      <button type="button" onClick={onOpen} className="mt-1 block min-w-0 text-left lg:mt-0">
+      <button type="button" onClick={onOpen} className="mt-1 block min-w-0 text-left xl:mt-0">
         <span className="block font-semibold text-gray-900 [overflow-wrap:anywhere]">{card.product}</span>
         {(card.customer || request) && (
           <span className="block text-xs text-gray-500 [overflow-wrap:anywhere]">{[card.customer, request].filter(Boolean).join(' · ')}</span>
         )}
       </button>
-      <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere] lg:mt-0">{card.salesRep ?? '—'}</p>
-      <p className="hidden lg:block">
+      <p className="mt-1 text-sm text-gray-700 [overflow-wrap:anywhere] xl:mt-0">{card.salesRep ?? '—'}</p>
+      <p className="hidden xl:block">
         <Pill tone={STAGE_TONE[card.stage]}>{STAGE_NAMES[card.stage]}</Pill>
       </p>
-      <div className="mt-2 flex flex-wrap gap-1.5 lg:mt-0">
+      <div className="mt-2 flex flex-wrap gap-1.5 xl:mt-0">
         <Pill tone={overdue ? 'red' : 'gray'} title={`In ${STAGE_NAMES[card.stage]} since ${formatDateTime(card.stageChangedAt)}`}>
           {overdue ? `overdue · ${timeInStage(card, now)}` : timeInStage(card, now)}
         </Pill>
       </div>
-      <div className="mt-1 flex flex-wrap gap-1.5 lg:mt-0">
+      <div className="mt-1 flex flex-wrap gap-1.5 xl:mt-0">
         <OfferPill card={card} />
         {card.sold && <Pill tone="green">{card.sold === 'certain' ? 'Sold in Apex Bid' : 'Probably sold'}</Pill>}
         {card.regulatory && <TicketCheckPill status={card.regulatory.status} />}
@@ -230,7 +233,7 @@ function TicketRow({ card, now, onOpen, onMove }: { card: BoardCard; now: number
           </Pill>
         )}
       </div>
-      <div className="mt-2 flex justify-end lg:mt-0">
+      <div className="mt-2 flex justify-end xl:mt-0">
         <MoveTo card={card} onMove={onMove} />
       </div>
     </li>
@@ -269,7 +272,7 @@ function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () =>
     >
       <p className="text-gray-900">{card.product}</p>
       <fieldset className="mt-3">
-        <legend className="text-xs font-medium text-gray-500">Why? (optional)</legend>
+        <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500">Why? (optional)</legend>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
           {PICKABLE_LOST_REASONS.map((r) => (
             <label key={r} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 hover:bg-gray-50 sm:min-h-9">
@@ -280,7 +283,7 @@ function LostDialog({ card, onClose, onSave }: { card: BoardCard; onClose: () =>
         </div>
       </fieldset>
       <label className="mt-3 block">
-        <span className="text-xs font-medium text-gray-500">{reason === 'other' ? 'Note (required)' : 'Note (optional)'}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">{reason === 'other' ? 'Note (required)' : 'Note (optional)'}</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} className={`${field} mt-1 w-full py-2`} />
       </label>
     </Dialog>
@@ -367,6 +370,7 @@ function CardPanel({
   const { data, error, reload } = useApi<{ card: Proposal | null }>(`${PURCHASE_API}&view=card&proposal=${id}&v=${version}`);
   const post = usePost();
   const ticket = ticketId(id);
+  const copyLink = useCopyCardLink(ticket);
   const onDecide = async (action: PurchaseAction, done: string) => {
     const ok = await post(action, done);
     if (ok) {
@@ -386,12 +390,20 @@ function CardPanel({
         aria-label={`${ticket}${card ? ` · ${card.product}` : ''}`}
         className="relative flex h-dvh w-full max-w-4xl flex-col bg-white shadow-xl"
       >
-        <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3 sm:px-6">
-          <span className="font-mono text-sm font-semibold text-gray-900">{ticket}</span>
-          {card && <Pill tone={card.stage === 'won' ? 'green' : card.stage === 'lost' ? 'red' : 'blue'}>{STAGE_NAMES[card.stage]}</Pill>}
-          <CopyCardLink ticket={ticket} />
-          <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2 sm:px-6 sm:py-3">
+          {/* One row on a phone: the stage under the number, "Copy link" in the ⋯ menu. */}
+          <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+            {card ? <TicketCopy ticket={ticket} line={ticketLine(card)} /> : <span className="px-1.5 font-mono text-xs font-medium text-gray-500">{ticket}</span>}
+            {card && <Pill tone={card.stage === 'won' ? 'green' : card.stage === 'lost' ? 'red' : 'blue'}>{STAGE_NAMES[card.stage]}</Pill>}
+          </div>
+          <span className="hidden sm:inline">
+            <CopyCardLink ticket={ticket} />
+          </span>
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
             {card && <MoveTo card={card} onMove={(to) => onMove(card, to)} />}
+            <span className="sm:hidden">
+              <ActionsMenu label={`More actions for ${ticket}`} actions={[{ label: 'Copy link', onSelect: () => void copyLink() }]} />
+            </span>
             <button
               type="button"
               onClick={onClose}
@@ -418,7 +430,6 @@ function CardPanel({
               proposal={data.card}
               onDecide={onDecide}
               onLost={() => card && onMove(card, 'lost')}
-              bare
             />
           )}
           {data?.card && (
@@ -439,7 +450,7 @@ function CardPanel({
 
 /**
  * The BID BUY board (decisions of 15.12.2026): five columns, cards dragged between them on a computer and moved with
- * "Move to…" anywhere (phones show one column at a time). Only the Purchase Manager and admins use it.
+ * "Move to…" anywhere. Phones show one column at a time; tablets show columns of a fixed width that scroll sideways. Only the Purchase Manager and admins use it.
  */
 export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
   const list = layout === 'list';
@@ -543,8 +554,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
           ? 'The same tickets as on the board, as a list, with Won and Lost of the last year. Click a ticket to see its offers, history and notes.'
           : 'Every BID BUY from Apex Bid is a ticket. Drag it to the next column, or use “Move to…”. Click a card to see its offers, history and notes.'}
       </p>
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <div className="relative lg:w-80">
+      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        <div className="relative md:min-w-56 md:flex-1 xl:max-w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
           <input
             type="search"
@@ -557,7 +568,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
               const id = e.key === 'Enter' ? parseTicket(search) : null;
               if (id && /bid/i.test(search)) open(id);
             }}
-            placeholder="Search: BID-0587, product, customer, trader…"
+            placeholder="Product, customer, BID-0587…"
             aria-label={list ? 'Search the tickets' : 'Search the board'}
             maxLength={100}
             className={`${field} w-full pl-9`}
@@ -590,7 +601,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
             Only overdue
           </label>
         </div>
-        <div className="lg:ml-auto">
+        <div className="md:ml-auto">
           <CheckApexBid onChecked={reload} compact />
         </div>
       </div>
@@ -610,11 +621,9 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                     type="button"
                     aria-current={active ? 'true' : undefined}
                     onClick={() => pick(s)}
-                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium sm:min-h-9 ${
-                      active ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                    }`}
+                    className={chipClass(active)}
                   >
-                    {s === 'all' ? 'All' : STAGE_NAMES[s]} <span className={active ? 'text-white/70' : 'text-gray-500'}>{count}</span>
+                    {s === 'all' ? 'All' : STAGE_NAMES[s]} <span className="text-xs opacity-70">{count}</span>
                   </button>
                 );
               })}
@@ -626,7 +635,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
             <div className="min-w-0 overflow-hidden rounded-xl border border-gray-100 bg-white">
               <div
                 aria-hidden
-                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 lg:grid lg:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_7rem_8rem_minmax(0,1fr)_8rem] lg:gap-3"
+                className="hidden border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500 xl:grid xl:grid-cols-[6.5rem_minmax(0,2fr)_minmax(0,1fr)_6.5rem_7rem_minmax(11.5rem,1fr)_8rem] xl:gap-3"
               >
                 <span>Ticket</span>
                 <span>Product</span>
@@ -651,8 +660,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
       )}
       {data && !list && (
         <>
-          {/* Phones and tablets: one column at a time. */}
-          <nav className="-mx-4 overflow-x-auto lg:hidden" aria-label="Columns">
+          {/* Phones: one column at a time. */}
+          <nav className="-mx-4 overflow-x-auto md:hidden" aria-label="Columns">
             <div className="flex gap-2 px-4">
               {BID_STAGES.map((s) => (
                 <button
@@ -660,16 +669,14 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                   type="button"
                   aria-current={s === column ? 'true' : undefined}
                   onClick={() => setColumn(s)}
-                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium ${
-                    s === column ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700'
-                  }`}
+                  className={chipClass(s === column)}
                 >
-                  {STAGE_NAMES[s]} <span className={s === column ? 'text-white/70' : 'text-gray-500'}>{byStage(s).length}</span>
+                  {STAGE_NAMES[s]} <span className="text-xs opacity-70">{byStage(s).length}</span>
                 </button>
               ))}
             </div>
           </nav>
-          <div className="grid gap-3 lg:grid-cols-5">
+          <div className="grid gap-3 md:flex md:items-start md:overflow-x-auto md:pb-3 xl:grid xl:grid-cols-5 xl:items-stretch xl:overflow-visible xl:pb-0">
             {BID_STAGES.map((stage) => {
               const list = byStage(stage);
               const older = data.older[stage] ?? 0;
@@ -691,8 +698,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                     e.preventDefault();
                     drop(stage);
                   }}
-                  className={`min-w-0 rounded-xl border border-t-4 border-gray-200 p-2 transition-colors ${COLUMN_ACCENT[stage]} ${
-                    stage === column ? '' : 'hidden lg:block'
+                  className={`min-w-0 md:w-72 md:shrink-0 xl:w-auto rounded-xl border border-t-4 border-gray-200 p-2 transition-colors ${COLUMN_ACCENT[stage]} ${
+                    stage === column ? '' : 'hidden md:block'
                   } ${over === stage ? 'bg-red-50 ring-2 ring-[#CC1F1F]' : 'bg-slate-200/70'}`}
                 >
                   <header className="flex items-center justify-between px-1.5 pt-1">
@@ -717,7 +724,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                       />
                     ))}
                   </ul>
-                  {list.length === 0 && <p className="px-1.5 py-4 text-center text-xs text-gray-400">No cards</p>}
+                  {list.length === 0 && <p className="px-1.5 py-4 text-center text-xs text-gray-500">No cards</p>}
                   {(stage === 'won' || stage === 'lost') && (
                     <p className="px-1.5 pt-2 text-center text-xs text-gray-500">
                       Last {data.days} days{older > 0 && ` · ${older} older in the list`}

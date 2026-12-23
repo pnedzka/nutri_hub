@@ -140,7 +140,7 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
         {i.mode === 'online' ? <Video size={14} className="mt-0.5 shrink-0" /> : <MapPin size={14} className="mt-0.5 shrink-0" />}
         {i.mode === 'online' ? (
           i.meetingUrl ? (
-            <a href={i.meetingUrl} target="_blank" rel="noreferrer" className="text-[#CC1F1F] underline break-all">
+            <a href={i.meetingUrl} target="_blank" rel="noreferrer" className="link break-all">
               {i.meetingUrl}
             </a>
           ) : (
@@ -173,9 +173,11 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
           <p className="text-xs font-medium text-gray-600">Your rating</p>
           <Stars value={rating} onChange={setRating} disabled={Boolean(busy)} />
           <Textarea id={`interview-note-${i.id}`} aria-label="Your note on the interview" rows={2} placeholder="Strengths, doubts, next step" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
-          <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" isLoading={busy === 'rate'} disabled={!rating} onClick={rate}>
-            Save rating
-          </Button>
+          <div className="flex justify-end">
+            <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" isLoading={busy === 'rate'} disabled={!rating} onClick={rate}>
+              Save rating
+            </Button>
+          </div>
         </div>
       )}
       {!cancelled && !over && (
@@ -183,7 +185,7 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
           <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" disabled={Boolean(busy)} onClick={onEdit}>
             Change
           </Button>
-          <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-0" isLoading={busy === 'cancel'} onClick={cancel}>
+          <Button size="sm" variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy === 'cancel'} onClick={cancel}>
             Cancel interview
           </Button>
         </div>
@@ -299,7 +301,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
       </div>
 
       <fieldset>
-        <legend className="mb-1 text-sm font-medium text-gray-700">Where</legend>
+        <legend className="mb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">Where</legend>
         <div className="flex flex-wrap gap-4">
           {(['online', 'onsite'] as const).map((m) => (
             <label key={m} className="flex min-h-11 items-center gap-2 text-sm">
@@ -324,7 +326,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
       )}
 
       <fieldset>
-        <legend className="mb-1 text-sm font-medium text-gray-700">Participants ({form.people.length})</legend>
+        <legend className="mb-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">Participants ({form.people.length})</legend>
         <Input id="interview-find" aria-label="Find a person" placeholder="Find a person" value={filter} onChange={(e) => setFilter(e.target.value)} className="text-base sm:text-sm" />
         <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-gray-100">
           {shown.map((t) => (
@@ -336,7 +338,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
                 onChange={(e) => set('people', e.target.checked ? [...form.people, t.id] : form.people.filter((p) => p !== t.id))}
               />
               <span className="text-gray-900">{t.name}</span>
-              {!t.recruitment && <span className="text-xs text-gray-400">no Recruitment access</span>}
+              {!t.recruitment && <span className="text-xs text-gray-500">no Recruitment access</span>}
             </label>
           ))}
         </div>
@@ -385,12 +387,12 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
         </p>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" isLoading={busy} disabled={!ready || (mail && (missing.length > 0 || !subject.trim() || !body.trim()))} className="min-h-11 sm:min-h-0">
-          {interview ? 'Save changes' : 'Schedule'}
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>
           Back
+        </Button>
+        <Button type="submit" size="sm" isLoading={busy} disabled={!ready || (mail && (missing.length > 0 || !subject.trim() || !body.trim()))} className="min-h-11 sm:min-h-0">
+          {interview ? 'Save changes' : 'Schedule'}
         </Button>
       </div>
     </form>

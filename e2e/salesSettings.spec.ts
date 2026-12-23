@@ -118,7 +118,7 @@ test('the board sets a monthly target and an alert threshold', async ({ page }) 
   const targets = page.getByRole('form', { name: 'Monthly targets' });
   await targets.getByLabel('Month').selectOption('2027-01-01');
   await targets.getByLabel('Alice Alpha').fill('150,000');
-  await expect(targets.getByText('150,000 EUR')).toBeVisible();
+  await expect(targets.getByText('150 000 EUR')).toBeVisible();
   await targets.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => saved.at(-1)?.section).toBe('targets');
   expect(saved.at(-1)?.data).toEqual({ month: '2027-01-01', targets: [{ employee_id: 1, target_eur: 150000 }, { employee_id: 2, target_eur: null }] });

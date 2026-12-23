@@ -8,6 +8,10 @@
 //   complaints-admin  administration (Jadwiga Woźny): sees and handles all, assigns the handler, cancels;
 //   amounts are optional; the 7 complaints of the old intranet are imported (legacyId).
 
+import { formatMoney } from './format.js';
+import { usesContracts } from './contractsApi.js';
+import { seesWholeArchive } from './contractsArchive.js';
+
 export const COMPLAINT_STATUSES = ['open', 'investigating', 'with_supplier', 'resolved', 'closed', 'cancelled'] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
 
@@ -94,6 +98,27 @@ export interface ContractInfo {
   source: 'hub' | 'intranet';
 }
 
+/**
+ * Where a contract of a complaint opens for this person (23.12.2026), or null when they could not open it: the
+ * server's rules of Contracts in short (their own, administration, signers and View contracts see it; an old one of
+ * the intranet: its owner by name and people with the whole archive).
+ */
+export function contractPath(info: ContractInfo | null, person: { email: string; name: string; role: 'admin' | 'user'; apps: readonly string[] }): string | null {
+  if (!info || !usesContracts(person)) return null;
+  const id = encodeURIComponent(info.id);
+  if (info.source === 'intranet') {
+    return seesWholeArchive(person) || same(info.ownerName.trim(), person.name.trim()) ? `/contracts/archive/${id}` : null;
+  }
+  const all = person.role === 'admin' || ['contracts-admin', 'contracts-sign', 'contracts-view'].some((app) => person.apps.includes(app));
+  return all || same(info.ownerEmail, person.email) ? `/contracts/${id}` : null;
+}
+
+/** The addresses of a complaint's contracts, for the person who opened it. */
+export interface ContractLinks {
+  sales: string | null;
+  purchase: string | null;
+}
+
 export interface Person {
   email: string;
   name: string;
@@ -149,6 +174,8 @@ export interface ComplaintSummary {
   supplierName: string;
   productName: string;
   handler: Person;
+  /** When the client expects an answer (in the list since 23.12.2026). */
+  clientResponseDue: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -356,10 +383,15 @@ export function isStale(c: Pick<ComplaintSummary, 'status' | 'updatedAt'>, now =
   return ACTIVE_STATUSES.includes(c.status) && daysOpen(c.updatedAt, now) >= STALE_DAYS;
 }
 
+/** The date to answer the client has passed and the complaint is still being handled. */
+export function answerOverdue(c: Pick<ComplaintSummary, 'status' | 'clientResponseDue'>, now = new Date()): boolean {
+  return Boolean(c.clientResponseDue) && ACTIVE_STATUSES.includes(c.status) && c.clientResponseDue! < now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+}
+
 /** Money as people read it: "1 250.50 EUR". */
 export function money(value: number | null, cur: Currency): string {
   if (value === null) return '';
-  return `${value.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).replace(/,/g, ' ')} ${cur}`;
+  return formatMoney(value, cur);
 }
 
 /** A file name safe for storage paths. */

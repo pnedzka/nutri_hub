@@ -1,3 +1,4 @@
+import { CalendarDays } from 'lucide-react';
 import { Route, Routes } from 'react-router-dom';
 import type { LeaveOverview } from '../../../shared/leaveApi';
 import { Approvals } from './Approvals';
@@ -20,7 +21,9 @@ export function LeavePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Leave" />
+      <PageHeader title="Leave" icon={CalendarDays}>
+        Leave requests, your balance and the team's absence calendar.
+      </PageHeader>
       <ModuleTabs label="Leave" tabs={tabs} />
       {error && <ErrorNote>{error}</ErrorNote>}
       <Routes>

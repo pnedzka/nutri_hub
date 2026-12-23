@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Newspaper } from 'lucide-react';
 import { Card, CardBody } from '../../components/Card';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
@@ -28,8 +29,9 @@ export function Editors() {
 
   return (
     <div className="space-y-6">
-      <PageHeader trail={[HOME, { to: '/news', label: 'News' }, { to: '/news/manage', label: 'Manager' }]} title="News editors" />
-      <p className="text-sm text-gray-600">Editors publish news and edit their own posts. Administrators can always publish and edit every post.</p>
+      <PageHeader trail={[HOME, { to: '/news', label: 'News' }, { to: '/news/manage', label: 'Manager' }]} title="News editors" icon={Newspaper} facts>
+        Editors publish news and edit their own posts. Administrators can always publish and edit every post.
+      </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}
       {data && (

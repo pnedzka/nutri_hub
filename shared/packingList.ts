@@ -16,6 +16,7 @@
 // packages, net and gross weight. The gross weight is typed in (it must match the CMR); the form suggests it from the
 // usual tare of the package type.
 
+import { formatNumber } from './format.js';
 import { isEu, type Contract, type ProductLine } from './contractsApi.js';
 
 export const PACKAGE_TYPES = ['bag', 'carton', 'drum', 'bigbag', 'pail', 'ibc', 'other'] as const;
@@ -155,6 +156,8 @@ export interface PackingListsView {
   defaults: Record<string, ProductShipping>;
   /** Signed links to the signature images of issued packing lists (2 hours). */
   signatures: Record<string, string | null>;
+  /** Names of the people who may sign packing lists (the server knows the permissions). */
+  signers?: string[];
   /** View contracts (read only, 9.12.2026): no PDFs. */
   viewOnly?: boolean;
 }
@@ -504,7 +507,7 @@ export function packingIncoterms(data: Pick<PackingListData, 'pickup' | 'consign
 }
 
 /** "1 250.5" */
-export const fmt = (n: number, max = 3) => n.toLocaleString('en-GB', { maximumFractionDigits: max }).replace(/,/g, ' ');
+export const fmt = (n: number, max = 3) => formatNumber(n, max);
 
 /** "40 bags" */
 export const packagesText = (count: number, type: PackageType) => `${fmt(count, 0)} ${count === 1 ? PACKAGE_NAMES[type].one : PACKAGE_NAMES[type].many}`;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, History, KeyRound, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
+import { PageSection, SectionNav } from '../components/SectionNav';
 import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
@@ -93,15 +94,15 @@ function AccessCard({ user, onSaved }: { user: UserRow; onSaved: (apps: AppId[])
           // Stays at the bottom of the screen while the list scrolls, with what saving would change.
           <div className="sticky bottom-0 -mx-6 -mb-4 rounded-b-xl border-t border-gray-100 bg-white/95 px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur space-y-2" aria-live="polite">
             {changed && <ChangeList before={user.apps} after={apps} />}
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
-                Save apps
-              </Button>
+            <div className="flex flex-wrap justify-end gap-2">
               {changed && (
                 <Button variant="ghost" onClick={() => setApps(user.apps)} disabled={saving}>
                   Cancel
                 </Button>
               )}
+              <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+                Save apps
+              </Button>
             </div>
           </div>
         )}
@@ -185,15 +186,15 @@ function ManagerCard({ user, people, onSaved }: { user: UserRow; people: UserRow
       </CardHeader>
       <CardBody className="space-y-4">
         <ManagerSelect id="manager" value={managerId} onChange={setManagerId} people={people} personId={user.id} disabled={saving} />
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
-            Save manager
-          </Button>
+        <div className="flex flex-wrap justify-end gap-2">
           {changed && (
             <Button variant="ghost" onClick={() => setManagerId(user.manager_id ?? '')} disabled={saving}>
               Cancel
             </Button>
           )}
+          <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+            Save manager
+          </Button>
         </div>
       </CardBody>
     </Card>
@@ -256,15 +257,15 @@ function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void })
             <>
               <IctLevelSelect id="ict-level" value={level} onChange={setLevel} disabled={saving} />
               {saved && since && !changed && <p className="text-xs text-gray-500">{saved} since {since}.</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
-                  Save position
-                </Button>
+              <div className="flex flex-wrap justify-end gap-2">
                 {changed && (
                   <Button variant="ghost" onClick={() => setLevel(saved ?? '')} disabled={saving}>
                     Cancel
                   </Button>
                 )}
+                <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+                  Save position
+                </Button>
               </div>
             </>
           )}
@@ -377,8 +378,8 @@ export function UserEditPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]}>
+    <div className="space-y-6">
+      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]} facts>
         {user && (
           <>
             {user.email} · last sign-in {formatDateTime(user.last_sign_in_at)}
@@ -391,6 +392,8 @@ export function UserEditPage() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {user === undefined && !error && <Loading />}
       {user === null && <ErrorNote>This account no longer exists.</ErrorNote>}
+      <SectionNav label="Parts of the account">
+      <PageSection id="contact" label="Contact details">
       {user && (
         <Card>
           <CardHeader className="flex items-center gap-2">
@@ -402,7 +405,11 @@ export function UserEditPage() {
           </CardBody>
         </Card>
       )}
+      </PageSection>
+      <PageSection id="signature" label="E-mail signature">
       {user && user.status !== 'deactivated' && <SignatureCard key={`signature-${user.id}-${JSON.stringify(user.profile)}`} userId={user.id} />}
+      </PageSection>
+      <PageSection id="access" label="Apps and access">
       {user && isAdmin && (
         <AccessCard
           key={`access-${user.id}-${user.role}`}
@@ -413,6 +420,8 @@ export function UserEditPage() {
           }}
         />
       )}
+      </PageSection>
+      <PageSection id="manager" label="Manager and position">
       {user && (
         <ManagerCard
           key={`manager-${user.id}`}
@@ -425,6 +434,8 @@ export function UserEditPage() {
         />
       )}
       {user && isAdmin && available('sales') && <IctLevelCard key={`ict-${user.id}`} user={user} onSaved={() => void loadHistory()} />}
+      </PageSection>
+      <PageSection id="security" label="Sign-in security">
       {user && isAdmin && user.status !== 'deactivated' && (
         <TwoStepAdminCard
           key={`mfa-${user.id}`}
@@ -435,9 +446,15 @@ export function UserEditPage() {
           }}
         />
       )}
+      </PageSection>
+      <PageSection id="doors" label="Door codes">
       {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
+      </PageSection>
+      <PageSection id="mailbox" label="Mailbox">
       {user && user.status !== 'deactivated' && <CompanyMailboxCard key={`company-mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
       {user && isAdmin && user.status !== 'deactivated' && <MailboxCard key={`mailbox-${user.id}`} userId={user.id} owner={user.full_name || user.email} />}
+      </PageSection>
+      <PageSection id="history" label="History">
       {user && (
         <Card>
           <CardHeader className="flex items-center gap-2">
@@ -469,6 +486,8 @@ export function UserEditPage() {
           )}
         </Card>
       )}
+      </PageSection>
+      </SectionNav>
     </div>
   );
 }

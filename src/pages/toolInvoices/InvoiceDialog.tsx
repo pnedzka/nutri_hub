@@ -6,6 +6,8 @@ import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
 import { API, readPdf } from './files';
+import { FileButton } from '../../components/FileButton';
+import { ErrorNote } from '../../components/States';
 
 /**
  * What the window is for: a new invoice (`tool` chosen on its row), the missing PDF of an invoice known from an
@@ -65,7 +67,15 @@ export function InvoiceDialog({ task, tools, month, onClose, onSaved }: { task: 
           </p>
         )}
         {task.type !== 'edit' && (
-          <Input id="ti-file" label="PDF file" type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">PDF file</p>
+            <div className="flex items-center gap-3">
+              <FileButton label="PDF file" accept="application/pdf,.pdf" onFiles={([chosen]) => chosen && setFile(chosen)}>
+                {file ? 'Change file' : 'Choose file'}
+              </FileButton>
+              {file && <span className="min-w-0 truncate text-sm text-gray-700">{file.name}</span>}
+            </div>
+          </div>
         )}
         {task.type !== 'file' && (
           <>
@@ -86,7 +96,7 @@ export function InvoiceDialog({ task, tools, month, onClose, onSaved }: { task: 
             </div>
           </>
         )}
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
       </form>
     </Dialog>
   );

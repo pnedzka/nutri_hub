@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarPlus, Save } from 'lucide-react';
+import { chipClass } from '../../lib/chip';
 import { EVENT_LIMITS, LABEL_COLORS, REPEATS, type CalendarLabel, type CalendarPerson, type NewCalendarEvent, type Repeat } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
@@ -9,6 +10,7 @@ import { useToast } from '../../lib/toast';
 import { addEvent, updateEvent, type EventToEdit } from './calendarApi';
 import { GuestPicker } from './GuestPicker';
 import { PlaceInput } from './PlaceInput';
+import { ErrorNote } from '../../components/States';
 
 /**
  * "Add event": a new event straight in the company's Google Calendar (decision of 30.11.2026). With `edit`, "Edit
@@ -95,14 +97,12 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
         <Textarea id="event-description" label="Description (optional)" rows={3} maxLength={EVENT_LIMITS.description} value={form.description} onChange={(e) => set('description', e.target.value)} />
         {(labels.length > 0 || form.label) && (
           <fieldset>
-            <legend className="mb-1.5 text-sm font-medium text-gray-700">Label (optional)</legend>
+            <legend className="mb-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wider">Label (optional)</legend>
             <div className="flex flex-wrap gap-1.5">
               {[{ id: '', name: 'None', color: null }, ...labels].map((l) => (
                 <label
                   key={l.id || 'none'}
-                  className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm sm:min-h-8 pointer-coarse:min-h-11 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#CC1F1F] ${
-                    form.label === l.id ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
-                  }`}
+                  className={`${chipClass(form.label === l.id)} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#CC1F1F]`}
                 >
                   <input type="radio" name="event-label" className="sr-only" checked={form.label === l.id} onChange={() => set('label', l.id)} />
                   {l.color && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: LABEL_COLORS[l.color].hex }} aria-hidden="true" />}
@@ -133,7 +133,7 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
           </p>
         )}
         <p className="text-xs text-gray-500">Everyone who has the company Google Calendar also sees it there.</p>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
       </form>
     </Dialog>
   );

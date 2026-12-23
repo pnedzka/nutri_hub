@@ -158,14 +158,14 @@ test('the ticket ID and the link to a card are copied, a note goes to the histor
   await startBoard(page);
   await page.goto('/purchase');
   await page.getByRole('button', { name: 'Copy ticket BID-0587' }).first().click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('BID-0587 · Creatine monohydrate · Tom Trader');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('BID-0587 · Creatine monohydrate · Tom Trader');
 
   // The link opens the card straight away.
   await page.goto('/purchase?card=BID-0589');
   const panel = page.getByRole('dialog', { name: /BID-0589/ });
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: 'Copy link' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/purchase\?card=BID-0589$/);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/purchase\?card=BID-0589$/);
 
   await panel.getByLabel('New note').fill('Supplier confirmed the price until Friday');
   await panel.getByRole('button', { name: 'Add note' }).click();
@@ -259,4 +259,37 @@ test('Suggest fills the empty details from the product name, without saving (17.
   await expect(section.getByTestId('ticket-suggest-hint')).toHaveText('Ask for the purity and if it is fermented or synthetic.');
   expect(fake.posts).toHaveLength(0);
   await expect(section.getByRole('button', { name: 'Save and check' })).toBeEnabled();
+});
+
+// Review of the views, 23.12.2026 (B12, B14): the regulatory label ran over "Move to…", and one offer read "1 offers".
+test('the ticket list keeps its labels next to "Move to…", and one offer is "1 offer"', async ({ page }) => {
+  const fake = await startBoard(page);
+  Object.assign(fake.cards[1], { optionsCount: 1, regulatory: { status: 'forbidden' } });
+  for (const width of [1440, 1280, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/purchase/list');
+    const row = page.locator('li[data-ticket="BID-0588"]');
+    await expect(row.getByText('1 offer', { exact: true })).toBeVisible();
+    const label = (await row.getByText('Regulatory: Not allowed').boundingBox())!;
+    const move = (await row.getByRole('combobox', { name: 'Move BID-0588 to' }).boundingBox())!;
+    const apart = label.x + label.width <= move.x || label.y + label.height <= move.y;
+    expect(apart, `at ${width} px the label does not cover "Move to…"`).toBe(true);
+  }
+  await page.goto('/purchase');
+  await expect(column(page, 'Sourcing').getByText('1 offer', { exact: true })).toBeVisible();
+});
+
+test('the hint in the search of the BID board fits in the field', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await startBoard(page);
+  await page.goto('/purchase');
+  const search = page.getByRole('searchbox', { name: 'Search the board' });
+  await expect(search).toBeVisible();
+  const spare = await search.evaluate((el: HTMLInputElement) => {
+    const style = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = style.font;
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - ctx.measureText(el.placeholder).width;
+  });
+  expect(spare).toBeGreaterThanOrEqual(0);
 });

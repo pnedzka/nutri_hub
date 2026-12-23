@@ -8,6 +8,7 @@ import { Input } from '../components/Input';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../lib/toast';
+import { ErrorNote } from '../components/States';
 
 interface Setup {
   factorId: string;
@@ -131,7 +132,7 @@ export function MfaPage() {
                   onChange={(e) => setCode(e.target.value)}
                   className="tracking-[0.3em]"
                 />
-                {error && <p className="text-sm text-red-600">{error}</p>}
+                {error && <ErrorNote>{error}</ErrorNote>}
                 <Button type="submit" className="w-full" isLoading={busy} disabled={!factorId}>
                   {enrolling ? 'Turn on and continue' : 'Continue'}
                 </Button>

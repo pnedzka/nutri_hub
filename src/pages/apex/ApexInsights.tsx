@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, Lightbulb, SearchX, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Lightbulb, SearchX, X } from 'lucide-react';
+import { formatDayTime } from '../../../shared/format.ts';
 import {
   OUTCOME_NAMES,
   PERIODS,
@@ -12,10 +13,9 @@ import {
   type ReviewStatus,
 } from '../../../shared/apexInsights.ts';
 import { Card } from '../../components/Card';
-import { PageHeader } from '../../components/PageHeader';
 import { ErrorNote } from '../../components/States';
+import { ApexHeader } from './ApexHeader';
 import { api } from '../../lib/api';
-import { HOME } from '../../lib/breadcrumbs';
 import { useToast } from '../../lib/toast';
 
 // Insights of the AI Assistant (/apex/insights, administrators; Paweł 21.12.2026): Claude reviews every answer
@@ -24,7 +24,7 @@ import { useToast } from '../../lib/toast';
 // itself: an accepted suggestion becomes a change in the code.
 
 const URL = '/api/people?resource=apex';
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => formatDayTime(iso);
 
 function Tile({ label, value, tone }: { label: string; value: string | number; tone?: 'red' | 'green' }) {
   return (
@@ -59,7 +59,7 @@ function ReviewRow({ r, highlight, onStatus, kind }: { r: ReviewItem; highlight:
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {r.conversationId && (
-          <Link to={`/apex/history?id=${r.conversationId}`} className="inline-flex min-h-9 items-center text-sm text-[#CC1F1F] hover:underline">
+          <Link to={`/apex/history?id=${r.conversationId}`} className="inline-flex min-h-9 items-center text-sm link">
             Open the conversation
           </Link>
         )}
@@ -114,9 +114,9 @@ export function ApexInsights() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Insights" icon={Sparkles} trail={[HOME, { to: '/apex', label: 'AI Assistant' }]}>
+      <ApexHeader>
         Claude reviews every answer of the assistant: was it answered and helpful, is anything wrong or risky, what is missing. Nothing changes in the chat until you accept a suggestion.
-      </PageHeader>
+      </ApexHeader>
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm text-gray-600">
           Period
@@ -131,7 +131,6 @@ export function ApexInsights() {
             ))}
           </select>
         </label>
-        <Link to="/apex/history" className="inline-flex min-h-9 items-center text-sm text-gray-600 hover:text-[#CC1F1F]">Team history</Link>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {s && (
@@ -179,7 +178,7 @@ export function ApexInsights() {
           <Card className="min-w-0 p-4">
             <h2 className="text-base font-semibold text-gray-900">By topic</h2>
             <table className="mt-2 w-full text-sm" aria-label="By topic">
-              <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 font-normal">Topic</th><th className="py-1 font-normal text-right">Questions</th><th className="py-1 font-normal text-right">Gaps</th></tr></thead>
+              <thead><tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-500"><th className="py-1">Topic</th><th className="py-1 text-right">Questions</th><th className="py-1 text-right">Gaps</th></tr></thead>
               <tbody>
                 {data.stats.byTopic.map((t) => (
                   <tr key={t.topic} className="border-t border-gray-100"><td className="py-1">{TOPIC_NAMES[t.topic]}</td><td className="py-1 text-right">{t.count}</td><td className="py-1 text-right">{t.gaps}</td></tr>
@@ -190,7 +189,7 @@ export function ApexInsights() {
           <Card className="min-w-0 p-4">
             <h2 className="text-base font-semibold text-gray-900">By department</h2>
             <table className="mt-2 w-full text-sm" aria-label="By department">
-              <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 font-normal">Department</th><th className="py-1 font-normal text-right">People</th><th className="py-1 font-normal text-right">Questions</th><th className="py-1 font-normal text-right">Answered</th><th className="py-1 font-normal text-right">Unsatisfied</th></tr></thead>
+              <thead><tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-500"><th className="py-1">Department</th><th className="py-1 text-right">People</th><th className="py-1 text-right">Questions</th><th className="py-1 text-right">Answered</th><th className="py-1 text-right">Unsatisfied</th></tr></thead>
               <tbody>
                 {data.stats.byDepartment.map((d) => (
                   <tr key={d.department} className="border-t border-gray-100"><td className="py-1">{d.department}</td><td className="py-1 text-right">{d.people}</td><td className="py-1 text-right">{d.questions}</td><td className="py-1 text-right">{d.answered}</td><td className="py-1 text-right">{d.unsatisfied}</td></tr>

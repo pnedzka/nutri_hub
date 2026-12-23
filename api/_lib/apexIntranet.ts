@@ -110,7 +110,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'contract_archive',
     description:
-      'Old contracts from the previous intranet (before 1.12.2026), as Contracts → Archive (intranet) shows them: number, type, status, trader, client or supplier, date, value and goods; for up to 3 found contracts also the goods with quantities and prices, payment terms, required documents, delivery and invoice numbers. The asker\'s own old contracts, or all for people who see the whole archive. Use it for old contract numbers (e.g. 14-S-MK-2026) and for "what did we sign with X before December".',
+      'Old contracts from the previous intranet (before 1.12.2026), as Contracts → Archive (old intranet) shows them: number, type, status, trader, client or supplier, date, value and goods; for up to 3 found contracts also the goods with quantities and prices, payment terms, required documents, delivery and invoice numbers. The asker\'s own old contracts, or all for people who see the whole archive. Use it for old contract numbers (e.g. 14-S-MK-2026) and for "what did we sign with X before December".',
     input_schema: {
       type: 'object',
       properties: {
@@ -457,7 +457,7 @@ export function generatorDetails(item: DeliveryItem, contract: Contract | null, 
   };
 }
 
-/** One contract of the old intranet archive with its delivery, as Contracts → Archive (intranet) shows it. */
+/** One contract of the old intranet archive with its delivery, as Contracts → Archive (old intranet) shows it. */
 export function archiveDetails(c: ArchiveContract, all: boolean) {
   const d = c.delivery;
   const from = archiveDate(d?.dateFrom);
@@ -490,7 +490,7 @@ export function archiveDetails(c: ArchiveContract, all: boolean) {
  * delivery_details (Paweł 16.12.2026: logistics needs the full delivery details of every contract): one contract or
  * one client's contracts from the Contract generator and the old intranet archive. People who see every contract's
  * deliveries (deliveryScope 'all': administrators, View contracts, contract administration, signers) get every
- * contract; traders only their own, as in Deliveries and in Archive (intranet).
+ * contract; traders only their own, as in Deliveries and in Archive (old intranet).
  */
 async function deliveryDetailsOf(person: IntranetPerson, input: Record<string, unknown>) {
   const q = queryOf(input.query);
@@ -513,7 +513,7 @@ async function deliveryDetailsOf(person: IntranetPerson, input: Record<string, u
       return generatorDetails(item, (c ?? null) as Contract | null, all);
     }),
   );
-  // The archive: everyone's for people who see every contract, else (as Archive (intranet)) the person's own.
+  // The archive: everyone's for people who see every contract, else (as Archive (old intranet)) the person's own.
   const viewer = all ? null : archiveViewerName(person);
   const ask = (p_q: string) =>
     centralDb().schema('contracts_api').rpc('archive_list', { p_viewer_name: viewer, p_q, p_type: null, p_owner: null, p_year: null, p_limit: limit, p_offset: 0 });
@@ -541,7 +541,7 @@ async function deliveryDetailsOf(person: IntranetPerson, input: Record<string, u
   };
 }
 
-/** One old contract with what Archive (intranet) shows: goods with prices, payment, documents, delivery, invoices. */
+/** One old contract with what Archive (old intranet) shows: goods with prices, payment, documents, delivery, invoices. */
 export function archiveContractDetails(c: ArchiveContract, all: boolean) {
   const pay = c.paymentTerms;
   const payment = pay

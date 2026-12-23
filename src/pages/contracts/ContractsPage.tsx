@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { FileSignature, Plus } from 'lucide-react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ContractSetup } from '../../../shared/contractsApi.ts';
 import { Button } from '../../components/Button';
@@ -16,6 +16,9 @@ import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote } from '../../components/States';
+
+/** Every list of the module, also one without a tab for this person (/contracts/mine of a trader, from an older link). */
+const LISTS = ['mine', 'todo', 'all', 'deliveries', 'shipping', 'archive', 'settings'].map((p) => `/contracts/${p}`);
 
 /**
  * Contract generator: traders generate sales and purchase contracts, administration accepts them after entering the
@@ -56,30 +59,34 @@ export function ContractsPage() {
     ...((seesAll || trader) && !deliveriesFirst ? [{ to: '/contracts/deliveries', label: 'Deliveries' }] : []),
     ...(packing ? [{ to: '/contracts/shipping', label: 'To ship' }] : []),
     // Logistics (View contracts) too, the whole archive without files (Paweł 16.12.2026).
-    { to: '/contracts/archive', label: 'Archive (intranet)' },
+    { to: '/contracts/archive', label: 'Archive (old intranet)' },
     ...(settings ? [{ to: '/contracts/settings', label: 'Settings' }] : []),
   ];
 
-  const { trail, setExtra } = useModuleTrail({ to: '/contracts', label: 'Contracts' }, tabs.map((t) => t.to));
+  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/contracts', label: 'Contracts' }, LISTS);
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Contracts"
+        title={title}
+        icon={FileSignature}
         trail={trail}
         actions={
-          trader && (
+          onTab && trader && (
             <Button className="min-h-11 sm:min-h-0 inline-flex items-center gap-1.5" onClick={() => navigate('/contracts/new')}>
               <Plus size={16} />
               New contract
             </Button>
           )
         }
-      />
+        facts={!onTab}
+      >
+        {onTab ? 'Sales and purchase contracts: generate, accept, sign and send them to the client.' : facts}
+      </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {setup && (
         <SetupContext.Provider value={setup}>
           <ModuleTabs label="Contracts" tabs={tabs} />
-          <CrumbsContext.Provider value={setExtra}>
+          <CrumbsContext.Provider value={context}>
             <Routes>
               <Route index element={deliveriesFirst ? <Deliveries /> : <ContractList key="index" scope={reviewer ? 'todo' : 'mine'} />} />
               {(seesAll || trader) && <Route path="deliveries" element={<Deliveries />} />}

@@ -7,7 +7,7 @@ const TITLES: Record<string, string> = {
   leave: 'Leave',
   contracts: 'Contracts',
   complaints: 'Complaints',
-  purchase: 'Purchase Manager',
+  purchase: 'Purchase',
   team: 'Team',
   profile: 'My profile',
   notifications: 'Notifications',
@@ -15,6 +15,12 @@ const TITLES: Record<string, string> = {
   contests: 'Sales contests',
   calls: 'Phone calls analyser',
   apex: 'AI Assistant',
+  calendar: 'Calendar',
+  'client-transfers': 'Client transfers',
+  recruitment: 'Recruitment',
+  regulatory: 'Regulatory status',
+  sales: 'Sales performance',
+  'tool-invoices': 'Tool invoices',
 };
 
 export function pageTitle(pathname: string): string {
