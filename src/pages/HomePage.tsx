@@ -46,7 +46,7 @@ export function HomePage() {
           takes the whole width. Narrower screens (an iPad upright, phones): one column, Contracts, Deliveries,
           leaderboard. */}
       {(contracts || leaderboard) && (
-        <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 xl:grid-cols-3">
           {contracts && leaderboard ? (
             <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-span-2">
               <ContractsWidget />

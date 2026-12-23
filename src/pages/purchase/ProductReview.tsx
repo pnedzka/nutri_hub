@@ -18,7 +18,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
-import { PURCHASE_API, percent, whole } from './format';
+import { PURCHASE_API, offersText, percent, whole } from './format';
 import { Pager, Pill, ProductPicker, ProductStatus } from './ui';
 import { ALREADY_CLOSED } from '../../../shared/purchaseMessages.ts';
 
@@ -73,7 +73,7 @@ function ItemCard({
             <Pill tone={confidenceTone(item.confidence)} title="How sure AI is">
               AI {percent(item.confidence)}
             </Pill>
-            <Pill title="Offers that wait for this decision">{whole(item.offers)} offers</Pill>
+            <Pill title="Offers that wait for this decision">{offersText(item.offers)}</Pill>
             {item.category && <span className="text-xs text-gray-500">{item.category}</span>}
           </div>
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -111,7 +111,7 @@ function ItemCard({
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
                     <ProductStatus product={s} />
                     <span>
-                      {percent(s.similarity)} similar · {whole(s.offers)} offers
+                      {percent(s.similarity)} similar · {offersText(s.offers)}
                     </span>
                   </p>
                 </div>
@@ -185,8 +185,8 @@ function ItemCard({
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <p>
             {isNew
-              ? `“${item.aiProposal}” leaves the catalogue and its ${whole(item.offers)} offers lose the product. AI will not propose this name again.`
-              : `“${item.fromName}” stops being matched to ${item.aiProposal}; its ${whole(item.offers)} offers lose the product.`}
+              ? `“${item.aiProposal}” leaves the catalogue and its ${offersText(item.offers)} ${item.offers === 1 ? 'loses' : 'lose'} the product. AI will not propose this name again.`
+              : `“${item.fromName}” stops being matched to ${item.aiProposal}; its ${offersText(item.offers)} ${item.offers === 1 ? 'loses' : 'lose'} the product.`}
           </p>
           <div className="mt-2 flex gap-2">
             <Button variant="danger" className="min-h-11 sm:min-h-0" isLoading={busy} onClick={() => act({ action: 'notProduct', itemId: item.id }, 'Marked as not a product')}>

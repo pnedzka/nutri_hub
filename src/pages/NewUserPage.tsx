@@ -746,7 +746,8 @@ export function NewUserPage() {
                       form.invite ? 'Send invitation' : 'Create account'
                     ) : (
                       <>
-                        Next<span className="hidden sm:inline">: {STEP_TITLES[steps.slice(current + 1).find((s) => !s.skipped)?.id ?? 'summary']}</span> <ArrowRight size={16} />
+                        {/* One element, so the button's gap does not open before the colon. */}
+                        <span>Next<span className="hidden sm:inline">: {STEP_TITLES[steps.slice(current + 1).find((s) => !s.skipped)?.id ?? 'summary']}</span></span> <ArrowRight size={16} />
                       </>
                     )}
                   </Button>

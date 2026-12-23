@@ -6,6 +6,7 @@ import {
   BOARD_THRESHOLD_EUR,
   INCOTERM_NAMES,
   STATUS_LABELS,
+  anyOf,
   approvalPath,
   contractChanges,
   editStarts,
@@ -274,6 +275,10 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
     : `${afterAcceptance ? 'Changes clear the acceptance and the signatures. ' : ''}${
         author ? 'After saving, the contract goes to administration again.' : `After saving, the contract goes back to ${contract.ownerName} to check and send again.`
       }`;
+  const signer = anyOf(detail.path?.signers ?? [], 'a signer');
+  const next = contract.boardRequired
+    ? `It goes to ${signer} for approval, then ${anyOf(detail.path?.board ?? [], 'a board member')} signs it.`
+    : `It goes to ${signer} for signature.`;
   if (!main && !can.includes('edit') && !can.includes('return') && !can.includes('cancel')) return null;
 
   return (
@@ -281,7 +286,7 @@ function Actions({ detail, onDone }: { detail: Detail; onDone: (c: Contract) => 
       <div className="space-y-4">
         {main === 'accept' && (
           <div className="space-y-3">
-            <p className="text-sm text-gray-700">Enter the order in enova, then accept the contract. It goes to Marcin Niećko for signature.</p>
+            <p className="text-sm text-gray-700">Enter the order in enova, then accept the contract. {next}</p>
             <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
               <div className="sm:w-64">
                 <Input label="Internal order number (enova)" required maxLength={60} value={enovaOrder} onChange={(e) => setEnovaOrder(e.target.value)} className="text-base sm:text-sm" />

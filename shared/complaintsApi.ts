@@ -149,6 +149,8 @@ export interface ComplaintSummary {
   supplierName: string;
   productName: string;
   handler: Person;
+  /** When the client expects an answer (in the list since 23.12.2026). */
+  clientResponseDue: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -354,6 +356,11 @@ export function daysOpen(createdAt: string, now = new Date()): number {
 export const STALE_DAYS = 7;
 export function isStale(c: Pick<ComplaintSummary, 'status' | 'updatedAt'>, now = new Date()): boolean {
   return ACTIVE_STATUSES.includes(c.status) && daysOpen(c.updatedAt, now) >= STALE_DAYS;
+}
+
+/** The date to answer the client has passed and the complaint is still being handled. */
+export function answerOverdue(c: Pick<ComplaintSummary, 'status' | 'clientResponseDue'>, now = new Date()): boolean {
+  return Boolean(c.clientResponseDue) && ACTIVE_STATUSES.includes(c.status) && c.clientResponseDue! < now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 }
 
 /** Money as people read it: "1 250.50 EUR". */

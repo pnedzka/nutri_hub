@@ -247,6 +247,11 @@ select:disabled {
   animation-delay: 150ms;
 }
 
+/* The assistant button never lies on an open window, drawer or photo gallery (review of the views, 23.12.2026). */
+body:has([aria-modal='true']) .ask-apex {
+  display: none;
+}
+
 /* Forms stay minimal (21.12.2026): the field in focus lights up (Input, Field), a field or form with a new error
    shakes once. */
 @keyframes field-shake {

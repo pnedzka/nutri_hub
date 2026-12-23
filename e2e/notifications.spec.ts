@@ -87,3 +87,9 @@ test('only updates: a dot instead of a number; Mark all as read is in the page m
   await page.getByRole('menuitem', { name: 'Mark all as read' }).click();
   await expect(bell(page)).toHaveAccessibleName('Notifications');
 });
+
+test('one new update is "1 new update" (review of the views, 23.12.2026)', async ({ page }) => {
+  backend.notifications.splice(0, backend.notifications.length, note({ id: 'u1', title: 'Tracking added' }));
+  await page.goto('/notifications');
+  await expect(page.getByText(/1 new update\./)).toBeVisible();
+});

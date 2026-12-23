@@ -260,3 +260,21 @@ test('Suggest fills the empty details from the product name, without saving (17.
   expect(fake.posts).toHaveLength(0);
   await expect(section.getByRole('button', { name: 'Save and check' })).toBeEnabled();
 });
+
+// Review of the views, 23.12.2026 (B12, B14): the regulatory label ran over "Move to…", and one offer read "1 offers".
+test('the ticket list keeps its labels next to "Move to…", and one offer is "1 offer"', async ({ page }) => {
+  const fake = await startBoard(page);
+  Object.assign(fake.cards[1], { optionsCount: 1, regulatory: { status: 'forbidden' } });
+  for (const width of [1440, 1280, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/purchase/list');
+    const row = page.locator('li[data-ticket="BID-0588"]');
+    await expect(row.getByText('1 offer', { exact: true })).toBeVisible();
+    const label = (await row.getByText('Regulatory: Not allowed').boundingBox())!;
+    const move = (await row.getByRole('combobox', { name: 'Move BID-0588 to' }).boundingBox())!;
+    const apart = label.x + label.width <= move.x || label.y + label.height <= move.y;
+    expect(apart, `at ${width} px the label does not cover "Move to…"`).toBe(true);
+  }
+  await page.goto('/purchase');
+  await expect(column(page, 'Sourcing').getByText('1 offer', { exact: true })).toBeVisible();
+});

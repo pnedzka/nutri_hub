@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileText, Pencil, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useExtraCrumbs } from '../../lib/breadcrumbs';
-import { countryName, type Contract, type ShippingInfo } from '../../../shared/contractsApi.ts';
+import { anyOf, countryName, type Contract, type ShippingInfo } from '../../../shared/contractsApi.ts';
 import {
   PACKAGE_NAMES,
   PACKAGE_TYPES,
@@ -450,7 +450,7 @@ export function PackingListPage() {
             {list.status === 'signature' && can.includes('sign') && (
               <p className="text-sm text-gray-700">Check the goods, weights and transport. Your signature from Settings goes into the PDF and the trader gets an e-mail.</p>
             )}
-            {list.status === 'signature' && !can.includes('sign') && <p className="text-sm text-gray-700">Waiting for a signature (Marcin Niećko, the board or Sign packing lists).</p>}
+            {list.status === 'signature' && !can.includes('sign') && <p className="text-sm text-gray-700">Waiting for a signature: {anyOf(view?.signers ?? [], 'a person who signs packing lists')}.</p>}
             {editing && issuedOrSigning && (
               <p className="text-sm text-amber-800">Saving a correction takes the packing list back to a draft: it has to be sent and signed again.</p>
             )}

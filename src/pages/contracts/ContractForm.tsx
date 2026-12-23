@@ -244,11 +244,14 @@ function ProductRow({
 }) {
   const hits = useSearch<ProductOption>('products', line.productId ? '' : line.name, 'products');
   const total = lineTotal(line);
+  // An empty total means the units do not match only once both numbers are typed in.
+  const mismatch = total === null && Number.isFinite(line.quantity) && Number.isFinite(line.unitPrice);
   const listId = `products-${index}`;
   const err = (f: string) => errors[`products.${index}.${f}`];
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 items-start border-b border-gray-100 pb-4 last:border-0 last:pb-0">
-      <div className="col-span-2 sm:col-span-4">
+    // Up to 1280 px the row takes two lines, so the units stay readable (review of the views, 23.12.2026).
+    <div className="grid grid-cols-2 sm:grid-cols-12 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5.5rem_minmax(0,1fr)_7.5rem] gap-3 items-start border-b border-gray-100 pb-4 last:border-0 last:pb-0">
+      <div className="col-span-2 sm:col-span-8 xl:col-span-1">
         <Input
           label={index === 0 ? 'Product' : undefined}
           aria-label="Product"
@@ -267,14 +270,14 @@ function ProductRow({
           ))}
         </datalist>
       </div>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-4 xl:col-span-1">
         <CnInput value={line.cnCode} productName={line.name} error={err('cnCode')} showLabel={index === 0} onChange={(cnCode) => onChange({ ...line, cnCode })} />
       </div>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-3 xl:col-span-1">
         <NumberInput label={index === 0 ? 'Quantity' : undefined} aria-label="Quantity" inputMode="decimal" value={line.quantity} error={err('quantity')}
           onValue={(n) => onChange({ ...line, quantity: n })} className="text-base sm:text-sm" />
       </div>
-      <div className="sm:col-span-1">
+      <div className="sm:col-span-3 xl:col-span-1">
         <Select label={index === 0 ? 'Unit' : undefined} aria-label="Unit" value={line.unit}
           onChange={(e) => {
             const unit = e.target.value as ProductLine['unit'];
@@ -284,24 +287,24 @@ function ProductRow({
           {QUANTITY_UNITS.map((u) => <option key={u}>{u}</option>)}
         </Select>
       </div>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-3 xl:col-span-1">
         <NumberInput label={index === 0 ? `Price (${currency})` : undefined} aria-label="Unit price" inputMode="decimal" value={line.unitPrice} error={err('unitPrice')}
           onValue={(n) => onChange({ ...line, unitPrice: n })} className="text-base sm:text-sm" />
       </div>
-      <div className="sm:col-span-1">
+      <div className="sm:col-span-3 xl:col-span-1">
         <Select label={index === 0 ? 'Per' : undefined} aria-label="Price per" value={line.priceUnit}
           onChange={(e) => onChange({ ...line, priceUnit: e.target.value as ProductLine['priceUnit'] })} className="text-base sm:text-sm">
           {PRICE_UNITS.map((u) => <option key={u} value={u}>{u === '1000PCS' ? '1000 PCS' : u}</option>)}
         </Select>
       </div>
-      <div className="col-span-2 sm:col-span-12 flex flex-col sm:flex-row sm:items-center gap-2">
+      <div className="col-span-full flex flex-col sm:flex-row sm:items-center gap-2">
         <div className="flex-1">
           <Input aria-label="Product notes" placeholder="Notes for this product (grade, packaging, specification…)" maxLength={500} value={line.notes}
             onChange={(e) => onChange({ ...line, notes: e.target.value })} className="text-base sm:text-sm" />
         </div>
         <div className="flex items-center justify-end gap-2 sm:min-w-40">
-          <span className={`text-sm ${total === null ? 'text-red-600' : 'text-gray-900 font-medium'}`}>
-            {total === null ? 'Units do not match' : money(total, currency)}
+          <span className={`text-sm ${mismatch ? 'text-red-600' : 'text-gray-900 font-medium'}`}>
+            {mismatch ? 'Units do not match' : total === null ? '' : money(total, currency)}
           </span>
           {onRemove && (
             <button type="button" aria-label="Remove product" onClick={onRemove} className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50">

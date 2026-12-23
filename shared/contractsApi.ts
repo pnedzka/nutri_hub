@@ -560,7 +560,8 @@ export interface PathStep {
   at?: string;
 }
 
-const anyOf = (names: string[], fallback: string) => {
+/** One name, or "A, B or C"; the fallback when nobody has the step. */
+export const anyOf = (names: string[], fallback: string) => {
   const list = [...new Set(names.filter(Boolean))];
   if (!list.length) return fallback;
   return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;

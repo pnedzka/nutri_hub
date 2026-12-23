@@ -31,7 +31,7 @@ describe('sectionsFor', () => {
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'calendar', 'purchase', 'team']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team']],
       ['Administration', ['users', 'contests']],
     ]);
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
@@ -64,7 +64,7 @@ describe('sectionsFor', () => {
 
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'team']],
+      ['Your apps', ['neutralizer', 'signatures', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
@@ -93,7 +93,7 @@ describe('navSectionsFor', () => {
 
   it('splits the apps into modules of the hub, separate apps and administration', () => {
     expect(nav({ role: 'user', apps: ['news', 'owner-lookup', 'create-users'] })).toEqual([
-      ['Work', ['news', 'team']],
+      ['Work', ['news', 'client-transfers', 'team']],
       ['Tools', ['owner-lookup']],
       ['Administration', ['create-users']],
     ]);
@@ -130,5 +130,16 @@ describe('Contract generator tile', () => {
     expect(tiles(['contracts-sign'])).toContain('contracts');
     expect(tiles(['news'])).not.toContain('contracts');
     expect(sectionsFor({ role: 'user', apps: ['contracts'] }, APPS, '').flatMap((s) => s.apps.map((a) => a.id))).not.toContain('contracts');
+  });
+});
+
+describe('Client transfers in the menu (23.12.2026)', () => {
+  const sees = (role: 'user' | 'admin', apps: string[], modules = 'contracts') =>
+    navSectionsFor({ role, apps: apps as never }, APPS, modules).some((s) => s.apps.some((a) => a.id === 'client-transfers'));
+  it('is for people who ask for a client, decide or hand over', () => {
+    for (const app of ['contracts', 'contracts-admin', 'owner-lookup', 'client-handover']) expect(sees('user', [app]), app).toBe(true);
+    expect(sees('admin', [])).toBe(true);
+    expect(sees('user', ['news', 'contracts-view'])).toBe(false);
+    expect(sees('user', ['contracts'], '')).toBe(false);
   });
 });

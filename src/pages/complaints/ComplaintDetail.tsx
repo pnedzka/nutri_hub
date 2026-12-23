@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Download, Paperclip, Trash2 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import {
+  answerOverdue,
   CURRENCIES,
   FILE_CATEGORIES,
   FILE_CATEGORY_LABELS,
@@ -31,6 +32,7 @@ import { useToast } from '../../lib/toast';
 import { dateTime, shortDate, uploadTo } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { COMPLAINTS_API, useSetup } from './common';
+import { Pill } from '../../components/Pill';
 import { StatusPill } from './StatusPill';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
@@ -198,7 +200,7 @@ function Handling({ detail, onDone }: { detail: Detail; onDone: () => void }) {
       <Section title="Client and supplier" aside={editable && <Button type="button" variant="secondary" size="sm" className="min-h-11 sm:min-h-0" onClick={() => { setForm(initial()); setEditing(true); }}>Edit</Button>}>
         <Rows
           rows={[
-            ['Answer the client by', c.clientResponseDue ? shortDate(c.clientResponseDue) : ''],
+            ['Answer the client by', c.clientResponseDue ? <>{shortDate(c.clientResponseDue)}{answerOverdue(c) && <Pill tone="red" className="ml-2">Overdue</Pill>}</> : ''],
             ['Claimed by the client', money(c.clientClaimed, c.clientCurrency)],
             ['Agreed with the client', money(c.clientAgreed, c.clientCurrency)],
             ['Reported to the supplier', c.supplierReportedOn ? shortDate(c.supplierReportedOn) : ''],

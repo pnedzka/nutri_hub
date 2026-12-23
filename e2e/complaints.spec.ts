@@ -246,3 +246,18 @@ test('the handler starts on the open complaints, their own are one tab further',
   await expect(page).toHaveURL(/\/complaints\/mine$/);
   await expect(page.getByRole('link', { name: 'My complaints' })).toHaveAttribute('aria-current', 'page');
 });
+
+// Review of the views, 23.12.2026 (B10): a missed "Answer the client by" looked like any other date.
+test('a missed date to answer the client is marked overdue in the complaint and in the list, until it is resolved', async ({ page }) => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('sv-SE');
+  const late = stub.seed({ clientName: 'Late Foods', clientResponseDue: day(-2) });
+  stub.seed({ clientName: 'Today Foods', clientResponseDue: day(0) });
+  stub.seed({ clientName: 'Settled Foods', clientResponseDue: day(-9), status: 'resolved' });
+  await signInAs(HANDLER);
+  await page.goto('/complaints/all');
+  await expect(page.getByRole('link', { name: /Late Foods/ })).toContainText('Answer overdue');
+  await expect(page.getByRole('link', { name: /Today Foods/ })).not.toContainText('overdue');
+  await expect(page.getByRole('link', { name: /Settled Foods/ })).not.toContainText('overdue');
+  await page.goto(`/complaints/${late.id}`);
+  await expect(page.locator('dd').filter({ hasText: 'Overdue' })).toBeVisible();
+});

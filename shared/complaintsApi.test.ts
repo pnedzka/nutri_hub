@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answerOverdue,
   allowedActions,
   amount,
   cleanComplaint,
@@ -127,5 +128,16 @@ describe('helpers', () => {
     expect(legacyStatus('New')).toBe('open');
     expect(legacyStatus('Closed')).toBe('closed');
     expect(legacyStatus('Awaiting Supplier Decision')).toBe('with_supplier');
+  });
+});
+
+describe('answerOverdue', () => {
+  const now = new Date('2026-12-23T08:00:00Z');
+  it('marks a missed date while the complaint is handled, from the day after', () => {
+    expect(answerOverdue({ status: 'open', clientResponseDue: '2026-12-22' }, now)).toBe(true);
+    expect(answerOverdue({ status: 'open', clientResponseDue: '2026-12-23' }, now)).toBe(false);
+    expect(answerOverdue({ status: 'closed', clientResponseDue: '2026-12-01' }, now)).toBe(false);
+    expect(answerOverdue({ status: 'open', clientResponseDue: null }, now)).toBe(false);
+    expect(answerOverdue({ status: 'open', clientResponseDue: '' }, now)).toBe(false);
   });
 });

@@ -166,15 +166,16 @@ export function ContractList({ scope }: { scope: ListScope }) {
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {list.items.map((c) => (
             <li key={c.id}>
-              <Link to={`/contracts/${encodeURIComponent(c.id)}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-gray-900 truncate">{c.companyName}</p>
+              <Link to={`/contracts/${encodeURIComponent(c.id)}`} className="flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
+                {/* Phones: the company and number take the whole first line, the amount and status go below (23.12.2026). */}
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                  <p className="font-medium text-gray-900 sm:truncate [overflow-wrap:anywhere]">{c.companyName}</p>
                   <p className="text-xs text-gray-500">
                     {c.id} · {c.type === 'S' ? 'Sales' : 'Purchase'} · {c.ownerName} · {shortDate(c.submissionDate)}
                   </p>
                   {c.match && shownQ && <Match match={c.match} q={shownQ} />}
                 </div>
-                <div className="text-right">
+                <div className="flex-1 sm:flex-none sm:text-right">
                   <p className="text-sm font-medium text-gray-900 whitespace-nowrap">{money(c.amountNet, c.currency)}</p>
                   {c.boardRequired && <p className="text-xs text-gray-500">Board signs</p>}
                 </div>

@@ -159,13 +159,13 @@ export function Employees({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">Everyone with access to Leave. Set each person's days of leave and who approves business trips (the manager is set in User management); people not set up yet use 26 days a year.</p>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {data.employees.map((row) => (
           <Card key={row.person.id}>
             <CardBody>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="truncate text-base font-semibold text-gray-900">
+                  <h3 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">
                     {row.person.name}
                     {row.managesLeave && (
                       <span className="ml-2 align-middle rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{row.isAdmin ? 'Admin' : 'Leave admin'}</span>

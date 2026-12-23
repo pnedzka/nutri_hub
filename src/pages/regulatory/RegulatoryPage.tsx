@@ -84,7 +84,7 @@ function Products() {
             <thead className="hidden sm:table-header-group bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-4 py-2">Product</th>
-                <th className="px-4 py-2">Status in PL</th>
+                <th className="px-4 py-2">Status</th>
                 <th className="px-4 py-2">Why</th>
                 <th className="px-4 py-2 text-right whitespace-nowrap">Sold in 12 months</th>
               </tr>
