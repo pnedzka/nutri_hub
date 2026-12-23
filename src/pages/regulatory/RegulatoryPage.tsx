@@ -96,7 +96,7 @@ function Products() {
                   <tr key={r.productId} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) navigate(`/regulatory/products/${r.productId}`); }}
                     className="grid grid-cols-1 gap-1 px-4 py-3 sm:table-row sm:p-0 cursor-pointer hover:bg-gray-50">
                     <td className="sm:px-4 sm:py-3 align-top">
-                      <Link to={`/regulatory/products/${r.productId}`} className="font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline [overflow-wrap:anywhere]">{r.product}</Link>
+                      <Link to={`/regulatory/products/${r.productId}`} className="tap font-medium text-gray-900 hover:text-[#CC1F1F] hover:underline [overflow-wrap:anywhere]">{r.product}</Link>
                       {r.category && <p className="text-xs text-gray-500">{r.category}</p>}
                     </td>
                     <td className="sm:px-4 sm:py-3 align-top"><RegulatoryBadge status={r} /></td>

@@ -49,11 +49,22 @@ html {
   textarea {
     font-size: 16px;
   }
+  /* A link inside a text or a table: the finger gets about 44 px, the lines stay where they were (an inline element's
+     padding does not move them). */
+  .tap {
+    padding-block: 0.75rem;
+  }
   button:not(.touch-compact),
   select,
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']) {
     min-height: 44px;
   }
+}
+
+/* A box beside a long label keeps its size. */
+input[type='checkbox'],
+input[type='radio'] {
+  flex-shrink: 0;
 }
 
 /* Date and time fields (Leave, Contracts, Calendar, Packing lists…). Safari on iPad and iPhone gives them a wide

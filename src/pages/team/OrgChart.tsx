@@ -472,7 +472,7 @@ function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isS
             aria-expanded={!collapsed}
             aria-label={`${collapsed ? 'Show' : 'Hide'} the team of ${name}`}
             title={`${team} ${team === 1 ? 'person' : 'people'} in the team`}
-            className={`absolute -bottom-3 left-1/2 inline-flex h-6 min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-[11px] font-semibold shadow-sm transition hover:scale-110 ${
+            className={`touch-compact absolute -bottom-3 left-1/2 inline-flex h-6 after:absolute after:-inset-2.5 after:content-[''] min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border px-2 text-[11px] font-semibold shadow-sm transition hover:scale-110 ${
               collapsed ? 'border-[#CC1F1F] bg-[#CC1F1F] text-white' : 'border-gray-200 bg-white text-gray-600 hover:text-[#CC1F1F]'
             }`}
           >

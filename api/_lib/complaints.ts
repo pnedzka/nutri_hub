@@ -18,6 +18,7 @@ import {
   cleanComplaint,
   cleanDetails,
   cleanStatusChange,
+  contractPath,
   maySee,
   nextStatuses,
   normalizeContractId,
@@ -26,6 +27,7 @@ import {
   type ComplaintAction,
   type ComplaintSetup,
   type ContractInfo,
+  type ContractLinks,
   type FileCategory,
   type ListScope,
   type Person,
@@ -116,6 +118,15 @@ function ownerOf(info: ContractInfo | null, people: Member[]): Person | null {
 
 const lookup = (id: string) => (id ? call<ContractInfo | null>('contract_lookup', { p_id: id }) : Promise.resolve(null));
 
+/** Links to the complaint's contracts, where this person may open them; without the central database's answer, none. */
+async function contractLinks(c: Complaint, me: Member): Promise<ContractLinks> {
+  const person = { email: me.email, name: me.name, role: me.isAdmin ? ('admin' as const) : ('user' as const), apps: me.apps };
+  const [sales, purchase] = await Promise.all(
+    [c.salesContractId, c.purchaseContractId].map((id) => lookup(id).then((info) => contractPath(info, person)).catch(() => null)),
+  );
+  return { sales, purchase };
+}
+
 async function notifyStep(request: Request, c: Complaint, step: ComplaintStep, me: Member, people: Member[], extra?: { comment?: string | null; fileName?: string }) {
   try {
     const planned = planComplaintNotice(c, step, me, adminEmails(people), extra);
@@ -163,8 +174,11 @@ export function complaintsGet(request: Request): Promise<Response> {
       case 'one': {
         const complaint = await getComplaint(params.get('id') ?? '');
         if (!maySee(complaint, viewer)) throw new HttpError(403, 'This complaint does not concern you.');
-        const files = await Promise.all(complaint.files.map(async (f) => ({ ...f, url: await signedUrl(f.path) })));
-        return json({ complaint: { ...complaint, files }, can: allowedActions(complaint, viewer), next: nextStatuses(complaint, viewer) });
+        const [links, files] = await Promise.all([
+          contractLinks(complaint, me),
+          Promise.all(complaint.files.map(async (f) => ({ ...f, url: await signedUrl(f.path) }))),
+        ]);
+        return json({ links, complaint: { ...complaint, files }, can: allowedActions(complaint, viewer), next: nextStatuses(complaint, viewer) });
       }
       case 'contract': {
         const id = normalizeContractId(params.get('id'));

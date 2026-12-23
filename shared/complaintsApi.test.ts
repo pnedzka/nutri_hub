@@ -7,6 +7,7 @@ import {
   cleanDetails,
   cleanStatusChange,
   complaintNumber,
+  contractPath,
   contractTypeOf,
   isStale,
   legacyStatus,
@@ -139,5 +140,31 @@ describe('answerOverdue', () => {
     expect(answerOverdue({ status: 'closed', clientResponseDue: '2026-12-01' }, now)).toBe(false);
     expect(answerOverdue({ status: 'open', clientResponseDue: null }, now)).toBe(false);
     expect(answerOverdue({ status: 'open', clientResponseDue: '' }, now)).toBe(false);
+  });
+});
+
+describe('contractPath', () => {
+  const user = (apps: string[], role: 'admin' | 'user' = 'user') => ({ ...tom, role, apps });
+  const info = (patch = {}) => ({ id: '64-S-TT-2026', type: 'S' as const, companyName: 'Acme', products: '', ownerName: tom.name, ownerEmail: tom.email, source: 'hub' as const, ...patch });
+
+  it('opens an own contract, and any contract for administrators and people who see all of them', () => {
+    expect(contractPath(info(), user(['contracts']))).toBe('/contracts/64-S-TT-2026');
+    const other = info({ ownerEmail: out.email, ownerName: out.name });
+    expect(contractPath(other, user(['contracts']))).toBeNull();
+    expect(contractPath(other, user(['contracts', 'contracts-sign']))).toBe('/contracts/64-S-TT-2026');
+    expect(contractPath(other, user(['contracts-view']))).toBe('/contracts/64-S-TT-2026');
+    expect(contractPath(other, user([], 'admin'))).toBe('/contracts/64-S-TT-2026');
+  });
+
+  it('is empty without Contracts and for an unknown contract', () => {
+    expect(contractPath(info(), user(['complaints']))).toBeNull();
+    expect(contractPath(null, user([], 'admin'))).toBeNull();
+  });
+
+  it('leads to the archive for a contract of the old intranet, for its trader and people with the whole archive', () => {
+    const old = info({ source: 'intranet' as const, ownerEmail: '' });
+    expect(contractPath(old, user(['contracts']))).toBe('/contracts/archive/64-S-TT-2026');
+    expect(contractPath({ ...old, ownerName: out.name }, user(['contracts']))).toBeNull();
+    expect(contractPath({ ...old, ownerName: out.name }, user(['contracts', 'contracts-archive']))).toBe('/contracts/archive/64-S-TT-2026');
   });
 });

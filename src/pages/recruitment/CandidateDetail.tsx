@@ -30,7 +30,7 @@ import { Stars, StatusPill } from './ui';
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
       {rows
         .filter(([, v]) => v !== '' && v !== null && v !== undefined)
         .map(([k, v]) => (
@@ -231,8 +231,8 @@ export function CandidateDetail() {
           <div className="space-y-4">
             <Rows
               rows={[
-                ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="text-[#CC1F1F] hover:underline">{c.email}</a> : '–'],
-                ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="text-[#CC1F1F] hover:underline">{c.phone}</a> : '–'],
+                ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="tap text-[#CC1F1F] hover:underline">{c.email}</a> : '–'],
+                ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="tap text-[#CC1F1F] hover:underline">{c.phone}</a> : '–'],
                 ['Applies for', c.appliedFor],
                 ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : 'join@'}`],
                 ['Applications', c.applications > 1 ? `${c.applications} e-mails${c.lastReceivedAt ? `, last ${dateTime(c.lastReceivedAt)}` : ''}` : null],

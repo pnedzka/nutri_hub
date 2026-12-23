@@ -35,7 +35,17 @@ const STATUS_TONE: Record<ProposalStatus, 'amber' | 'green' | 'red' | 'gray' | '
 };
 
 const th = 'px-3 py-2 text-left text-xs font-medium text-gray-500 whitespace-nowrap';
-const td = 'px-3 py-2.5 align-top';
+const td = 'px-3 py-2.5 align-top max-sm:block max-sm:p-0';
+
+/** The offers' sort on a phone, where they are cards without column headers. */
+const SORT_NAMES: [OptionSortKey, string][] = [
+  ['rank', 'Best offers first'],
+  ['supplier', 'Supplier'],
+  ['price', 'Purchase price'],
+  ['quantity', 'Quantity'],
+  ['terms', 'Terms'],
+  ['offered', 'Offer date'],
+];
 
 /** A column header that sorts the card's offers on a click; the arrow shows the current order. */
 function SortHeader({ label, column, sort, onSort, className = '' }: { label: string; column: OptionSortKey; sort: OptionSort; onSort: (key: OptionSortKey) => void; className?: string }) {
@@ -205,9 +215,26 @@ export function ProposalCard({
       )}
 
       {/* The best offers by rank (decision of 10.11.2026); "Show all" brings every offer for the product, scrolling inside the card. */}
-      <div className="mt-3 -mx-4 max-h-[22rem] overflow-auto sm:mx-0">
-        <table className="w-full min-w-[42rem] text-sm">
-          <thead className="sticky top-0 z-10 border-y border-gray-100 bg-gray-50">
+      {p.options.length > 1 && (
+        <label className="mt-3 flex items-center gap-2 text-xs text-gray-500 sm:hidden">
+          Sort
+          <select
+            value={sort.key}
+            onChange={(e) => setSort(nextOptionSort(sort, e.target.value as OptionSortKey))}
+            className="min-h-11 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-gray-900"
+          >
+            {SORT_NAMES.map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {/* On a phone every offer is a card (one table in the page, laid out as blocks), so nothing hides to the right. */}
+      <div className="mt-3 sm:max-h-[22rem] sm:overflow-auto">
+        <table className="w-full text-sm max-sm:block sm:min-w-[42rem]">
+          <thead className="max-sm:hidden sticky top-0 z-10 border-y border-gray-100 bg-gray-50">
             <tr>
               <SortHeader label="#" column="rank" sort={sort} onSort={onSort} className="w-14" />
               <SortHeader label="Supplier" column="supplier" sort={sort} onSort={onSort} />
@@ -222,12 +249,15 @@ export function ProposalCard({
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="sm:divide-y sm:divide-gray-100 max-sm:block max-sm:space-y-2">
             {options.map((o) => {
               const chosen = p.chosenOptionId === o.id;
               return (
-                <tr key={o.id} className={chosen ? 'bg-green-50/60' : undefined}>
-                  <td className={`${td} whitespace-nowrap`}>
+                <tr
+                  key={o.id}
+                  className={`max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:rounded-lg max-sm:border max-sm:border-gray-200 max-sm:p-3 ${chosen ? 'bg-green-50/60' : ''}`}
+                >
+                  <td className={`${td} whitespace-nowrap max-sm:row-start-1`}>
                     {open ? (
                       <label className="inline-flex items-center gap-1.5">
                         <input
@@ -244,7 +274,7 @@ export function ProposalCard({
                       <span className="text-gray-500">{o.rank}</span>
                     )}
                   </td>
-                  <td className={`${td} min-w-40`}>
+                  <td className={`${td} sm:min-w-40 max-sm:col-start-2 max-sm:row-start-1`}>
                     <p className="font-medium text-gray-900">{o.supplier ?? (o.trader ? `BID SELL from ${o.trader}` : 'Unknown supplier')}</p>
                     {o.productName && <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">{o.productName}</p>}
                     {o.bidSell && (
@@ -266,20 +296,22 @@ export function ProposalCard({
                       <CopyBidSell text={bidSellMessage(o, p.product, ticket)} />
                     </div>
                   </td>
-                  <td className={td}>
+                  <td className={`${td} max-sm:col-span-2 max-sm:col-start-2`}>
                     <Price price={o} />
                   </td>
-                  <td className={`${td} whitespace-nowrap text-gray-700`}>{o.quantityKg !== null ? kg(o.quantityKg) : '—'}</td>
-                  <td className={`${td} text-gray-700`}>
+                  <td className={`${td} whitespace-nowrap text-gray-700 max-sm:col-span-2 max-sm:col-start-2 ${o.quantityKg === null ? 'max-sm:hidden' : ''}`}>
+                    {o.quantityKg !== null ? kg(o.quantityKg) : '—'}
+                  </td>
+                  <td className={`${td} text-gray-700 max-sm:col-span-2 max-sm:col-start-2 ${o.incoterms || o.location || o.leadTime ? '' : 'max-sm:hidden'}`}>
                     {[o.incoterms, o.location].filter(Boolean).join(' ') || '—'}
                     {o.leadTime && <p className="text-xs text-gray-500">{o.leadTime}</p>}
                   </td>
-                  <td className={`${td} text-gray-700`}>
+                  <td className={`${td} text-gray-700 max-sm:col-span-2 max-sm:col-start-2`}>
                     <p className="whitespace-nowrap">{dateAgo(o.offeredAt)}</p>
                     <p className="text-xs text-gray-500">{sourceName(o.source)}</p>
                   </td>
                   {open && (
-                    <td className={`${td} text-right`}>
+                    <td className={`${td} text-right max-sm:col-start-3 max-sm:row-start-1`}>
                       <button
                         type="button"
                         disabled={busy}

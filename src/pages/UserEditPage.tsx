@@ -378,7 +378,7 @@ export function UserEditPage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]}>
+      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]} facts>
         {user && (
           <>
             {user.email} · last sign-in {formatDateTime(user.last_sign_in_at)}

@@ -41,6 +41,7 @@ export function PageHeader({
   icon: Icon,
   trail = [HOME],
   actions,
+  facts = false,
   children,
 }: {
   title: ReactNode;
@@ -48,7 +49,9 @@ export function PageHeader({
   /** The pages above this one, from Home down. Empty: no breadcrumbs (the home page). */
   trail?: Crumb[];
   actions?: ReactNode;
-  /** A line under the title. */
+  /** The line under the title says something about this very page (a person's e-mail, a count), so phones show it too. */
+  facts?: boolean;
+  /** A line under the title: what the module is for. Phones leave it out, the page starts higher (23.12.2026). */
   children?: ReactNode;
 }) {
   return (
@@ -59,7 +62,7 @@ export function PageHeader({
           {Icon && <Icon size={24} className="shrink-0 text-[#CC1F1F]" />}
           <span className="min-w-0">{title}</span>
         </h1>
-        {children && <div className="mt-1 text-sm text-gray-500">{children}</div>}
+        {children && <div className={`mt-1 text-sm text-gray-500 ${facts ? '' : 'hidden sm:block'}`}>{children}</div>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
     </div>

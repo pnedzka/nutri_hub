@@ -8,6 +8,9 @@
 //   complaints-admin  administration (Jadwiga Woźny): sees and handles all, assigns the handler, cancels;
 //   amounts are optional; the 7 complaints of the old intranet are imported (legacyId).
 
+import { usesContracts } from './contractsApi.js';
+import { seesWholeArchive } from './contractsArchive.js';
+
 export const COMPLAINT_STATUSES = ['open', 'investigating', 'with_supplier', 'resolved', 'closed', 'cancelled'] as const;
 export type ComplaintStatus = (typeof COMPLAINT_STATUSES)[number];
 
@@ -92,6 +95,27 @@ export interface ContractInfo {
   /** Known for contracts of the hub's Contract generator; intranet contracts know only the name. */
   ownerEmail: string | null;
   source: 'hub' | 'intranet';
+}
+
+/**
+ * Where a contract of a complaint opens for this person (23.12.2026), or null when they could not open it: the
+ * server's rules of Contracts in short (their own, administration, signers and View contracts see it; an old one of
+ * the intranet: its owner by name and people with the whole archive).
+ */
+export function contractPath(info: ContractInfo | null, person: { email: string; name: string; role: 'admin' | 'user'; apps: readonly string[] }): string | null {
+  if (!info || !usesContracts(person)) return null;
+  const id = encodeURIComponent(info.id);
+  if (info.source === 'intranet') {
+    return seesWholeArchive(person) || same(info.ownerName.trim(), person.name.trim()) ? `/contracts/archive/${id}` : null;
+  }
+  const all = person.role === 'admin' || ['contracts-admin', 'contracts-sign', 'contracts-view'].some((app) => person.apps.includes(app));
+  return all || same(info.ownerEmail, person.email) ? `/contracts/${id}` : null;
+}
+
+/** The addresses of a complaint's contracts, for the person who opened it. */
+export interface ContractLinks {
+  sales: string | null;
+  purchase: string | null;
 }
 
 export interface Person {

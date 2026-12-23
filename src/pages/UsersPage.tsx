@@ -270,8 +270,8 @@ export function UsersPage() {
             </CardHeader>
             {view === 'access' && <AccessMatrix users={shown} />}
             {view === 'accounts' && (<>
-            {/* Phones: one card per account. */}
-            <ul className="md:hidden divide-y divide-gray-100">
+            {/* Phones and upright tablets: one card per account (in the table e-mails broke in half). */}
+            <ul className="lg:hidden divide-y divide-gray-100">
               {shown.map((u) => (
                 <li key={u.id} className="px-4 py-4 space-y-3">
                   <div className="flex items-start gap-2">
@@ -289,7 +289,7 @@ export function UsersPage() {
                 </li>
               ))}
             </ul>
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-100">

@@ -35,7 +35,9 @@ import { CheckApexBid } from './CheckApexBid';
 import { PURCHASE_API, kg, money, offersText } from './format';
 import { ProposalCard } from './ProposalCard';
 import { TicketCheckPill, TicketRegulatorySection } from './TicketRegulatory';
+import { ActionsMenu } from '../../components/ActionsMenu';
 import { CopyCardLink, Pager, Pill, TicketCopy } from './ui';
+import { useCopyCardLink } from './copyLink';
 
 const field =
   'min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#CC1F1F] focus:border-transparent';
@@ -367,6 +369,7 @@ function CardPanel({
   const { data, error, reload } = useApi<{ card: Proposal | null }>(`${PURCHASE_API}&view=card&proposal=${id}&v=${version}`);
   const post = usePost();
   const ticket = ticketId(id);
+  const copyLink = useCopyCardLink(ticket);
   const onDecide = async (action: PurchaseAction, done: string) => {
     const ok = await post(action, done);
     if (ok) {
@@ -386,12 +389,20 @@ function CardPanel({
         aria-label={`${ticket}${card ? ` · ${card.product}` : ''}`}
         className="relative flex h-dvh w-full max-w-4xl flex-col bg-white shadow-xl"
       >
-        <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3 sm:px-6">
-          <span className="font-mono text-sm font-semibold text-gray-900">{ticket}</span>
-          {card && <Pill tone={card.stage === 'won' ? 'green' : card.stage === 'lost' ? 'red' : 'blue'}>{STAGE_NAMES[card.stage]}</Pill>}
-          <CopyCardLink ticket={ticket} />
-          <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2 sm:px-6 sm:py-3">
+          {/* One row on a phone: the stage under the number, "Copy link" in the ⋯ menu. */}
+          <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+            <span className="font-mono text-sm font-semibold text-gray-900">{ticket}</span>
+            {card && <Pill tone={card.stage === 'won' ? 'green' : card.stage === 'lost' ? 'red' : 'blue'}>{STAGE_NAMES[card.stage]}</Pill>}
+          </div>
+          <span className="hidden sm:inline">
+            <CopyCardLink ticket={ticket} />
+          </span>
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
             {card && <MoveTo card={card} onMove={(to) => onMove(card, to)} />}
+            <span className="sm:hidden">
+              <ActionsMenu label={`More actions for ${ticket}`} actions={[{ label: 'Copy link', onSelect: () => void copyLink() }]} />
+            </span>
             <button
               type="button"
               onClick={onClose}
@@ -439,7 +450,7 @@ function CardPanel({
 
 /**
  * The BID BUY board (decisions of 15.12.2026): five columns, cards dragged between them on a computer and moved with
- * "Move to…" anywhere (phones show one column at a time). Only the Purchase Manager and admins use it.
+ * "Move to…" anywhere. Phones show one column at a time; tablets show columns of a fixed width that scroll sideways. Only the Purchase Manager and admins use it.
  */
 export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
   const list = layout === 'list';
@@ -543,8 +554,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
           ? 'The same tickets as on the board, as a list, with Won and Lost of the last year. Click a ticket to see its offers, history and notes.'
           : 'Every BID BUY from Apex Bid is a ticket. Drag it to the next column, or use “Move to…”. Click a card to see its offers, history and notes.'}
       </p>
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <div className="relative lg:w-80">
+      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        <div className="relative md:min-w-56 md:flex-1 xl:max-w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
           <input
             type="search"
@@ -590,7 +601,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
             Only overdue
           </label>
         </div>
-        <div className="lg:ml-auto">
+        <div className="md:ml-auto">
           <CheckApexBid onChecked={reload} compact />
         </div>
       </div>
@@ -651,8 +662,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
       )}
       {data && !list && (
         <>
-          {/* Phones and tablets: one column at a time. */}
-          <nav className="-mx-4 overflow-x-auto lg:hidden" aria-label="Columns">
+          {/* Phones: one column at a time. */}
+          <nav className="-mx-4 overflow-x-auto md:hidden" aria-label="Columns">
             <div className="flex gap-2 px-4">
               {BID_STAGES.map((s) => (
                 <button
@@ -669,7 +680,7 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
               ))}
             </div>
           </nav>
-          <div className="grid gap-3 lg:grid-cols-5">
+          <div className="grid gap-3 md:flex md:items-start md:overflow-x-auto md:pb-3 xl:grid xl:grid-cols-5 xl:items-stretch xl:overflow-visible xl:pb-0">
             {BID_STAGES.map((stage) => {
               const list = byStage(stage);
               const older = data.older[stage] ?? 0;
@@ -691,8 +702,8 @@ export function Board({ layout = 'board' }: { layout?: 'board' | 'list' }) {
                     e.preventDefault();
                     drop(stage);
                   }}
-                  className={`min-w-0 rounded-xl border border-t-4 border-gray-200 p-2 transition-colors ${COLUMN_ACCENT[stage]} ${
-                    stage === column ? '' : 'hidden lg:block'
+                  className={`min-w-0 md:w-72 md:shrink-0 xl:w-auto rounded-xl border border-t-4 border-gray-200 p-2 transition-colors ${COLUMN_ACCENT[stage]} ${
+                    stage === column ? '' : 'hidden md:block'
                   } ${over === stage ? 'bg-red-50 ring-2 ring-[#CC1F1F]' : 'bg-slate-200/70'}`}
                 >
                   <header className="flex items-center justify-between px-1.5 pt-1">

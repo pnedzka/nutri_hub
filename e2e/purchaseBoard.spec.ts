@@ -158,14 +158,14 @@ test('the ticket ID and the link to a card are copied, a note goes to the histor
   await startBoard(page);
   await page.goto('/purchase');
   await page.getByRole('button', { name: 'Copy ticket BID-0587' }).first().click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('BID-0587 · Creatine monohydrate · Tom Trader');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('BID-0587 · Creatine monohydrate · Tom Trader');
 
   // The link opens the card straight away.
   await page.goto('/purchase?card=BID-0589');
   const panel = page.getByRole('dialog', { name: /BID-0589/ });
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: 'Copy link' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/purchase\?card=BID-0589$/);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/purchase\?card=BID-0589$/);
 
   await panel.getByLabel('New note').fill('Supplier confirmed the price until Friday');
   await panel.getByRole('button', { name: 'Add note' }).click();

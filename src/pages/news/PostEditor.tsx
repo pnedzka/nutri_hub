@@ -23,7 +23,7 @@ function PhotoGrid({ images, onChange, coverChosen }: { images: ShownImage[]; on
     next.splice(to, 0, item);
     onChange(next);
   };
-  const control = 'flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80';
+  const control = 'flex h-11 w-11 sm:h-8 sm:w-8 pointer-coarse:h-11 pointer-coarse:w-11 shrink-0 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80';
   return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {images.map((image, i) => (
