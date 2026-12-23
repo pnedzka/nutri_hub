@@ -83,6 +83,9 @@ test('S2: on a phone the offers of a card are whole, sorted with a list, and "Co
   await shot(page, 'offers-390');
   await panel.getByRole('combobox', { name: /^Sort/ }).selectOption('price');
   await expect(rows.first()).toContainText('Another Supplier');
+  // Back to the ranking: the best offer first again, not the worst.
+  await panel.getByRole('combobox', { name: /^Sort/ }).selectOption('rank');
+  await expect(rows.first()).toContainText('Supplier with a long name');
   await panel.getByRole('button', { name: /^More actions/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
 });

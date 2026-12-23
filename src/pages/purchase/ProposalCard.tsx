@@ -220,7 +220,7 @@ export function ProposalCard({
           Sort
           <select
             value={sort.key}
-            onChange={(e) => setSort(nextOptionSort(DEFAULT_OPTION_SORT, e.target.value as OptionSortKey))}
+            onChange={(e) => setSort(nextOptionSort(sort, e.target.value as OptionSortKey))}
             className="min-h-11 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-gray-900"
           >
             {SORT_NAMES.map(([key, name]) => (
