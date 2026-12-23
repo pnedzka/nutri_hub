@@ -136,6 +136,30 @@ test('the mailbox step is passed over for an address outside the company domains
   expect(posted()?.mailbox).toBeUndefined();
 });
 
+// 23.12.2026: the address changed before the screen did, so a quick second "Next" opened the same step again.
+test('quick clicks on "Next" each open the next step, and Back returns through them', async ({ page }) => {
+  await backend.as(BOARD);
+  await person(page, 'anna@gmail.com');
+  await expect(page.getByRole('heading', { name: 'Team and role' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await next(page);
+  await expect(page.getByRole('heading', { name: 'Team and role' })).toBeVisible();
+  // Clicks sent from the page, with no pause for the router to catch up.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) {
+      document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+      await Promise.resolve();
+    }
+  });
+  await expect(page.getByRole('heading', { name: 'Door codes' })).toBeVisible();
+  await expect(page).toHaveURL(/step=doors/);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Apps and access' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'E-mail signature' })).toBeVisible();
+});
+
 test('a refusal from the server takes the wizard back to the step it is about', async ({ page }) => {
   await backend.as(BOARD);
   await person(page, TRADER.email, TRADER.name);
