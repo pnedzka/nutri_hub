@@ -3,7 +3,7 @@ import { DEFAULT_APPS, canEditProfiles, canUse, grantableApps, isAvailable, newA
 
 describe('toApps', () => {
   it('keeps known apps once, in a fixed order', () => {
-    expect(toApps(['intranet', 'neutralizer', 'neutralizer', 'crm', 7])).toEqual(['neutralizer']);
+    expect(toApps(['intranet', 'signatures', 'neutralizer', 'neutralizer', 'crm', 7])).toEqual(['neutralizer']);
     expect(toApps(null)).toEqual([]);
     expect(toApps(['leave', 'news', 'owner-lookup'])).toEqual(['owner-lookup', 'news', 'leave']);
   });
@@ -11,9 +11,9 @@ describe('toApps', () => {
 
 describe('canUse', () => {
   it('lets administrators use every app and users only their own', () => {
-    expect(canUse({ role: 'admin', apps: [] }, 'signatures')).toBe(true);
-    expect(canUse({ role: 'user', apps: ['signatures'] }, 'signatures')).toBe(true);
-    expect(canUse({ role: 'user', apps: ['signatures'] }, 'neutralizer')).toBe(false);
+    expect(canUse({ role: 'admin', apps: [] }, 'owner-lookup')).toBe(true);
+    expect(canUse({ role: 'user', apps: ['owner-lookup'] }, 'owner-lookup')).toBe(true);
+    expect(canUse({ role: 'user', apps: ['owner-lookup'] }, 'neutralizer')).toBe(false);
   });
 });
 
@@ -47,8 +47,8 @@ describe('DEFAULT_APPS', () => {
 });
 
 describe('creating accounts', () => {
-  const creator = { role: 'user' as const, apps: ['create-users', 'signatures', 'neutralizer'] };
-  const invite = (apps: ('signatures' | 'neutralizer' | 'purchase' | 'create-users')[], role: 'user' | 'admin' = 'user') => ({ role, apps });
+  const creator = { role: 'user' as const, apps: ['create-users', 'owner-lookup', 'neutralizer'] };
+  const invite = (apps: ('owner-lookup' | 'neutralizer' | 'purchase' | 'create-users')[], role: 'user' | 'admin' = 'user') => ({ role, apps });
 
   it('lets administrators create any account', () => {
     expect(newAccountProblem({ role: 'admin', apps: [] }, { role: 'admin', apps: [] })).toBeNull();
@@ -56,23 +56,23 @@ describe('creating accounts', () => {
   });
 
   it('lets a person with the permission invite users with their own apps', () => {
-    expect(newAccountProblem(creator, invite(['signatures', 'create-users']))).toBeNull();
-    expect(grantableApps(creator)).toEqual(['neutralizer', 'signatures', 'create-users']);
+    expect(newAccountProblem(creator, invite(['owner-lookup', 'create-users']))).toBeNull();
+    expect(grantableApps(creator)).toEqual(['neutralizer', 'owner-lookup', 'create-users']);
   });
 
   it('refuses everyone else, administrator accounts and apps the creator does not have', () => {
-    expect(newAccountProblem({ role: 'user', apps: ['signatures'] }, invite(['signatures']))).toMatch(/Only administrators/);
+    expect(newAccountProblem({ role: 'user', apps: ['owner-lookup'] }, invite(['owner-lookup']))).toMatch(/Only administrators/);
     expect(newAccountProblem(creator, invite([], 'admin'))).toMatch(/administrator accounts/);
     expect(newAccountProblem(creator, { role: 'user', apps: [] })).toBeNull();
-    expect(newAccountProblem(creator, invite(['signatures', 'purchase']))).toMatch(/not: Purchase/);
+    expect(newAccountProblem(creator, invite(['owner-lookup', 'purchase']))).toMatch(/not: Purchase/);
   });
 });
 
 describe('edit-users', () => {
   it('is not ticked by default and only administrators give it', () => {
     expect(DEFAULT_APPS).not.toContain('edit-users');
-    const creator = { role: 'user' as const, apps: ['create-users', 'edit-users', 'signatures'] };
-    expect(grantableApps(creator)).toEqual(['signatures', 'create-users']);
+    const creator = { role: 'user' as const, apps: ['create-users', 'edit-users', 'owner-lookup'] };
+    expect(grantableApps(creator)).toEqual(['owner-lookup', 'create-users']);
     expect(newAccountProblem(creator, { role: 'user', apps: ['edit-users'] })).toMatch(/Edit user profiles/);
     expect(grantableApps({ role: 'admin', apps: [] })).toContain('edit-users');
   });

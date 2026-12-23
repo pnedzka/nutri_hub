@@ -193,8 +193,8 @@ exception when duplicate_object then null;
 end $$;
 
 -- Signature photos (16.12.2026, owner's decision; migration hub_signature_photos: nutri-dev 16.12.2026, production
--- with the signature generator's release): profile photo links expire after a day, so the signature generator
--- (pnedzka/nutri_signatures, src/lib/signaturePhoto.ts) puts a small public copy here, <user id>/<hash>.jpg, and
+-- with the signature generator's release): profile photo links expire after a day, so My profile
+-- (src/lib/signaturePhoto.ts) puts a small public copy here, <user id>/<hash>.jpg, and
 -- signatures link to it. Public bucket (mail clients load it without signing in); each person reads and writes only
 -- their own folder.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -878,9 +878,13 @@ where right(body, length(E'\n{sender}\nNutri Partners')) = E'\n{sender}\nNutri P
 -- One e-mail signature per account (21.12.2026, owner's decision): made in Add user with a preview, changed in My
 -- profile and User management → Edit, used below the e-mails the Intranet sends as the person (Recruitment). Only the
 -- choices are kept here (layout, colour, switches, fields corrected by hand; shared/signatureProfile.ts), the rest comes
--- from the profile each time. Written only by the hub's server; the person reads their own row (profiles_read), so the
--- signature generator can use it too. Migration hub_profile_email_signature.
+-- from the profile each time. Written only by the hub's server; the person reads their own row (profiles_read).
+-- Migration hub_profile_email_signature.
 alter table public.profiles add column if not exists email_signature jsonb not null default '{}'::jsonb;
+
+-- The separate signature generator is gone (23.12.2026, owner's decision): its permission leaves the accounts.
+-- Its table email_signatures stays, nothing reads it. Migration hub_remove_signatures_app.
+update public.profiles set apps = array_remove(apps, 'signatures') where 'signatures' = any(apps);
 
 -- Company mailbox sizes (14.12.2026, owner's decision): Administration changes the size up to 10 GB; a bigger one (or
 -- unlimited) waits here for a second consent from an administrator (api/_lib/companyMailbox.ts). One open request per

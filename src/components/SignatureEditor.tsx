@@ -74,8 +74,8 @@ interface Props {
 }
 
 /**
- * The e-mail signature of one account with its corrections (owner's decision of 21.12.2026): the generator's look
- * (shared/emailSignature.ts), filled from the profile; the layout, colour and switches, and any field corrected by hand.
+ * The e-mail signature of one account with its corrections (owner's decision of 21.12.2026): the look of
+ * shared/emailSignature.ts, filled from the profile; the layout, colour and switches, and any field corrected by hand.
  * Used in Add user, User management → Edit and My profile.
  */
 export function SignatureEditor({ person, choices, onChange, copy = false }: Props) {
