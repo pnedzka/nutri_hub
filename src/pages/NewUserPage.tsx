@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Plus, Trash2, UserPlus } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { DEFAULT_MAILBOX_SIZE, MAILBOX_SIZES, inCompanyDomain, type MailboxSize } from '../../shared/companyMailbox.ts';
 import { canManageDoorCodes, CODE_PATTERN, LABEL_MAX, MAX_CODES_PER_OFFICE, type DoorCodeHolder } from '../../shared/doorCodes.ts';
 import { APP_NAMES, DEFAULT_APPS, grantableApps, type AppId } from '../../shared/access.ts';
@@ -174,11 +174,22 @@ export function NewUserPage() {
 
   // The step lives in the address (?step=team), so the browser's Back goes back a step.
   const [params, setParams] = useSearchParams();
-  const asked = steps.findIndex((s) => s.id === params.get('step'));
+  // The router shows a new address a moment later (a React transition). Until then the step just opened comes from here,
+  // so another quick "Next" counts from it instead of repeating the step before.
+  const { key: address } = useLocation();
+  const [opened, setOpened] = useState<{ from: string; id: StepId } | null>(null);
+  // The browser's Back and Forward may return to the address it was opened from: there the address decides again.
+  useEffect(() => {
+    const forget = () => setOpened(null);
+    window.addEventListener('popstate', forget);
+    return () => window.removeEventListener('popstate', forget);
+  }, []);
+  const asked = steps.findIndex((s) => s.id === (opened?.from === address ? opened.id : params.get('step')));
   const current = asked >= 0 && asked <= reached ? asked : 0;
   const step = steps[current];
   const go = (index: number) => {
     setReached((r) => Math.max(r, index));
+    setOpened({ from: address, id: steps[index].id });
     setParams(index ? { step: steps[index].id } : {});
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
