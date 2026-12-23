@@ -12,7 +12,7 @@ import { layoutFlow } from './chartData';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const SPENT = '#257de0';
-const LABEL = { fontSize: 11, fill: AXIS_TEXT } as const;
+const LABEL = { fontSize: 12, fill: AXIS_TEXT } as const;
 
 /** Axis amounts in dollars, without cents; the unit is in the title or the note of the chart. */
 const axis = (value: number) => formatNumber(value, value < 10 ? 2 : 0);
@@ -115,7 +115,7 @@ export function BurnChart({ view, limit }: { view: MonthView; limit: number | nu
         {limit !== null && (
           <g>
             <line x1={pad.left} x2={W - pad.right} y1={y(limit)} y2={y(limit)} stroke="#4b5563" strokeWidth="1.5" strokeDasharray="6 4" />
-            <text x={pad.left + 6} y={y(limit) - 6} style={{ fontSize: 11, fontWeight: 600, fill: '#374151' }}>
+            <text x={pad.left + 6} y={y(limit) - 6} style={{ fontSize: 12, fontWeight: 600, fill: '#374151' }}>
               Budget {usd(limit)}
             </text>
           </g>
