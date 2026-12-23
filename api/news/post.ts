@@ -58,12 +58,13 @@ async function setStatus(request: Request, viewer: AppUser, postId: unknown, sta
   if (error) throw error;
   if (!row) throw new HttpError(404, 'This post no longer exists.');
   if (!canEditPost(viewer, row, await isEditor(viewer))) throw new HttpError(403, 'Only the author or an administrator can publish this post.');
-  if (statusOf(row) === status) return;
+  // A scheduled draft set to 'draft' loses its time ("Cancel schedule").
+  if (statusOf(row) === status && !row.scheduled_at) return;
   const firstPublish = status === 'published' && !row.published_at;
   const now = new Date().toISOString();
   const { error: updateError } = await db()
     .from('news_posts')
-    .update({ status: status as PostStatus, updated_at: now, updated_by: viewer.id, ...(firstPublish ? { published_at: now } : {}) })
+    .update({ status: status as PostStatus, scheduled_at: null, updated_at: now, updated_by: viewer.id, ...(firstPublish ? { published_at: now } : {}) })
     .eq('id', id);
   if (updateError) throw updateError;
   if (firstPublish) {
@@ -116,6 +117,7 @@ export function GET(request: Request): Promise<Response> {
       status: statusOf(row),
       createdAt: shownAt(row),
       publishedAt: row.published_at ? String(row.published_at) : null,
+      scheduledAt: row.scheduled_at ? String(row.scheduled_at) : null,
       updatedAt: String(row.updated_at),
       cover,
       images: await signImages(toImages(row.images)),

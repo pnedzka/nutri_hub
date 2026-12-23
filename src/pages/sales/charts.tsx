@@ -1,33 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 // Small SVG charts of Sales performance, without a chart library. Rules (dataviz guide): one axis, thin marks,
 // rounded data ends, recessive grid, a hover tooltip on every mark, a legend when there is more than one series,
 // text in text colours (never the series colour), a table of the same numbers elsewhere on the page.
 
 import { AXIS_TEXT, GRID, REFERENCE, SERIES_1, niceMax } from './chartScale';
+import { useWidth } from '../../lib/useWidth';
 
-
-/**
- * The chart's width in CSS pixels, so the drawing uses the real width and the 11 px labels stay 11 px on a phone
- * (a fixed viewBox scaled down to a phone made them unreadable).
- */
-function useWidth(fallback: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(fallback);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWidth(Math.max(Math.round(el.clientWidth), 260));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
-
-function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
+export function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   // x and y in % of the chart box; the box keeps it inside the chart.
   const left = Math.min(Math.max(x, 12), 88);
   return (

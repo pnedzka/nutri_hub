@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { ConfirmHost } from './components/ConfirmHost';
+import { Loading } from './components/States';
 import { Toasts } from './components/Toasts';
 import { canEditProfiles, canUse, seesRegulatory, type AppId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
@@ -36,6 +37,9 @@ import { SsoPage } from './pages/SsoPage';
 import { TeamPage } from './pages/team/TeamPage';
 import { UserEditPage } from './pages/UserEditPage';
 import { UsersPage } from './pages/UsersPage';
+
+// With its animation library, so only the administrators who open it download it.
+const AiCostsPage = lazy(() => import('./pages/aiCosts/AiCostsPage'));
 
 function Spinner() {
   return (
@@ -130,6 +134,7 @@ export default function App() {
           <Route path="/contests" element={<AppOnly app="contests"><ContestsPage /></AppOnly>} />
           {available('calls') && <Route path="/calls" element={<AppOnly app="phone-calls"><CallsPage /></AppOnly>} />}
           {available('tool-invoices') && <Route path="/tool-invoices/*" element={<AppOnly app="tool-invoices"><ToolInvoicesPage /></AppOnly>} />}
+          {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bold, ChevronLeft, ChevronRight, Heading2, Image as ImageIcon, ImagePlus, Italic, Link2, List, Minus, Newspaper, Send, X } from 'lucide-react';
+import { Bold, CalendarClock, ChevronLeft, ChevronRight, Heading2, Image as ImageIcon, ImagePlus, Italic, Link2, List, Minus, Newspaper, Send, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ViewTabs } from '../../components/ModuleTabs';
 import { Button } from '../../components/Button';
@@ -9,7 +9,10 @@ import { Input } from '../../components/Input';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
-import { BODY_MAX, IMAGES_MAX, SUMMARY_MAX, TITLE_MAX } from '../../../shared/news';
+import { dayOf, shiftDay, warsawTime } from '../../../shared/dashboard';
+import { formatDayTime } from '../../../shared/format';
+import { chipClass } from '../../lib/chip';
+import { BODY_MAX, checkSchedule, IMAGES_MAX, SCHEDULE_STEP_MINUTES, SUMMARY_MAX, TITLE_MAX } from '../../../shared/news';
 import type { AuthorsResponse, NewsPostDetail, NewsPostInput, PostStatus, ShownImage } from '../../../shared/newsApi';
 import { ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
@@ -153,6 +156,8 @@ function BodyEditor({ value, onChange }: { value: string; onChange: (value: stri
   );
 }
 
+const POLISH_TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Warsaw' });
+
 function EditorForm({ post }: { post?: NewsPostDetail }) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -167,7 +172,11 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
   const [cover, setCover] = useState<ShownImage | null>(post?.cover ?? null);
   const [images, setImages] = useState<ShownImage[]>(post?.images ?? []);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
-  const [busy, setBusy] = useState<PostStatus | null>(null);
+  // When a draft goes out: at once, or by itself on a chosen day and time (Polish time).
+  const [later, setLater] = useState(Boolean(post?.scheduledAt));
+  const [day, setDay] = useState(() => (post?.scheduledAt ? dayOf(new Date(post.scheduledAt)) : shiftDay(dayOf(new Date()), 1)));
+  const [time, setTime] = useState(() => (post?.scheduledAt ? POLISH_TIME.format(new Date(post.scheduledAt)) : '09:00'));
+  const [busy, setBusy] = useState<PostStatus | 'scheduled' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Previews of new photos are object URLs: free them when leaving the page.
@@ -207,20 +216,30 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
     }
   };
 
-  const save = async (status: PostStatus) => {
-    setBusy(status);
+  const save = async (action: PostStatus | 'scheduled') => {
     setError(null);
+    const status: PostStatus = action === 'published' ? 'published' : 'draft';
+    let scheduledAt: string | null = null;
+    if (action === 'scheduled') {
+      const checked = checkSchedule(day && time ? warsawTime(day, time) : '');
+      if ('problem' in checked) return setError(checked.problem);
+      scheduledAt = checked.at;
+    }
+    setBusy(action);
     try {
       const strip = ({ path, width, height }: ShownImage) => ({ path, width, height });
-      const input: NewsPostInput = { title, summary, body, authorId, status, cover: cover ? strip(cover) : null, images: images.map(strip) };
+      const input: NewsPostInput = { title, summary, body, authorId, status, scheduledAt, cover: cover ? strip(cover) : null, images: images.map(strip) };
       const firstPublish = status === 'published' && !post?.publishedAt;
       if (post) {
         await api(`/api/news/post?id=${encodeURIComponent(post.id)}`, { method: 'PUT', body: input });
-        toast.success(status === 'draft' ? 'Draft saved' : 'Post saved', firstPublish ? 'Everyone with access to News gets an e-mail.' : undefined);
+        if (scheduledAt) toast.success('Post scheduled', `It will be published on ${formatDayTime(scheduledAt)}.`);
+        else if (status === 'draft') toast.success('Draft saved', post.scheduledAt ? 'It is no longer scheduled.' : undefined);
+        else toast.success('Post saved', firstPublish ? 'Everyone with access to News gets an e-mail.' : undefined);
         navigate(`/news/${post.id}`, { replace: true });
       } else {
         const { id } = await api<{ id: string }>('/api/news', { method: 'POST', body: input });
-        toast.success(status === 'draft' ? 'Draft saved' : 'Post published', status === 'published' ? 'Everyone with access to News gets an e-mail.' : 'Only editors see it until you publish it.');
+        if (scheduledAt) toast.success('Post scheduled', `It will be published on ${formatDayTime(scheduledAt)}.`);
+        else toast.success(status === 'draft' ? 'Draft saved' : 'Post published', status === 'published' ? 'Everyone with access to News gets an e-mail.' : 'Only editors see it until you publish it.');
         navigate(`/news/${id}`, { replace: true });
       }
     } catch (err) {
@@ -231,7 +250,7 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void save(post?.status ?? 'published');
+    void save(isDraft && later ? 'scheduled' : (post?.status ?? 'published'));
   };
 
   const shownCover = cover ?? images[0] ?? null;
@@ -257,7 +276,7 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
               <p className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
                 {isDraft ? (
                   <>
-                    <DraftBadge /> Only editors see it.
+                    <DraftBadge scheduled={Boolean(post?.scheduledAt)} /> {post?.scheduledAt ? `Goes out on ${formatDayTime(post.scheduledAt)}.` : 'Only editors see it.'}
                   </>
                 ) : (
                   'Published: everyone with access to News sees it.'
@@ -350,6 +369,34 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
         </CardBody>
       </Card>
 
+      {isDraft && (
+        <Card>
+          <CardBody className="space-y-4 py-5">
+            <fieldset className="space-y-3">
+              <legend className="mb-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">When to publish</legend>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={!later} className={chipClass(!later)} onClick={() => setLater(false)}>
+                  Now
+                </button>
+                <button type="button" aria-pressed={later} className={chipClass(later)} onClick={() => setLater(true)}>
+                  On a chosen day
+                </button>
+              </div>
+              {later && (
+                <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+                  <Input id="news-day" label="Day" type="date" min={dayOf(new Date())} value={day} onChange={(e) => setDay(e.target.value)} className="text-base sm:text-sm" />
+                  <Input id="news-time" label="Time (Polish time)" type="time" step={SCHEDULE_STEP_MINUTES * 60} value={time} onChange={(e) => setTime(e.target.value)} className="text-base sm:text-sm" />
+                </div>
+              )}
+              <p className="text-xs text-gray-500">
+                {later ? `The post goes out by itself, within ${SCHEDULE_STEP_MINUTES} minutes of this time. ` : ''}
+                {post?.publishedAt ? 'It was published before, so nobody gets another e-mail.' : `Everyone with access to News gets an e-mail ${later ? 'then' : 'when it is published'}.`}
+              </p>
+            </fieldset>
+          </CardBody>
+        </Card>
+      )}
+
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" className="min-h-11 sm:min-h-0" onClick={() => navigate(post ? `/news/${post.id}` : '/news/manage')}>
@@ -360,10 +407,17 @@ function EditorForm({ post }: { post?: NewsPostDetail }) {
             <Button type="button" variant="secondary" className="min-h-11 sm:min-h-0" isLoading={busy === 'draft'} disabled={Boolean(uploading) || Boolean(busy)} onClick={() => save('draft')}>
               Save draft
             </Button>
-            <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy === 'published'} disabled={Boolean(uploading) || Boolean(busy)} onClick={() => save('published')}>
-              <Send size={16} />
-              Publish
-            </Button>
+            {later ? (
+              <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy === 'scheduled'} disabled={Boolean(uploading) || Boolean(busy)} onClick={() => save('scheduled')}>
+                <CalendarClock size={16} />
+                Schedule
+              </Button>
+            ) : (
+              <Button type="button" className="min-h-11 sm:min-h-0" isLoading={busy === 'published'} disabled={Boolean(uploading) || Boolean(busy)} onClick={() => save('published')}>
+                <Send size={16} />
+                Publish
+              </Button>
+            )}
           </>
         ) : (
           <>

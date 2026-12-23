@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { blocks, COMMENT_IMAGES_MAX, commentImagePath, excerpt, inline, paragraphs, parseImages, plainText, segments } from './news';
+import { blocks, checkSchedule, COMMENT_IMAGES_MAX, commentImagePath, excerpt, inline, paragraphs, parseImages, plainText, segments } from './news';
 
 const id = '0b6f4b7e-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
 const other = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+
+describe('checkSchedule', () => {
+  const now = new Date('2026-12-23T18:00:00Z');
+  it('takes a later time', () => {
+    expect(checkSchedule('2027-01-10T10:00:00+01:00', now)).toEqual({ at: '2027-01-10T09:00:00.000Z' });
+  });
+  it('refuses the past, more than a year ahead and what is not a time', () => {
+    expect(checkSchedule('2026-12-23T18:00:00Z', now)).toHaveProperty('problem');
+    expect(checkSchedule('2028-01-10T09:00:00Z', now)).toHaveProperty('problem');
+    for (const value of ['', 'tomorrow', 5, undefined]) expect(checkSchedule(value, now)).toHaveProperty('problem');
+  });
+});
 
 describe('parseImages', () => {
   it('accepts paths the server issued', () => {

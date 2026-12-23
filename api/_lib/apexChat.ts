@@ -39,6 +39,7 @@ import {
 import { periodOf } from '../../shared/apexInsights.js';
 import { isUuid } from '../../shared/profile.js';
 import type { TicketRegulatory } from '../../shared/regulatory.js';
+import { logAiCall } from './aiCosts.js';
 import { requireApp, type AppUser } from './auth.js';
 import { centralDb } from './central.js';
 import { INTRANET_TOOLS, intranetPerson, intranetToolAllowed, isIntranetTool, runIntranetTool, type IntranetPerson } from './apexIntranet.js';
@@ -100,6 +101,7 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the board; traders do not (decision of 15.12.2026).
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
+ * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
  * - Tool invoices (tool_invoices in apexIntranet.ts): as the page, for people with `tool-invoices`.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
@@ -350,6 +352,7 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
+- What the company spends on AI, budgets and alerts (administrators only): ai_costs.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
@@ -488,6 +491,7 @@ async function ask(user: AppUser, body: Record<string, unknown>, baseUrl: string
       logError('apexChat.claude', error);
       throw new HttpError(502, 'The assistant did not answer. Try again in a moment.');
     }
+    logAiCall('ai-assistant', response);
     usage.input_tokens += response.usage.input_tokens ?? 0;
     usage.output_tokens += response.usage.output_tokens ?? 0;
     usage.cache_read_input_tokens += response.usage.cache_read_input_tokens ?? 0;

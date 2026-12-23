@@ -1,12 +1,12 @@
-import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Gauge, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
-  /** 'users', 'calls' and 'sales' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'calendar' | 'regulatory' | 'client-transfers';
+  /** 'users', 'calls', 'sales' and 'ai-costs' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'ai-costs' | 'calendar' | 'regulatory' | 'client-transfers';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -217,6 +217,14 @@ export const APPS: AppTile[] = [
     audience: 'admin',
   },
   {
+    id: 'ai-costs',
+    name: 'AI costs',
+    description: 'What AI costs us: budgets, the forecast for the month, alerts and every key, workflow and tool.',
+    url: '/ai-costs',
+    icon: Gauge,
+    audience: 'admin',
+  },
+  {
     id: 'contests',
     name: 'Sales contests',
     description: 'Set up sales contests: participants, days, prize and what counts.',
@@ -274,7 +282,7 @@ export function sectionsFor(
     },
   ];
   if (user.role === 'admin') {
-    sections.push({ title: 'Administration', apps: apps.filter((a) => a.audience === 'admin' && (!(a.id === 'calls' || a.id === 'sales') || available(a.id, enabledModules))) });
+    sections.push({ title: 'Administration', apps: apps.filter((a) => a.audience === 'admin' && (!(a.id === 'calls' || a.id === 'sales' || a.id === 'ai-costs') || available(a.id, enabledModules))) });
   }
   return sections.filter((s) => s.apps.length > 0);
 }

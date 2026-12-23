@@ -24,6 +24,8 @@ import { toolInvoicesBoard } from './toolInvoices.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
+import { aiCostsData } from './aiCosts.js';
+import { alertsNow, allTokens, areaName, budgetStates, firstMonth, modelName, monthView } from '../../shared/aiCosts.js';
 import { contractLink, type ProductCard } from '../../shared/regulatory.js';
 
 /** The person the Intranet tools answer for: the asker, or the person an administrator asks as. */
@@ -165,6 +167,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month).') } },
   },
   {
+    name: 'ai_costs',
+    description:
+      'What the company spends on AI (Intranet → AI costs, administrators only), in USD for one month: the total, the forecast and the budget, active alerts, every area (n8n automations, Intranet, code review, subscriptions, infrastructure…) with its workflows, API keys or tools, tokens and cost per model. Use it for "how much do we spend on AI / Claude", "which automation costs most", "are we within the budget".',
+    input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month; the last six months are available).') } },
+  },
+  {
     name: 'sales_results',
     description:
       'Contract results in a month, as on the Intranet home page: the asker\'s own number of sales (S) and purchase (P) contracts with the value in EUR; the sales leaderboard (number of contracts per person, for people who see it); the company totals (only for people who see the Contracts widget). Cancelled contracts do not count.',
@@ -212,6 +220,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
+  if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
   if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
   return false;
@@ -256,6 +265,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
       tool_invoices: 'This person has no access to Tool invoices in the Intranet.',
+      ai_costs: 'AI costs are for administrators only.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
     return { text: why[name] ?? 'Not available.', isError: true };
@@ -271,6 +281,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
+  if (name === 'ai_costs') return { text: JSON.stringify(await aiCostsOf(input)), isError: false };
   if (name === 'tool_invoices') return { text: JSON.stringify(await toolInvoicesOf(input)), isError: false };
   if (name === 'product_card') return productCardOf(person!, input);
   const today = todayInPoland();
@@ -739,6 +750,28 @@ async function toolInvoicesOf(input: Record<string, unknown>) {
         documents: own.map((i) => ({ number: i.number, date: i.issuedOn, amount: i.amount, currency: i.currency, pdf: i.hasFile, ...(i.link ? { onlyLink: true } : {}) })),
       }];
     }),
+  };
+}
+
+/** ai_costs: a month of AI costs, counted like the page. */
+async function aiCostsOf(input: Record<string, unknown>) {
+  const today = new Date().toISOString().slice(0, 10);
+  const month = isMonth(input.month) && input.month >= firstMonth(today) && input.month <= today.slice(0, 7) ? input.month : today.slice(0, 7);
+  const data = await aiCostsData(today);
+  const view = monthView(data, month, today);
+  const money = (value: number) => Math.round(value * 100) / 100;
+  return {
+    month,
+    page: '/ai-costs',
+    currency: 'USD',
+    spent: money(view.spent),
+    ...(view.current ? { forecast: money(view.forecast), claudeApiPerDay: money(view.apiPerDay) } : {}),
+    monthBefore: money(view.before),
+    budgets: budgetStates(view, data.budgets).map((b) => ({ area: areaName(b.area), limit: b.limit, spent: money(b.spent), forecast: money(b.forecast), state: b.level })),
+    ...(view.current ? { alerts: alertsNow(data, today).map((a) => `${a.title}. ${a.body}`) } : {}),
+    areas: view.areas.filter((a) => a.spent > 0).map((a) => ({ area: areaName(a.area), spent: money(a.spent), items: a.items.slice(0, 12).map((i) => ({ name: i.name, usd: money(i.usd), ...(i.tokens ? { tokens: i.tokens, calls: i.requests } : {}) })) })),
+    models: view.models.map((x) => ({ model: modelName(x.model), usd: money(x.usd), tokens: allTokens(x), calls: x.requests })),
+    ...(view.official ? {} : { note: 'The Claude Console has no data for this month: Claude API costs come from credits bought and known calls.' }),
   };
 }
 

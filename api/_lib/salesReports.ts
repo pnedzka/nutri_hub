@@ -19,6 +19,7 @@ import {
   type TeamFacts,
   type TraderFacts,
 } from '../../shared/salesReports.js';
+import { logAiCall } from './aiCosts.js';
 import { centralDb } from './central.js';
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
@@ -121,6 +122,7 @@ async function write(system: string, schema: { [key: string]: unknown }, facts: 
     }
     throw new HttpError(502, 'Claude did not answer. Try again in a moment.');
   }
+  logAiCall('sales-reports', message);
   if (message.stop_reason !== 'end_turn') {
     logError('sales.report.claude', new Error(`Claude stopped: ${message.stop_reason}`));
     throw new HttpError(502, 'Claude could not write this report. Try again.');

@@ -130,6 +130,7 @@ Admini i osoby z uprawnieniem **Sales contests** (`contests`, od 22.12.2026, pro
   - **Formatowanie** (od 23.11.2026, `blocks` w `shared/news.ts`): `## Nagłówek`, `### Mniejszy`, `- lista`, `**pogrubienie**`, `_kursywa_`, `[tekst](https://…)`, `---` (linia); edytor ma przyciski i podgląd. Treść nigdy nie jest HTML-em: przeglądarka składa ją z elementów React (stary intranet wstawiał surowy HTML).
   - **News → Manager** (`/news/manage`, admini i redaktorzy, od 23.11.2026): wszystkie wpisy razem ze **szkicami**, wyszukiwarka, filtr statusu, akcje Edit, Publish / Move to drafts, Delete. Stąd też Editors i import ze starego intranetu.
   - **Edytor:** tytuł, **autor** (dowolna osoba z dostępem do News; domyślnie piszący), **opis** (do 300 znaków, w liście i e-mailu), tekst, **okładka** (osobne zdjęcie; bez niej okładką jest pierwsze zdjęcie galerii), zdjęcia. Przyciski Save draft / Publish (szkic) albo Save / Move to drafts (opublikowany).
+  - **Publikacja o wybranej dacie i godzinie** (23.12.2026, prośba Pawła): w edytorze szkicu „When to publish” → „On a chosen day” (dzień i godzina, czas polski) i przycisk **Schedule**. Wpis czeka jako szkic ze znaczkiem „Scheduled” (kolumna `news_posts.scheduled_at`, migracja `hub_news_scheduled`), a serwer publikuje go sam: Vercel Cron `/api/news-publish` co 5 minut (`publishDue` w `api/_lib/news.ts`, `CRON_SECRET`), wtedy też idą e-mail i dzwonek. W Managerze: filtr Scheduled, Publish now, Cancel schedule. „Save draft” zdejmuje termin. Cron działa tylko na produkcji; w dev zaległe wpisy publikuje otwarcie News albo strony głównej.
   - **Szkic** widzą tylko ci, którzy mogą go edytować; nie da się go lajkować ani komentować.
   - **Publikują** admini i redaktorzy. Redaktorów wybierają admini: News → Manager → **Editors**. Redaktor edytuje swoje wpisy (jako autor albo piszący, `created_by`), admin wszystkie.
   - **Komentują i lajkują** wszyscy z dostępem do News. Autor edytuje i usuwa swój komentarz, admin usuwa każdy.
@@ -376,6 +377,24 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Gmail:** faktury, które przychodzą na konta Gmail, dopisuje workflow n8n „Central DB - Tool invoices z Gmaila” (`jxwN5Mb3xrQ6bVqx`, 22.12.2026, prośba właściciela: pobieranie bez jego udziału): codziennie o 6:40 PDF-y z fakturami z podłączonych kont, prosto do `core.tool_invoices` (`content`), tylko gdy mail pasuje do narzędzia z rejestru. Klucz dokumentu jest ten sam co w synchronizacji, więc plik z kilku źródeł to jeden wpis. Dostęp do Gmaila jest tylko w credentials n8n. Nowe konto = kolejny węzeł Gmail z własnym logowaniem.
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
 - **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
+
+## Koszty AI (moduł „AI costs”, od 23.12.2026, tylko dev)
+
+`/ai-costs`, kafelek w Administration, **tylko admini**; moduł `ai-costs` w `DEV_MODULES`. Prośba właściciela: jedno miejsce z wydatkami na wszystko, co jest związane z AI, a **pierwszorzędna funkcja to kontrola wydatków**, dlatego na górze są budżet, prognoza na koniec miesiąca i „Needs attention”, a wykresy pod nimi wyjaśniają dlaczego.
+
+- **Overview:** wydane w miesiącu na tle budżetu, prognoza (tempo z ostatnich dni + faktury, które dopiero przyjdą), bezpieczne tempo dzienne API, przepływ pieniędzy do obszarów i narzędzi, obszary rozwijane do workflowów, kluczy i funkcji, dzień po dniu, sześć miesięcy, tokeny i modele. Wykresy to własne SVG (tabela pod „Show table”), animacje `motion` (ładowane tylko z tą stroną, wyłączone przy `prefers-reduced-motion`).
+- **Budgets and sources:** budżet miesięczny całości i każdego obszaru, stan połączeń, przypisanie kluczy API do obszarów, wybór, które narzędzia z Tool invoices liczą się jako AI. Budżety ostrzegają, niczego nie zatrzymują; twardy limit API ustawia się w Claude Console → Limits.
+- **Alerty** (dzwonek + e-mail do adminów, tylko produkcja): 50, 80 i 100% budżetu, prognoza ponad budżet (od 5. dnia miesiąca), wyjątkowo drogi dzień, źródło bez świeżych danych. Każdy raz (`core.ai_alerts`); zmiana kwoty budżetu pozwala wysłać go ponownie.
+- **Skąd są liczby** (reguły w `shared/aiCosts.ts`, wspólne dla strony, alertów i AI Assistant):
+  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key” z Claude Console, tylko serwer, zapisany jako Sensitive). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
+  - *n8n*: tokeny z wykonań workflowów (`api/_lib/n8nUsage.ts`, `N8N_API_URL`, `N8N_API_KEY`, tylko w Production). Zapisywane są tylko nazwa workflow, model, tokeny i czas, bez treści;
+  - *funkcje Intranetu*: każde wywołanie Claude zapisuje `logAiCall(funkcja, model, usage)`. **Nowa funkcja z Claude musi wołać `logAiCall`** i mieć nazwę w `INTRANET_FEATURES`;
+  - *abonamenty i usługi*: Tool invoices, w USD po kursie z dnia faktury.
+  - Praca w Claude i Claude Code na subskrypcji ma stałą cenę, więc widać tylko jej fakturę, bez podziału na zadania.
+- **Ceny modeli** do szacunków: `shared/aiPrices.ts` (nowy model = nowy wiersz).
+- **Synchronizacja:** `/api/ai-costs-sync` co godzinę (Vercel Cron, `CRON_SECRET`, funkcja `api/sso.ts`) i w tle po otwarciu strony, najwyżej raz na 15 minut.
+- **Technicznie:** `api/_lib/aiCosts.ts` przez `api/admin/users.ts?resource=ai-costs`, `src/pages/aiCosts/`, SQL `db/central/ai_costs.sql` (`core.ai_*`, `core.tools.ai`, funkcje w `mailbox_api`; w `nutri-central-db` od 23.12.2026, wspólnej dla dev i produkcji, więc budżet z dev obowiązuje wszędzie). AI Assistant ma narzędzie `ai_costs` (tylko admini). Test e2e: `e2e/aiCosts.spec.ts` (dane zmyślone; repo jest publiczne, bez prawdziwych kwot i listy narzędzi).
+- **Wydanie:** dopisać `ai-costs` do Production `VITE_HUB_MODULES`.
 
 ## Uprawnienia do aplikacji
 

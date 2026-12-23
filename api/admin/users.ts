@@ -56,6 +56,7 @@ import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
+import { aiCostsGet, aiCostsPost, isAiCostsRequest } from '../_lib/aiCosts.js';
 import { isSalesRequest, salesGet, salesPost } from '../_lib/sales.js';
 import { connectNewMailbox, type KnowledgeBaseResult } from '../_lib/mailbox.js';
 import { saveProfile } from '../_lib/profiles.js';
@@ -110,6 +111,7 @@ export function GET(request: Request): Promise<Response> {
   if (isPurchaseRequest(request)) return purchaseGet(request);
   if (isContestsRequest(request)) return contestsGet(request);
   if (isSalesRequest(request)) return salesGet(request);
+  if (isAiCostsRequest(request)) return aiCostsGet(request);
   return handle(async () => {
     if (new URL(request.url).searchParams.get('resource') === 'new-user') {
       const creator = await requireUser(request);
@@ -177,6 +179,7 @@ export function POST(request: Request): Promise<Response> {
   if (isPurchaseRequest(request)) return purchasePost(request);
   if (isContestsRequest(request)) return contestsPost(request);
   if (isSalesRequest(request)) return salesPost(request);
+  if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
     const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown; profile?: unknown; signature?: unknown }>(request);

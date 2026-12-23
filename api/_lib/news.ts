@@ -1,7 +1,7 @@
 // News data on the server. Like the leave tables, the news tables and the "intranet" bucket have no policies: only
 // this server reads and writes them (secret key), after checking who is asking. Who may do what is decided here.
 
-import { BODY_MAX, excerpt, parseImages, SUMMARY_MAX, TITLE_MAX, type NewsImage } from '../../shared/news.js';
+import { BODY_MAX, checkSchedule, excerpt, parseImages, SUMMARY_MAX, TITLE_MAX, type NewsImage } from '../../shared/news.js';
 import type { Person } from '../../shared/leaveApi.js';
 import type { NewsPostInput, PostStatus, ShownImage } from '../../shared/newsApi.js';
 import type { AppUser } from './auth.js';
@@ -77,6 +77,45 @@ export async function notifyPublished(
   });
 }
 
+/**
+ * Publishes the drafts whose scheduled time has come; returns how many. One conditional update claims them, so two runs
+ * at once never publish (or e-mail) a post twice. As when publishing by hand, only the first publication is announced
+ * (not to the author and the person who scheduled it), and a post published before keeps its date.
+ */
+export async function publishDue(request: Request): Promise<number> {
+  const now = new Date().toISOString();
+  const due = (fields: Record<string, string>) =>
+    db().from('news_posts').update({ status: 'published', scheduled_at: null, ...fields }).eq('status', 'draft').lte('scheduled_at', now);
+  const { data: first, error } = await due({ published_at: now }).is('published_at', null).select(`${POST_COLUMNS}, updated_by`);
+  if (error) throw error;
+  const { data: again, error: againError } = await due({}).not('published_at', 'is', null).select('id');
+  // The posts already claimed must still be announced.
+  if (againError) logError('news.publishDue', againError);
+  if (first?.length) {
+    const people = await appPeople('news');
+    for (const row of first) {
+      const author = authorOf(new Map(people.map((p) => [p.id, p])), row)?.name ?? 'Nutri Partners';
+      const post = { id: String(row.id), title: String(row.title), summary: String(row.summary ?? ''), body: String(row.body), images: toImages(row.images) };
+      try {
+        await notifyPublished(request, post, people, author, [row.author_id, row.updated_by].filter(Boolean).map(String));
+      } catch (e) {
+        logError('news.publishDue', e, { post: post.id });
+      }
+    }
+  }
+  return (first?.length ?? 0) + (again?.length ?? 0);
+}
+
+/** Vercel Cron runs only in production: elsewhere (dev, previews) opening News publishes what is due. */
+export async function publishDueWithoutCron(request: Request): Promise<void> {
+  if (process.env.VERCEL_ENV === 'production') return;
+  try {
+    await publishDue(request);
+  } catch (error) {
+    logError('news.publishDue', error);
+  }
+}
+
 /** Edits a comment: its author. Deletes it: its author or an administrator. */
 export const canEditComment = (viewer: AppUser, authorId: string | null) => authorId === viewer.id;
 export const canDeleteComment = (viewer: AppUser, authorId: string | null) => viewer.isAdmin || authorId === viewer.id;
@@ -109,7 +148,7 @@ export async function removeImages(paths: string[]): Promise<void> {
 
 /** Columns of news_posts the API reads. */
 export const POST_COLUMNS =
-  'id, author_id, created_by, legacy_author, legacy_id, status, title, summary, body, cover, images, created_at, published_at, updated_at';
+  'id, author_id, created_by, legacy_author, legacy_id, status, title, summary, body, cover, images, created_at, published_at, scheduled_at, updated_at';
 
 /** A post from the browser, checked. The author must be someone with access to News (`authors`), the editor by default. */
 export function readPost(body: Partial<NewsPostInput>, authors: Set<string>, fallbackAuthor: string) {
@@ -127,8 +166,15 @@ export function readPost(body: Partial<NewsPostInput>, authors: Set<string>, fal
   if (body.status !== undefined && body.status !== 'draft' && body.status !== 'published') throw new HttpError(400, 'Invalid request.');
   const authorId = typeof body.authorId === 'string' ? body.authorId : fallbackAuthor;
   if (!authors.has(authorId)) throw new HttpError(400, 'Choose an author who has access to News.');
+  let scheduled_at: string | null = null;
+  if (body.scheduledAt !== undefined && body.scheduledAt !== null) {
+    if (body.status !== 'draft') throw new HttpError(400, 'Invalid request.');
+    const checked = checkSchedule(body.scheduledAt);
+    if ('problem' in checked) throw new HttpError(400, checked.problem);
+    scheduled_at = checked.at;
+  }
   // '' keeps an imported post's author who has no account here (legacy_author).
-  return { title, summary, body: text, cover, images, status: (body.status ?? 'published') as PostStatus, author_id: authorId || null };
+  return { title, summary, body: text, cover, images, status: (body.status ?? 'published') as PostStatus, scheduled_at, author_id: authorId || null };
 }
 
 /** All image paths of a post (cover and photos). */

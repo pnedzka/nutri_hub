@@ -170,6 +170,15 @@ begin
     alter table public.news_posts add constraint news_posts_published_check check (status = 'draft' or published_at is not null);
   end if;
 end $$;
+-- Scheduled publication (23.12.2026): a draft with a time; the server publishes it then (api/_lib/news.ts, publishDue).
+alter table public.news_posts add column if not exists scheduled_at timestamptz;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'news_posts_scheduled_check') then
+    alter table public.news_posts add constraint news_posts_scheduled_check check (scheduled_at is null or status = 'draft');
+  end if;
+end $$;
+create index if not exists news_posts_scheduled on public.news_posts (scheduled_at) where scheduled_at is not null;
 create unique index if not exists news_posts_legacy on public.news_posts (legacy_id) where legacy_id is not null;
 create index if not exists news_posts_published on public.news_posts (published_at desc) where status = 'published';
 

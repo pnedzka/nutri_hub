@@ -22,6 +22,14 @@
       "destination": "/api/sso?job=bid-notices"
     },
     {
+      "source": "/api/news-publish",
+      "destination": "/api/sso?job=news-publish"
+    },
+    {
+      "source": "/api/ai-costs-sync",
+      "destination": "/api/sso?job=ai-costs"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
@@ -35,6 +43,14 @@
     {
       "path": "/api/daily",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/ai-costs-sync",
+      "schedule": "20 * * * *"
+    },
+    {
+      "path": "/api/news-publish",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "nutri-hub",
   "private": true,
-  "version": "26.81.1",
+  "version": "26.82.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -22,6 +22,7 @@
     "fflate": "^0.8.3",
     "imapflow": "2.9.1",
     "lucide-react": "^1.55.0",
+    "motion": "^15.0.3",
     "nodemailer": "^10.6.6",
     "pdfjs-dist": "^6.4.299",
     "pdfmake": "^0.3.15",

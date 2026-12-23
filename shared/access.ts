@@ -123,13 +123,13 @@ export function toApps(value: unknown): AppId[] {
  * management are hidden and their API answers 404. Releasing a module: add it to VITE_HUB_MODULES in Production,
  * or remove it from this list.
  */
-export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat', 'tool-invoices'];
+export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat', 'tool-invoices', 'ai-costs'];
 
 /**
  * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser (its
  * permission for others is 'phone-calls', from 12.12.2026) and Sales performance (/sales, from 3.12.2026: the board's view of the sales team, phase 1 of the sales reports plan).
  */
-export type ModuleId = AppId | 'calls' | 'sales' | 'regulatory';
+export type ModuleId = AppId | 'calls' | 'sales' | 'regulatory' | 'ai-costs';
 
 /**
  * Regulatory status (/regulatory, 11.12.2026): may a product be sold in Poland (EU novel food). Not a permission of
