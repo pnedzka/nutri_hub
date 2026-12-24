@@ -563,7 +563,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     // Add user: what the wizard may offer (administrators and "Create user accounts").
     if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
       if (me.role !== 'admin' && !me.apps.includes('create-users')) return json(route, { error: 'Only administrators and people allowed to create user accounts can do this.' }, 403);
-      return json(route, { mailboxDomains, knowledgeBase: true, microsoftDomains });
+      return json(route, { mailboxDomains, knowledgeBase: true, microsoftDomains, microsoftAccountDomain: 'company.onmicrosoft.com' });
     }
     if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user-microsoft') {
       return json(route, { licenses: microsoftLicenses });
@@ -597,7 +597,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           invited: body.invite !== false,
           mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
           knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
-          microsoft: ms ? { status: 'created', password: 'Ms-Test-Pass-42', license: microsoftLicenses.find((l) => l.id === ms.license)?.name ?? null, warning: null } : null,
+          microsoft: ms ? { status: 'created', login: `${String(body.email).split('@')[0]}@company.onmicrosoft.com`, password: 'Ms-Test-Pass-42', license: microsoftLicenses.find((l) => l.id === ms.license)?.name ?? null, warning: null } : null,
         }, 201);
       }
       return json(route, { user: { id: body.id } });

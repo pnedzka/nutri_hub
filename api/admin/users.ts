@@ -13,7 +13,7 @@
 //
 //   GET   /api/admin/users              → { users: (Profile & { created_at, documents, status, last_sign_in_at, profile })[] }
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
-//   GET   /api/admin/users?resource=new-user → { mailboxDomains, knowledgeBase, microsoftDomains }   what the Add user wizard may offer
+//   GET   /api/admin/users?resource=new-user → { mailboxDomains, knowledgeBase, microsoftDomains, microsoftAccountDomain }   what the Add user wizard may offer
 //   GET   /api/admin/users?resource=new-user-microsoft → { licenses: MicrosoftLicense[] }   for its Microsoft 365 step
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
@@ -44,7 +44,7 @@ import type { User } from '@supabase/supabase-js';
 import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
 import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
-import { microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
+import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
 import { createInvitedUser, issueAccountLink } from '../_lib/accountLinks.js';
@@ -124,7 +124,7 @@ export function GET(request: Request): Promise<Response> {
       if (resource === 'new-user-microsoft') return json({ licenses: await microsoftLicenses(request) });
       // Domains of company mailboxes made on dhosting (production with its API account) and whether they can be
       // connected to the knowledge base (the hub's n8n set-up; checked again for the address on saving).
-      return json({ mailboxDomains: mailboxDomains(), knowledgeBase: ['MAIL_IMAP_HOST', 'N8N_API_URL', 'N8N_API_KEY'].every((name) => process.env[name]?.trim()), microsoftDomains: microsoftDomains() });
+      return json({ mailboxDomains: mailboxDomains(), knowledgeBase: ['MAIL_IMAP_HOST', 'N8N_API_URL', 'N8N_API_KEY'].every((name) => process.env[name]?.trim()), microsoftDomains: microsoftDomains(), microsoftAccountDomain: microsoftAccountDomain() });
     }
     await requireProfileEditor(request);
     const historyOf = new URL(request.url).searchParams.get('history');
@@ -281,7 +281,7 @@ export function POST(request: Request): Promise<Response> {
         const reason = error instanceof HttpError ? error.message : 'sending failed.';
         const again = creator.role === 'admin' ? 'Send it again from the account list ("⋯" → Resend invitation).' : 'Ask an administrator to send it again.';
         const box = mailbox?.status === 'created' ? ` The company mailbox was created; its password: ${mailbox.password}` : '';
-        const ms = microsoft?.status === 'created' ? ` The Microsoft 365 account was created; its password: ${microsoft.password}` : '';
+        const ms = microsoft?.status === 'created' ? ` The Microsoft 365 account ${microsoft.login} was created; its password: ${microsoft.password}` : '';
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}${ms}`);
       }
     }

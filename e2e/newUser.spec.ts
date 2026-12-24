@@ -135,11 +135,12 @@ test('the wizard creates a Microsoft 365 account with a free licence', async ({ 
   await expect(page.getByLabel('Licence')).toHaveValue('sku-standard');
   await expect(page.getByRole('option', { name: /Business Basic \(0 of 5 free\)/ })).toBeDisabled();
   for (let i = 0; i < 3; i++) await next(page);
-  await expect(page.getByText('Create anna.nowak@example.com · Microsoft 365 Business Standard')).toBeVisible();
+  await expect(page.getByText('Create anna.nowak@company.onmicrosoft.com · Microsoft 365 Business Standard')).toBeVisible();
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await expect(page.getByRole('dialog').getByText(/The invitation and the Microsoft 365 account cannot be taken back/)).toBeVisible();
   await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByText('Microsoft 365 account created (Microsoft 365 Business Standard)')).toBeVisible();
+  await expect(page.getByTestId('microsoft-login')).toHaveText('anna.nowak@company.onmicrosoft.com');
   await expect(page.getByTestId('microsoft-password')).toHaveText('Ms-Test-Pass-42');
   expect(posted()).toMatchObject({ microsoft: { license: 'sku-standard' } });
 });

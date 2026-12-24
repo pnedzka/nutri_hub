@@ -9,7 +9,7 @@
 // The start password is made here, returned once and changed by the person at the first sign-in. It is never saved,
 // logged or sent to Sentry.
 
-import { exchangePlans, skuName, toLicenses, type GraphSku, type MicrosoftLicense, type MicrosoftResult } from '../../shared/microsoft365.js';
+import { microsoftLogin, skuName, toLicenses, type GraphSku, type MicrosoftLicense, type MicrosoftResult } from '../../shared/microsoft365.js';
 import { inCompanyDomain } from '../../shared/companyMailbox.js';
 import { mailboxPassword } from './companyMailbox.js';
 import { HttpError } from './http.js';
@@ -35,6 +35,9 @@ export function microsoftConfig(vars: Vars = process.env): Config | null {
 /** The domains where Add user can create a Microsoft 365 account (empty: the step is not shown). */
 export const microsoftDomains = (vars: Vars = process.env): string[] =>
   microsoftConfig(vars) ? (vars.MS365_DOMAINS?.trim() || 'nutripartners.co').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean) : [];
+
+/** The domain of the Microsoft logins, when it is not the one of the company addresses (….onmicrosoft.com). */
+export const microsoftAccountDomain = (vars: Vars = process.env): string | null => vars.MS365_ACCOUNT_DOMAIN?.trim().toLowerCase() || null;
 
 /** A refusal of Graph: its status and error code; the message stays out of the logs (it may name the person). */
 class GraphError extends Error {
@@ -107,7 +110,7 @@ export interface MicrosoftPerson {
   department?: string;
 }
 
-/** The body of POST /users: Polish usage location (a licence needs one), a password to change at the first sign-in. */
+/** The body of POST /users: `email` is the Microsoft login; Polish usage location (a licence needs one), a password to change at the first sign-in. */
 export function microsoftUserBody(person: MicrosoftPerson, password: string) {
   const [first, ...rest] = (person.fullName ?? '').trim().split(/\s+/).filter(Boolean);
   return {
@@ -155,32 +158,34 @@ export async function prepareMicrosoftAccount(
     throw error instanceof HttpError ? error : noAnswer('microsoft365.prepare', error);
   }
 
-  return async (person) => {
+  return async (someone) => {
+    const login = microsoftLogin(someone.email, microsoftAccountDomain());
+    const person = { ...someone, email: login };
     const password = mailboxPassword();
     let id: string;
     try {
       id = (await graph<{ id: string }>(token, 'create user', '/users', microsoftUserBody(person, password), fetcher)).id;
     } catch (error) {
-      if (error instanceof GraphError && error.status === 400 && /already exists/i.test(error.detail)) return { status: 'exists' };
+      if (error instanceof GraphError && error.status === 400 && /already exists/i.test(error.detail)) return { status: 'exists', login };
       logError('microsoft365.create', error);
-      if (error instanceof GraphError && /domain/i.test(error.detail)) return { status: 'failed', message: 'the domain of this address is not verified in Microsoft 365.' };
+      if (error instanceof GraphError && /domain/i.test(error.detail)) return { status: 'failed', message: `the domain of ${login} is not verified in Microsoft 365.` };
       // Without an answer the account may exist all the same.
       return { status: 'failed', message: error instanceof GraphError ? 'Microsoft refused the account.' : 'Microsoft did not answer; the account may have been created.' };
     }
-    if (!sku) return { status: 'created', password, license: null, warning: null };
+    if (!sku) return { status: 'created', login, password, license: null, warning: null };
     const name = skuName(sku.skuPartNumber ?? '');
     // A new account can take a few seconds to be visible everywhere in Microsoft.
     for (let attempt = 1; ; attempt++) {
       try {
-        await graph(token, 'assignLicense', `/users/${id}/assignLicense`, { addLicenses: [{ skuId: sku.skuId, disabledPlans: exchangePlans(sku) }], removeLicenses: [] }, fetcher);
-        return { status: 'created', password, license: name, warning: null };
+        await graph(token, 'assignLicense', `/users/${id}/assignLicense`, { addLicenses: [{ skuId: sku.skuId }], removeLicenses: [] }, fetcher);
+        return { status: 'created', login, password, license: name, warning: null };
       } catch (error) {
         if (attempt < 4) {
           await pause(attempt * 2000);
           continue;
         }
         logError('microsoft365.license', error);
-        return { status: 'created', password, license: null, warning: `The licence ${name} was not assigned. Assign it in the Microsoft admin center, with Exchange switched off.` };
+        return { status: 'created', login, password, license: null, warning: `The licence ${name} was not assigned. Assign it in the Microsoft admin center.` };
       }
     }
   };

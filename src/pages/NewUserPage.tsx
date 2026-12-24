@@ -18,7 +18,7 @@ import {
   type NewUserForm,
   type StepId,
 } from '../../shared/newUserWizard.ts';
-import type { MicrosoftLicense, MicrosoftLicensesAnswer, MicrosoftResult } from '../../shared/microsoft365.ts';
+import { microsoftLogin, type MicrosoftLicense, type MicrosoftLicensesAnswer, type MicrosoftResult } from '../../shared/microsoft365.ts';
 import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
 import { Card, CardBody } from '../components/Card';
@@ -162,6 +162,7 @@ export function NewUserPage() {
   const set = (patch: Partial<NewUserForm>) => setForm((f) => ({ ...f, ...patch }));
   const [mailboxDomains, setMailboxDomains] = useState<string[]>([]);
   const [microsoftDomains, setMicrosoftDomains] = useState<string[]>([]);
+  const [accountDomain, setAccountDomain] = useState<string | null>(null);
   // null: still loading; the message when Microsoft did not answer.
   const [licenses, setLicenses] = useState<MicrosoftLicense[] | null>(null);
   const [licensesError, setLicensesError] = useState('');
@@ -206,11 +207,12 @@ export function NewUserPage() {
 
   useEffect(() => {
     void loadPeople();
-    void api<{ mailboxDomains: string[]; knowledgeBase: boolean; microsoftDomains?: string[] }>('/api/admin/users?resource=new-user')
+    void api<{ mailboxDomains: string[]; knowledgeBase: boolean; microsoftDomains?: string[]; microsoftAccountDomain?: string | null }>('/api/admin/users?resource=new-user')
       .then((o) => {
         setMailboxDomains(o.mailboxDomains ?? []);
         setKnowledgeBaseOn(Boolean(o.knowledgeBase));
         setMicrosoftDomains(o.microsoftDomains ?? []);
+        setAccountDomain(o.microsoftAccountDomain ?? null);
       })
       .catch(() => setMailboxDomains([]));
   }, [loadPeople]);
@@ -279,6 +281,7 @@ export function NewUserPage() {
     go(Math.max(0, i));
   };
 
+  const microsoftAddress = microsoftLogin(form.email, accountDomain);
   const licenseName = licenses?.find((l) => l.id === form.microsoftLicense)?.name ?? null;
 
   const submit = async () => {
@@ -298,7 +301,7 @@ export function NewUserPage() {
       form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
-      microsoft && `The Microsoft 365 account ${email} is created (${licenseName ?? 'no licence'}).`,
+      microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).`,
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
     ].filter(Boolean);
     const lasting = [form.invite && 'the invitation', mailbox && 'the mailbox', microsoft && 'the Microsoft 365 account'].filter((s): s is string => Boolean(s));
@@ -446,12 +449,14 @@ export function NewUserPage() {
                 {created.microsoft?.status === 'created' && (
                   <div className="mt-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
                     <p className="font-semibold text-gray-900">Microsoft 365 account created{created.microsoft.license ? ` (${created.microsoft.license})` : ', without a licence'}</p>
-                    <p className="mt-1">Start password (shown only now; changed at the first sign-in at office.com):</p>
+                    <p className="mt-1">Sign-in at office.com:</p>
+                    <p className="font-mono break-all" data-testid="microsoft-login">{created.microsoft.login}</p>
+                    <p className="mt-1">Start password (shown only now; changed at the first sign-in):</p>
                     <p className="font-mono break-all" data-testid="microsoft-password">{created.microsoft.password}</p>
                     {created.microsoft.warning && <p className="mt-1 text-amber-700">{created.microsoft.warning}</p>}
                   </div>
                 )}
-                {created.microsoft?.status === 'exists' && <p className="mt-3">The Microsoft 365 account already existed, so it was left as it is.</p>}
+                {created.microsoft?.status === 'exists' && <p className="mt-3">The Microsoft 365 account {created.microsoft.login} already existed, so it was left as it is.</p>}
                 {created.microsoft?.status === 'failed' && (
                   <p className="mt-3 text-amber-700">Microsoft 365 account not created: {created.microsoft.message} Check it in the Microsoft admin center.</p>
                 )}
@@ -679,7 +684,7 @@ export function NewUserPage() {
                             <option value="">No licence</option>
                           </Select>
                           {!licenses.some((l) => l.free) && <p className="text-xs text-amber-700">No free licence. Buy one in the Microsoft admin center first, or create the account without it.</p>}
-                          <p className="text-xs text-gray-500">E-mail stays on dhosting: the Exchange mailbox of the licence is switched off.</p>
+                          <p className="text-xs text-gray-500">They sign in to Microsoft as {microsoftAddress}. Company e-mail stays on dhosting.</p>
                         </>
                       )}
                     </div>
@@ -800,7 +805,7 @@ export function NewUserPage() {
                             ) : (
                               'No mailbox'
                             ))}
-                          {s.id === 'microsoft' && (makesMicrosoft(form, ctx) ? `Create ${form.email.trim().toLowerCase()} · ${licenseName ?? 'no licence'}` : 'No Microsoft 365 account')}
+                          {s.id === 'microsoft' && (makesMicrosoft(form, ctx) ? `Create ${microsoftAddress} · ${licenseName ?? 'no licence'}` : 'No Microsoft 365 account')}
                           {s.id === 'doors' && (doorsToSave.length ? doorsToSave.map((o) => `${officeName(o.officeId)}: ${o.codes.map((c) => c.label).join(', ')}`).join(' · ') : 'None now (can be added under Edit)')}
                           {s.id === 'signin' && (form.invite ? 'E-mail invitation (the person sets the password)' : 'Start password you pass on yourself')}
                         </SummaryRow>

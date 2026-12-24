@@ -18,7 +18,6 @@ export interface GraphSku {
   appliesTo?: string;
   consumedUnits?: number;
   prepaidUnits?: { enabled?: number };
-  servicePlans?: { servicePlanId?: string; servicePlanName?: string; appliesTo?: string }[];
 }
 
 /** Graph gives only part numbers; the usual ones by the name on the invoice, any other as it is. */
@@ -52,16 +51,18 @@ export function toLicenses(skus: readonly GraphSku[]): MicrosoftLicense[] {
 }
 
 /**
- * The Exchange parts of a licence, switched off when it is given: company mail is on dhosting, and a second mailbox in
- * Microsoft for the same address would take some of it.
+ * The Microsoft login of a person: the first part of the company address in the domain Microsoft knows. The company's
+ * own domain is not added in Microsoft 365, so logins end with ….onmicrosoft.com. Without a domain: the address itself.
  */
-export const exchangePlans = (sku: GraphSku): string[] =>
-  (sku.servicePlans ?? []).filter((p) => p.servicePlanId && p.appliesTo === 'User' && /^EXCHANGE_/.test(p.servicePlanName ?? '')).map((p) => p.servicePlanId!);
+export const microsoftLogin = (email: string, accountDomain: string | null) => {
+  const address = email.trim().toLowerCase();
+  return accountDomain ? `${address.split('@')[0]}@${accountDomain}` : address;
+};
 
 /** What happened with the Microsoft 365 account of a new person. The password is shown once and never saved. */
 export type MicrosoftResult =
-  | { status: 'created'; password: string; license: string | null; warning: string | null }
-  | { status: 'exists' }
+  | { status: 'created'; login: string; password: string; license: string | null; warning: string | null }
+  | { status: 'exists'; login: string }
   | { status: 'failed'; message: string };
 
 /** GET /api/admin/users?resource=new-user-microsoft */

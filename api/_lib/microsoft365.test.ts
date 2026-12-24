@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { exchangePlans, toLicenses } from '../../shared/microsoft365';
+import { microsoftLogin, toLicenses } from '../../shared/microsoft365';
 import { microsoftDomains, microsoftLicenses, microsoftUserBody, prepareMicrosoftAccount } from './microsoft365';
 import { logError } from './monitoring';
 
@@ -10,12 +10,7 @@ const answer = (status: number, body: unknown) => new Response(JSON.stringify(bo
 const SKUS = [
   { skuId: 'free', skuPartNumber: 'FLOW_FREE', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 1, prepaidUnits: { enabled: 10000 } },
   { skuId: 'basic', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 5, prepaidUnits: { enabled: 5 } },
-  { skuId: 'std', skuPartNumber: 'O365_BUSINESS_PREMIUM', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 8, prepaidUnits: { enabled: 10 },
-    servicePlans: [
-      { servicePlanId: 'ex', servicePlanName: 'EXCHANGE_S_STANDARD', appliesTo: 'User' },
-      { servicePlanId: 'found', servicePlanName: 'EXCHANGE_S_FOUNDATION', appliesTo: 'Company' },
-      { servicePlanId: 'teams', servicePlanName: 'TEAMS1', appliesTo: 'User' },
-    ] },
+  { skuId: 'std', skuPartNumber: 'O365_BUSINESS_PREMIUM', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 8, prepaidUnits: { enabled: 10 } },
   { skuId: 'old', skuPartNumber: 'SPB', capabilityStatus: 'Suspended', appliesTo: 'User', consumedUnits: 0, prepaidUnits: { enabled: 3 } },
 ];
 const request = new Request('https://intranet.example/api/admin/users', { headers: { 'x-vercel-oidc-token': 'signed-by-vercel' } });
@@ -30,6 +25,7 @@ describe('Microsoft 365 accounts', () => {
     vi.stubEnv('MS365_TENANT_ID', 'tenant');
     vi.stubEnv('MS365_CLIENT_ID', 'client');
     vi.stubEnv('MS365_DOMAINS', '');
+    vi.stubEnv('MS365_ACCOUNT_DOMAIN', 'company.onmicrosoft.com');
     vi.mocked(logError).mockClear();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -45,7 +41,6 @@ describe('Microsoft 365 accounts', () => {
       { id: 'std', name: 'Microsoft 365 Business Standard', total: 10, free: 2 },
       { id: 'basic', name: 'Microsoft 365 Business Basic', total: 5, free: 0 },
     ]);
-    expect(exchangePlans(SKUS[2])).toEqual(['ex']);
   });
 
   it('signs in with the token from Vercel, without a secret', async () => {
@@ -57,7 +52,7 @@ describe('Microsoft 365 accounts', () => {
     expect(fetcher.mock.calls[1][1].headers.authorization).toBe('Bearer graph-token');
   });
 
-  it('creates the account and gives the licence without Exchange, again when Microsoft does not see the account yet', async () => {
+  it('creates the account and gives the licence, again when Microsoft does not see the account yet', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(token())
       .mockResolvedValueOnce(answer(200, { value: SKUS }))
@@ -67,12 +62,12 @@ describe('Microsoft 365 accounts', () => {
     const create = await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause);
     expect(fetcher).toHaveBeenCalledTimes(2);
     const result = await create(anna);
-    expect(result).toMatchObject({ status: 'created', license: 'Microsoft 365 Business Standard', warning: null });
+    expect(result).toMatchObject({ status: 'created', login: 'anna.nowak@company.onmicrosoft.com', license: 'Microsoft 365 Business Standard', warning: null });
     const body = JSON.parse(fetcher.mock.calls[2][1].body);
-    expect(body).toMatchObject({ userPrincipalName: anna.email, mailNickname: 'anna.nowak', givenName: 'Anna', surname: 'Nowak', usageLocation: 'PL', passwordProfile: { forceChangePasswordNextSignIn: true } });
+    expect(body).toMatchObject({ userPrincipalName: 'anna.nowak@company.onmicrosoft.com', mailNickname: 'anna.nowak', givenName: 'Anna', surname: 'Nowak', usageLocation: 'PL', passwordProfile: { forceChangePasswordNextSignIn: true } });
     expect(body.passwordProfile.password).toBe(result.status === 'created' ? result.password : '');
     expect(fetcher.mock.calls[4][0]).toBe('https://graph.microsoft.com/v1.0/users/new-id/assignLicense');
-    expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual({ addLicenses: [{ skuId: 'std', disabledPlans: ['ex'] }], removeLicenses: [] });
+    expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual({ addLicenses: [{ skuId: 'std' }], removeLicenses: [] });
   });
 
   it('stops before anything is created: no free seat, unknown licence, other domain, no access', async () => {
@@ -90,7 +85,7 @@ describe('Microsoft 365 accounts', () => {
       answers.forEach((a) => fetcher.mockResolvedValueOnce(a));
       return (await prepareMicrosoftAccount(request, { email: anna.email, license: '' }, fetcher as unknown as Fetch, pause))(anna);
     };
-    expect(await run(answer(400, { error: { code: 'Request_BadRequest', message: 'Another object with the same value for property userPrincipalName already exists.' } }))).toEqual({ status: 'exists' });
+    expect(await run(answer(400, { error: { code: 'Request_BadRequest', message: 'Another object with the same value for property userPrincipalName already exists.' } }))).toEqual({ status: 'exists', login: 'anna.nowak@company.onmicrosoft.com' });
     expect(await run(answer(201, { id: 'x' }))).toMatchObject({ status: 'created', license: null });
     expect(logError).not.toHaveBeenCalled();
     expect(await run(answer(403, { error: { code: 'Authorization_RequestDenied', message: `no ${anna.email}` } }))).toMatchObject({ status: 'failed' });
@@ -102,6 +97,11 @@ describe('Microsoft 365 accounts', () => {
     for (let i = 0; i < 4; i++) fetcher.mockResolvedValueOnce(answer(400, { error: { code: 'Request_BadRequest' } }));
     const result = await (await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause))(anna);
     expect(result).toMatchObject({ status: 'created', license: null, warning: expect.stringContaining('was not assigned') });
+  });
+
+  it('makes the login in the domain Microsoft knows, or keeps the company address', () => {
+    expect(microsoftLogin(' Anna.Nowak@nutripartners.co ', 'company.onmicrosoft.com')).toBe('anna.nowak@company.onmicrosoft.com');
+    expect(microsoftLogin('anna.nowak@nutripartners.co', null)).toBe('anna.nowak@nutripartners.co');
   });
 
   it('uses one-word names only as the display name', () => {
