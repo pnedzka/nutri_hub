@@ -25,7 +25,7 @@ import { HttpError } from './http.js';
 import { db } from './supabase.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
 import { aiCostsData } from './aiCosts.js';
-import { alertsNow, allTokens, areaName, budgetStates, firstMonth, modelName, monthView } from '../../shared/aiCosts.js';
+import { alertsNow, allTokens, areaName, budgetStates, dayView, firstMonth, modelName, monthView, type AiCostsData, type MonthView } from '../../shared/aiCosts.js';
 import { contractLink, type ProductCard } from '../../shared/regulatory.js';
 
 /** The person the Intranet tools answer for: the asker, or the person an administrator asks as. */
@@ -169,8 +169,8 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'ai_costs',
     description:
-      'What the company spends on AI (Intranet → AI costs, administrators only), in USD for one month: the total, the forecast and the budget, active alerts, every area (n8n automations, Intranet, code review, subscriptions, infrastructure…) with its workflows, API keys or tools, tokens and cost per model. Use it for "how much do we spend on AI / Claude", "which automation costs most", "are we within the budget".',
-    input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month; the last six months are available).') } },
+      'What the company spends on AI (Intranet → AI costs, administrators only), in USD for one month: the total, the forecast and the budget, active alerts, every area (n8n automations, Intranet, code review, subscriptions, infrastructure…) with its workflows, API keys or tools, tokens and cost per model, and the cost of each day. With `day` it gives one day instead: its areas, workflows, keys and models. Use it for "how much do we spend on AI / Claude", "which automation costs most", "are we within the budget", "what did we spend yesterday", "why was Tuesday expensive".',
+    input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month; the last six months are available).'), day: str('One day, YYYY-MM-DD, for its details; leave out for a month.') } },
   },
   {
     name: 'sales_results',
@@ -753,13 +753,37 @@ async function toolInvoicesOf(input: Record<string, unknown>) {
   };
 }
 
-/** ai_costs: a month of AI costs, counted like the page. */
+/** ai_costs: a month of AI costs, or one day of it, counted like the page. */
 async function aiCostsOf(input: Record<string, unknown>) {
   const today = new Date().toISOString().slice(0, 10);
+  return aiCostsForChat(await aiCostsData(today), input, today);
+}
+
+const money = (value: number) => Math.round(value * 100) / 100;
+const costParts = ({ areas, models }: Pick<MonthView, 'areas' | 'models'>) => ({
+  areas: areas.filter((a) => a.spent > 0).map((a) => ({ area: areaName(a.area), spent: money(a.spent), items: a.items.filter((i) => i.usd > 0).slice(0, 12).map((i) => ({ name: i.name, usd: money(i.usd), ...(i.tokens ? { tokens: i.tokens, calls: i.requests } : {}) })) })),
+  models: models.map((x) => ({ model: modelName(x.model), usd: money(x.usd), tokens: allTokens(x), calls: x.requests })),
+});
+
+export function aiCostsForChat(data: AiCostsData, input: Record<string, unknown>, today: string): Record<string, unknown> {
+  if (input.day !== undefined && input.day !== '') {
+    const day = String(input.day);
+    const first = `${firstMonth(today)}-01`;
+    if (!DAY.test(day) || Number.isNaN(Date.parse(day)) || day < first || day > today) return { error: `Give a day as YYYY-MM-DD, from ${first} to ${today}.` };
+    const view = dayView(data, day, today);
+    return {
+      day,
+      page: '/ai-costs',
+      currency: 'USD',
+      spent: money(view.spent),
+      claudeApi: money(view.api),
+      invoices: money(view.fixed),
+      ...costParts(view),
+      ...(view.complete ? {} : { note: 'The Claude Console does not have this whole day (yet): the real cost may be higher.' }),
+    };
+  }
   const month = isMonth(input.month) && input.month >= firstMonth(today) && input.month <= today.slice(0, 7) ? input.month : today.slice(0, 7);
-  const data = await aiCostsData(today);
   const view = monthView(data, month, today);
-  const money = (value: number) => Math.round(value * 100) / 100;
   return {
     month,
     page: '/ai-costs',
@@ -769,8 +793,12 @@ async function aiCostsOf(input: Record<string, unknown>) {
     monthBefore: money(view.before),
     budgets: budgetStates(view, data.budgets).map((b) => ({ area: areaName(b.area), limit: b.limit, spent: money(b.spent), forecast: money(b.forecast), state: b.level })),
     ...(view.current ? { alerts: alertsNow(data, today).map((a) => `${a.title}. ${a.body}`) } : {}),
-    areas: view.areas.filter((a) => a.spent > 0).map((a) => ({ area: areaName(a.area), spent: money(a.spent), items: a.items.slice(0, 12).map((i) => ({ name: i.name, usd: money(i.usd), ...(i.tokens ? { tokens: i.tokens, calls: i.requests } : {}) })) })),
-    models: view.models.map((x) => ({ model: modelName(x.model), usd: money(x.usd), tokens: allTokens(x), calls: x.requests })),
+    ...costParts(view),
+    // Days are counted in UTC, like in the Claude Console. Today is not finished.
+    days: view.days.filter((d) => d.spent !== null).map((d) => {
+      const invoices = view.fixedCosts.filter((f) => !f.expected && f.day === d.day).reduce((t, f) => t + f.usd, 0);
+      return { day: d.day, claudeApi: money(d.apiTotal), ...(invoices ? { invoices: money(invoices) } : {}) };
+    }),
     ...(view.official ? {} : { note: 'The Claude Console has no data for this month: Claude API costs come from credits bought and known calls.' }),
   };
 }

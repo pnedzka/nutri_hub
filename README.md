@@ -393,7 +393,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
   - Praca w Claude i Claude Code na subskrypcji ma stałą cenę, więc widać tylko jej fakturę, bez podziału na zadania.
 - **Ceny modeli** do szacunków: `shared/aiPrices.ts` (nowy model = nowy wiersz).
 - **Synchronizacja:** `/api/ai-costs-sync` co godzinę (Vercel Cron, `CRON_SECRET`, funkcja `api/sso.ts`) i w tle po otwarciu strony, najwyżej raz na 15 minut.
-- **Technicznie:** `api/_lib/aiCosts.ts` przez `api/admin/users.ts?resource=ai-costs`, `src/pages/aiCosts/`, SQL `db/central/ai_costs.sql` (`core.ai_*`, `core.tools.ai`, funkcje w `mailbox_api`; w `nutri-central-db` od 23.12.2026, wspólnej dla dev i produkcji, więc budżet z dev obowiązuje wszędzie). AI Assistant ma narzędzie `ai_costs` (tylko admini). Test e2e: `e2e/aiCosts.spec.ts` (dane zmyślone; repo jest publiczne, bez prawdziwych kwot i listy narzędzi).
+- **Technicznie:** `api/_lib/aiCosts.ts` przez `api/admin/users.ts?resource=ai-costs`, `src/pages/aiCosts/`, SQL `db/central/ai_costs.sql` (`core.ai_*`, `core.tools.ai`, funkcje w `mailbox_api`; w `nutri-central-db` od 23.12.2026, wspólnej dla dev i produkcji, więc budżet z dev obowiązuje wszędzie). AI Assistant ma narzędzie `ai_costs` (tylko admini): miesiąc z kosztem każdego dnia albo szczegóły jednego dnia (`day`, `dayView`; 24.12.2026, prośba Pawła). Test e2e: `e2e/aiCosts.spec.ts` (dane zmyślone; repo jest publiczne, bez prawdziwych kwot i listy narzędzi).
 - **Wydanie:** na produkcji od 24.12.2026 (26.83), `ai-costs` w Production `VITE_HUB_MODULES`. Zmiana klucza `ANTHROPIC_ADMIN_KEY` działa od następnego wdrożenia.
 
 ## Uprawnienia do aplikacji
