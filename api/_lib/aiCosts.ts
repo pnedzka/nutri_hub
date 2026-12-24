@@ -109,16 +109,25 @@ export function refusedKey(status: number, key: string): string {
   return status === 401 ? 'The Claude Console does not know this Admin key (401): it was not copied whole, or it was deleted.' : 'The Claude Console does not let this Admin key read costs (403).';
 }
 
+/** What a report is asked for. Goes to the SDK as an object: a repeated `group_by[]` in the path would lose all but the last one. */
+export const reportQuery = (from: string, to: string, page: string | null) => ({
+  starting_at: `${from}T00:00:00Z`,
+  ending_at: `${to}T00:00:00Z`,
+  time_bucket_width: '1d',
+  order_by: 'time',
+  order: 'asc',
+  limit: 1000,
+  group_by: ['model', 'api_key_id', 'actor'],
+  ...(page ? { page } : {}),
+});
+
 /** All rows of one report. The installed SDK does not know these endpoints yet, so its generic GET is used. */
 async function report(kind: 'usage' | 'cost', from: string, to: string): Promise<{ rows: AnalyticsRow[]; refreshedAt: string | null }> {
   const rows: AnalyticsRow[] = [];
   let page: string | null = null;
   let refreshedAt: string | null = null;
   do {
-    const query = new URLSearchParams({ starting_at: `${from}T00:00:00Z`, ending_at: `${to}T00:00:00Z`, time_bucket_width: '1d', order_by: 'time', order: 'asc', limit: '1000' });
-    for (const dimension of ['model', 'api_key_id', 'actor']) query.append('group_by[]', dimension);
-    if (page) query.set('page', page);
-    const answer: Page<AnalyticsRow> = await claudeConsole().get(`/v1/organizations/analytics/${kind}?${query}`, { headers: ANALYTICS_HEADERS });
+    const answer: Page<AnalyticsRow> = await claudeConsole().get(`/v1/organizations/analytics/${kind}`, { query: reportQuery(from, to, page), headers: ANALYTICS_HEADERS });
     rows.push(...answer.data);
     refreshedAt = answer.data_refreshed_at ?? refreshedAt;
     page = answer.has_more ? (answer.next_page ?? null) : null;
