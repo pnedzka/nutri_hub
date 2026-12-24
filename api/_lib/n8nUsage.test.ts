@@ -1,5 +1,6 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it } from 'vitest';
-import { usageRows, alertLine, refusedKey } from './aiCosts';
+import { usageRows, alertLine, refusedKey, reportQuery } from './aiCosts';
 import { callsOfExecution, usesClaude } from './n8nUsage';
 
 const message = (id: string) => ({ id, model: 'claude-sonnet-5-6', type: 'message', content: [], usage: { input_tokens: 1000, cache_read_input_tokens: 200, output_tokens: 50 } });
@@ -55,5 +56,14 @@ describe('refusedKey', () => {
     expect(refusedKey(401, 'sk-ant-admin01-test')).toContain('401');
     expect(refusedKey(403, 'sk-ant-admin01-test')).toContain('403');
     for (const key of ['sk-ant-api03-secret', 'sk-ant-admin01-secret']) expect(refusedKey(401, key)).not.toContain('secret');
+  });
+});
+
+describe('reportQuery', () => {
+  it('asks the Console for the model, the key and the person', () => {
+    const url = new URL(new Anthropic({ apiKey: 'test' }).buildURL('/v1/organizations/analytics/cost', reportQuery('2026-12-01', '2026-12-25', 'page_2')));
+    expect(url.searchParams.getAll('group_by[]')).toEqual(['model', 'api_key_id', 'actor']);
+    expect(url.searchParams.get('starting_at')).toBe('2026-12-01T00:00:00Z');
+    expect(url.searchParams.get('page')).toBe('page_2');
   });
 });
