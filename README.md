@@ -109,7 +109,7 @@ Admini i osoby z uprawnieniem **Sales contests** (`contests`, od 22.12.2026, pro
 
 ## Moduły: News i Leave
 
-**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints,regulatory,recruitment,apex-chat,tool-invoices` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Regulatory status od 11.12.2026, Recruitment od 13.12.2026, AI Assistant od 14.12.2026, Tool invoices od 22.12.2026; Sales performance ukryty na produkcji od 5.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
+**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints,regulatory,recruitment,apex-chat,tool-invoices,ai-costs` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Regulatory status od 11.12.2026, Recruitment od 13.12.2026, AI Assistant od 14.12.2026, Tool invoices od 22.12.2026, AI costs od 24.12.2026; Sales performance ukryty na produkcji od 5.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
 
 - **Leave (urlopy):**
   - **My leave:** saldo urlopu wypoczynkowego (przeniesione z poprzednich lat, przyznane na ten rok, wykorzystane, czekające), formularz wniosku z podglądem liczby dni roboczych i lista własnych wniosków (oczekujące można anulować).
@@ -378,7 +378,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
 - **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
 
-## Koszty AI (moduł „AI costs”, od 23.12.2026, tylko dev)
+## Koszty AI (moduł „AI costs”, od 23.12.2026, na produkcji od 24.12.2026)
 
 `/ai-costs`, kafelek w Administration, **tylko admini**; moduł `ai-costs` w `DEV_MODULES`. Prośba właściciela: jedno miejsce z wydatkami na wszystko, co jest związane z AI, a **pierwszorzędna funkcja to kontrola wydatków**, dlatego na górze są budżet, prognoza na koniec miesiąca i „Needs attention”, a wykresy pod nimi wyjaśniają dlaczego.
 
@@ -386,7 +386,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Budgets and sources:** budżet miesięczny całości i każdego obszaru, stan połączeń, przypisanie kluczy API do obszarów, wybór, które narzędzia z Tool invoices liczą się jako AI. Budżety ostrzegają, niczego nie zatrzymują; twardy limit API ustawia się w Claude Console → Limits.
 - **Alerty** (dzwonek + e-mail do adminów, tylko produkcja): 50, 80 i 100% budżetu, prognoza ponad budżet (od 5. dnia miesiąca), wyjątkowo drogi dzień, źródło bez świeżych danych. Każdy raz (`core.ai_alerts`); zmiana kwoty budżetu pozwala wysłać go ponownie.
 - **Skąd są liczby** (reguły w `shared/aiCosts.ts`, wspólne dla strony, alertów i AI Assistant):
-  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key” z Claude Console, tylko serwer, zapisany jako Sensitive). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
+  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key”, `sk-ant-admin…`, z Claude Console, tylko serwer, zapisany jako Sensitive; konto indywidualne w Console musi najpierw założyć organizację). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
   - *n8n*: tokeny z wykonań workflowów (`api/_lib/n8nUsage.ts`, `N8N_API_URL`, `N8N_API_KEY`, tylko w Production). Zapisywane są tylko nazwa workflow, model, tokeny i czas, bez treści;
   - *funkcje Intranetu*: każde wywołanie Claude zapisuje `logAiCall(funkcja, model, usage)`. **Nowa funkcja z Claude musi wołać `logAiCall`** i mieć nazwę w `INTRANET_FEATURES`;
   - *abonamenty i usługi*: Tool invoices, w USD po kursie z dnia faktury.
@@ -394,7 +394,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Ceny modeli** do szacunków: `shared/aiPrices.ts` (nowy model = nowy wiersz).
 - **Synchronizacja:** `/api/ai-costs-sync` co godzinę (Vercel Cron, `CRON_SECRET`, funkcja `api/sso.ts`) i w tle po otwarciu strony, najwyżej raz na 15 minut.
 - **Technicznie:** `api/_lib/aiCosts.ts` przez `api/admin/users.ts?resource=ai-costs`, `src/pages/aiCosts/`, SQL `db/central/ai_costs.sql` (`core.ai_*`, `core.tools.ai`, funkcje w `mailbox_api`; w `nutri-central-db` od 23.12.2026, wspólnej dla dev i produkcji, więc budżet z dev obowiązuje wszędzie). AI Assistant ma narzędzie `ai_costs` (tylko admini). Test e2e: `e2e/aiCosts.spec.ts` (dane zmyślone; repo jest publiczne, bez prawdziwych kwot i listy narzędzi).
-- **Wydanie:** dopisać `ai-costs` do Production `VITE_HUB_MODULES`.
+- **Wydanie:** na produkcji od 24.12.2026 (26.83), `ai-costs` w Production `VITE_HUB_MODULES`. Zmiana klucza `ANTHROPIC_ADMIN_KEY` działa od następnego wdrożenia.
 
 ## Uprawnienia do aplikacji
 
