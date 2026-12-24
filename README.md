@@ -386,7 +386,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Budgets and sources:** budżet miesięczny całości i każdego obszaru, stan połączeń, przypisanie kluczy API do obszarów, wybór, które narzędzia z Tool invoices liczą się jako AI. Budżety ostrzegają, niczego nie zatrzymują; twardy limit API ustawia się w Claude Console → Limits.
 - **Alerty** (dzwonek + e-mail do adminów, tylko produkcja): 50, 80 i 100% budżetu, prognoza ponad budżet (od 5. dnia miesiąca), wyjątkowo drogi dzień, źródło bez świeżych danych. Każdy raz (`core.ai_alerts`); zmiana kwoty budżetu pozwala wysłać go ponownie.
 - **Skąd są liczby** (reguły w `shared/aiCosts.ts`, wspólne dla strony, alertów i AI Assistant):
-  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key” z Claude Console, tylko serwer, zapisany jako Sensitive). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
+  - *Claude Console* (Usage and Cost Admin API): oficjalny koszt według klucza i modelu. Wymaga `ANTHROPIC_ADMIN_KEY` (klucz „Admin key”, `sk-ant-admin…`, z Claude Console, tylko serwer, zapisany jako Sensitive; konto indywidualne w Console musi najpierw założyć organizację). Bez niego API liczy się z faktur za kredyty i ze znanych wywołań;
   - *n8n*: tokeny z wykonań workflowów (`api/_lib/n8nUsage.ts`, `N8N_API_URL`, `N8N_API_KEY`, tylko w Production). Zapisywane są tylko nazwa workflow, model, tokeny i czas, bez treści;
   - *funkcje Intranetu*: każde wywołanie Claude zapisuje `logAiCall(funkcja, model, usage)`. **Nowa funkcja z Claude musi wołać `logAiCall`** i mieć nazwę w `INTRANET_FEATURES`;
   - *abonamenty i usługi*: Tool invoices, w USD po kursie z dnia faktury.

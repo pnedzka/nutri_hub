@@ -101,6 +101,14 @@ const claudeConsole = () => (console_ ??= new Anthropic({ apiKey: env('ANTHROPIC
 
 const ANALYTICS_HEADERS = { 'anthropic-beta': 'analytics-usage-cost-2026-08-24', 'anthropic-version': '2026-10-21' };
 
+/** Why the Console refused the key, from how the key starts. Never repeats any of the key: the message is shown and logged. */
+export function refusedKey(status: number, key: string): string {
+  if (!key.startsWith('sk-ant-')) return 'ANTHROPIC_ADMIN_KEY does not hold a Claude key: paste the whole key, without quotes or a name in front.';
+  if (!key.startsWith('sk-ant-admin')) return 'ANTHROPIC_ADMIN_KEY holds an ordinary API key: an Admin key is needed (sk-ant-admin…). An individual Console account has to set up an organization first.';
+  if (/\s/.test(key)) return 'ANTHROPIC_ADMIN_KEY has a space or a line break inside: paste the key again.';
+  return status === 401 ? 'The Claude Console does not know this Admin key (401): it was not copied whole, or it was deleted.' : 'The Claude Console does not let this Admin key read costs (403).';
+}
+
 /** All rows of one report. The installed SDK does not know these endpoints yet, so its generic GET is used. */
 async function report(kind: 'usage' | 'cost', from: string, to: string): Promise<{ rows: AnalyticsRow[]; refreshedAt: string | null }> {
   const rows: AnalyticsRow[] = [];
@@ -272,7 +280,7 @@ async function runSource(source: AiSync['source'], minutes: number, last: AiSync
         ? error.message
         : error instanceof Anthropic.APIError && error.status
           ? error.status === 401 || error.status === 403
-            ? 'The Claude Console refused the key (ANTHROPIC_ADMIN_KEY).'
+            ? refusedKey(error.status, env('ANTHROPIC_ADMIN_KEY') ?? '')
             : `The Claude Console answered ${error.status}.`
           : `No answer from ${source === 'n8n' ? 'n8n' : 'the Claude Console'}.`;
     logError(`aiCosts.sync.${source}`, new Error(problem));
