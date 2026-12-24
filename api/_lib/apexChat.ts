@@ -352,7 +352,7 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
-- What the company spends on AI, budgets and alerts (administrators only): ai_costs.
+- What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot

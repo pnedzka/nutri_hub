@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { archiveContractDetails, archiveDetails, calendarArgs, cardForChat, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import { aiCostsForChat, archiveContractDetails, archiveDetails, calendarArgs, cardForChat, compactItem, contractScope, contractStatuses, deliveryScope, generatorDetails, generatorMatches, intranetToolAllowed, OPEN_CONTRACT_STATUSES, ownTotals, type IntranetPerson } from './apexIntranet';
+import type { AiCostsData } from '../../shared/aiCosts';
 import type { DeliveryItem } from '../../shared/deliveries';
 import type { ArchiveContract } from '../../shared/contractsArchive';
 import type { Contract } from '../../shared/contractsApi';
@@ -251,5 +252,36 @@ describe('AI Assistant: the product card (17.12.2026)', () => {
     expect((out.contracts as { link: string }[])[0].link).toBe('/contracts/archive/12-S-MK-2026');
     expect((out.sources as { part: string | null }[])[0].part).toBeNull();
     expect(out.openTickets).toBe('not shown to this person');
+  });
+});
+
+describe('AI Assistant: AI costs by month and by day (24.12.2026)', () => {
+  const today = '2027-03-17';
+  const row = (day: string, cost: number) => ({ day, ref: 'k1', model: 'claude-sonnet-5-6', input: 100, cacheWrite: 0, cacheRead: 0, output: 10, requests: 2, cost });
+  const data: AiCostsData = {
+    usage: [row('2027-03-15', 1), row('2027-03-16', 4), row(today, 0.5)],
+    calls: [],
+    sources: [{ source: 'anthropic', ref: 'k1', name: 'Key one', area: 'automations', manual: true }],
+    budgets: {},
+    alerts: [],
+    sync: [{ source: 'anthropic', attemptedAt: null, syncedAt: `${today}T10:00:00Z`, dataUntil: `${today}T06:00:00Z`, error: null }],
+    tools: [{ id: 1, name: 'Tool A', account: '', cycle: 'monthly', active: true, group: 'ai' }],
+    invoices: [{ toolId: 1, month: '2027-03', issuedOn: '2027-03-15', amount: 30, currency: 'USD', usd: 30, credits: false }],
+  };
+  it('lists the days of the month up to today', () => {
+    const answer = aiCostsForChat(data, {}, today);
+    const days = answer.days as { day: string }[];
+    expect(answer).toMatchObject({ month: '2027-03', spent: 35.5 });
+    expect(days).toHaveLength(17);
+    expect(days.slice(-3)).toEqual([{ day: '2027-03-15', claudeApi: 1, invoices: 30 }, { day: '2027-03-16', claudeApi: 4 }, { day: today, claudeApi: 0.5 }]);
+  });
+  it('gives the details of one day', () => {
+    const answer = aiCostsForChat(data, { day: '2027-03-16' }, today);
+    expect(answer).toMatchObject({ day: '2027-03-16', spent: 4, claudeApi: 4, invoices: 0, areas: [{ spent: 4, items: [{ name: 'Key one', usd: 4, tokens: 110, calls: 2 }] }], models: [{ usd: 4 }] });
+    expect(answer).not.toHaveProperty('note');
+    expect(aiCostsForChat(data, { day: today }, today)).toHaveProperty('note');
+  });
+  it('does not guess a day it has no data for', () => {
+    for (const day of ['yesterday', '2027-03-18', '2025-01-01', '2027-02-99']) expect(aiCostsForChat(data, { day }, today)).toHaveProperty('error');
   });
 });
