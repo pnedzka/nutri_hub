@@ -104,7 +104,7 @@ const ANALYTICS_HEADERS = { 'anthropic-beta': 'analytics-usage-cost-2026-08-24',
 /** Why the Console refused the key, from how the key starts. Never repeats any of the key: the message is shown and logged. */
 export function refusedKey(status: number, key: string): string {
   if (!key.startsWith('sk-ant-')) return 'ANTHROPIC_ADMIN_KEY does not hold a Claude key: paste the whole key, without quotes or a name in front.';
-  if (!key.startsWith('sk-ant-admin')) return 'ANTHROPIC_ADMIN_KEY holds an ordinary API key: an Admin key is needed (it starts with sk-ant-admin).';
+  if (!key.startsWith('sk-ant-admin')) return 'ANTHROPIC_ADMIN_KEY holds an ordinary API key: an Admin key is needed (sk-ant-admin…). An individual Console account has to set up an organization first.';
   if (/\s/.test(key)) return 'ANTHROPIC_ADMIN_KEY has a space or a line break inside: paste the key again.';
   return status === 401 ? 'The Claude Console does not know this Admin key (401): it was not copied whole, or it was deleted.' : 'The Claude Console does not let this Admin key read costs (403).';
 }
