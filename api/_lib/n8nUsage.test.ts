@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { usageRows, alertLine } from './aiCosts';
+import { usageRows, alertLine, refusedKey } from './aiCosts';
 import { callsOfExecution, usesClaude } from './n8nUsage';
 
 const message = (id: string) => ({ id, model: 'claude-sonnet-5-6', type: 'message', content: [], usage: { input_tokens: 1000, cache_read_input_tokens: 200, output_tokens: 50 } });
@@ -45,4 +45,15 @@ it('joins usage and cost of the Console per day, key and model (cents to dollars
 
 it('writes the alert for the e-mail in Polish', () => {
   expect(alertLine({ key: '', kind: 'spent', area: 'total', title: '', body: '', facts: { spent: 81, limit: 100, forecast: 120, share: 80 } })[1]).toContain('ponad 80%');
+});
+
+describe('refusedKey', () => {
+  it('says what is wrong with the key without repeating it', () => {
+    expect(refusedKey(401, 'WKLEJ_TUTAJ')).toContain('does not hold a Claude key');
+    expect(refusedKey(401, 'sk-ant-api03-test')).toContain('ordinary API key');
+    expect(refusedKey(401, 'sk-ant-admin01-te st')).toContain('space');
+    expect(refusedKey(401, 'sk-ant-admin01-test')).toContain('401');
+    expect(refusedKey(403, 'sk-ant-admin01-test')).toContain('403');
+    for (const key of ['sk-ant-api03-secret', 'sk-ant-admin01-secret']) expect(refusedKey(401, key)).not.toContain('secret');
+  });
 });
