@@ -111,6 +111,11 @@ describe('budgets and alerts', () => {
     expect(alerts.map((a) => a.key)).toEqual(['spent:total:2027-03:40:80', 'forecast:total:2027-03:40']);
     expect(alertsNow({ ...d, budgets: { total: 30 } }, TODAY).map((a) => a.key)).toEqual(['spent:total:2027-03:30:100']);
   });
+  it('says how much is used, not which step was passed', () => {
+    const { spent } = monthView(d, '2027-03', TODAY);
+    const [near] = alertsNow({ ...d, budgets: { total: spent / 0.875 } }, TODAY);
+    expect(near.title).toBe('All AI spending: 87% of the budget used');
+  });
   it('does not trust the forecast in the first days', () => {
     const early = { ...d, usage: d.usage.filter((r) => r.day < '2027-03-03'), sync: [{ ...synced[0], dataUntil: '2027-03-03T06:00:00Z' }], budgets: { total: 40 } };
     expect(alertsNow(early, '2027-03-03')).toEqual([]);

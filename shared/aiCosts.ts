@@ -586,7 +586,7 @@ export function alertsNow(data: AiCostsData, today: string, now = new Date()): A
         key: `spent:${area}:${month}:${limit}:${step}`,
         kind: 'spent',
         area,
-        title: step === 100 ? `${areaName(area)}: over the budget for ${monthName(month)}` : `${areaName(area)}: ${step}% of the budget used`,
+        title: step === 100 ? `${areaName(area)}: over the budget for ${monthName(month)}` : `${areaName(area)}: ${Math.floor(share * 100)}% of the budget used`,
         body: `${usd(spent)} of ${usd(limit)} so far; the forecast for the month is ${usd(forecast)}.`,
         facts: { limit, spent, forecast, share: step },
       });
