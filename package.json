@@ -1,7 +1,7 @@
 {
   "name": "nutri-hub",
   "private": true,
-  "version": "26.83.0",
+  "version": "26.83.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
