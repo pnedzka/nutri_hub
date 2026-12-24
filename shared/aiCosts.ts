@@ -519,6 +519,18 @@ export function monthView(data: AiCostsData, month: string, today: string): Mont
   };
 }
 
+/**
+ * One day of `monthView`: its areas with their items, and its models. Credits bought are left out: they are a prepayment
+ * that stands for a month, not for the day they were bought. `complete` = the Console has the whole day.
+ */
+export function dayView(data: AiCostsData, day: string, today: string): Pick<MonthView, 'spent' | 'api' | 'fixed' | 'areas' | 'models'> & { complete: boolean } {
+  const only = <T extends { day: string }>(rows: T[]) => rows.filter((r) => r.day === day);
+  const invoices = data.invoices.filter((i) => !i.credits && invoiceDay(i) === day);
+  const { spent, api, fixed, areas, models } = monthView({ ...data, usage: only(data.usage), calls: only(data.calls), invoices }, monthOf(day), today);
+  const { from, open } = apiCosts(data);
+  return { spent, api, fixed, areas, models, complete: from !== null && day >= from && day < open! };
+}
+
 // --- budgets --------------------------------------------------------------------------------------------------------
 
 export type BudgetLevel = 'ok' | 'warning' | 'over';
