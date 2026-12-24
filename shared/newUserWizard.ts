@@ -10,7 +10,7 @@ import { profileChanges, ProfileError } from './profile.js';
 import type { AppId, Role } from './access.js';
 import { cleanSignatureChoices, SignatureError, type SignatureChoices } from './signatureProfile.js';
 
-export type StepId = 'person' | 'team' | 'signature' | 'access' | 'mailbox' | 'doors' | 'signin' | 'summary';
+export type StepId = 'person' | 'team' | 'signature' | 'access' | 'mailbox' | 'microsoft' | 'doors' | 'signin' | 'summary';
 
 export const STEP_LABELS: Record<StepId, string> = {
   person: 'Person',
@@ -18,6 +18,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   signature: 'Signature',
   access: 'Access',
   mailbox: 'Mailbox',
+  microsoft: 'Microsoft 365',
   doors: 'Door codes',
   signin: 'Sign-in',
   summary: 'Summary',
@@ -30,6 +31,7 @@ export const STEP_TITLES: Record<StepId, string> = {
   signature: 'E-mail signature',
   access: 'Apps and access',
   mailbox: 'Company mailbox',
+  microsoft: 'Microsoft 365',
   doors: 'Door codes',
   signin: 'Sign-in',
   summary: 'Check and create',
@@ -61,6 +63,10 @@ export interface NewUserForm {
   phone: string;
   /** Connect the new mailbox to the knowledge base (on by default, owner's decision of 13.12.2026). */
   knowledgeBase: boolean;
+  /** Create a Microsoft 365 account (owner's decision of 24.12.2026). */
+  microsoft: boolean;
+  /** The licence to give (subscribedSku.skuId); '' = none. */
+  microsoftLicense: string;
   invite: boolean;
   password: string;
   /**
@@ -75,6 +81,8 @@ export interface NewUserForm {
 export interface WizardContext {
   /** Domains where a company mailbox can be made (empty outside production: no Mailbox step). */
   mailboxDomains: readonly string[];
+  /** Domains where a Microsoft 365 account can be made (empty outside production: no Microsoft 365 step). */
+  microsoftDomains: readonly string[];
   /** The person adding may enter door codes (administrators and "Manage door codes"). */
   doorCodes: boolean;
 }
@@ -90,14 +98,21 @@ export interface WizardStep {
 export function wizardSteps(form: Pick<NewUserForm, 'email'>, ctx: WizardContext): WizardStep[] {
   const ids: StepId[] = ['person', 'team', 'signature', 'access'];
   if (ctx.mailboxDomains.length) ids.push('mailbox');
+  if (ctx.microsoftDomains.length) ids.push('microsoft');
   if (ctx.doorCodes) ids.push('doors');
   ids.push('signin', 'summary');
-  return ids.map((id) => ({ id, label: STEP_LABELS[id], skipped: id === 'mailbox' && !inCompanyDomain(form.email, ctx.mailboxDomains) }));
+  const skipped = (id: StepId) =>
+    (id === 'mailbox' && !inCompanyDomain(form.email, ctx.mailboxDomains)) || (id === 'microsoft' && !inCompanyDomain(form.email, ctx.microsoftDomains));
+  return ids.map((id) => ({ id, label: STEP_LABELS[id], skipped: skipped(id) }));
 }
 
 /** Whether the company mailbox is made with this account. */
 export const makesMailbox = (form: Pick<NewUserForm, 'email' | 'mailbox'>, ctx: Pick<WizardContext, 'mailboxDomains'>) =>
   form.mailbox && inCompanyDomain(form.email, ctx.mailboxDomains);
+
+/** Whether a Microsoft 365 account is made with this account. */
+export const makesMicrosoft = (form: Pick<NewUserForm, 'email' | 'microsoft'>, ctx: Pick<WizardContext, 'microsoftDomains'>) =>
+  form.microsoft && inCompanyDomain(form.email, ctx.microsoftDomains);
 
 /** The template of a department (Trade, Administration, Logistics by name; any other department: Basic). */
 export function templateForDepartment(department: string): AccessTemplate | undefined {
@@ -183,6 +198,7 @@ export function firstStepWithProblems(steps: readonly WizardStep[], form: NewUse
 
 /** The step a message from the server belongs to, so the wizard can go back there. */
 export function stepOfServerError(message: string): StepId {
+  if (/microsoft/i.test(message)) return 'microsoft';
   if (/signature/i.test(message)) return 'signature';
   if (/address|e-mail|already exists/i.test(message) && !/mailbox|dhosting/i.test(message)) return 'person';
   if (/mailbox|dhosting|phone number|plan/i.test(message)) return 'mailbox';

@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exchangePlans, toLicenses } from '../../shared/microsoft365';
+import { microsoftDomains, microsoftLicenses, microsoftUserBody, prepareMicrosoftAccount } from './microsoft365';
+import { logError } from './monitoring';
+
+vi.mock('./monitoring.js', () => ({ logError: vi.fn() }));
+vi.mock('./supabase.js', () => ({ db: vi.fn() }));
+
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const SKUS = [
+  { skuId: 'free', skuPartNumber: 'FLOW_FREE', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 1, prepaidUnits: { enabled: 10000 } },
+  { skuId: 'basic', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 5, prepaidUnits: { enabled: 5 } },
+  { skuId: 'std', skuPartNumber: 'O365_BUSINESS_PREMIUM', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 8, prepaidUnits: { enabled: 10 },
+    servicePlans: [
+      { servicePlanId: 'ex', servicePlanName: 'EXCHANGE_S_STANDARD', appliesTo: 'User' },
+      { servicePlanId: 'found', servicePlanName: 'EXCHANGE_S_FOUNDATION', appliesTo: 'Company' },
+      { servicePlanId: 'teams', servicePlanName: 'TEAMS1', appliesTo: 'User' },
+    ] },
+  { skuId: 'old', skuPartNumber: 'SPB', capabilityStatus: 'Suspended', appliesTo: 'User', consumedUnits: 0, prepaidUnits: { enabled: 3 } },
+];
+const request = new Request('https://intranet.example/api/admin/users', { headers: { 'x-vercel-oidc-token': 'signed-by-vercel' } });
+const token = () => answer(200, { access_token: 'graph-token' });
+const pause = () => Promise.resolve();
+const anna = { email: 'anna.nowak@nutripartners.co', fullName: 'Anna Nowak', department: 'Trade' };
+type Fetch = typeof fetch;
+
+describe('Microsoft 365 accounts', () => {
+  beforeEach(() => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('MS365_TENANT_ID', 'tenant');
+    vi.stubEnv('MS365_CLIENT_ID', 'client');
+    vi.stubEnv('MS365_DOMAINS', '');
+    vi.mocked(logError).mockClear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('are offered only in production with the Entra app', () => {
+    expect(microsoftDomains()).toEqual(['nutripartners.co']);
+    expect(microsoftDomains({ VERCEL_ENV: 'preview', MS365_TENANT_ID: 't', MS365_CLIENT_ID: 'c' })).toEqual([]);
+    expect(microsoftDomains({ VERCEL_ENV: 'production' })).toEqual([]);
+  });
+
+  it('offers the bought, active licences, those with a free seat first', () => {
+    expect(toLicenses(SKUS)).toEqual([
+      { id: 'std', name: 'Microsoft 365 Business Standard', total: 10, free: 2 },
+      { id: 'basic', name: 'Microsoft 365 Business Basic', total: 5, free: 0 },
+    ]);
+    expect(exchangePlans(SKUS[2])).toEqual(['ex']);
+  });
+
+  it('signs in with the token from Vercel, without a secret', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS }));
+    expect(await microsoftLicenses(request, fetcher as unknown as Fetch)).toHaveLength(2);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('https://login.microsoftonline.com/tenant/oauth2/v2.0/token');
+    expect(Object.fromEntries(init.body)).toMatchObject({ grant_type: 'client_credentials', client_id: 'client', client_assertion: 'signed-by-vercel' });
+    expect(fetcher.mock.calls[1][1].headers.authorization).toBe('Bearer graph-token');
+  });
+
+  it('creates the account and gives the licence without Exchange, again when Microsoft does not see the account yet', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(answer(200, { value: SKUS }))
+      .mockResolvedValueOnce(answer(201, { id: 'new-id' }))
+      .mockResolvedValueOnce(answer(404, { error: { code: 'Request_ResourceNotFound' } }))
+      .mockResolvedValueOnce(answer(200, {}));
+    const create = await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const result = await create(anna);
+    expect(result).toMatchObject({ status: 'created', license: 'Microsoft 365 Business Standard', warning: null });
+    const body = JSON.parse(fetcher.mock.calls[2][1].body);
+    expect(body).toMatchObject({ userPrincipalName: anna.email, mailNickname: 'anna.nowak', givenName: 'Anna', surname: 'Nowak', usageLocation: 'PL', passwordProfile: { forceChangePasswordNextSignIn: true } });
+    expect(body.passwordProfile.password).toBe(result.status === 'created' ? result.password : '');
+    expect(fetcher.mock.calls[4][0]).toBe('https://graph.microsoft.com/v1.0/users/new-id/assignLicense');
+    expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual({ addLicenses: [{ skuId: 'std', disabledPlans: ['ex'] }], removeLicenses: [] });
+  });
+
+  it('stops before anything is created: no free seat, unknown licence, other domain, no access', async () => {
+    const fetcher = () => vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS })) as unknown as Fetch;
+    await expect(prepareMicrosoftAccount(request, { email: anna.email, license: 'basic' }, fetcher())).rejects.toThrow(/No free Microsoft 365 licence/);
+    await expect(prepareMicrosoftAccount(request, { email: anna.email, license: 'x' }, fetcher())).rejects.toThrow(/from the list/);
+    await expect(prepareMicrosoftAccount(request, { email: 'a@gmail.com', license: '' }, fetcher())).rejects.toThrow(/nutripartners.co/);
+    const refused = vi.fn().mockResolvedValueOnce(answer(401, { error: 'invalid_client', error_codes: [700213] })) as unknown as Fetch;
+    await expect(prepareMicrosoftAccount(request, { email: anna.email, license: '' }, refused)).rejects.toThrow(/Nutri Intranet/);
+  });
+
+  it('leaves an existing account alone and reports a refusal without the details of the person', async () => {
+    const run = async (...answers: Response[]) => {
+      const fetcher = vi.fn().mockResolvedValueOnce(token());
+      answers.forEach((a) => fetcher.mockResolvedValueOnce(a));
+      return (await prepareMicrosoftAccount(request, { email: anna.email, license: '' }, fetcher as unknown as Fetch, pause))(anna);
+    };
+    expect(await run(answer(400, { error: { code: 'Request_BadRequest', message: 'Another object with the same value for property userPrincipalName already exists.' } }))).toEqual({ status: 'exists' });
+    expect(await run(answer(201, { id: 'x' }))).toMatchObject({ status: 'created', license: null });
+    expect(logError).not.toHaveBeenCalled();
+    expect(await run(answer(403, { error: { code: 'Authorization_RequestDenied', message: `no ${anna.email}` } }))).toMatchObject({ status: 'failed' });
+    expect(String(vi.mocked(logError).mock.calls[0][1])).not.toContain('anna');
+  });
+
+  it('keeps an account whose licence was refused, with what to do', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS })).mockResolvedValueOnce(answer(201, { id: 'x' }));
+    for (let i = 0; i < 4; i++) fetcher.mockResolvedValueOnce(answer(400, { error: { code: 'Request_BadRequest' } }));
+    const result = await (await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause))(anna);
+    expect(result).toMatchObject({ status: 'created', license: null, warning: expect.stringContaining('was not assigned') });
+  });
+
+  it('uses one-word names only as the display name', () => {
+    expect(microsoftUserBody({ email: 'office@nutripartners.co', fullName: 'Office' }, 'p')).not.toHaveProperty('surname');
+  });
+});

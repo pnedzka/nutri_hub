@@ -120,6 +120,30 @@ test('an administrator goes through every step and creates the account with its 
   await expect.poll(() => backend.doorCodes.offices[0].codes.filter((c) => c.userId === '00000000-0000-4000-8000-00000000e001').map((c) => c.code)).toEqual(['2580']);
 });
 
+// Owner's decision of 24.12.2026: the Microsoft 365 account is made in the same wizard.
+test('the wizard creates a Microsoft 365 account with a free licence', async ({ page }) => {
+  backend.microsoftDomains.push('example.com');
+  backend.microsoftLicenses.push(
+    { id: 'sku-standard', name: 'Microsoft 365 Business Standard', total: 10, free: 2 },
+    { id: 'sku-basic', name: 'Microsoft 365 Business Basic', total: 5, free: 0 },
+  );
+  await backend.as(BOARD);
+  await person(page, 'anna.nowak@example.com');
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByRole('heading', { name: 'Microsoft 365' })).toBeVisible();
+  await expect(page.getByLabel('Create the Microsoft 365 account')).toBeChecked();
+  await expect(page.getByLabel('Licence')).toHaveValue('sku-standard');
+  await expect(page.getByRole('option', { name: /Business Basic \(0 of 5 free\)/ })).toBeDisabled();
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByText('Create anna.nowak@example.com · Microsoft 365 Business Standard')).toBeVisible();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByRole('dialog').getByText(/The invitation and the Microsoft 365 account cannot be taken back/)).toBeVisible();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await expect(page.getByText('Microsoft 365 account created (Microsoft 365 Business Standard)')).toBeVisible();
+  await expect(page.getByTestId('microsoft-password')).toHaveText('Ms-Test-Pass-42');
+  expect(posted()).toMatchObject({ microsoft: { license: 'sku-standard' } });
+});
+
 test('the mailbox step is passed over for an address outside the company domains', async ({ page }) => {
   backend.mailboxDomains.push('example.com');
   await backend.as(BOARD);

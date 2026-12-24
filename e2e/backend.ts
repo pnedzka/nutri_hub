@@ -30,6 +30,7 @@ import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, manage
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
 import { sizeChanger } from '../shared/companyMailbox.ts';
+import type { MicrosoftLicense } from '../shared/microsoft365.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductCardContract, type ProductCardHistory, type ProductCardTicket, type ProductRegulatory } from '../shared/regulatory.ts';
@@ -168,6 +169,9 @@ export interface Backend {
   accountChanges: { url: string; body: Record<string, unknown> }[];
   /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
   mailboxDomains: string[];
+  /** Domains where Add user offers a Microsoft 365 account (empty: no step), and the company's licences there. */
+  microsoftDomains: string[];
+  microsoftLicenses: MicrosoftLicense[];
   /** Company mailboxes on dhosting by e-mail (My profile / Edit: how full, size); a missing one = no company mailbox. */
   companyMailboxes: Map<string, { usedMb: number; quotaMb: number | null; unlimited: boolean }>;
   /** Every PUT body of a new mailbox size, in order. */
@@ -263,6 +267,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   const shipping = new Map<string, ShippingInfo>();
   const accountChanges: Backend['accountChanges'] = [];
   const mailboxDomains: string[] = [];
+  const microsoftDomains: string[] = [];
+  const microsoftLicenses: MicrosoftLicense[] = [];
   const companyMailboxes: Backend['companyMailboxes'] = new Map();
   const mailboxSizeChanges: Backend['mailboxSizeChanges'] = [];
   const sizeRequests = new Map<string, { size: string; by: string }>();
@@ -557,7 +563,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     // Add user: what the wizard may offer (administrators and "Create user accounts").
     if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
       if (me.role !== 'admin' && !me.apps.includes('create-users')) return json(route, { error: 'Only administrators and people allowed to create user accounts can do this.' }, 403);
-      return json(route, { mailboxDomains, knowledgeBase: true });
+      return json(route, { mailboxDomains, knowledgeBase: true, microsoftDomains });
+    }
+    if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user-microsoft') {
+      return json(route, { licenses: microsoftLicenses });
     }
     // User management: everyone in Team as accounts; an administrator (Pia, Bo) is shown as one.
     if (url.pathname === '/api/admin/users' && !url.searchParams.has('resource')) {
@@ -581,12 +590,14 @@ export async function startBackend(page: Page): Promise<Backend> {
       // Add user: a new account, with a company mailbox when asked (the password made "by dhosting").
       if (request.method() === 'POST') {
         const box = body.mailbox as { phone?: string; knowledgeBase?: boolean } | undefined;
+        const ms = body.microsoft as { license?: string } | undefined;
         if (backend.people.some((p) => p.email === body.email)) return json(route, { error: 'A user with this address already exists.' }, 400);
         return json(route, {
           user: { id: '00000000-0000-4000-8000-00000000e001' },
           invited: body.invite !== false,
           mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
           knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
+          microsoft: ms ? { status: 'created', password: 'Ms-Test-Pass-42', license: microsoftLicenses.find((l) => l.id === ms.license)?.name ?? null, warning: null } : null,
         }, 201);
       }
       return json(route, { user: { id: body.id } });
@@ -1086,6 +1097,8 @@ export async function startBackend(page: Page): Promise<Backend> {
     posts,
     accountChanges,
     mailboxDomains,
+    microsoftDomains,
+    microsoftLicenses,
     companyMailboxes,
     mailboxSizeChanges,
     sharedHistory,

@@ -9,6 +9,7 @@ import {
   doorCodesToSave,
   firstStepWithProblems,
   makesMailbox,
+  makesMicrosoft,
   STEP_TITLES,
   stepOfServerError,
   stepProblems,
@@ -17,6 +18,7 @@ import {
   type NewUserForm,
   type StepId,
 } from '../../shared/newUserWizard.ts';
+import type { MicrosoftLicense, MicrosoftLicensesAnswer, MicrosoftResult } from '../../shared/microsoft365.ts';
 import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
 import { Card, CardBody } from '../components/Card';
@@ -46,6 +48,7 @@ interface Created {
   password: string | null;
   mailbox: MailboxAnswer;
   knowledgeBase: KnowledgeBaseAnswer;
+  microsoft: MicrosoftResult | null;
   /** Steps saved after the account that did not work out, with what to do. */
   later: string[];
 }
@@ -148,6 +151,8 @@ export function NewUserPage() {
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
     phone: '',
     knowledgeBase: true,
+    microsoft: true,
+    microsoftLicense: '',
     invite: true,
     password: randomPassword(),
     doorCodes: {},
@@ -156,6 +161,10 @@ export function NewUserPage() {
   const [form, setForm] = useState<NewUserForm>(emptyForm);
   const set = (patch: Partial<NewUserForm>) => setForm((f) => ({ ...f, ...patch }));
   const [mailboxDomains, setMailboxDomains] = useState<string[]>([]);
+  const [microsoftDomains, setMicrosoftDomains] = useState<string[]>([]);
+  // null: still loading; the message when Microsoft did not answer.
+  const [licenses, setLicenses] = useState<MicrosoftLicense[] | null>(null);
+  const [licensesError, setLicensesError] = useState('');
   const [knowledgeBaseOn, setKnowledgeBaseOn] = useState(false);
   const [doors, setDoors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
@@ -169,7 +178,7 @@ export function NewUserPage() {
   const setsDoorCodes = !!me && canManageDoorCodes(me);
   // The position in the sales team (Sales performance): administrators, where the module is on.
   const setsLevel = isAdmin && available('sales');
-  const ctx = useMemo(() => ({ mailboxDomains, doorCodes: setsDoorCodes }), [mailboxDomains, setsDoorCodes]);
+  const ctx = useMemo(() => ({ mailboxDomains, microsoftDomains, doorCodes: setsDoorCodes }), [mailboxDomains, microsoftDomains, setsDoorCodes]);
   const steps = wizardSteps(form, ctx);
 
   // The step lives in the address (?step=team), so the browser's Back goes back a step.
@@ -197,13 +206,30 @@ export function NewUserPage() {
 
   useEffect(() => {
     void loadPeople();
-    void api<{ mailboxDomains: string[]; knowledgeBase: boolean }>('/api/admin/users?resource=new-user')
+    void api<{ mailboxDomains: string[]; knowledgeBase: boolean; microsoftDomains?: string[] }>('/api/admin/users?resource=new-user')
       .then((o) => {
         setMailboxDomains(o.mailboxDomains ?? []);
         setKnowledgeBaseOn(Boolean(o.knowledgeBase));
+        setMicrosoftDomains(o.microsoftDomains ?? []);
       })
       .catch(() => setMailboxDomains([]));
   }, [loadPeople]);
+
+  // The licences come apart from the rest (Microsoft may take a few seconds), again for each new person: a seat may
+  // have just been used. The first licence with a free seat is chosen; without any answer no account is offered.
+  const filling = !created;
+  useEffect(() => {
+    if (!microsoftDomains.length || !filling) return;
+    void api<MicrosoftLicensesAnswer>('/api/admin/users?resource=new-user-microsoft')
+      .then(({ licenses: list }) => {
+        setLicenses(list);
+        setForm((f) => ({ ...f, microsoftLicense: list.find((l) => l.free > 0)?.id ?? '' }));
+      })
+      .catch((e: Error) => {
+        setLicensesError(e.message);
+        setForm((f) => ({ ...f, microsoft: false }));
+      });
+  }, [microsoftDomains, filling]);
 
   useEffect(() => {
     if (!setsDoorCodes) return;
@@ -236,6 +262,8 @@ export function NewUserPage() {
   };
 
   const next = () => {
+    // The licences are still on their way (the step says so): without them the account would get none.
+    if (step.id === 'microsoft' && form.microsoft && !licenses) return;
     const found = stepProblems(step.id, form, ctx);
     setProblems(found);
     if (Object.keys(found).length) return;
@@ -251,6 +279,8 @@ export function NewUserPage() {
     go(Math.max(0, i));
   };
 
+  const licenseName = licenses?.find((l) => l.id === form.microsoftLicense)?.name ?? null;
+
   const submit = async () => {
     const wrong = firstStepWithProblems(steps, form, ctx);
     if (wrong) {
@@ -262,14 +292,18 @@ export function NewUserPage() {
     // The last word before anything is made (owner's request of 14.12.2026): what happens, in one window.
     const mailbox = makesMailbox(form, ctx);
     const email = form.email.trim().toLowerCase();
+    const microsoft = makesMicrosoft(form, ctx);
     const doorCount = doorCodesToSave(form.doorCodes).reduce((n, o) => n + o.codes.length, 0);
     const what = [
       form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
+      microsoft && `The Microsoft 365 account ${email} is created (${licenseName ?? 'no licence'}).`,
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
     ].filter(Boolean);
-    const final = form.invite ? (mailbox ? 'The invitation and the mailbox cannot be taken back.' : 'The invitation cannot be taken back.') : mailbox ? 'The mailbox cannot be taken back.' : '';
+    const lasting = [form.invite && 'the invitation', mailbox && 'the mailbox', microsoft && 'the Microsoft 365 account'].filter((s): s is string => Boolean(s));
+    const list = lasting.length > 1 ? `${lasting.slice(0, -1).join(', ')} and ${lasting.at(-1)}` : (lasting[0] ?? '');
+    const final = list && `${list[0].toUpperCase()}${list.slice(1)} cannot be taken back.`;
     const ok = await askConfirm(`Create the account for ${form.fullName.trim()}?\n\n${[...what, final].filter(Boolean).join('\n')}`, {
       confirmLabel: form.invite ? 'Yes, send the invitation' : 'Yes, create the account',
       cancelLabel: 'Back to the summary',
@@ -277,7 +311,7 @@ export function NewUserPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer }>('/api/admin/users', {
+      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer; microsoft?: MicrosoftResult | null }>('/api/admin/users', {
         method: 'POST',
         body: {
           email: form.email.trim(),
@@ -291,6 +325,7 @@ export function NewUserPage() {
           mailbox: mailbox
             ? { phone: form.phone.trim() || undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
             : undefined,
+          microsoft: microsoft ? { license: form.microsoftLicense } : undefined,
           signature: form.signature,
         },
       });
@@ -310,7 +345,7 @@ export function NewUserPage() {
         }
       }
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
-      setCreated({ id, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null, knowledgeBase: answer?.knowledgeBase ?? null, later });
+      setCreated({ id, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null, knowledgeBase: answer?.knowledgeBase ?? null, microsoft: answer?.microsoft ?? null, later });
       setForm(emptyForm());
       setReached(0);
       setAppsTouched(false);
@@ -356,6 +391,7 @@ export function NewUserPage() {
     signature: signatureHint(form.signature),
     access: form.role === 'admin' ? 'Every app' : template ? `${template.label} template` : `${form.apps.length} apps`,
     mailbox: makesMailbox(form, ctx) ? `${form.mailboxSize === 'unlimited' ? 'Unlimited' : `${form.mailboxSize} GB`}` : 'No mailbox',
+    microsoft: makesMicrosoft(form, ctx) ? (licenseName ?? 'No licence') : 'No account',
     doors: doorsToSave.length ? doorsToSave.map((o) => officeName(o.officeId)).join(', ') : 'Later',
     signin: form.invite ? 'Invitation' : 'Start password',
   };
@@ -407,6 +443,18 @@ export function NewUserPage() {
                 {created.knowledgeBase?.status === 'failed' && (
                   <p className="mt-3 text-amber-700">The mailbox was not connected to the knowledge base: {created.knowledgeBase.message} Connect it under Edit.</p>
                 )}
+                {created.microsoft?.status === 'created' && (
+                  <div className="mt-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
+                    <p className="font-semibold text-gray-900">Microsoft 365 account created{created.microsoft.license ? ` (${created.microsoft.license})` : ', without a licence'}</p>
+                    <p className="mt-1">Start password (shown only now; changed at the first sign-in at office.com):</p>
+                    <p className="font-mono break-all" data-testid="microsoft-password">{created.microsoft.password}</p>
+                    {created.microsoft.warning && <p className="mt-1 text-amber-700">{created.microsoft.warning}</p>}
+                  </div>
+                )}
+                {created.microsoft?.status === 'exists' && <p className="mt-3">The Microsoft 365 account already existed, so it was left as it is.</p>}
+                {created.microsoft?.status === 'failed' && (
+                  <p className="mt-3 text-amber-700">Microsoft 365 account not created: {created.microsoft.message} Check it in the Microsoft admin center.</p>
+                )}
                 {created.later.map((line) => (
                   <p key={line} className="mt-3 text-amber-700">
                     {line}
@@ -415,7 +463,13 @@ export function NewUserPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setCreated(null)}>
+              <Button
+                onClick={() => {
+                  setLicenses(null);
+                  setLicensesError('');
+                  setCreated(null);
+                }}
+              >
                 <UserPlus size={16} /> Add another user
               </Button>
               {created.id && (isAdmin || (me && me.apps.includes('edit-users'))) && (
@@ -455,6 +509,7 @@ export function NewUserPage() {
                         signature: 'How their e-mails end. Check it and correct anything that should read differently.',
                         access: form.role === 'admin' ? 'Administrators use every app.' : 'What the person may use. Templates tick a typical set by department.',
                         mailbox: offersMailbox ? 'Their mailbox on dhosting, made before the account.' : 'Only addresses in the company domains get a mailbox on dhosting.',
+                        microsoft: 'Their account for Word, Excel and Teams, made together with this one.',
                         doors: 'Their own PINs to the office doors. Only they see them, after Face ID / fingerprint. You can also add them later under Edit.',
                         signin: 'How the person gets their password.',
                         summary: 'Nothing is saved yet. Edit takes you back to a step; your answers stay.',
@@ -603,6 +658,33 @@ export function NewUserPage() {
                     <p className="text-sm text-gray-600">{form.email || 'This address'} is not a company address, so there is no mailbox to make. Go on to the next step.</p>
                   ))}
 
+                {step.id === 'microsoft' &&
+                  (licensesError ? (
+                    <p className="text-sm text-amber-700">{licensesError} You can go on without the Microsoft 365 account.</p>
+                  ) : !licenses ? (
+                    <p className="text-sm text-gray-600">Checking the licences in Microsoft 365…</p>
+                  ) : (
+                    <div className="space-y-4">
+                      <Check checked={form.microsoft} onChange={(microsoft) => set({ microsoft })} title="Create the Microsoft 365 account">
+                        With a start password shown once after saving; the person changes it at the first sign-in. If the account already exists, it is left as it is.
+                      </Check>
+                      {form.microsoft && (
+                        <>
+                          <Select id="microsoft-license" label="Licence" value={form.microsoftLicense} onChange={(e) => set({ microsoftLicense: e.target.value })}>
+                            {licenses.map((l) => (
+                              <option key={l.id} value={l.id} disabled={!l.free}>
+                                {l.name} ({l.free} of {l.total} free)
+                              </option>
+                            ))}
+                            <option value="">No licence</option>
+                          </Select>
+                          {!licenses.some((l) => l.free) && <p className="text-xs text-amber-700">No free licence. Buy one in the Microsoft admin center first, or create the account without it.</p>}
+                          <p className="text-xs text-gray-500">E-mail stays on dhosting: the Exchange mailbox of the licence is switched off.</p>
+                        </>
+                      )}
+                    </div>
+                  ))}
+
                 {step.id === 'doors' && (
                   <div className="space-y-5">
                     {!offices.length && <p className="text-sm text-gray-600">Add the offices first (User management → Offices).</p>}
@@ -718,6 +800,7 @@ export function NewUserPage() {
                             ) : (
                               'No mailbox'
                             ))}
+                          {s.id === 'microsoft' && (makesMicrosoft(form, ctx) ? `Create ${form.email.trim().toLowerCase()} · ${licenseName ?? 'no licence'}` : 'No Microsoft 365 account')}
                           {s.id === 'doors' && (doorsToSave.length ? doorsToSave.map((o) => `${officeName(o.officeId)}: ${o.codes.map((c) => c.label).join(', ')}`).join(' · ') : 'None now (can be added under Edit)')}
                           {s.id === 'signin' && (form.invite ? 'E-mail invitation (the person sets the password)' : 'Start password you pass on yourself')}
                         </SummaryRow>
