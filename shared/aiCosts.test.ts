@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callCost, usageCost } from './aiPrices';
-import { addDays, alertsNow, budgetStates, cleanBudgets, compact, guessArea, modelName, monthView, safePerDay, usd, type AiCostsData, type CallRow, type UsageRow } from './aiCosts';
+import { addDays, alertsNow, budgetStates, cleanBudgets, compact, dayView, guessArea, modelName, monthView, safePerDay, usd, type AiCostsData, type CallRow, type UsageRow } from './aiCosts';
 
 const TODAY = '2027-03-17'; // a Wednesday
 
@@ -96,6 +96,25 @@ describe('monthView without the Console', () => {
     const view = monthView(data(), '2027-03', TODAY);
     expect(view.spent).toBe(0);
     expect(view.forecast).toBe(0);
+  });
+});
+
+describe('dayView', () => {
+  const d = data({
+    usage: [...steady('2027-02-01', 2), usage('2027-03-16', 'k2', 1, 'claude-opus-5-6'), usage(TODAY, 'k1', 0.5)],
+    calls: [callRow('2027-03-16', 'n8n', 'w1', 1.5), callRow('2027-03-15', 'n8n', 'w1', 0.3)],
+    sync: synced,
+    invoices: [invoice(1, '2027-03', 100, true, '16'), invoice(2, '2027-03', 50, false, '16'), invoice(2, '2027-02', 40)],
+  });
+  it('gives one day the way the month counts it', () => {
+    const day = dayView(d, '2027-03-16', TODAY);
+    expect([day.api, day.fixed, day.spent, day.complete]).toEqual([3, 50, 53, true]); // the credits are not a cost of the day
+    expect(day.api).toBeCloseTo(monthView(d, '2027-03', TODAY).days.find((x) => x.day === '2027-03-16')!.apiTotal);
+    expect(day.areas.find((a) => a.area === 'automations')!.items.map((i) => [i.name, i.usd])).toEqual([['Workflow one', 1.5], ['Not itemised', 0.5]]);
+    expect(day.models.map((m) => [m.model, m.usd])).toEqual([['claude-sonnet-5-6', 2], ['claude-opus-5-6', 1]]);
+  });
+  it('says when the Console does not have the whole day', () => {
+    expect(dayView(d, TODAY, TODAY)).toMatchObject({ api: 0.5, complete: false });
   });
 });
 
