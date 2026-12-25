@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assignWaiting } from './microsoft365';
-import { giveBoughtLicenses, requestLicense } from './microsoftLicenseRequests';
+import { giveBoughtLicenses, isLicenseHour, requestLicense } from './microsoftLicenseRequests';
 import { notify, resolveTodos } from './notifications';
 
 const state = vi.hoisted(() => ({ waiting: [] as Record<string, unknown>[], profiles: [] as Record<string, unknown>[], inserted: [] as unknown[], updates: [] as { ids: string[]; fields: Record<string, string> }[] }));
@@ -24,7 +24,7 @@ vi.mock('./supabase.js', () => ({
   }),
 }));
 
-const request = new Request('https://intranet.example/api/news-publish');
+const request = new Request('https://intranet.example/api/microsoft-licenses');
 const row = (id: string, more: Record<string, unknown> = {}) => ({ id, user_id: `u-${id}`, account_id: `ms-${id}`, sku_id: 'std', license: 'Standard', requested_by: 'klaudia', failed_at: null, person: { full_name: `Person ${id}`, email: `${id}@example.com`, deactivated_at: null }, ...more });
 
 describe('Microsoft 365 licences to be bought', () => {
@@ -39,8 +39,14 @@ describe('Microsoft 365 licences to be bought', () => {
     expect(notify).toHaveBeenCalledWith('https://intranet.example', expect.objectContaining({ kind: 'account.microsoft-license', actorId: null, to: [expect.objectContaining({ id: 'admin' })], subject: 'microsoft-license:anna' }));
   });
 
+  it('runs once a day, at 14:00 in Poland, in winter and summer time', () => {
+    const runs = (day: string) => ['12', '13'].filter((hour) => isLicenseHour(new Date(`${day}T${hour}:00:05Z`)));
+    expect(runs('2026-12-28')).toEqual(['13']);
+    expect(runs('2027-07-01')).toEqual(['12']);
+  });
+
   it('gives bought licences, closes the to-dos and keeps the others waiting', async () => {
-    state.waiting = [row('1'), row('2'), row('left', { person: { full_name: 'X', email: 'x', deactivated_at: '2026-12-01' } }), row('recent', { failed_at: new Date().toISOString() }), row('3')];
+    state.waiting = [row('1'), row('2'), row('left', { person: { full_name: 'X', email: 'x', deactivated_at: '2026-12-01' } }), row('3')];
     vi.mocked(assignWaiting).mockResolvedValue([{ license: 'Standard' }, null, 'failed']);
     expect(await giveBoughtLicenses(request, 'https://intranet.example')).toBe(1);
     expect(vi.mocked(assignWaiting).mock.calls[0][1].map((p) => p.accountId)).toEqual(['ms-1', 'ms-2', 'ms-3']);
@@ -49,7 +55,7 @@ describe('Microsoft 365 licences to be bought', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it('waits an hour when Microsoft does not answer, and does nothing when nobody waits', async () => {
+  it('keeps the queue when Microsoft does not answer, and does nothing when nobody waits', async () => {
     expect(await giveBoughtLicenses(request, '')).toBe(0);
     expect(assignWaiting).not.toHaveBeenCalled();
     state.waiting = [row('1')];

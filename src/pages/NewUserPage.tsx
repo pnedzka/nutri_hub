@@ -463,7 +463,7 @@ export function NewUserPage() {
                     <p className="font-mono break-all" data-testid="microsoft-login">{created.microsoft.login}</p>
                     <p className="mt-1">Start password (shown only now; changed at the first sign-in):</p>
                     <p className="font-mono break-all" data-testid="microsoft-password">{created.microsoft.password}</p>
-                    {created.microsoft.waiting && <p className="mt-1 text-amber-700">The administrators were asked to buy {created.microsoft.waiting}. The Intranet assigns it a few minutes after the purchase; until then Word and Excel do not work fully.</p>}
+                    {created.microsoft.waiting && <p className="mt-1 text-amber-700">The administrators were asked to buy {created.microsoft.waiting}. The Intranet assigns it after the purchase, every day at 14:00; until then Word and Excel do not work fully.</p>}
                     {created.microsoft.warning && <p className="mt-1 text-amber-700">{created.microsoft.warning}</p>}
                   </div>
                 )}
@@ -701,7 +701,7 @@ export function NewUserPage() {
                             ))}
                             <option value="">No licence</option>
                           </Select>
-                          {license && !license.free && <p className="text-xs text-amber-700">No free licence now. The account is created anyway, the administrators are asked to buy one, and the Intranet assigns it after the purchase.</p>}
+                          {license && !license.free && <p className="text-xs text-amber-700">No free licence now. The account is created anyway, the administrators are asked to buy one, and the Intranet assigns it after the purchase, every day at 14:00.</p>}
                           <p className="text-xs text-gray-500">They sign in to Microsoft as {microsoftAddress}. Company e-mail stays on dhosting.</p>
                         </>
                       )}

@@ -1,6 +1,6 @@
 // People whose Microsoft 365 account was made without a free licence (owner's request of 25.12.2026): Administration
 // makes the account in Add user, the administrators get a to-do to buy the licence, and after the purchase Vercel Cron
-// (every 5 minutes, with /api/news-publish) gives it to the person. Table microsoft_license_requests, README "Uprawnienia".
+// (/api/microsoft-licenses, once a day at 14:00, owner's decision of 25.12.2026) gives it to the person. Table microsoft_license_requests, README "Uprawnienia".
 
 import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { assignWaiting, microsoftConfig, type WaitingAccount } from './microsoft365.js';
@@ -9,8 +9,10 @@ import { logProfileEvent } from './profiles.js';
 import { db } from './supabase.js';
 
 const ADMIN_CENTER = 'https://admin.cloud.microsoft/#/subscriptions';
-/** After a failure (Microsoft did not answer or refused) the next try comes after an hour, not after 5 minutes. */
-const RETRY_AFTER_MS = 3_600_000;
+const POLISH_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', hourCycle: 'h23' });
+
+/** Bought licences are given once a day, in the hour from 14:00 in Poland, in summer and winter time. */
+export const isLicenseHour = (now = new Date()): boolean => POLISH_HOUR.format(now) === '14';
 
 const subjectOf = (userId: string) => `microsoft-license:${userId}`;
 
@@ -42,14 +44,14 @@ export async function requestLicense(baseUrl: string, person: Person, asker: Per
       // Also to an administrator who made the account: someone still has to buy the licence.
       actorId: null,
       title: `Buy a Microsoft 365 licence for ${person.name}`,
-      body: `${asker.name} created the account ${waiting.login}, but there is no free licence: ${waiting.name}. Buy one in the Microsoft admin center; the Intranet assigns it by itself.`,
+      body: `${asker.name} created the account ${waiting.login}, but there is no free licence: ${waiting.name}. Buy one in the Microsoft admin center; the Intranet assigns it by itself, every day at 14:00.`,
       link: `/users/${person.id}`,
       subject: subjectOf(person.id),
       email: {
         module: 'Microsoft 365',
         title: `Potrzebna licencja dla ${person.name}`,
         lead: `Powstało konto Microsoft 365 dla ${person.name}, ale nie ma wolnej licencji.`,
-        todo: 'Dokup jedną licencję w centrum administracyjnym Microsoft (link pod przyciskiem). Intranet sam przypisze ją tej osobie w kilka minut po zakupie.',
+        todo: 'Dokup jedną licencję w centrum administracyjnym Microsoft (link pod przyciskiem). Intranet sam przypisze ją tej osobie: sprawdza to codziennie o 14:00.',
         details: [
           ['Licencja', waiting.name],
           ['Konto założone przez', asker.name],
@@ -69,7 +71,7 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
   if (!microsoftConfig()) return 0;
   const { data, error } = await db()
     .from('microsoft_license_requests')
-    .select('id, user_id, account_id, sku_id, license, requested_by, failed_at, person:profiles!user_id(full_name, email, deactivated_at)')
+    .select('id, user_id, account_id, sku_id, license, requested_by, person:profiles!user_id(full_name, email, deactivated_at)')
     .eq('status', 'waiting')
     .order('created_at');
   if (error) throw error;
@@ -77,7 +79,6 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
     const { error: updateError } = await db().from('microsoft_license_requests').update(fields).in('id', ids);
     if (updateError) throw updateError;
   };
-  const now = Date.now();
   const rows = [];
   for (const row of data ?? []) {
     const person = row.person as unknown as { full_name: string | null; email: string | null; deactivated_at: string | null } | null;
@@ -85,12 +86,13 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
     if (!person || person.deactivated_at) {
       await change([String(row.id)], { status: 'cancelled', closed_at: new Date().toISOString() });
       await resolveTodos(subjectOf(String(row.user_id)), null);
-    } else if (!row.failed_at || now - Date.parse(String(row.failed_at)) > RETRY_AFTER_MS) {
+    } else {
       rows.push({ id: String(row.id), userId: String(row.user_id), requestedBy: row.requested_by ? String(row.requested_by) : null, personName: person.full_name?.trim() || String(person.email ?? ''), accountId: String(row.account_id), skuId: String(row.sku_id), name: String(row.license) });
     }
   }
   if (!rows.length) return 0;
 
+  // Whatever fails stays in the queue for the next day; failed_at only notes when.
   let results: Awaited<ReturnType<typeof assignWaiting>>;
   try {
     results = await assignWaiting(request, rows);
