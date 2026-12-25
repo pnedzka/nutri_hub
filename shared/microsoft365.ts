@@ -61,9 +61,22 @@ export const microsoftLogin = (email: string, accountDomain: string | null) => {
   return accountDomain ? `${address.split('@')[0]}@${accountDomain}` : address;
 };
 
+/** The licence chosen at first: one with a free seat, otherwise the one the company has most of (to be bought). */
+export const defaultLicense = (licenses: readonly MicrosoftLicense[]): MicrosoftLicense | null =>
+  licenses.find((l) => l.free > 0) ?? [...licenses].sort((a, b) => b.total - a.total)[0] ?? null;
+
+const plan = (name: string) => name.replace(/ \(no Teams\)$/, '');
+
+/**
+ * The free seat for someone who waits for a licence (owner's request of 25.12.2026): the one chosen for them, or the
+ * same plan with or without Teams, because the company changes from one to the other on renewal.
+ */
+export const seatFor = (wanted: { skuId: string; name: string }, licenses: readonly MicrosoftLicense[]): MicrosoftLicense | null =>
+  licenses.find((l) => l.id === wanted.skuId && l.free > 0) ?? licenses.find((l) => plan(l.name) === plan(wanted.name) && l.free > 0) ?? null;
+
 /** What happened with the Microsoft 365 account of a new person. The password is shown once and never saved. */
 export type MicrosoftResult =
-  | { status: 'created'; login: string; password: string; license: string | null; warning: string | null }
+  | { status: 'created'; login: string; password: string; license: string | null; /** The licence they wait for: an administrator has to buy it. */ waiting?: string | null; warning: string | null }
   | { status: 'exists'; login: string }
   | { status: 'failed'; message: string };
 

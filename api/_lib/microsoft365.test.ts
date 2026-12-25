@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { microsoftLogin, skuName, toLicenses } from '../../shared/microsoft365';
-import { microsoftDomains, microsoftLicenses, microsoftUserBody, prepareMicrosoftAccount } from './microsoft365';
+import { defaultLicense, microsoftLogin, seatFor, skuName, toLicenses } from '../../shared/microsoft365';
+import { assignWaiting, microsoftDomains, microsoftLicenses, microsoftUserBody, prepareMicrosoftAccount } from './microsoft365';
 import { logError } from './monitoring';
 
 vi.mock('./monitoring.js', () => ({ logError: vi.fn() }));
@@ -16,6 +16,7 @@ const SKUS = [
 const request = new Request('https://intranet.example/api/admin/users', { headers: { 'x-vercel-oidc-token': 'signed-by-vercel' } });
 const token = () => answer(200, { access_token: 'graph-token' });
 const pause = () => Promise.resolve();
+const queue = vi.fn(() => Promise.resolve());
 const anna = { email: 'anna.nowak@nutripartners.co', fullName: 'Anna Nowak', department: 'Trade' };
 type Fetch = typeof fetch;
 
@@ -27,6 +28,7 @@ describe('Microsoft 365 accounts', () => {
     vi.stubEnv('MS365_DOMAINS', '');
     vi.stubEnv('MS365_ACCOUNT_DOMAIN', 'company.onmicrosoft.com');
     vi.mocked(logError).mockClear();
+    queue.mockReset().mockResolvedValue(undefined);
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -66,7 +68,7 @@ describe('Microsoft 365 accounts', () => {
       .mockResolvedValueOnce(answer(200, {}));
     const create = await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    const result = await create(anna);
+    const result = await create(anna, queue);
     expect(result).toMatchObject({ status: 'created', login: 'anna.nowak@company.onmicrosoft.com', license: 'Microsoft 365 Business Standard', warning: null });
     const body = JSON.parse(fetcher.mock.calls[2][1].body);
     expect(body).toMatchObject({ userPrincipalName: 'anna.nowak@company.onmicrosoft.com', mailNickname: 'anna.nowak', givenName: 'Anna', surname: 'Nowak', usageLocation: 'PL', passwordProfile: { forceChangePasswordNextSignIn: true } });
@@ -75,9 +77,8 @@ describe('Microsoft 365 accounts', () => {
     expect(JSON.parse(fetcher.mock.calls[4][1].body)).toEqual({ addLicenses: [{ skuId: 'std' }], removeLicenses: [] });
   });
 
-  it('stops before anything is created: no free seat, unknown licence, other domain, no access', async () => {
+  it('stops before anything is created: unknown licence, other domain, no access', async () => {
     const fetcher = () => vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS })) as unknown as Fetch;
-    await expect(prepareMicrosoftAccount(request, { email: anna.email, license: 'basic' }, fetcher())).rejects.toThrow(/No free Microsoft 365 licence/);
     await expect(prepareMicrosoftAccount(request, { email: anna.email, license: 'x' }, fetcher())).rejects.toThrow(/from the list/);
     await expect(prepareMicrosoftAccount(request, { email: 'a@gmail.com', license: '' }, fetcher())).rejects.toThrow(/nutripartners.co/);
     const refused = vi.fn().mockResolvedValueOnce(answer(401, { error: 'invalid_client', error_codes: [700213] })) as unknown as Fetch;
@@ -88,7 +89,7 @@ describe('Microsoft 365 accounts', () => {
     const run = async (...answers: Response[]) => {
       const fetcher = vi.fn().mockResolvedValueOnce(token());
       answers.forEach((a) => fetcher.mockResolvedValueOnce(a));
-      return (await prepareMicrosoftAccount(request, { email: anna.email, license: '' }, fetcher as unknown as Fetch, pause))(anna);
+      return (await prepareMicrosoftAccount(request, { email: anna.email, license: '' }, fetcher as unknown as Fetch, pause))(anna, queue);
     };
     expect(await run(answer(400, { error: { code: 'Request_BadRequest', message: 'Another object with the same value for property userPrincipalName already exists.' } }))).toEqual({ status: 'exists', login: 'anna.nowak@company.onmicrosoft.com' });
     expect(await run(answer(201, { id: 'x' }))).toMatchObject({ status: 'created', license: null });
@@ -100,8 +101,47 @@ describe('Microsoft 365 accounts', () => {
   it('keeps an account whose licence was refused, with what to do', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS })).mockResolvedValueOnce(answer(201, { id: 'x' }));
     for (let i = 0; i < 4; i++) fetcher.mockResolvedValueOnce(answer(400, { error: { code: 'Request_BadRequest' } }));
-    const result = await (await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause))(anna);
+    const result = await (await prepareMicrosoftAccount(request, { email: anna.email, license: 'std' }, fetcher as unknown as Fetch, pause))(anna, queue);
     expect(result).toMatchObject({ status: 'created', license: null, warning: expect.stringContaining('was not assigned') });
+  });
+
+  it('creates the account without a free seat and puts it in the queue for a licence', async () => {
+    const run = async (license: string, ...answers: Response[]) => {
+      const fetcher = vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(answer(200, { value: SKUS })).mockResolvedValueOnce(answer(201, { id: 'new-id' }));
+      answers.forEach((a) => fetcher.mockResolvedValueOnce(a));
+      const result = await (await prepareMicrosoftAccount(request, { email: anna.email, license }, fetcher as unknown as Fetch, pause))(anna, queue);
+      expect(fetcher).toHaveBeenCalledTimes(3 + answers.length);
+      return result;
+    };
+    expect(await run('basic')).toMatchObject({ status: 'created', license: null, waiting: 'Microsoft 365 Business Basic', warning: null });
+    expect(queue).toHaveBeenLastCalledWith({ accountId: 'new-id', login: 'anna.nowak@company.onmicrosoft.com', skuId: 'basic', name: 'Microsoft 365 Business Basic' });
+    // The last free seat was taken in the meantime.
+    expect(await run('std', answer(400, { error: { code: 'Request_BadRequest', message: 'Subscription with SKU std does not have any available licenses.' } }))).toMatchObject({ waiting: 'Microsoft 365 Business Standard' });
+    queue.mockRejectedValueOnce(new Error('database'));
+    expect(await run('basic')).toMatchObject({ status: 'created', license: null, warning: expect.stringContaining('was not assigned') });
+  });
+
+  it('gives bought seats in the order of waiting, also in the same plan without Teams', async () => {
+    const eea = { skuId: 'eea', skuPartNumber: 'Office_365_w/o_Teams_Bundle_Business_Standard', capabilityStatus: 'Enabled', appliesTo: 'User', consumedUnits: 14, prepaidUnits: { enabled: 16 } };
+    const wants = (accountId: string, name = 'Microsoft 365 Business Standard') => ({ accountId, skuId: 'std', name });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(answer(200, { value: [eea] }))
+      .mockResolvedValueOnce(answer(200, {}))
+      .mockResolvedValueOnce(answer(404, { error: { code: 'Request_ResourceNotFound' } }))
+      .mockResolvedValueOnce(answer(200, {}));
+    const people = [wants('a'), wants('x', 'Microsoft 365 Business Basic'), wants('left'), wants('b'), wants('c')];
+    const given = { license: 'Microsoft 365 Business Standard (no Teams)' };
+    expect(await assignWaiting(request, people, fetcher as unknown as Fetch)).toEqual([given, null, 'gone', given, null]);
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ addLicenses: [{ skuId: 'eea' }], removeLicenses: [] });
+  });
+
+  it('chooses a licence with a free seat, or the one the company has most of', () => {
+    const l = (id: string, total: number, free: number) => ({ id, name: id, total, free });
+    expect(defaultLicense([l('a', 1, 0), l('b', 15, 0)])?.id).toBe('b');
+    expect(defaultLicense([l('b', 15, 0), l('a', 1, 1)])?.id).toBe('a');
+    expect(defaultLicense([])).toBeNull();
+    expect(seatFor({ skuId: 'a', name: 'a' }, [l('a', 1, 0), l('b', 2, 1)])).toBeNull();
   });
 
   it('makes the login in the domain Microsoft knows, or keeps the company address', () => {

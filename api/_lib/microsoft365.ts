@@ -9,7 +9,7 @@
 // The start password is made here, returned once and changed by the person at the first sign-in. It is never saved,
 // logged or sent to Sentry.
 
-import { microsoftLogin, skuName, toLicenses, type GraphSku, type MicrosoftLicense, type MicrosoftResult } from '../../shared/microsoft365.js';
+import { microsoftLogin, seatFor, toLicenses, type GraphSku, type MicrosoftLicense, type MicrosoftResult } from '../../shared/microsoft365.js';
 import { inCompanyDomain } from '../../shared/companyMailbox.js';
 import { mailboxPassword } from './companyMailbox.js';
 import { HttpError } from './http.js';
@@ -126,39 +126,82 @@ export function microsoftUserBody(person: MicrosoftPerson, password: string) {
   };
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const assignLicense = (token: string, accountId: string, skuId: string, fetcher: typeof fetch) =>
+  graph(token, 'assignLicense', `/users/${encodeURIComponent(accountId)}/assignLicense`, { addLicenses: [{ skuId }], removeLicenses: [] }, fetcher);
 
 /**
- * Checks everything that can be checked before the Intranet account is made (access to Microsoft, a free licence) and
+ * Gives the free seats to the people who wait, in the given order. For each: the licence they got, 'gone' when their
+ * Microsoft account no longer exists, 'failed' when Microsoft refused, null while there is no free seat.
+ */
+export async function assignWaiting(request: Request, waiting: readonly { accountId: string; skuId: string; name: string }[], fetcher: typeof fetch = fetch): Promise<({ license: string } | 'gone' | 'failed' | null)[]> {
+  const config = microsoftConfig();
+  if (!config || !waiting.length) return waiting.map(() => null);
+  const token = await accessToken(request, config, fetcher);
+  const licenses = toLicenses(await skus(token, fetcher));
+  const results: ({ license: string } | 'gone' | 'failed' | null)[] = [];
+  for (const person of waiting) {
+    const seat = seatFor(person, licenses);
+    if (!seat) {
+      results.push(null);
+      continue;
+    }
+    try {
+      await assignLicense(token, person.accountId, seat.id, fetcher);
+      seat.free--;
+      results.push({ license: seat.name });
+    } catch (error) {
+      if (noSeat(error)) results.push(null);
+      else if (error instanceof GraphError && error.status === 404) results.push('gone');
+      else {
+        logError('microsoft365.assignWaiting', error);
+        results.push('failed');
+      }
+    }
+  }
+  return results;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A person whose account is made and whose licence has to be bought first. */
+export interface WaitingAccount {
+  accountId: string;
+  login: string;
+  skuId: string;
+  name: string;
+}
+
+const noSeat = (error: unknown) => error instanceof GraphError && /available licenses|CountViolation/i.test(`${error.code} ${error.detail}`);
+
+/**
+ * Checks everything that can be checked before the Intranet account is made (access to Microsoft, the licence) and
  * returns the function that creates the Microsoft 365 account afterwards. That one never throws: the Intranet account
- * already exists then, so a failure is only reported.
+ * already exists then, so a failure is only reported. Without a free seat the account is made all the same and `queue`
+ * saves that it waits for a licence (microsoftLicenseRequests.ts).
  */
 export async function prepareMicrosoftAccount(
   request: Request,
   input: { email: string; license: string },
   fetcher: typeof fetch = fetch,
   pause: (ms: number) => Promise<unknown> = wait,
-): Promise<(person: MicrosoftPerson) => Promise<MicrosoftResult>> {
+): Promise<(person: MicrosoftPerson, queue: (waiting: WaitingAccount) => Promise<void>) => Promise<MicrosoftResult>> {
   const config = microsoftConfig();
   const domains = microsoftDomains();
   if (!config) throw new HttpError(400, 'Microsoft 365 accounts can be created only in the production Intranet.');
   if (!inCompanyDomain(input.email, domains)) throw new HttpError(400, `A Microsoft 365 account needs an address in ${domains.join(', ')}.`);
   let token: string;
-  let sku: GraphSku | null = null;
+  let sku: MicrosoftLicense | null = null;
   try {
     token = await accessToken(request, config, fetcher);
     if (input.license) {
-      const all = await skus(token, fetcher);
-      const offered = toLicenses(all).find((l) => l.id === input.license);
-      if (!offered) throw new HttpError(400, 'Choose the Microsoft 365 licence from the list.');
-      if (!offered.free) throw new HttpError(400, `No free Microsoft 365 licence: ${offered.name}. Buy one in the Microsoft admin center or choose "No licence".`);
-      sku = all.find((s) => s.skuId === input.license) ?? null;
+      sku = toLicenses(await skus(token, fetcher)).find((l) => l.id === input.license) ?? null;
+      if (!sku) throw new HttpError(400, 'Choose the Microsoft 365 licence from the list.');
     }
   } catch (error) {
     throw error instanceof HttpError ? error : noAnswer('microsoft365.prepare', error);
   }
 
-  return async (someone) => {
+  return async (someone, queue) => {
     const login = microsoftLogin(someone.email, microsoftAccountDomain());
     const person = { ...someone, email: login };
     const password = mailboxPassword();
@@ -173,19 +216,32 @@ export async function prepareMicrosoftAccount(
       return { status: 'failed', message: error instanceof GraphError ? 'Microsoft refused the account.' : 'Microsoft did not answer; the account may have been created.' };
     }
     if (!sku) return { status: 'created', login, password, license: null, warning: null };
-    const name = skuName(sku.skuPartNumber ?? '');
+    const { id: skuId, name } = sku;
+    const unassigned = `The licence ${name} was not assigned. Assign it in the Microsoft admin center.`;
+    const waitForSeat = async (): Promise<MicrosoftResult> => {
+      try {
+        await queue({ accountId: id, login, skuId, name });
+        return { status: 'created', login, password, license: null, waiting: name, warning: null };
+      } catch (error) {
+        logError('microsoft365.queue', error);
+        return { status: 'created', login, password, license: null, warning: unassigned };
+      }
+    };
+    if (!sku.free) return waitForSeat();
     // A new account can take a few seconds to be visible everywhere in Microsoft.
     for (let attempt = 1; ; attempt++) {
       try {
-        await graph(token, 'assignLicense', `/users/${id}/assignLicense`, { addLicenses: [{ skuId: sku.skuId }], removeLicenses: [] }, fetcher);
+        await assignLicense(token, id, skuId, fetcher);
         return { status: 'created', login, password, license: name, warning: null };
       } catch (error) {
+        // Someone took the last seat in the meantime.
+        if (noSeat(error)) return waitForSeat();
         if (attempt < 4) {
           await pause(attempt * 2000);
           continue;
         }
         logError('microsoft365.license', error);
-        return { status: 'created', login, password, license: null, warning: `The licence ${name} was not assigned. Assign it in the Microsoft admin center.` };
+        return { status: 'created', login, password, license: null, warning: unassigned };
       }
     }
   };

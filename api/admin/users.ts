@@ -44,6 +44,7 @@ import type { User } from '@supabase/supabase-js';
 import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
 import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
+import { requestLicense } from '../_lib/microsoftLicenseRequests.js';
 import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
@@ -223,7 +224,8 @@ export function POST(request: Request): Promise<Response> {
       throw error;
     }
 
-    // Microsoft 365: access and a free licence are checked before anything is created; the account itself is made after
+    // Microsoft 365: access and the licence are checked before anything is created (one without a free seat may be
+    // chosen: the administrators are asked to buy it); the account itself is made after
     // the Intranet account, because it takes a paid licence.
     const microsoftWish = body.microsoft && typeof body.microsoft === 'object' ? (body.microsoft as { license?: unknown }) : null;
     const createMicrosoft = microsoftWish ? await prepareMicrosoftAccount(request, { email, license: typeof microsoftWish.license === 'string' ? microsoftWish.license : '' }) : null;
@@ -263,8 +265,9 @@ export function POST(request: Request): Promise<Response> {
     const knowledgeBase: KnowledgeBaseResult | null =
       mailbox?.status === 'created' && box.knowledgeBase === true ? await connectNewMailbox(profile, creator, mailbox.password) : null;
     // A failure here does not undo the account either: the answer says what to do.
-    const microsoft = createMicrosoft ? await createMicrosoft({ email, fullName, jobTitle: contact.jobTitle ?? undefined, department: contact.department ?? undefined }) : null;
-    if (microsoft) await logProfileEvent(profile.id, creator.id, 'microsoft', { status: microsoft.status, license: microsoft.status === 'created' ? microsoft.license : null });
+    const microsoft = createMicrosoft ? await createMicrosoft({ email, fullName, jobTitle: contact.jobTitle ?? undefined, department: contact.department ?? undefined }, (waiting) =>
+      requestLicense(appUrl(request), { id: profile.id, name: fullName ?? email, email }, { id: creator.id, name: creator.full_name || creator.email, email: creator.email }, waiting)) : null;
+    if (microsoft) await logProfileEvent(profile.id, creator.id, 'microsoft', { status: microsoft.status, license: microsoft.status === 'created' ? microsoft.license : null, waiting: microsoft.status === 'created' ? (microsoft.waiting ?? null) : null });
     if (invite) {
       try {
         const url = await issueAccountLink('invite', created.user.id, appUrl(request));

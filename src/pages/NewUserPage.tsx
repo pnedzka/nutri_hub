@@ -18,7 +18,7 @@ import {
   type NewUserForm,
   type StepId,
 } from '../../shared/newUserWizard.ts';
-import { microsoftLogin, type MicrosoftLicense, type MicrosoftLicensesAnswer, type MicrosoftResult } from '../../shared/microsoft365.ts';
+import { defaultLicense, microsoftLogin, type MicrosoftLicense, type MicrosoftLicensesAnswer, type MicrosoftResult } from '../../shared/microsoft365.ts';
 import { AppPicker } from '../components/AppPicker';
 import { Button } from '../components/Button';
 import { Card, CardBody } from '../components/Card';
@@ -218,14 +218,14 @@ export function NewUserPage() {
   }, [loadPeople]);
 
   // The licences come apart from the rest (Microsoft may take a few seconds), again for each new person: a seat may
-  // have just been used. The first licence with a free seat is chosen; without any answer no account is offered.
+  // have just been used. A licence with a free seat is chosen, or one to be bought; without any answer no account is offered.
   const filling = !created;
   useEffect(() => {
     if (!microsoftDomains.length || !filling) return;
     void api<MicrosoftLicensesAnswer>('/api/admin/users?resource=new-user-microsoft')
       .then(({ licenses: list }) => {
         setLicenses(list);
-        setForm((f) => ({ ...f, microsoftLicense: list.find((l) => l.free > 0)?.id ?? '' }));
+        setForm((f) => ({ ...f, microsoftLicense: defaultLicense(list)?.id ?? '' }));
       })
       .catch((e: Error) => {
         setLicensesError(e.message);
@@ -282,7 +282,8 @@ export function NewUserPage() {
   };
 
   const microsoftAddress = microsoftLogin(form.email, accountDomain);
-  const licenseName = licenses?.find((l) => l.id === form.microsoftLicense)?.name ?? null;
+  const license = licenses?.find((l) => l.id === form.microsoftLicense) ?? null;
+  const licenseName = license && (license.free ? license.name : `${license.name}, to be bought`);
 
   const submit = async () => {
     const wrong = firstStepWithProblems(steps, form, ctx);
@@ -301,7 +302,7 @@ export function NewUserPage() {
       form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
-      microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).`,
+      microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).${license && !license.free ? ' The administrators are asked to buy the licence.' : ''}`,
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
     ].filter(Boolean);
     const lasting = [form.invite && 'the invitation', mailbox && 'the mailbox', microsoft && 'the Microsoft 365 account'].filter((s): s is string => Boolean(s));
@@ -448,11 +449,12 @@ export function NewUserPage() {
                 )}
                 {created.microsoft?.status === 'created' && (
                   <div className="mt-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-                    <p className="font-semibold text-gray-900">Microsoft 365 account created{created.microsoft.license ? ` (${created.microsoft.license})` : ', without a licence'}</p>
+                    <p className="font-semibold text-gray-900">Microsoft 365 account created{created.microsoft.license ? ` (${created.microsoft.license})` : created.microsoft.waiting ? ', waiting for a licence' : ', without a licence'}</p>
                     <p className="mt-1">Sign-in at office.com:</p>
                     <p className="font-mono break-all" data-testid="microsoft-login">{created.microsoft.login}</p>
                     <p className="mt-1">Start password (shown only now; changed at the first sign-in):</p>
                     <p className="font-mono break-all" data-testid="microsoft-password">{created.microsoft.password}</p>
+                    {created.microsoft.waiting && <p className="mt-1 text-amber-700">The administrators were asked to buy {created.microsoft.waiting}. The Intranet assigns it a few minutes after the purchase; until then Word and Excel do not work fully.</p>}
                     {created.microsoft.warning && <p className="mt-1 text-amber-700">{created.microsoft.warning}</p>}
                   </div>
                 )}
@@ -677,13 +679,13 @@ export function NewUserPage() {
                         <>
                           <Select id="microsoft-license" label="Licence" value={form.microsoftLicense} onChange={(e) => set({ microsoftLicense: e.target.value })}>
                             {licenses.map((l) => (
-                              <option key={l.id} value={l.id} disabled={!l.free}>
-                                {l.name} ({l.free} of {l.total} free)
+                              <option key={l.id} value={l.id}>
+                                {l.name} ({l.free ? `${l.free} of ${l.total} free` : 'none free, to be bought'})
                               </option>
                             ))}
                             <option value="">No licence</option>
                           </Select>
-                          {!licenses.some((l) => l.free) && <p className="text-xs text-amber-700">No free licence. Buy one in the Microsoft admin center first, or create the account without it.</p>}
+                          {license && !license.free && <p className="text-xs text-amber-700">No free licence now. The account is created anyway, the administrators are asked to buy one, and the Intranet assigns it after the purchase.</p>}
                           <p className="text-xs text-gray-500">They sign in to Microsoft as {microsoftAddress}. Company e-mail stays on dhosting.</p>
                         </>
                       )}

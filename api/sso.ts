@@ -1,7 +1,7 @@
 //   POST /api/sso   body { app } → { tokenHash }
 //   GET  /api/health (rewritten to GET /api/sso) → { ok, checks }: for the uptime monitor, see GET below
 //   GET  /api/daily (rewritten to GET /api/sso?job=daily) → { reminders, teamAway }: Vercel Cron, api/_lib/daily.ts
-//   GET  /api/news-publish (rewritten to GET /api/sso?job=news-publish) → { published }: Vercel Cron, scheduled News posts
+//   GET  /api/news-publish (rewritten to GET /api/sso?job=news-publish) → { published, licenses }: Vercel Cron, scheduled News posts and bought Microsoft 365 licences
 //   POST /api/recruitment-fetch (rewritten to POST /api/sso?job=recruitment) → FetchResult: n8n every 2 hours on
 //        working days reads join@ into Recruitment (api/_lib/recruitment.ts)
 //   POST /api/bid-notices (rewritten to POST /api/sso?job=bid-notices) → BidNoticesResult: n8n after every Apex Bid
@@ -19,6 +19,7 @@ import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
 import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
 import { runAiCosts } from './_lib/aiCosts.js';
 import { publishDue } from './_lib/news.js';
+import { giveBoughtLicenses } from './_lib/microsoftLicenseRequests.js';
 import { db } from './_lib/supabase.js';
 import { logError } from './_lib/monitoring.js';
 
@@ -77,10 +78,12 @@ export function GET(request: Request): Promise<Response> {
       return json(await runAiCosts(appUrl(request)));
     }
     // GET /api/news-publish (rewritten here): publishes News posts whose time has come, every 5 minutes (Vercel Cron).
+    // The same run gives bought Microsoft 365 licences to people who wait for one; a failure there does not stop News.
     if (new URL(request.url).searchParams.get('job') === 'news-publish') {
       checkCron(request);
       const published = isAvailable('news', process.env.VITE_HUB_MODULES) ? await publishDue(request) : 0;
-      return json({ published });
+      const licenses = await giveBoughtLicenses(request, appUrl(request)).catch((error) => (logError('microsoft365.giveBought', error), 0));
+      return json({ published, licenses });
     }
     if (new URL(request.url).searchParams.get('test') === 'sentry' && process.env.VERCEL_ENV !== 'production') {
       logError('health.test', new Error('Test error from /api/health (Sentry set-up check)'));
