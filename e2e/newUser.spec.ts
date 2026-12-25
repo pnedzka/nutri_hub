@@ -54,6 +54,8 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByText(/Mobile: enter digits only/)).toBeVisible();
   await page.getByLabel('Mobile', { exact: true }).fill('600 100 200');
   await page.getByLabel('Manager').selectOption({ label: TRADER.name });
+  await page.getByLabel('Start date').fill('2027-01-04');
+  await page.getByLabel('Buddy').selectOption({ label: TRADER.name });
   await next(page);
 
   // E-mail signature: a preview from the previous steps; layout and a corrected field (owner's decision of 21.12.2026).
@@ -91,8 +93,10 @@ test('an administrator goes through every step and creates the account with its 
   // Summary: Edit goes back and the answers stay.
   await expect(page.getByRole('heading', { name: 'Check and create' })).toBeVisible();
   await expect(page.getByText('Trade · International Commodity Trader')).toBeVisible();
+  await expect(page.getByText(`Starts: 4 Jan 2027 · Buddy: ${TRADER.name}`)).toBeVisible();
   await page.getByRole('button', { name: 'Edit Team and role' }).click();
   await expect(page.getByLabel('Job title')).toHaveValue('International Commodity Trader');
+  await expect(page.getByLabel('Start date')).toHaveValue('2027-01-04');
   await steps(page).getByRole('button', { name: /8\. Summary/ }).click();
 
   // The final confirmation says what will happen; going back to the summary creates nothing.
@@ -116,6 +120,8 @@ test('an administrator goes through every step and creates the account with its 
     profile: { department: 'Trade', jobTitle: 'International Commodity Trader', mobile: '600 100 200', officeId: RZESZOW },
     mailbox: { phone: '600 100 200', description: 'Anna Nowak, Trade', size: '5', knowledgeBase: true },
     signature: { template: 'minimal', position: 'Commodity Trader' },
+    startDate: '2027-01-04',
+    buddyId: backend.people.find((p) => p.email === TRADER.email)?.id,
   });
   await expect.poll(() => backend.doorCodes.offices[0].codes.filter((c) => c.userId === '00000000-0000-4000-8000-00000000e001').map((c) => c.code)).toEqual(['2580']);
 });

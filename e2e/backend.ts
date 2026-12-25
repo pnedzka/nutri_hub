@@ -576,7 +576,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         return json(route, {
           users: backend.people.map((p) => ({
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
-            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, mfa: mfa.accounts.has(p.email),
+            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, start_date: null, buddy_id: null, mfa: mfa.accounts.has(p.email),
           })),
           mailboxDomains,
         });

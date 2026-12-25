@@ -269,6 +269,11 @@ alter table public.profiles add constraint profiles_manager_not_self check (mana
 update public.profiles p set manager_id = s.manager_id
   from public.leave_settings s
   where s.user_id = p.id and s.manager_id is not null and p.manager_id is null;
+-- First day at work and the colleague who helps the newcomer (25.12.2026, Add user and Edit); both optional.
+alter table public.profiles add column if not exists start_date date;
+alter table public.profiles add column if not exists buddy_id uuid references public.profiles (id) on delete set null;
+alter table public.profiles drop constraint if exists profiles_buddy_not_self;
+alter table public.profiles add constraint profiles_buddy_not_self check (buddy_id is null or buddy_id <> id);
 
 -- Who changed an account and when (User management → Edit → History). Written by the hub's server only.
 create table if not exists public.profile_events (

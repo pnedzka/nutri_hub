@@ -1,4 +1,4 @@
-// User accounts (administrator only; GET and PATCH of the name and manager also for "Edit user profiles",
+// User accounts (administrator only; GET and PATCH of the name, manager, start date and buddy also for "Edit user profiles",
 // canEditProfiles in shared/access.ts). There is no public sign-up: an administrator creates every account, or someone
 // with the "Create user accounts" permission (POST and `?resource=new-user` only: the whole Add user wizard, but only
 // users with apps they have themselves, newAccountProblem in shared/access.ts; owner's decision of 13.12.2026).
@@ -15,7 +15,7 @@
 //   GET   /api/admin/users?history=<id> → { events: ProfileEvent[] }
 //   GET   /api/admin/users?resource=new-user → { mailboxDomains, knowledgeBase, microsoftDomains, microsoftAccountDomain }   what the Add user wizard may offer
 //   GET   /api/admin/users?resource=new-user-microsoft → { licenses: MicrosoftLicense[] }   for its Microsoft 365 step
-//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?,
+//   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, startDate?, buddyId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
 //                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? },
 //                                   signature?: SignatureChoices }
@@ -24,13 +24,14 @@
 //
 // `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
 // Edit → Mailbox in the knowledge base); a failure there does not undo the account.
-//   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, resetMfa? } → { user, sent? }
+//   PATCH /api/admin/users   body { id, role?, fullName?, apps?, password?, sendLink?, active?, managerId?, startDate?, buddyId?, resetMfa? } → { user, sent? }
 //
 // `resetMfa: true` removes the person's authenticators (two-step verification, shared/mfa.ts), e.g. after a lost phone:
 // an administrator then sets up a new one at the next sign-in, anyone else may turn it on again in My profile.
 //
 // `managerId` is the person's manager (profiles.manager_id, set only by administrators; null = none): approves their
-// leave (api/_lib/leave.ts).
+// leave (api/_lib/leave.ts). `startDate` (YYYY-MM-DD) is the first day at work and `buddyId` the colleague who helps in the
+// first weeks (profiles.start_date, buddy_id; null = none), changed by the same people as the manager.
 //   DELETE /api/admin/users  body { id } → { deleted: email }
 //
 // `active: false` deactivates an account (someone who left): it is banned in Supabase Auth, cannot sign in and is
@@ -55,7 +56,7 @@ import { db } from '../_lib/supabase.js';
 import { logError } from '../_lib/monitoring.js';
 import { cleanSignatureChoices, SignatureError } from '../../shared/signatureProfile.js';
 import { saveSignatureChoices } from '../_lib/emailSignature.js';
-import { isUuid, profileChanges, ProfileError, type ProfileEvent, type ProfileInput } from '../../shared/profile.js';
+import { cleanStartDate, isUuid, profileChanges, ProfileError, type ProfileEvent, type ProfileInput } from '../../shared/profile.js';
 import { CONTACT_COLUMNS, logProfileEvent, signAvatars, toTeamMember } from '../_lib/profiles.js';
 import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
@@ -133,7 +134,7 @@ export function GET(request: Request): Promise<Response> {
       if (!isUuid(historyOf)) throw new HttpError(400, 'User ID is invalid.');
       return json({ events: await history(historyOf) });
     }
-    const { data, error } = await db().from('profiles').select(`${PROFILE_COLUMNS}, ${CONTACT_COLUMNS}, created_at, deactivated_at, manager_id`).order('email');
+    const { data, error } = await db().from('profiles').select(`${PROFILE_COLUMNS}, ${CONTACT_COLUMNS}, created_at, deactivated_at, manager_id, start_date, buddy_id`).order('email');
     if (error) throw error;
     const { data: docs, error: docsError } = await db().from('documents').select('owner_id');
     if (docsError) throw docsError;
@@ -151,6 +152,8 @@ export function GET(request: Request): Promise<Response> {
           last_sign_in_at: account?.last_sign_in_at ?? null,
           mfa: (account?.factors ?? []).some((f) => f.status === 'verified'),
           manager_id: (u.manager_id as string | null) ?? null,
+          start_date: (u.start_date as string | null) ?? null,
+          buddy_id: (u.buddy_id as string | null) ?? null,
           profile: toTeamMember(u, avatars),
         };
       }),
@@ -162,20 +165,31 @@ export function GET(request: Request): Promise<Response> {
 
 const role = (value: unknown): Profile['role'] => (value === 'admin' ? 'admin' : 'user');
 
-/** A manager from the request: undefined = not given, null = none; otherwise an active account other than the person. */
-async function managerFrom(value: unknown, personId: string | null): Promise<string | null | undefined> {
+/** A manager or buddy from the request: undefined = not given, null = none; otherwise an active account other than the person. */
+async function colleagueFrom(value: unknown, personId: string | null, as: 'manager' | 'buddy'): Promise<string | null | undefined> {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
-  if (typeof value !== 'string' || !isUuid(value)) throw new HttpError(400, 'Choose the manager from the list.');
-  if (value === personId) throw new HttpError(400, 'A person cannot be their own manager.');
+  if (typeof value !== 'string' || !isUuid(value)) throw new HttpError(400, `Choose the ${as} from the list.`);
+  if (value === personId) throw new HttpError(400, `A person cannot be their own ${as}.`);
   const { data, error } = await db().from('profiles').select('id, deactivated_at').eq('id', value).maybeSingle();
   if (error) throw error;
-  if (!data || data.deactivated_at) throw new HttpError(400, 'The manager must have an active account.');
+  if (!data || data.deactivated_at) throw new HttpError(400, `The ${as} must have an active account.`);
   return value;
 }
 
-/** The name of a manager for the history, or null for none. */
-async function managerName(id: string | null): Promise<string | null> {
+/** The first day at work from the request: undefined = not given, null = none. */
+function startDateFrom(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return cleanStartDate(value);
+  } catch (error) {
+    if (error instanceof ProfileError) throw new HttpError(400, error.message);
+    throw error;
+  }
+}
+
+/** The name of a manager or buddy for the history, or null for none. */
+async function colleagueName(id: string | null): Promise<string | null> {
   if (!id) return null;
   const { data } = await db().from('profiles').select('full_name, email').eq('id', id).maybeSingle();
   return data ? String(data.full_name || data.email) : null;
@@ -189,7 +203,7 @@ export function POST(request: Request): Promise<Response> {
   if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; mailbox?: unknown; microsoft?: unknown; profile?: unknown; signature?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; profile?: unknown; signature?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -198,7 +212,9 @@ export function POST(request: Request): Promise<Response> {
     if (problem) throw new HttpError(403, problem);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Invalid e-mail address.');
     if (!invite && password.length < MIN_PASSWORD) throw new HttpError(400, `The password must be at least ${MIN_PASSWORD} characters long.`);
-    const managerId = (await managerFrom(body.managerId, null)) ?? null;
+    const managerId = (await colleagueFrom(body.managerId, null, 'manager')) ?? null;
+    const buddyId = (await colleagueFrom(body.buddyId, null, 'buddy')) ?? null;
+    const startDate = startDateFrom(body.startDate) ?? null;
     // Supabase reuses an account that was invited but never signed in, so without this the profile below would
     // overwrite its role and apps.
     const { data: existing, error: existingError } = await db().from('profiles').select('id').eq('email', email).maybeSingle();
@@ -253,10 +269,12 @@ export function POST(request: Request): Promise<Response> {
       throw new HttpError(400, 'Could not create the account.');
     }
     const profile: Profile = { id: created.user.id, email, full_name: fullName, role: role(body.role), apps: toApps(body.apps) };
-    const { error: profileError } = await db().from('profiles').upsert({ ...profile, manager_id: managerId });
+    const { error: profileError } = await db().from('profiles').upsert({ ...profile, manager_id: managerId, start_date: startDate, buddy_id: buddyId });
     if (profileError) throw profileError;
     await logProfileEvent(profile.id, creator.id, 'created', { role: profile.role, apps: profile.apps });
-    if (managerId) await logProfileEvent(profile.id, creator.id, 'manager', { to: await managerName(managerId) });
+    if (managerId) await logProfileEvent(profile.id, creator.id, 'manager', { to: await colleagueName(managerId) });
+    if (startDate) await logProfileEvent(profile.id, creator.id, 'start_date', { to: startDate });
+    if (buddyId) await logProfileEvent(profile.id, creator.id, 'buddy', { to: await colleagueName(buddyId) });
     if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
     if (Object.keys(contact).length) await saveProfile(profile.id, contact, creator.id);
     // A failure here does not undo the account: the signature can be set again in Edit.
@@ -295,9 +313,9 @@ export function POST(request: Request): Promise<Response> {
 export function PATCH(request: Request): Promise<Response> {
   return handle(async () => {
     const admin = await requireProfileEditor(request);
-    const body = await readJson<{ id?: unknown; role?: unknown; fullName?: unknown; apps?: unknown; password?: unknown; sendLink?: unknown; active?: unknown; managerId?: unknown; resetMfa?: unknown }>(request);
+    const body = await readJson<{ id?: unknown; role?: unknown; fullName?: unknown; apps?: unknown; password?: unknown; sendLink?: unknown; active?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; resetMfa?: unknown }>(request);
     if (typeof body.id !== 'string') throw new HttpError(400, 'User ID is missing.');
-    // "Edit user profiles": only the name and the manager; access and the account itself stay with administrators.
+    // "Edit user profiles": only the name, manager, start date and buddy; access and the account itself stay with administrators.
     if (admin.role !== 'admin' && (body.role !== undefined || body.apps !== undefined || body.password !== undefined || body.sendLink !== undefined || body.active !== undefined || body.resetMfa !== undefined)) {
       throw new HttpError(403, 'Only administrators can change roles, apps, passwords, two-step verification and account status.');
     }
@@ -305,15 +323,19 @@ export function PATCH(request: Request): Promise<Response> {
       throw new HttpError(400, 'You cannot remove administrator rights from yourself.');
     }
     if (body.id === admin.id && body.active === false) throw new HttpError(400, 'You cannot deactivate your own account.');
-    const { data: current, error: currentError } = await db().from('profiles').select(`${PROFILE_COLUMNS}, deactivated_at, manager_id`).eq('id', body.id).maybeSingle();
+    const { data: current, error: currentError } = await db().from('profiles').select(`${PROFILE_COLUMNS}, deactivated_at, manager_id, start_date, buddy_id`).eq('id', body.id).maybeSingle();
     if (currentError) throw currentError;
     if (!current) throw new HttpError(404, 'User not found.');
     if (current.deactivated_at && body.sendLink === true) {
       throw new HttpError(400, 'This account is deactivated. Reactivate it before sending an e-mail link.');
     }
-    const changes: Partial<Profile> & { deactivated_at?: string | null; manager_id?: string | null } = {};
-    const managerId = await managerFrom(body.managerId, body.id);
+    const changes: Partial<Profile> & { deactivated_at?: string | null; manager_id?: string | null; start_date?: string | null; buddy_id?: string | null } = {};
+    const managerId = await colleagueFrom(body.managerId, body.id, 'manager');
     if (managerId !== undefined && managerId !== ((current.manager_id as string | null) ?? null)) changes.manager_id = managerId;
+    const buddyId = await colleagueFrom(body.buddyId, body.id, 'buddy');
+    if (buddyId !== undefined && buddyId !== ((current.buddy_id as string | null) ?? null)) changes.buddy_id = buddyId;
+    const startDate = startDateFrom(body.startDate);
+    if (startDate !== undefined && startDate !== ((current.start_date as string | null) ?? null)) changes.start_date = startDate;
     if (body.role !== undefined) changes.role = role(body.role);
     if (typeof body.fullName === 'string') changes.full_name = body.fullName.trim().slice(0, 200) || null;
     if (body.apps !== undefined) {
@@ -384,7 +406,9 @@ export function PATCH(request: Request): Promise<Response> {
     if (after.apps.join() !== before.apps.join()) await logProfileEvent(body.id, admin.id, 'apps', { from: before.apps, to: after.apps });
     if (after.full_name !== before.full_name) await logProfileEvent(body.id, admin.id, 'profile', { fields: ['name'] });
     if ('deactivated_at' in changes) await logProfileEvent(body.id, admin.id, changes.deactivated_at ? 'deactivated' : 'reactivated');
-    if ('manager_id' in changes) await logProfileEvent(body.id, admin.id, 'manager', { to: await managerName(changes.manager_id ?? null) });
+    if ('manager_id' in changes) await logProfileEvent(body.id, admin.id, 'manager', { to: await colleagueName(changes.manager_id ?? null) });
+    if ('start_date' in changes) await logProfileEvent(body.id, admin.id, 'start_date', { to: changes.start_date ?? null });
+    if ('buddy_id' in changes) await logProfileEvent(body.id, admin.id, 'buddy', { to: await colleagueName(changes.buddy_id ?? null) });
     const deactivated = 'deactivated_at' in changes ? Boolean(changes.deactivated_at) : Boolean(current.deactivated_at);
     if (!deactivated) await notifyAccessChanged(appUrl(request), admin.id, before, after);
     return json({ user: after, sent });
