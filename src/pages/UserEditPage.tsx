@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BadgeCheck, CalendarCheck, History, KeyRound, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { PageSection, SectionNav } from '../components/SectionNav';
-import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
+import { EVENT_LABELS, START_DATE_PROBLEM, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
 import { accessChanges } from '../../shared/accessGroups.ts';
@@ -170,11 +170,17 @@ function StartCard({ user, people, onSaved }: { user: UserRow; people: UserRow[]
   const toast = useToast();
   const [startDate, setStartDate] = useState(user.start_date ?? '');
   const [buddyId, setBuddyId] = useState(user.buddy_id ?? '');
+  const [dateError, setDateError] = useState<string>();
+  const dateField = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const dateChanged = startDate !== (user.start_date ?? '');
   const buddyChanged = buddyId !== (user.buddy_id ?? '');
   const changed = dateChanged || buddyChanged;
   const save = async () => {
+    // A date typed only in part has an empty value: without this it would be saved as "no date".
+    const unfinished = dateField.current?.validity.badInput;
+    setDateError(unfinished ? START_DATE_PROBLEM : undefined);
+    if (unfinished) return;
     setSaving(true);
     try {
       // Only what changed: a buddy whose account was deactivated since does not stop a change of the date.
@@ -196,7 +202,20 @@ function StartCard({ user, people, onSaved }: { user: UserRow; people: UserRow[]
       </CardHeader>
       <CardBody className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input id="start-date" label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} disabled={saving} />
+          <Input
+            ref={dateField}
+            id="start-date"
+            label="Start date"
+            type="date"
+            value={startDate}
+            error={dateError}
+            aria-invalid={!!dateError}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setDateError(undefined);
+            }}
+            disabled={saving}
+          />
           <BuddySelect id="buddy" value={buddyId} onChange={setBuddyId} people={people} personId={user.id} disabled={saving} />
         </div>
         <div className="flex flex-wrap justify-end gap-2">
@@ -206,6 +225,7 @@ function StartCard({ user, people, onSaved }: { user: UserRow; people: UserRow[]
               onClick={() => {
                 setStartDate(user.start_date ?? '');
                 setBuddyId(user.buddy_id ?? '');
+                setDateError(undefined);
               }}
               disabled={saving}
             >

@@ -167,6 +167,11 @@ export interface Backend {
   posts: Record<string, unknown>[];
   /** Every PATCH body sent to User management (/api/admin/users) and to profiles of others (/api/people), in order. */
   accountChanges: { url: string; body: Record<string, unknown> }[];
+  /** First day and buddy of accounts by id, and the history they leave (User management → Edit). */
+  starts: Map<string, { startDate: string | null; buddyId: string | null }>;
+  profileEvents: { profileId: string; id: string; action: string; details: Record<string, unknown>; createdAt: string; actor: string | null }[];
+  /** Accounts (ids) that are deactivated: still in User management, no longer in Team. */
+  deactivated: Set<string>;
   /** Domains where Add user offers a company mailbox on dhosting (empty: not offered, as outside production). */
   mailboxDomains: string[];
   /** Domains where Add user offers a Microsoft 365 account (empty: no step), and the company's licences there. */
@@ -275,6 +280,9 @@ export async function startBackend(page: Page): Promise<Backend> {
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
   const backend = { people: teamOf() };
+  const starts: Backend['starts'] = new Map();
+  const profileEvents: Backend['profileEvents'] = [];
+  const deactivated: Backend['deactivated'] = new Set();
   const signatures = new Map<string, SignatureChoices>();
   const clientOwners: Backend['clientOwners'] = new Map();
   const regulatory: Backend['regulatory'] = new Map();
@@ -558,7 +566,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       });
     }
     if (url.pathname === '/api/people' && !url.searchParams.has('resource') && request.method() === 'GET') {
-      return json(route, { people: backend.people, offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
+      return json(route, { people: backend.people.filter((p) => !deactivated.has(p.id)), offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
     }
     // Add user: what the wizard may offer (administrators and "Create user accounts").
     if (url.pathname === '/api/admin/users' && url.searchParams.get('resource') === 'new-user') {
@@ -571,12 +579,13 @@ export async function startBackend(page: Page): Promise<Backend> {
     // User management: everyone in Team as accounts; an administrator (Pia, Bo) is shown as one.
     if (url.pathname === '/api/admin/users' && !url.searchParams.has('resource')) {
       if (request.method() === 'GET') {
-        if (url.searchParams.has('history')) return json(route, { events: [] });
+        if (url.searchParams.has('history')) return json(route, { events: profileEvents.filter((e) => e.profileId === url.searchParams.get('history')).reverse() });
         const admins = [BOARD, PARTNER].map((p) => p.email);
         return json(route, {
           users: backend.people.map((p) => ({
             id: p.id, email: p.email, full_name: p.name, role: admins.includes(p.email) ? 'admin' : 'user', apps: accountApps.get(p.email) ?? [], created_at: now(),
-            documents: 0, status: 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId, start_date: null, buddy_id: null, mfa: mfa.accounts.has(p.email),
+            documents: 0, status: deactivated.has(p.id) ? 'deactivated' : 'active', last_sign_in_at: null, profile: p, manager_id: p.managerId,
+            start_date: starts.get(p.id)?.startDate ?? null, buddy_id: starts.get(p.id)?.buddyId ?? null, mfa: mfa.accounts.has(p.email),
           })),
           mailboxDomains,
         });
@@ -584,6 +593,18 @@ export async function startBackend(page: Page): Promise<Backend> {
       const body = request.postDataJSON() as Record<string, unknown>;
       accountChanges.push({ url: url.pathname, body });
       const person = backend.people.find((p) => p.id === body.id);
+      // As the server: the buddy must have an active account; a change of the first day or buddy is kept and noted.
+      if (typeof body.buddyId === 'string' && (deactivated.has(body.buddyId) || !backend.people.some((p) => p.id === body.buddyId))) return json(route, { error: 'The buddy must have an active account.' }, 400);
+      if (person) {
+        const start = { startDate: null, buddyId: null, ...starts.get(person.id) };
+        const note = (action: string, to: string | null) => profileEvents.push({ profileId: person.id, id: String(profileEvents.length + 1), action, details: { to }, createdAt: now(), actor: me.name });
+        if ('startDate' in body) note('start_date', (start.startDate = body.startDate as string | null));
+        if ('buddyId' in body) {
+          start.buddyId = body.buddyId as string | null;
+          note('buddy', backend.people.find((p) => p.id === start.buddyId)?.name ?? null);
+        }
+        starts.set(person.id, start);
+      }
       if (person && 'managerId' in body) person.managerId = (body.managerId as string | null) ?? null;
       if (person && Array.isArray(body.apps)) accountApps.set(person.email, body.apps as AppId[]);
       if (person && body.resetMfa) mfa.accounts.delete(person.email);
@@ -1096,6 +1117,9 @@ export async function startBackend(page: Page): Promise<Backend> {
     drafts,
     posts,
     accountChanges,
+    starts,
+    profileEvents,
+    deactivated,
     mailboxDomains,
     microsoftDomains,
     microsoftLicenses,
