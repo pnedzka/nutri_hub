@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { doorCodesToSave, firstStepWithProblems, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
-  email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', ictLevel: '',
+  email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
   role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
@@ -38,6 +38,12 @@ describe('stepProblems', () => {
     expect(stepProblems('mailbox', form({ phone: '123', mailbox: false }), ctx)).toEqual({});
   });
 
+  it('takes an optional start date that is a real day', () => {
+    expect(stepProblems('team', form({ startDate: '2027-01-04' }), ctx)).toEqual({});
+    expect(stepProblems('team', form(), ctx)).toEqual({});
+    for (const startDate of ['2027-02-31', '0027-01-04', '4.01.2027']) expect(stepProblems('team', form({ startDate }), ctx).startDate).toMatch(/Start date/);
+  });
+
   it('wants a start password only without the invitation', () => {
     expect(stepProblems('signin', form({ invite: false, password: 'short' }), ctx).password).toMatch(/10 characters/);
     expect(stepProblems('signin', form({ invite: true }), ctx)).toEqual({});
@@ -70,6 +76,8 @@ describe('stepOfServerError', () => {
     expect(stepOfServerError('A user with this address already exists.')).toBe('person');
     expect(stepOfServerError('The mail plan has no room for another mailbox (dhosting limit).')).toBe('mailbox');
     expect(stepOfServerError('The manager must have an active account.')).toBe('team');
+    expect(stepOfServerError('The buddy must have an active account.')).toBe('team');
+    expect(stepOfServerError('Start date: choose a day from the calendar.')).toBe('team');
     expect(stepOfServerError('You can only give apps you have yourself (not: Purchase).')).toBe('access');
     expect(stepOfServerError('Something else.')).toBe('summary');
   });

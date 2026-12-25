@@ -6,7 +6,7 @@
 import { TEMPLATES, type AccessTemplate } from './accessGroups.js';
 import { dhostingPhone, inCompanyDomain, type MailboxSize } from './companyMailbox.js';
 import { cleanDoorCodes, DoorCodeError } from './doorCodes.js';
-import { profileChanges, ProfileError } from './profile.js';
+import { cleanStartDate, profileChanges, ProfileError } from './profile.js';
 import type { AppId, Role } from './access.js';
 import { cleanSignatureChoices, SignatureError, type SignatureChoices } from './signatureProfile.js';
 
@@ -50,6 +50,10 @@ export interface NewUserForm {
   officeId: string;
   mobile: string;
   managerId: string;
+  /** First day at work, YYYY-MM-DD (optional). */
+  startDate: string;
+  /** The colleague who helps in the first weeks (optional). */
+  buddyId: string;
   ictLevel: string;
   role: Role;
   apps: AppId[];
@@ -118,7 +122,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
  * What is wrong in one step, by field (empty: the step is fine). Fields: email, emailConfirm, fullName, jobTitle, department,
- * mobile, signature, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
+ * mobile, startDate, signature, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
  */
 export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext): Record<string, string> {
   const problems: Record<string, string> = {};
@@ -141,6 +145,7 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
       profile('department', () => profileChanges({ department: form.department }));
       profile('jobTitle', () => profileChanges({ jobTitle: form.jobTitle }));
       profile('mobile', () => profileChanges({ mobile: form.mobile }));
+      profile('startDate', () => cleanStartDate(form.startDate));
       break;
     case 'signature':
       try {
@@ -187,7 +192,7 @@ export function stepOfServerError(message: string): StepId {
   if (/address|e-mail|already exists/i.test(message) && !/mailbox|dhosting/i.test(message)) return 'person';
   if (/mailbox|dhosting|phone number|plan/i.test(message)) return 'mailbox';
   if (/apps|administrator accounts/i.test(message)) return 'access';
-  if (/manager|office|job title|department|mobile/i.test(message)) return 'team';
+  if (/manager|buddy|start date|office|job title|department|mobile/i.test(message)) return 'team';
   if (/password/i.test(message)) return 'signin';
   return 'summary';
 }
