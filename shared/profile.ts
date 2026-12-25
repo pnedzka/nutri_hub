@@ -137,6 +137,8 @@ export const EVENT_LABELS: Record<string, string> = {
   ict_level: 'Position changed',
   mfa_reset: 'Two-step verification reset',
   mailbox: 'Company mailbox',
+  microsoft: 'Microsoft 365 account',
+  'microsoft-license': 'Microsoft 365 licence',
   'mailbox-size': 'Mailbox size',
   'mailbox-size-request': 'Bigger mailbox requested',
   'mailbox-size-rejected': 'Bigger mailbox not approved',
