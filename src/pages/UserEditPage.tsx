@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BadgeCheck, History, KeyRound, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BadgeCheck, CalendarCheck, History, KeyRound, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { PageSection, SectionNav } from '../components/SectionNav';
-import { EVENT_LABELS, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
+import { EVENT_LABELS, START_DATE_PROBLEM, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
 import { AppPicker } from '../components/AppPicker';
 import { accessChanges } from '../../shared/accessGroups.ts';
@@ -14,12 +14,14 @@ import { MailboxCard } from '../components/MailboxCard';
 import { SignatureCard } from '../components/SignatureCard';
 import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
 import { IctLevelSelect } from '../components/IctLevelSelect';
-import { ManagerSelect } from '../components/ManagerSelect';
+import { Input } from '../components/Input';
+import { BuddySelect, ManagerSelect } from '../components/ManagerSelect';
 import { available } from '../apps';
 import type { TraderLevel } from '../../shared/salesApi.ts';
 import { ProfileForm } from '../components/ProfileForm';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/format';
+import { formatDay } from '../../shared/format.ts';
 import { useAuth } from '../lib/auth';
 import { usePeople } from '../lib/people';
 import { useToast } from '../lib/toast';
@@ -41,7 +43,8 @@ function eventDetails(event: ProfileEvent): string | null {
   if (event.action === 'apps') return appList(d.to);
   if (event.action === 'created') return d.role === 'admin' ? 'administrator' : `apps: ${appList(d.apps)}`;
   if (event.action === 'link') return d.kind === 'invite' ? 'invitation' : 'password reset';
-  if (event.action === 'manager') return typeof d.to === 'string' ? d.to : 'none';
+  if (event.action === 'start_date') return typeof d.to === 'string' ? formatDay(d.to) : 'none';
+  if (event.action === 'manager' || event.action === 'buddy') return typeof d.to === 'string' ? d.to : 'none';
   if (event.action === 'ict_level') return typeof d.to === 'string' ? d.to : 'none';
   if (event.action === 'mailbox-size' || event.action === 'mailbox-size-request' || event.action === 'mailbox-size-rejected') return d.size === 'unlimited' ? 'unlimited' : typeof d.size === 'string' ? `${d.size} GB` : null;
   if (event.action === 'mailbox') return d.status === 'exists' ? 'already existed' : d.sms ? 'created, password sent by text message' : 'created';
@@ -155,6 +158,82 @@ function TwoStepAdminCard({ user, onReset }: { user: UserRow; onReset: () => voi
             Reset two-step verification
           </Button>
         )}
+      </CardBody>
+    </Card>
+  );
+}
+
+/** The first day at work and the buddy, saved together. */
+function StartCard({ user, people, onSaved }: { user: UserRow; people: UserRow[]; onSaved: (start: Pick<UserRow, 'start_date' | 'buddy_id'>) => void }) {
+  const toast = useToast();
+  const [startDate, setStartDate] = useState(user.start_date ?? '');
+  const [buddyId, setBuddyId] = useState(user.buddy_id ?? '');
+  const [dateError, setDateError] = useState<string>();
+  const dateField = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const dateChanged = startDate !== (user.start_date ?? '');
+  const buddyChanged = buddyId !== (user.buddy_id ?? '');
+  const changed = dateChanged || buddyChanged;
+  const save = async () => {
+    // A date typed only in part has an empty value: without this it would be saved as "no date".
+    const unfinished = dateField.current?.validity.badInput;
+    setDateError(unfinished ? START_DATE_PROBLEM : undefined);
+    if (unfinished) return;
+    setSaving(true);
+    try {
+      // Only what changed: a buddy whose account was deactivated since does not stop a change of the date.
+      const body = { id: user.id, ...(dateChanged && { startDate: startDate || null }), ...(buddyChanged && { buddyId: buddyId || null }) };
+      await api('/api/admin/users', { method: 'PATCH', body });
+      toast.success('Start date and buddy saved');
+      onSaved({ start_date: startDate || null, buddy_id: buddyId || null });
+    } catch (e) {
+      toast.error('Could not save the start date and buddy', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader className="flex items-center gap-2">
+        <CalendarCheck size={16} className="text-[#CC1F1F]" />
+        <h2 className="text-sm font-semibold text-gray-900">Start date and buddy</h2>
+      </CardHeader>
+      <CardBody className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            ref={dateField}
+            id="start-date"
+            label="Start date"
+            type="date"
+            value={startDate}
+            error={dateError}
+            aria-invalid={!!dateError}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setDateError(undefined);
+            }}
+            disabled={saving}
+          />
+          <BuddySelect id="buddy" value={buddyId} onChange={setBuddyId} people={people} personId={user.id} disabled={saving} />
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {changed && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setStartDate(user.start_date ?? '');
+                setBuddyId(user.buddy_id ?? '');
+                setDateError(undefined);
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+          )}
+          <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
+            Save start date and buddy
+          </Button>
+        </div>
       </CardBody>
     </Card>
   );
@@ -429,6 +508,17 @@ export function UserEditPage() {
           people={people}
           onSaved={(managerId) => {
             setUser((u) => (u ? { ...u, manager_id: managerId } : u));
+            void loadHistory();
+          }}
+        />
+      )}
+      {user && (
+        <StartCard
+          key={`start-${user.id}`}
+          user={user}
+          people={people}
+          onSaved={(start) => {
+            setUser((u) => (u ? { ...u, ...start } : u));
             void loadHistory();
           }}
         />

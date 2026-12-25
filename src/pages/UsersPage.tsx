@@ -36,6 +36,10 @@ export interface UserRow {
   profile: TeamMember;
   /** The person's manager (approves their leave), set by administrators. */
   manager_id: string | null;
+  /** First day at work, YYYY-MM-DD. */
+  start_date: string | null;
+  /** The colleague who helps in the first weeks. */
+  buddy_id: string | null;
   /** Two-step verification (an authenticator app) is on. */
   mfa?: boolean;
 }
@@ -234,7 +238,7 @@ export function UsersPage() {
       >
         {isAdmin
           ? 'Accounts of the Nutri Partners Intranet and its apps. Contact details, photo and apps are under Edit ("⋯"); everyone can also change their own details in My profile.'
-          : 'Accounts of the Nutri Partners Intranet and its apps. Contact details, photo and manager are under Edit ("⋯"); roles, apps and passwords are changed by administrators.'}
+          : 'Accounts of the Nutri Partners Intranet and its apps. Contact details, photo, manager, start date and buddy are under Edit ("⋯"); roles, apps and passwords are changed by administrators.'}
       </PageHeader>
       <div className="grid grid-cols-1 gap-6 items-start">
         {canList && (

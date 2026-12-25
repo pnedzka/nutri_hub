@@ -38,6 +38,14 @@ test('with "Edit user profiles" a colleague\'s contact details and manager are c
   await page.getByLabel('Manager').selectOption({ label: PARTNER.name });
   await page.getByRole('button', { name: 'Save manager' }).click();
   await expect.poll(() => backend.accountChanges.find((c) => c.url === '/api/admin/users')?.body).toEqual({ id: expect.any(String), managerId: expect.any(String) });
+
+  // Start date and buddy (25.12.2026): only what changed is sent.
+  await page.getByLabel('Start date').fill('2027-01-04');
+  await page.getByRole('button', { name: 'Save start date and buddy' }).click();
+  await expect.poll(() => backend.accountChanges.findLast((c) => c.url === '/api/admin/users')?.body).toEqual({ id: expect.any(String), startDate: '2027-01-04' });
+  await page.getByLabel('Buddy').selectOption({ label: PARTNER.name });
+  await page.getByRole('button', { name: 'Save start date and buddy' }).click();
+  await expect.poll(() => backend.accountChanges.findLast((c) => c.url === '/api/admin/users')?.body).toEqual({ id: expect.any(String), buddyId: expect.any(String) });
 });
 
 test('without the permission User management stays closed', async ({ page }) => {

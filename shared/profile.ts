@@ -132,6 +132,8 @@ export const EVENT_LABELS: Record<string, string> = {
   deactivated: 'Account deactivated',
   reactivated: 'Account reactivated',
   manager: 'Manager changed',
+  start_date: 'Start date changed',
+  buddy: 'Buddy changed',
   ict_level: 'Position changed',
   mfa_reset: 'Two-step verification reset',
   mailbox: 'Company mailbox',
@@ -146,4 +148,15 @@ export interface ProfileEvent {
   details: Record<string, unknown>;
   createdAt: string;
   actor: string | null;
+}
+
+export const START_DATE_PROBLEM = 'Start date: choose a day from the calendar.';
+
+/** The first day at work (profiles.start_date): "YYYY-MM-DD", or null when empty. Throws on anything else. */
+export function cleanStartDate(value: unknown): string | null {
+  if (value === null || value === '') return null;
+  const day = typeof value === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  // The calendar has the day (not 31 February, which Date moves to March).
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value) throw new ProfileError(START_DATE_PROBLEM);
+  return value as string;
 }
