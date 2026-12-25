@@ -1,20 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { doorCodesToSave, firstStepWithProblems, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
+import { doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
-  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, invite: true, password: '', doorCodes: {}, signature: {},
+  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
-const ctx = { mailboxDomains: ['example.com'], doorCodes: true };
+const ctx = { mailboxDomains: ['example.com'], microsoftDomains: ['example.com'], doorCodes: true };
 
 describe('wizardSteps', () => {
   it('lists every step for an administrator in production', () => {
-    expect(wizardSteps(form(), ctx).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'mailbox', 'doors', 'signin', 'summary']);
+    expect(wizardSteps(form(), ctx).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'mailbox', 'microsoft', 'doors', 'signin', 'summary']);
   });
 
   it('leaves out the mailbox where none can be made and door codes for who may not enter them', () => {
-    expect(wizardSteps(form(), { mailboxDomains: [], doorCodes: false }).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'signin', 'summary']);
+    expect(wizardSteps(form(), { mailboxDomains: [], microsoftDomains: [], doorCodes: false }).map((s) => s.id)).toEqual(['person', 'team', 'signature', 'access', 'signin', 'summary']);
+  });
+
+  it('passes over Microsoft 365 for an address outside the company domains, and comes back there after its errors', () => {
+    expect(wizardSteps(form({ email: 'anna@gmail.com' }), ctx).find((s) => s.id === 'microsoft')?.skipped).toBe(true);
+    expect(wizardSteps(form(), ctx).find((s) => s.id === 'microsoft')?.skipped).toBe(false);
+    expect(makesMicrosoft(form({ email: 'anna@gmail.com' }), ctx)).toBe(false);
+    expect(makesMicrosoft(form({ microsoft: false }), ctx)).toBe(false);
+    expect(stepOfServerError('A Microsoft 365 account needs an address in example.com.')).toBe('microsoft');
   });
 
   it('passes over the mailbox for an address outside the company domains', () => {

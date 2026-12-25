@@ -126,6 +126,52 @@ test('an administrator goes through every step and creates the account with its 
   await expect.poll(() => backend.doorCodes.offices[0].codes.filter((c) => c.userId === '00000000-0000-4000-8000-00000000e001').map((c) => c.code)).toEqual(['2580']);
 });
 
+// Owner's decision of 24.12.2026: the Microsoft 365 account is made in the same wizard.
+test('the wizard creates a Microsoft 365 account with a free licence', async ({ page }) => {
+  backend.microsoftDomains.push('example.com');
+  backend.microsoftLicenses.push(
+    { id: 'sku-standard', name: 'Microsoft 365 Business Standard', total: 10, free: 2 },
+    { id: 'sku-basic', name: 'Microsoft 365 Business Basic', total: 5, free: 0 },
+  );
+  await backend.as(BOARD);
+  await person(page, 'anna.nowak@example.com');
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByRole('heading', { name: 'Microsoft 365' })).toBeVisible();
+  await expect(page.getByLabel('Create the Microsoft 365 account')).toBeChecked();
+  await expect(page.getByLabel('Licence')).toHaveValue('sku-standard');
+  await expect(page.getByRole('option', { name: 'Microsoft 365 Business Basic (none free, to be bought)' })).toBeEnabled();
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByText('Create anna.nowak@company.onmicrosoft.com · Microsoft 365 Business Standard')).toBeVisible();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByRole('dialog').getByText(/The invitation and the Microsoft 365 account cannot be taken back/)).toBeVisible();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await expect(page.getByText('Microsoft 365 account created (Microsoft 365 Business Standard)')).toBeVisible();
+  await expect(page.getByTestId('microsoft-login')).toHaveText('anna.nowak@company.onmicrosoft.com');
+  await expect(page.getByTestId('microsoft-password')).toHaveText('Ms-Test-Pass-42');
+  expect(posted()).toMatchObject({ microsoft: { license: 'sku-standard' } });
+});
+
+// Owner's request of 25.12.2026: Administration makes the account, an administrator buys the licence afterwards.
+test('without a free licence the Microsoft 365 account is created and waits for one', async ({ page }) => {
+  backend.microsoftDomains.push('example.com');
+  backend.microsoftLicenses.push(
+    { id: 'sku-basic', name: 'Microsoft 365 Business Basic', total: 1, free: 0 },
+    { id: 'sku-standard', name: 'Microsoft 365 Business Standard', total: 15, free: 0 },
+  );
+  await backend.as(BOARD);
+  await person(page, 'anna.nowak@example.com');
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByLabel('Licence')).toHaveValue('sku-standard');
+  await expect(page.getByText(/the administrators are asked to buy one/)).toBeVisible();
+  for (let i = 0; i < 3; i++) await next(page);
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByRole('dialog').getByText(/The administrators are asked to buy the licence/)).toBeVisible();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await expect(page.getByText('Microsoft 365 account created, waiting for a licence')).toBeVisible();
+  await expect(page.getByText(/asked to buy Microsoft 365 Business Standard/)).toBeVisible();
+  expect(posted()).toMatchObject({ microsoft: { license: 'sku-standard' } });
+});
+
 test('the mailbox step is passed over for an address outside the company domains', async ({ page }) => {
   backend.mailboxDomains.push('example.com');
   await backend.as(BOARD);

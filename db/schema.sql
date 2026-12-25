@@ -981,3 +981,23 @@ create table if not exists public.apex_reviews (
 );
 create index if not exists apex_reviews_answered on public.apex_reviews (answered_at desc);
 alter table public.apex_reviews enable row level security;
+
+-- Microsoft 365 accounts that wait for a licence (25.12.2026, owner's request): Administration makes the account in Add
+-- user, administrators buy the licence, the Intranet assigns it (api/_lib/microsoftLicenseRequests.ts). Only the hub's
+-- server reads and writes it. Migration hub_microsoft_license_requests.
+create table if not exists public.microsoft_license_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  -- The account in Microsoft (Graph id and login), the chosen licence (skuId and name).
+  account_id text not null,
+  login text not null,
+  sku_id text not null,
+  license text not null,
+  requested_by uuid references public.profiles (id) on delete set null,
+  status text not null default 'waiting' check (status in ('waiting', 'assigned', 'cancelled')),
+  failed_at timestamptz,
+  closed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists microsoft_license_requests_waiting on public.microsoft_license_requests (user_id) where status = 'waiting';
+alter table public.microsoft_license_requests enable row level security;
