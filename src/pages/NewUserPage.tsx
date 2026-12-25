@@ -25,6 +25,7 @@ import { Select } from '../components/Field';
 import { Input } from '../components/Input';
 import { IctLevelSelect } from '../components/IctLevelSelect';
 import { formatDay } from '../../shared/format.ts';
+import { START_DATE_PROBLEM } from '../../shared/profile.ts';
 import { BuddySelect, ManagerSelect } from '../components/ManagerSelect';
 import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
@@ -238,8 +239,11 @@ export function NewUserPage() {
     set(patch);
   };
 
+  // A date typed only in part has an empty value, so only the field itself knows about it.
+  const unfinishedDate = (): Record<string, string> => (body.current?.querySelector<HTMLInputElement>('#new-start-date')?.validity.badInput ? { startDate: START_DATE_PROBLEM } : {});
+
   const next = () => {
-    const found = stepProblems(step.id, form, ctx);
+    const found = { ...stepProblems(step.id, form, ctx), ...unfinishedDate() };
     setProblems(found);
     if (Object.keys(found).length) return;
     setProblemSteps((list) => list.filter((id) => id !== step.id));
@@ -436,7 +440,12 @@ export function NewUserPage() {
         </Card>
       ) : (
         <>
-          <Stepper steps={indicator} current={current} reached={reached} onSelect={(i) => { setProblems({}); go(i); }} />
+          <Stepper steps={indicator} current={current} reached={reached} onSelect={(i) => {
+              const found = i > current ? unfinishedDate() : {};
+              setProblems(found);
+              if (!Object.keys(found).length) go(i);
+            }}
+          />
 
           <Card>
             <form
