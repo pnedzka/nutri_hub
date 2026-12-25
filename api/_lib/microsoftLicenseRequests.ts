@@ -1,6 +1,6 @@
 // People whose Microsoft 365 account was made without a free licence (owner's request of 25.12.2026): Administration
 // makes the account in Add user, the administrators get a to-do to buy the licence, and after the purchase Vercel Cron
-// (/api/microsoft-licenses, once a day at 14:00, owner's decision of 25.12.2026) gives it to the person. Table microsoft_license_requests, README "Uprawnienia".
+// (/api/microsoft-licenses, every hour from 9:00 to 17:00, owner's decision of 25.12.2026) gives it to the person. Table microsoft_license_requests, README "Uprawnienia".
 
 import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { assignWaiting, microsoftConfig, type WaitingAccount } from './microsoft365.js';
@@ -11,8 +11,11 @@ import { db } from './supabase.js';
 const ADMIN_CENTER = 'https://admin.cloud.microsoft/#/subscriptions';
 const POLISH_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', hourCycle: 'h23' });
 
-/** Bought licences are given once a day, in the hour from 14:00 in Poland, in summer and winter time. */
-export const isLicenseHour = (now = new Date()): boolean => POLISH_HOUR.format(now) === '14';
+/** Bought licences are given every hour, the first time at 9:00 and the last at 17:00 in Poland, in summer and winter time. */
+export const isLicenseTime = (now = new Date()): boolean => {
+  const hour = Number(POLISH_HOUR.format(now));
+  return hour >= 9 && hour <= 17;
+};
 
 const subjectOf = (userId: string) => `microsoft-license:${userId}`;
 
@@ -44,14 +47,14 @@ export async function requestLicense(baseUrl: string, person: Person, asker: Per
       // Also to an administrator who made the account: someone still has to buy the licence.
       actorId: null,
       title: `Buy a Microsoft 365 licence for ${person.name}`,
-      body: `${asker.name} created the account ${waiting.login}, but there is no free licence: ${waiting.name}. Buy one in the Microsoft admin center; the Intranet assigns it by itself, every day at 14:00.`,
+      body: `${asker.name} created the account ${waiting.login}, but there is no free licence: ${waiting.name}. Buy one in the Microsoft admin center; the Intranet assigns it by itself, every hour from 9:00 to 17:00.`,
       link: `/users/${person.id}`,
       subject: subjectOf(person.id),
       email: {
         module: 'Microsoft 365',
         title: `Potrzebna licencja dla ${person.name}`,
         lead: `Powstało konto Microsoft 365 dla ${person.name}, ale nie ma wolnej licencji.`,
-        todo: 'Dokup jedną licencję w centrum administracyjnym Microsoft (link pod przyciskiem). Intranet sam przypisze ją tej osobie: sprawdza to codziennie o 14:00.',
+        todo: 'Dokup jedną licencję w centrum administracyjnym Microsoft (link pod przyciskiem). Intranet sam przypisze ją tej osobie: sprawdza to co godzinę między 9:00 a 17:00.',
         details: [
           ['Licencja', waiting.name],
           ['Konto założone przez', asker.name],
@@ -71,7 +74,7 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
   if (!microsoftConfig()) return 0;
   const { data, error } = await db()
     .from('microsoft_license_requests')
-    .select('id, user_id, account_id, sku_id, license, requested_by, person:profiles!user_id(full_name, email, deactivated_at)')
+    .select('id, user_id, account_id, login, sku_id, license, requested_by, person:profiles!user_id(full_name, email, deactivated_at)')
     .eq('status', 'waiting')
     .order('created_at');
   if (error) throw error;
@@ -87,12 +90,12 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
       await change([String(row.id)], { status: 'cancelled', closed_at: new Date().toISOString() });
       await resolveTodos(subjectOf(String(row.user_id)), null);
     } else {
-      rows.push({ id: String(row.id), userId: String(row.user_id), requestedBy: row.requested_by ? String(row.requested_by) : null, personName: person.full_name?.trim() || String(person.email ?? ''), accountId: String(row.account_id), skuId: String(row.sku_id), name: String(row.license) });
+      rows.push({ id: String(row.id), userId: String(row.user_id), requestedBy: row.requested_by ? String(row.requested_by) : null, personName: person.full_name?.trim() || String(person.email ?? ''), accountId: String(row.account_id), login: String(row.login), skuId: String(row.sku_id), name: String(row.license) });
     }
   }
   if (!rows.length) return 0;
 
-  // Whatever fails stays in the queue for the next day; failed_at only notes when.
+  // Whatever fails stays in the queue for the next hour; failed_at only notes when.
   let results: Awaited<ReturnType<typeof assignWaiting>>;
   try {
     results = await assignWaiting(request, rows);
@@ -124,6 +127,17 @@ export async function giveBoughtLicenses(request: Request, baseUrl: string): Pro
         title: `${row.personName} has the Microsoft 365 licence`,
         body: `${result.license} was assigned. Word, Excel and Outlook work after signing in.`,
         link: '/team',
+        email: {
+          module: 'Microsoft 365',
+          title: `Licencja przypisana: ${row.personName}`,
+          lead: `${row.personName} ma już licencję Microsoft 365. Konto zostało założone przez Ciebie, gdy brakowało wolnej licencji.`,
+          todo: `Przekaż tej osobie, że Word, Excel i Outlook działają w pełni po zalogowaniu na konto Microsoft.`,
+          details: [
+            ['Licencja', result.license],
+            ['Login', row.login],
+          ],
+          button: 'Otwórz Intranet',
+        },
       });
   }
   return given;

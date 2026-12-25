@@ -58,7 +58,7 @@
     },
     {
       "path": "/api/microsoft-licenses",
-      "schedule": "0 12,13 * * *"
+      "schedule": "0 7-16 * * *"
     }
   ]
 }
