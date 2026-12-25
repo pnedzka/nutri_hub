@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { microsoftLogin, toLicenses } from '../../shared/microsoft365';
+import { microsoftLogin, skuName, toLicenses } from '../../shared/microsoft365';
 import { microsoftDomains, microsoftLicenses, microsoftUserBody, prepareMicrosoftAccount } from './microsoft365';
 import { logError } from './monitoring';
 
@@ -41,6 +41,11 @@ describe('Microsoft 365 accounts', () => {
       { id: 'std', name: 'Microsoft 365 Business Standard', total: 10, free: 2 },
       { id: 'basic', name: 'Microsoft 365 Business Basic', total: 5, free: 0 },
     ]);
+  });
+
+  it('names the plan without Teams under both part numbers Microsoft uses', () => {
+    for (const part of ['Microsoft_365_Business_Standard_EEA_(no_Teams)', 'Office_365_w/o_Teams_Bundle_Business_Standard'])
+      expect(skuName(part)).toBe('Microsoft 365 Business Standard (no Teams)');
   });
 
   it('signs in with the token from Vercel, without a secret', async () => {

@@ -24,6 +24,8 @@ export interface GraphSku {
 const SKU_NAMES: Record<string, string> = {
   O365_BUSINESS_ESSENTIALS: 'Microsoft 365 Business Basic',
   O365_BUSINESS_PREMIUM: 'Microsoft 365 Business Standard',
+  'Microsoft_365_Business_Standard_EEA_(no_Teams)': 'Microsoft 365 Business Standard (no Teams)',
+  'Office_365_w/o_Teams_Bundle_Business_Standard': 'Microsoft 365 Business Standard (no Teams)',
   SPB: 'Microsoft 365 Business Premium',
   O365_BUSINESS: 'Microsoft 365 Apps for business',
   OFFICESUBSCRIPTION: 'Microsoft 365 Apps for enterprise',
