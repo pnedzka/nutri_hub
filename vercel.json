@@ -26,6 +26,10 @@
       "destination": "/api/sso?job=news-publish"
     },
     {
+      "source": "/api/microsoft-licenses",
+      "destination": "/api/sso?job=microsoft-licenses"
+    },
+    {
       "source": "/api/ai-costs-sync",
       "destination": "/api/sso?job=ai-costs"
     },
@@ -51,6 +55,10 @@
     {
       "path": "/api/news-publish",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/microsoft-licenses",
+      "schedule": "0 7-16 * * *"
     }
   ]
 }
