@@ -7,32 +7,24 @@ interface Candidate {
   status?: string;
 }
 
-/**
- * The person's manager (profiles.manager_id): approves their leave, besides the administrators. Chosen from the
- * active accounts other than the person (User management: new account and Edit).
- */
-export function ManagerSelect({
-  id,
-  value,
-  onChange,
-  people,
-  personId,
-  disabled,
-}: {
+interface Props {
   id: string;
   value: string;
-  onChange: (managerId: string) => void;
+  onChange: (personId: string) => void;
   people: Candidate[];
   personId?: string;
   disabled?: boolean;
-}) {
+}
+
+/** The active accounts other than the person, by name (User management: new account and Edit). */
+function ColleagueSelect({ id, value, onChange, people, personId, disabled, label, hint, none }: Props & { label: string; hint: string; none: string }) {
   const options = people
     .filter((p) => p.id !== personId && (p.status !== 'deactivated' || p.id === value))
     .map((p) => ({ id: p.id, name: p.full_name || p.email }))
     .sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   return (
-    <Select id={id} label="Manager" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} hint="Approves this person's leave requests. Administrators can always approve.">
-      <option value="">None (administrators approve)</option>
+    <Select id={id} label={label} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} hint={hint}>
+      <option value="">{none}</option>
       {options.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
@@ -40,4 +32,14 @@ export function ManagerSelect({
       ))}
     </Select>
   );
+}
+
+/** The person's manager (profiles.manager_id): approves their leave, besides the administrators. */
+export function ManagerSelect(props: Props) {
+  return <ColleagueSelect {...props} label="Manager" none="None (administrators approve)" hint="Approves this person's leave requests. Administrators can always approve." />;
+}
+
+/** The person's buddy (profiles.buddy_id): a colleague who helps them in the first weeks. */
+export function BuddySelect(props: Props) {
+  return <ColleagueSelect {...props} label="Buddy" none="None" hint="A colleague who helps this person in the first weeks." />;
 }

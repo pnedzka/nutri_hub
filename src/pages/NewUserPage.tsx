@@ -24,7 +24,8 @@ import { DOOR_CODES_URL } from '../components/DoorCodesForm';
 import { Select } from '../components/Field';
 import { Input } from '../components/Input';
 import { IctLevelSelect } from '../components/IctLevelSelect';
-import { ManagerSelect } from '../components/ManagerSelect';
+import { formatDay } from '../../shared/format.ts';
+import { BuddySelect, ManagerSelect } from '../components/ManagerSelect';
 import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
@@ -140,6 +141,8 @@ export function NewUserPage() {
     officeId: '',
     mobile: '',
     managerId: '',
+    startDate: '',
+    buddyId: '',
     ictLevel: '',
     role: 'user',
     apps: DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[],
@@ -287,6 +290,8 @@ export function NewUserPage() {
           invite: form.invite,
           password: form.invite ? undefined : form.password,
           managerId: form.managerId || null,
+          startDate: form.startDate || null,
+          buddyId: form.buddyId || null,
           profile: { department: form.department, jobTitle: form.jobTitle, mobile: form.mobile, officeId: form.officeId || null },
           mailbox: mailbox
             ? { phone: form.phone.trim() || undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
@@ -331,7 +336,7 @@ export function NewUserPage() {
   const backLink = isAdmin ? { to: '/users', label: 'Users' } : HOME;
   const trail = isAdmin ? [HOME, { to: '/users', label: 'User management' }] : [HOME];
   const officeName = (id: string) => offices.find((o) => o.id === id)?.name ?? '';
-  const managerName = (id: string) => people?.find((p) => p.id === id)?.name ?? people?.find((p) => p.id === id)?.email ?? '';
+  const colleagueName = (id: string) => people?.find((p) => p.id === id)?.name ?? people?.find((p) => p.id === id)?.email ?? '';
   const template = matchingTemplate(form.apps, grantable.filter((id) => available(id)));
   const departments = [...new Set([...(people ?? []).map((p) => p.department).filter((d): d is string => !!d), 'Trade', 'Administration', 'Logistics'])].sort();
   const offersMailbox = inCompanyDomain(form.email, mailboxDomains);
@@ -352,7 +357,7 @@ export function NewUserPage() {
 
   const hints: Partial<Record<StepId, string>> = {
     person: form.fullName.trim() || form.email,
-    team: [form.department, form.managerId && `Manager: ${managerName(form.managerId)}`].filter(Boolean).join(' · ') || (form.role === 'admin' ? 'Administrator' : 'User'),
+    team: [form.department, form.managerId && `Manager: ${colleagueName(form.managerId)}`].filter(Boolean).join(' · ') || (form.role === 'admin' ? 'Administrator' : 'User'),
     signature: signatureHint(form.signature),
     access: form.role === 'admin' ? 'Every app' : template ? `${template.label} template` : `${form.apps.length} apps`,
     mailbox: makesMailbox(form, ctx) ? `${form.mailboxSize === 'unlimited' ? 'Unlimited' : `${form.mailboxSize} GB`}` : 'No mailbox',
@@ -506,6 +511,8 @@ export function NewUserPage() {
                         ))}
                       </Select>
                       <Input label="Mobile" type="tel" autoComplete="off" placeholder="+48 600 100 200" value={form.mobile} error={problems.mobile} aria-invalid={!!problems.mobile} onChange={(e) => set({ mobile: e.target.value })} />
+                      <Input id="new-start-date" label="Start date" type="date" value={form.startDate} error={problems.startDate} aria-invalid={!!problems.startDate} onChange={(e) => set({ startDate: e.target.value })} />
+                      <BuddySelect id="new-buddy" value={form.buddyId} onChange={(buddyId) => set({ buddyId })} people={(people ?? []).map((p) => ({ id: p.id, email: p.email, full_name: p.name }))} />
                     </div>
                     {isAdmin && (
                       <fieldset>
@@ -685,9 +692,15 @@ export function NewUserPage() {
                             <>
                               {[form.department, form.jobTitle, form.ictLevel].filter(Boolean).join(' · ') || 'No department'}
                               <br />
-                              {[`Manager: ${form.managerId ? managerName(form.managerId) : 'none'}`, form.officeId && `Office: ${officeName(form.officeId)}`, form.mobile, `Role: ${form.role === 'admin' ? 'Administrator' : 'User'}`]
+                              {[`Manager: ${form.managerId ? colleagueName(form.managerId) : 'none'}`, form.officeId && `Office: ${officeName(form.officeId)}`, form.mobile, `Role: ${form.role === 'admin' ? 'Administrator' : 'User'}`]
                                 .filter(Boolean)
                                 .join(' · ')}
+                              {(form.startDate || form.buddyId) && (
+                                <>
+                                  <br />
+                                  {[form.startDate && `Starts: ${formatDay(form.startDate)}`, form.buddyId && `Buddy: ${colleagueName(form.buddyId)}`].filter(Boolean).join(' · ')}
+                                </>
+                              )}
                             </>
                           )}
                           {s.id === 'signature' && signatureHint(form.signature)}
