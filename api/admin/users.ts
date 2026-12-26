@@ -17,10 +17,11 @@
 //   GET   /api/admin/users?resource=new-user-microsoft → { licenses: MicrosoftLicense[] }   for its Microsoft 365 step
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, startDate?, buddyId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
-//                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? },
+//                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? }, hubspot?: boolean,
 //                                   signature?: SignatureChoices }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
-//                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null }
+//                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null,
+//                                hubspot: 'requested' | 'exists' | 'failed' | null }   the to-do for the administrators
 //
 // `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
 // Edit → Mailbox in the knowledge base); a failure there does not undo the account.
@@ -45,6 +46,7 @@ import type { User } from '@supabase/supabase-js';
 import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
 import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
+import { requestHubSpotAccount } from '../_lib/hubspotAccounts.js';
 import { requestLicense } from '../_lib/microsoftLicenseRequests.js';
 import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
@@ -203,7 +205,7 @@ export function POST(request: Request): Promise<Response> {
   if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; profile?: unknown; signature?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; hubspot?: unknown; profile?: unknown; signature?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -286,6 +288,10 @@ export function POST(request: Request): Promise<Response> {
     const microsoft = createMicrosoft ? await createMicrosoft({ email, fullName, jobTitle: contact.jobTitle ?? undefined, department: contact.department ?? undefined }, (waiting) =>
       requestLicense(appUrl(request), { id: profile.id, name: fullName ?? email, email }, { id: creator.id, name: creator.full_name || creator.email, email: creator.email }, waiting)) : null;
     if (microsoft) await logProfileEvent(profile.id, creator.id, 'microsoft', { status: microsoft.status, license: microsoft.status === 'created' ? microsoft.license : null, waiting: microsoft.status === 'created' ? (microsoft.waiting ?? null) : null });
+    const hubspot =
+      body.hubspot === true
+        ? await requestHubSpotAccount(appUrl(request), { id: profile.id, name: fullName ?? email, email, jobTitle: contact.jobTitle, department: contact.department }, { id: creator.id, name: creator.full_name || creator.email })
+        : null;
     if (invite) {
       try {
         const url = await issueAccountLink('invite', created.user.id, appUrl(request));
@@ -306,7 +312,7 @@ export function POST(request: Request): Promise<Response> {
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}${ms}`);
       }
     }
-    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft }, 201);
+    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot }, 201);
   });
 }
 

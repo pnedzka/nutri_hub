@@ -3,7 +3,7 @@ import { doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerErr
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
-  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', invite: true, password: '', doorCodes: {}, signature: {},
+  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
 const ctx = { mailboxDomains: ['example.com'], microsoftDomains: ['example.com'], doorCodes: true };
