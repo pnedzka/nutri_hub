@@ -85,6 +85,7 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByText(/you will have to give the person the mailbox password yourself/)).toBeVisible();
   await expect(page.getByLabel('Mobile for the password')).toHaveCount(0);
   await sms.check();
+  await expect(page.getByText(/Set up the phone first/)).toBeVisible();
   await next(page);
   await expect(page.getByText('Enter a mobile number, e.g. +48 600 100 200.')).toBeVisible();
   await page.getByRole('button', { name: /Use their mobile/ }).click();
@@ -114,6 +115,7 @@ test('an administrator goes through every step and creates the account with its 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Create the account for Anna Nowak?')).toBeVisible();
   await expect(dialog.getByText(/mailbox anna.nowak@example.com is created on dhosting \(5 GB\) and connected to the knowledge base/)).toBeVisible();
+  await expect(dialog.getByText(/make sure that phone is set up and receives messages/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Back to the summary' }).click();
   expect(posted()).toBeUndefined();
   await page.getByRole('button', { name: 'Send invitation' }).click();

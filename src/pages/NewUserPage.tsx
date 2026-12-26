@@ -313,7 +313,7 @@ export function NewUserPage() {
       form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
-      mailbox && (form.sms ? `Its password goes by text message to ${form.phone.trim()}.` : 'Its password is shown once after saving: you give it to the person yourself.'),
+      mailbox && (form.sms ? `Its password goes by text message to ${form.phone.trim()}: make sure that phone is set up and receives messages.` : 'Its password is shown once after saving: you give it to the person yourself.'),
       microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).${license && !license.free ? ' The administrators are asked to buy the licence.' : ''}`,
       form.hubspot && 'The people who create HubSpot accounts are asked to make one.',
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
@@ -672,7 +672,7 @@ export function NewUserPage() {
                           </div>
                           <Check checked={form.sms} onChange={(sms) => set({ sms })} title="Send the mailbox password by text message">
                             {form.sms
-                              ? 'dhosting sends it to the number below as soon as the mailbox is made. Use a phone the person already has.'
+                              ? 'Set up the phone first: the message goes out as soon as you save, and it is lost if the phone cannot receive it yet.'
                               : 'Not ticked: you will have to give the person the mailbox password yourself. It is shown only once, after saving.'}
                           </Check>
                           {form.sms && (
