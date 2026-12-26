@@ -21,7 +21,7 @@
 //                                   signature?: SignatureChoices }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
 //                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null,
-//                                hubspot: 'requested' | 'exists' | 'failed' | null }   the to-do for the administrators
+//                                hubspot: 'requested' | 'exists' | 'failed' | null }   the to-do for who creates HubSpot accounts
 //
 // `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
 // Edit → Mailbox in the knowledge base); a failure there does not undo the account.

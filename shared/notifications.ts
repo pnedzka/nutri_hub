@@ -66,7 +66,7 @@ export const ACTION_KINDS: readonly string[] = [
   // A new person's Microsoft 365 account has no free licence (25.12.2026): an administrator buys one; done when the
   // Intranet assigns it (api/_lib/microsoftLicenseRequests.ts).
   'account.microsoft-license',
-  // A new person needs a HubSpot account (26.12.2026): an administrator makes it; done when it shows up in HubSpot
+  // A new person needs a HubSpot account (26.12.2026): someone who makes them does; done when it shows up in HubSpot
   // (api/_lib/hubspotAccounts.ts).
   'account.hubspot',
   // The BID BUY board (15.12.2026): a new card, a card overdue in its column, a sale that may belong to a card. Done

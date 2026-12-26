@@ -313,7 +313,7 @@ export function NewUserPage() {
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
       microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).${license && !license.free ? ' The administrators are asked to buy the licence.' : ''}`,
-      form.hubspot && 'The administrators are asked to create the HubSpot account.',
+      form.hubspot && 'The people who create HubSpot accounts are asked to make one.',
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
     ].filter(Boolean);
     const lasting = [form.invite && 'the invitation', mailbox && 'the mailbox', microsoft && 'the Microsoft 365 account'].filter((s): s is string => Boolean(s));
@@ -476,9 +476,9 @@ export function NewUserPage() {
                 {created.microsoft?.status === 'failed' && (
                   <p className="mt-3 text-amber-700">Microsoft 365 account not created: {created.microsoft.message} Check it in the Microsoft admin center.</p>
                 )}
-                {created.hubspot === 'requested' && <p className="mt-3">The administrators were asked to create the HubSpot account.</p>}
+                {created.hubspot === 'requested' && <p className="mt-3">The people who create HubSpot accounts were asked to make one.</p>}
                 {created.hubspot === 'exists' && <p className="mt-3">The person already has a HubSpot account.</p>}
-                {created.hubspot === 'failed' && <p className="mt-3 text-amber-700">The administrators were not asked to create the HubSpot account. Tell one of them.</p>}
+                {created.hubspot === 'failed' && <p className="mt-3 text-amber-700">Nobody was asked to create the HubSpot account. Tell an administrator.</p>}
                 {created.later.map((line) => (
                   <p key={line} className="mt-3 text-amber-700">
                     {line}
@@ -635,7 +635,7 @@ export function NewUserPage() {
                     />
                     <div className="border-t border-gray-100 pt-4">
                       <Check checked={form.hubspot} onChange={(hubspot) => set({ hubspot })} title="Needs a HubSpot account">
-                        The administrators get a to-do and an e-mail to create it in HubSpot and set the permissions. Untick it for people who do not work in HubSpot.
+                        Administrators and people with “Create HubSpot accounts” get a to-do and an e-mail to make it in HubSpot and set the permissions. Untick it for people who do not work in HubSpot.
                       </Check>
                     </div>
                   </>
@@ -830,7 +830,7 @@ export function NewUserPage() {
                             ) : (
                               'No apps'
                             ))}
-                          {s.id === 'access' && <span className="mt-1 block">{form.hubspot ? 'HubSpot account: the administrators are asked to create it' : 'No HubSpot account'}</span>}
+                          {s.id === 'access' && <span className="mt-1 block">{form.hubspot ? 'HubSpot account: requested after saving' : 'No HubSpot account'}</span>}
                           {s.id === 'mailbox' &&
                             (makesMailbox(form, ctx) ? (
                               <>

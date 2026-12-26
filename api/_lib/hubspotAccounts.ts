@@ -1,8 +1,10 @@
-// HubSpot accounts of new people (owner's decision of 26.12.2026): an administrator makes them in HubSpot, because its
-// API cannot set permissions on the company's plan. "Needs a HubSpot account" in Add user gives the administrators a
-// to-do and an e-mail; the daily run closes the to-do once the address is among HubSpot's owners, which n8n copies to
-// nutri-central-db every morning at 6:00. The open to-dos are the queue, there is no table. README "Uprawnienia".
+// HubSpot accounts of new people (owner's decisions of 26.12.2026): someone makes them in HubSpot, because its API cannot
+// set permissions on the company's plan. "Needs a HubSpot account" in Add user gives a to-do and an e-mail to the
+// administrators and to people with "Create HubSpot accounts" (hubspot-accounts); the daily run closes the to-do once
+// the address is among HubSpot's owners, which n8n copies to nutri-central-db every morning at 6:00. The open to-dos are
+// the queue, there is no table. README "Uprawnienia".
 
+import { canUse, toApps } from '../../shared/access.js';
 import { centralDb } from './central.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
@@ -28,7 +30,7 @@ export interface NewPerson {
   department?: string | null;
 }
 
-/** Asks the administrators for the account, unless the person already has one. A failure never undoes the new account. */
+/** Asks the people who create HubSpot accounts, unless the person already has one. A failure never undoes the new account. */
 export async function requestHubSpotAccount(baseUrl: string, person: NewPerson, asker: { id: string; name: string }): Promise<'requested' | 'exists' | 'failed'> {
   try {
     // When the central database does not answer, asking once too often is better than not at all.
@@ -37,32 +39,34 @@ export async function requestHubSpotAccount(baseUrl: string, person: NewPerson, 
       await logProfileEvent(person.id, asker.id, 'hubspot', { status: 'exists' });
       return 'exists';
     }
-    const { data: admins, error } = await db().from('profiles').select('id, email, full_name').eq('role', 'admin').is('deactivated_at', null);
+    const { data: people, error } = await db().from('profiles').select('id, email, full_name, role, apps').is('deactivated_at', null);
     if (error) throw error;
     const role = [person.jobTitle, person.department].filter(Boolean).join(', ');
     await notify(baseUrl, {
       module: 'account',
       kind: KIND,
-      to: (admins ?? []).map((a): Recipient => ({ id: String(a.id), email: String(a.email ?? ''), name: String(a.full_name || a.email || '') })),
-      // Also to an administrator who made the account: someone still has to do it in HubSpot.
+      to: (people ?? [])
+        .filter((p) => canUse({ role: p.role === 'admin' ? 'admin' : 'user', apps: toApps(p.apps) }, 'hubspot-accounts'))
+        .map((p): Recipient => ({ id: String(p.id), email: String(p.email ?? ''), name: String(p.full_name || p.email || '') })),
+      // Also to the one who made the account: someone still has to do it in HubSpot.
       actorId: null,
       title: `Create a HubSpot account for ${person.name}`,
       body: `${person.email}${role ? ` (${role})` : ''}. Add the person in HubSpot → Settings → Users & Teams and set their permissions. This closes by itself the morning after.`,
-      link: `/users/${person.id}`,
+      // Straight to HubSpot: that is where the work is, and not everyone asked may open the person's account here.
+      link: USERS_PAGE,
       subject: PREFIX + person.id,
       email: {
         module: 'HubSpot',
         title: `Potrzebne konto HubSpot dla ${person.name}`,
         lead: `${asker.name} zakłada konto w Intranecie dla ${person.name}. Ta osoba potrzebuje też konta w HubSpocie.`,
-        todo: 'Dodaj tę osobę w HubSpocie (link pod przyciskiem) i ustaw jej uprawnienia. Zadanie w Intranecie zamknie się samo następnego ranka, gdy konto będzie już widoczne.',
+        todo: 'Dodaj tę osobę w HubSpocie i ustaw jej uprawnienia. Zadanie w Intranecie zamknie się samo następnego ranka, gdy konto będzie już widoczne.',
         details: [
           ['Imię i nazwisko', person.name],
           ['E-mail', person.email],
           ...(person.jobTitle ? [['Stanowisko', person.jobTitle] as [string, string]] : []),
           ...(person.department ? [['Dział', person.department] as [string, string]] : []),
         ],
-        button: 'Otwórz konto w Intranecie',
-        links: [{ label: 'Dodaj użytkownika w HubSpocie', url: USERS_PAGE }],
+        button: 'Dodaj w HubSpocie',
       },
     });
     await logProfileEvent(person.id, asker.id, 'hubspot', { status: 'requested' });

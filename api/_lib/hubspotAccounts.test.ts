@@ -27,17 +27,18 @@ const klaudia = { id: 'klaudia', name: 'Klaudia' };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(state, { profiles: [{ id: 'admin', email: 'admin@example.com', full_name: 'Admin' }], todos: [], owners: ['someone@example.com'], down: false, filters: [] });
+  Object.assign(state, { profiles: [{ id: 'admin', email: 'admin@example.com', full_name: 'Admin', role: 'admin', apps: [] }], todos: [], owners: ['someone@example.com'], down: false, filters: [] });
 });
 
 describe('HubSpot account of a new person', () => {
-  it('asks every administrator, also the one who made the account', async () => {
+  it('asks every administrator, also the one who made the account, and people with "Create HubSpot accounts"', async () => {
+    state.profiles.push({ id: 'jaga', email: 'jaga@example.com', full_name: 'Jaga', role: 'user', apps: ['news', 'hubspot-accounts'] }, { id: 'tom', email: 'tom@example.com', full_name: 'Tom', role: 'user', apps: ['create-users'] });
     expect(await requestHubSpotAccount(HUB, anna, { id: 'admin', name: 'Admin' })).toBe('requested');
     expect(notify).toHaveBeenCalledWith(HUB, expect.objectContaining({
-      kind: 'account.hubspot', actorId: null, subject: 'hubspot-account:anna', to: [expect.objectContaining({ id: 'admin' })],
+      kind: 'account.hubspot', actorId: null, subject: 'hubspot-account:anna', to: [expect.objectContaining({ id: 'admin' }), expect.objectContaining({ id: 'jaga' })], link: expect.stringMatching(/^https:\/\/app-eu1\.hubspot\.com\//),
       email: expect.objectContaining({ details: [['Imię i nazwisko', 'Anna Nowak'], ['E-mail', 'Anna@example.com'], ['Stanowisko', 'Trader']] }),
     }));
-    expect(state.filters).toEqual(expect.arrayContaining([['profiles', 'eq', 'role', 'admin'], ['profiles', 'is', 'deactivated_at', null]]));
+    expect(state.filters).toEqual(expect.arrayContaining([['profiles', 'is', 'deactivated_at', null]]));
   });
 
   it('asks nobody when the person has an account already', async () => {

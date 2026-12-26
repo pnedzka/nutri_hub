@@ -49,7 +49,7 @@ function eventDetails(event: ProfileEvent): string | null {
   if (event.action === 'mailbox-size' || event.action === 'mailbox-size-request' || event.action === 'mailbox-size-rejected') return d.size === 'unlimited' ? 'unlimited' : typeof d.size === 'string' ? `${d.size} GB` : null;
   if (event.action === 'microsoft') return d.status === 'exists' ? 'already existed' : d.status === 'failed' ? 'not created' : typeof d.license === 'string' ? `created, ${d.license}` : typeof d.waiting === 'string' ? `created, waiting for a licence: ${d.waiting}` : 'created without a licence';
   if (event.action === 'microsoft-license') return typeof d.license === 'string' ? `${d.license} assigned` : null;
-  if (event.action === 'hubspot') return d.status === 'exists' ? 'already existed' : d.status === 'ready' ? 'created in HubSpot' : 'administrators asked to create it';
+  if (event.action === 'hubspot') return d.status === 'exists' ? 'already existed' : d.status === 'ready' ? 'created in HubSpot' : 'requested';
   if (event.action === 'mailbox') return d.status === 'exists' ? 'already existed' : d.sms ? 'created, password sent by text message' : 'created';
   return null;
 }

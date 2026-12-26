@@ -47,7 +47,7 @@ export interface AccessGroup {
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'owner-lookup'] },
   { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls', 'contests', 'recruitment', 'tool-invoices', 'apex-chat'] },
-  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover'] },
+  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts'] },
 ];
 
 /** Short names for the summary of a collapsed module and the columns of the Access table. */
@@ -76,6 +76,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'calendar-labels': 'Calendar labels',
   'door-codes-admin': 'Door codes',
   'client-handover': 'Hand over clients',
+  'hubspot-accounts': 'HubSpot accounts',
   'phone-calls': 'Phone calls',
   contests: 'Contests',
   recruitment: 'Recruitment',
