@@ -63,7 +63,9 @@ export interface NewUserForm {
   mailbox: boolean;
   mailboxDescription: string;
   mailboxSize: MailboxSize;
-  /** Mobile for the text message with the mailbox password. */
+  /** Send the mailbox password by text message; otherwise it is handed over in person (owner's request of 26.12.2026). */
+  sms: boolean;
+  /** Mobile for that text message. */
   phone: string;
   /** Connect the new mailbox to the knowledge base (on by default, owner's decision of 13.12.2026). */
   knowledgeBase: boolean;
@@ -174,7 +176,7 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
       break;
     case 'mailbox':
       if (makesMailbox(form, ctx)) {
-        if (form.phone.trim() && !dhostingPhone(form.phone)) problems.phone = 'Enter a mobile number, e.g. +48 600 100 200.';
+        if (form.sms && !dhostingPhone(form.phone)) problems.phone = 'Enter a mobile number, e.g. +48 600 100 200.';
         if (form.mailboxDescription.length > 100) problems.mailboxDescription = 'The description can have at most 100 characters.';
       }
       break;

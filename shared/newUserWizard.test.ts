@@ -3,7 +3,7 @@ import { doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerErr
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
-  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, invite: true, password: '', doorCodes: {}, signature: {},
+  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', sms: false, phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
 const ctx = { mailboxDomains: ['example.com'], microsoftDomains: ['example.com'], doorCodes: true };
@@ -41,9 +41,12 @@ describe('stepProblems', () => {
 
   it('checks the mobile like My profile and the text-message number like dhosting', () => {
     expect(stepProblems('team', form({ mobile: 'abc' }), ctx).mobile).toMatch(/digits/);
-    expect(stepProblems('mailbox', form({ phone: '123' }), ctx).phone).toMatch(/mobile number/);
-    expect(stepProblems('mailbox', form({ phone: '600 100 200' }), ctx)).toEqual({});
-    expect(stepProblems('mailbox', form({ phone: '123', mailbox: false }), ctx)).toEqual({});
+    expect(stepProblems('mailbox', form({ sms: true, phone: '123' }), ctx).phone).toMatch(/mobile number/);
+    expect(stepProblems('mailbox', form({ sms: true }), ctx).phone).toMatch(/mobile number/);
+    // Without the text message a leftover number does not matter: the password is handed over in person.
+    expect(stepProblems('mailbox', form({ sms: false, phone: '123' }), ctx)).toEqual({});
+    expect(stepProblems('mailbox', form({ sms: true, phone: '600 100 200' }), ctx)).toEqual({});
+    expect(stepProblems('mailbox', form({ sms: true, phone: '123', mailbox: false }), ctx)).toEqual({});
   });
 
   it('takes an optional start date that is a real day', () => {
