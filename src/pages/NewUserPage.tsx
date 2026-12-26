@@ -155,6 +155,7 @@ export function NewUserPage() {
     mailbox: true,
     mailboxDescription: '',
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
+    sms: false,
     phone: '',
     knowledgeBase: true,
     microsoft: true,
@@ -312,6 +313,7 @@ export function NewUserPage() {
       form.invite ? `An invitation goes to ${email}.` : `The account ${email} gets the start password you set.`,
       form.role === 'admin' ? 'The person becomes an administrator (every app).' : `Apps: ${form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : 'none'}.`,
       mailbox && `The mailbox ${email} is created on dhosting (${form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`})${knowledgeBaseOn && form.knowledgeBase ? ' and connected to the knowledge base' : ''}.`,
+      mailbox && (form.sms ? `Its password goes by text message to ${form.phone.trim()}: make sure that phone is set up and receives messages.` : 'Its password is shown once after saving: you give it to the person yourself.'),
       microsoft && `The Microsoft 365 account ${microsoftAddress} is created (${licenseName ?? 'no licence'}).${license && !license.free ? ' The administrators are asked to buy the licence.' : ''}`,
       form.hubspot && 'The people who create HubSpot accounts are asked to make one.',
       doorCount && `${doorCount} door ${doorCount === 1 ? 'code is' : 'codes are'} saved.`,
@@ -340,7 +342,7 @@ export function NewUserPage() {
           buddyId: form.buddyId || null,
           profile: { department: form.department, jobTitle: form.jobTitle, mobile: form.mobile, officeId: form.officeId || null },
           mailbox: mailbox
-            ? { phone: form.phone.trim() || undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
+            ? { phone: form.sms ? form.phone.trim() : undefined, description: form.mailboxDescription.trim() || undefined, size: form.mailboxSize, knowledgeBase: knowledgeBaseOn && form.knowledgeBase }
             : undefined,
           microsoft: microsoft ? { license: form.microsoftLicense } : undefined,
           hubspot: form.hubspot,
@@ -454,6 +456,7 @@ export function NewUserPage() {
                     <p className="font-semibold text-gray-900">Company mailbox created</p>
                     <p className="mt-1">Password to the e-mail (shown only now{created.mailbox.sms ? ', also sent by text message' : ''}):</p>
                     <p className="font-mono break-all" data-testid="mailbox-password">{created.mailbox.password}</p>
+                    {!created.mailbox.sms && <p className="mt-1 text-amber-700">Give it to the person yourself: no text message was sent.{created.password ? '' : ' Without it they cannot open the invitation.'}</p>}
                   </div>
                 )}
                 {created.mailbox?.status === 'exists' && <p className="mt-3">The company mailbox already existed, so it was left as it is.</p>}
@@ -666,21 +669,32 @@ export function NewUserPage() {
                                 </option>
                               ))}
                             </Select>
-                            <Input
-                              label="Mobile for the password text message (optional)"
-                              type="tel"
-                              autoComplete="off"
-                              placeholder={form.mobile || '+48 600 100 200'}
-                              value={form.phone}
-                              error={problems.phone}
-                              aria-invalid={!!problems.phone}
-                              onChange={(e) => set({ phone: e.target.value })}
-                            />
                           </div>
-                          {form.mobile && !form.phone && (
-                            <button type="button" className="text-xs font-semibold link" onClick={() => set({ phone: form.mobile })}>
-                              Use their mobile ({form.mobile})
-                            </button>
+                          <Check checked={form.sms} onChange={(sms) => set({ sms })} title="Send the mailbox password by text message">
+                            {form.sms
+                              ? 'Set up the phone first: the message goes out as soon as you save, and it is lost if the phone cannot receive it yet.'
+                              : 'Not ticked: you will have to give the person the mailbox password yourself. It is shown only once, after saving.'}
+                          </Check>
+                          {form.sms && (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <div className="space-y-2">
+                                <Input
+                                  label="Mobile for the password"
+                                  type="tel"
+                                  autoComplete="off"
+                                  placeholder="+48 600 100 200"
+                                  value={form.phone}
+                                  error={problems.phone}
+                                  aria-invalid={!!problems.phone}
+                                  onChange={(e) => set({ phone: e.target.value })}
+                                />
+                                {form.mobile && !form.phone && (
+                                  <button type="button" className="text-xs font-semibold link" onClick={() => set({ phone: form.mobile })}>
+                                    Use their mobile ({form.mobile})
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           )}
                           {knowledgeBaseOn && (
                             <Check checked={form.knowledgeBase} onChange={(knowledgeBase) => set({ knowledgeBase })} title="Connect to the knowledge base">
@@ -778,7 +792,7 @@ export function NewUserPage() {
                   <div className="space-y-3">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Choice name="signin" checked={form.invite} onSelect={() => set({ invite: true })} title="Send an e-mail invitation">
-                        Recommended. The person sets their own password with the link.
+                        Recommended. Sent as soon as you save. The person sets their own password with the link, which works for 72 hours.
                       </Choice>
                       <Choice name="signin" checked={!form.invite} onSelect={() => set({ invite: false })} title="Set a start password">
                         You pass the password on yourself.
@@ -837,7 +851,7 @@ export function NewUserPage() {
                                 Create {form.email.trim().toLowerCase()} · {form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`}
                                 {form.mailboxDescription.trim() && ` · "${form.mailboxDescription.trim()}"`}
                                 <br />
-                                {form.phone.trim() ? `Password by text message to ${form.phone.trim()}` : 'Password shown after saving'}
+                                {form.sms ? `Password by text message to ${form.phone.trim()}` : 'Password shown after saving, you pass it on yourself'}
                                 {knowledgeBaseOn && ` · ${form.knowledgeBase ? 'connected to the knowledge base' : 'not in the knowledge base'}`}
                               </>
                             ) : (

@@ -79,6 +79,15 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByLabel('Create the mailbox on dhosting')).toBeChecked();
   await expect(page.getByLabel('Mailbox size')).toHaveValue('5');
   await expect(page.getByLabel('Connect to the knowledge base')).toBeChecked();
+  // The password by text message is a choice; without it the wizard says it is handed over in person (26.12.2026).
+  const sms = page.getByRole('checkbox', { name: /^Send the mailbox password by text message/ });
+  await expect(sms).not.toBeChecked();
+  await expect(page.getByText(/you will have to give the person the mailbox password yourself/)).toBeVisible();
+  await expect(page.getByLabel('Mobile for the password')).toHaveCount(0);
+  await sms.check();
+  await expect(page.getByText(/Set up the phone first/)).toBeVisible();
+  await next(page);
+  await expect(page.getByText('Enter a mobile number, e.g. +48 600 100 200.')).toBeVisible();
   await page.getByRole('button', { name: /Use their mobile/ }).click();
   await page.getByLabel('Mailbox description').fill('Anna Nowak, Trade');
   await next(page);
@@ -89,6 +98,7 @@ test('an administrator goes through every step and creates the account with its 
   await next(page);
 
   await expect(page.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
+  await expect(page.getByText(/which works for 72 hours/)).toBeVisible();
   await next(page);
 
   // Summary: Edit goes back and the answers stay.
@@ -105,6 +115,7 @@ test('an administrator goes through every step and creates the account with its 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Create the account for Anna Nowak?')).toBeVisible();
   await expect(dialog.getByText(/mailbox anna.nowak@example.com is created on dhosting \(5 GB\) and connected to the knowledge base/)).toBeVisible();
+  await expect(dialog.getByText(/make sure that phone is set up and receives messages/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Back to the summary' }).click();
   expect(posted()).toBeUndefined();
   await page.getByRole('button', { name: 'Send invitation' }).click();
@@ -279,4 +290,25 @@ test('@phone the wizard fits a phone and its list of steps opens', async ({ page
   await steps(page).getByRole('button', { name: /Person/ }).last().click();
   await expect(page.getByRole('textbox', { name: 'E-mail', exact: true })).toHaveValue('phone.person@example.com');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+// Owner's request of 26.12.2026: without the text message the mailbox password is handed over in person.
+test('@phone without a text message the wizard says to pass the mailbox password on yourself', async ({ page }) => {
+  backend.mailboxDomains.push('example.com');
+  await backend.as(BOARD);
+  await person(page, 'anna.nowak@example.com');
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByRole('heading', { name: 'Company mailbox' })).toBeVisible();
+  // A number typed and then given up is not sent.
+  const sms = page.getByRole('checkbox', { name: /^Send the mailbox password by text message/ });
+  await sms.check();
+  await page.getByLabel('Mobile for the password').fill('600 100 200');
+  await sms.uncheck();
+  for (let i = 0; i < 3; i++) await next(page);
+  await expect(page.getByText(/Password shown after saving, you pass it on yourself/)).toBeVisible();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(page.getByRole('dialog').getByText(/you give it to the person yourself/)).toBeVisible();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await expect(page.getByText(/no text message was sent/)).toBeVisible();
+  expect((posted()?.mailbox as { phone?: string }).phone).toBeUndefined();
 });
