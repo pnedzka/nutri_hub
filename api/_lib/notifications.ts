@@ -26,7 +26,7 @@ export interface Notice {
   /** The bell, in English like the hub. */
   title: string;
   body?: string | null;
-  /** A path in the hub, e.g. /leave/approvals. */
+  /** A path in the hub, e.g. /leave/approvals, or a full https address outside it. */
   link: string;
   /** An e-mail too (Polish, Nutri APEX); without it only the bell. `name` and the button's url are filled in. */
   email?: (Omit<ApexMail, 'name' | 'button'> & { button: string }) | null;
@@ -75,7 +75,7 @@ export async function notify(baseUrl: string, notice: Notice): Promise<void> {
 
   if (notice.email) {
     const { button, ...mail } = notice.email;
-    const url = `${baseUrl}${notice.link}`;
+    const url = notice.link.startsWith('/') ? `${baseUrl}${notice.link}` : notice.link;
     await sendEach(
       to.filter((r) => r.email && (!notice.emailTo || notice.emailTo.includes(r.id))).map((r) => ({ to: r.email, ...renderApexMail({ ...mail, name: r.name, button: { label: button, url } }) })),
       notice.module,

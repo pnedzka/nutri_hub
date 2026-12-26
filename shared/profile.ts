@@ -139,6 +139,7 @@ export const EVENT_LABELS: Record<string, string> = {
   mailbox: 'Company mailbox',
   microsoft: 'Microsoft 365 account',
   'microsoft-license': 'Microsoft 365 licence',
+  hubspot: 'HubSpot account',
   'mailbox-size': 'Mailbox size',
   'mailbox-size-request': 'Bigger mailbox requested',
   'mailbox-size-rejected': 'Bigger mailbox not approved',

@@ -29,6 +29,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'calendar-labels': 'Adds, renames, recolours and deletes the labels people choose for calendar events.',
   'door-codes-admin': 'Enters the shared and personal PINs of the office doors shown on the home page. Never sees anyone\'s personal code.',
   'client-handover': 'Gives their own clients in HubSpot (the company, its contacts and open tasks) to another trader on Client transfers, without asking for approval.',
+  'hubspot-accounts': 'Gets a to-do and an e-mail when a new person needs a HubSpot account, as administrators do. Needs its own rights in HubSpot to add users.',
   'phone-calls': 'Imports the T-Mobile invoices and sees the phone calls report of every employee (personal data).',
   contests: "Sets up sales contests (participants, days, prize) and sees every participant's contracts and their value in EUR.",
   'tool-invoices': 'Downloads the invoices of the online tools the company pays for.',

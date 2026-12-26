@@ -29,6 +29,7 @@ export const APP_IDS = [
   'calendar-labels',
   'door-codes-admin',
   'client-handover',
+  'hubspot-accounts',
   'phone-calls',
   'contests',
   'recruitment',
@@ -63,6 +64,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'calendar-labels': 'Manage calendar labels',
   'door-codes-admin': 'Manage door codes',
   'client-handover': 'Hand over own clients',
+  'hubspot-accounts': 'Create HubSpot accounts',
   'phone-calls': 'Phone calls analyser',
   contests: 'Sales contests',
   recruitment: 'Recruitment',
@@ -98,12 +100,14 @@ export const APP_NAMES: Record<AppId, string> = {
  * ticked by hand; at the start only administrators use the module.
  * "Hand over own clients" (Paweł, 17.12.2026: Michał Roman) gives one's own HubSpot companies, their contacts and open
  * tasks to another trader on Client transfers, without a request and an approval; ticked by hand.
+ * "Create HubSpot accounts" (Paweł, 26.12.2026: Jadwiga Woźny) gets the to-do and the e-mail when a new person needs a
+ * HubSpot account, like the administrators; ticked by hand. The account itself is made in HubSpot.
  * "Tool invoices" (Paweł, 22.12.2026: administration downloads the invoices of the company's online tools itself) is
  * ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';

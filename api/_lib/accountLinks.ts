@@ -1,4 +1,4 @@
-// One-time links from account e-mails. The e-mail carries the app's own random token (valid 24 h for an
+// One-time links from account e-mails. The e-mail carries the app's own random token (valid 72 h for an
 // invitation, 1 h for a password reset); only its SHA-256 is stored in `account_links`. When the link is opened,
 // the token is redeemed once and exchanged for a fresh Supabase Auth token (`generateLink`, which sends nothing),
 // which the browser turns into a session with `verifyOtp`. The validity therefore does not depend on the
@@ -11,7 +11,8 @@ import { logError } from './monitoring.js';
 
 export type AccountLinkKind = 'invite' | 'recovery';
 
-export const LINK_VALIDITY_HOURS: Record<AccountLinkKind, number> = { invite: 24, recovery: 1 };
+/** 72 h for an invitation (owner, 26.12.2026; before: 24 h): it is sent as soon as the account is made. */
+export const LINK_VALIDITY_HOURS: Record<AccountLinkKind, number> = { invite: 72, recovery: 1 };
 
 export const EXPIRED_LINK = 'This link has expired or has already been used. Ask your administrator for a new one or use "Forgot password?".';
 

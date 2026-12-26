@@ -7,6 +7,7 @@ import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
 import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveType } from '../../shared/leave.js';
 import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
 import { mailboxWarnings } from './companyMailbox.js';
+import { closeHubSpotTodos } from './hubspotAccounts.js';
 import { finishContests } from './contestNotices.js';
 import { remindContracts } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
@@ -178,6 +179,8 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
   const recruitmentDeleted = await recruitmentRetention(baseUrl)
     .then((r) => r.deleted)
     .catch((error) => (logError('daily.recruitment', error), 0));
+  // "Create a HubSpot account": done once the person is in HubSpot (n8n copied its people an hour or two ago).
+  await closeHubSpotTodos().catch((error) => logError('daily.hubspotAccounts', error));
   // Your personal Nutri APEX: conversations not used for 90 days are deleted.
   await apexRetention().catch((error) => logError('daily.apexChat', error));
   // AI Assistant Insights: answers whose review failed, old reviews, and on Mondays the week's summary.

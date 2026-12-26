@@ -619,6 +619,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           mailbox: box ? { status: 'created', password: 'Mbx-Test-Pass-42', sms: Boolean(box.phone) } : null,
           knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
           microsoft: ms ? { status: 'created', login: `${String(body.email).split('@')[0]}@company.onmicrosoft.com`, password: 'Ms-Test-Pass-42', license: microsoftLicenses.find((l) => l.id === ms.license && l.free)?.name ?? null, waiting: microsoftLicenses.find((l) => l.id === ms.license && !l.free)?.name ?? null, warning: null } : null,
+          hubspot: body.hubspot === true ? (hubspotOwners.includes(String(body.email)) ? 'exists' : 'requested') : null,
         }, 201);
       }
       return json(route, { user: { id: body.id } });
