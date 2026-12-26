@@ -71,6 +71,8 @@ export interface NewUserForm {
   microsoft: boolean;
   /** The licence to give (subscribedSku.skuId); '' = none. */
   microsoftLicense: string;
+  /** The person needs a HubSpot account: who creates those gets a to-do (owner's decision of 26.12.2026). */
+  hubspot: boolean;
   invite: boolean;
   password: string;
   /**

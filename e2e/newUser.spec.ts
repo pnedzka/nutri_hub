@@ -72,6 +72,7 @@ test('an administrator goes through every step and creates the account with its 
 
   await expect(page.getByRole('heading', { name: 'Apps and access' })).toBeVisible();
   await expect(page.getByText(/Ticked from the department: the Trade template/)).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^Needs a HubSpot account/ })).toBeChecked();
   await next(page);
 
   // Company mailbox: 5 GB by default, the mobile offered for the text message, the knowledge base ticked.
@@ -120,6 +121,7 @@ test('an administrator goes through every step and creates the account with its 
     profile: { department: 'Trade', jobTitle: 'International Commodity Trader', mobile: '600 100 200', officeId: RZESZOW },
     mailbox: { phone: '600 100 200', description: 'Anna Nowak, Trade', size: '5', knowledgeBase: true },
     signature: { template: 'minimal', position: 'Commodity Trader' },
+    hubspot: true,
     startDate: '2027-01-04',
     buddyId: backend.people.find((p) => p.email === TRADER.email)?.id,
   });
@@ -170,6 +172,32 @@ test('without a free licence the Microsoft 365 account is created and waits for 
   await expect(page.getByText('Microsoft 365 account created, waiting for a licence')).toBeVisible();
   await expect(page.getByText(/asked to buy Microsoft 365 Business Standard/)).toBeVisible();
   expect(posted()).toMatchObject({ microsoft: { license: 'sku-standard' } });
+});
+
+// Owner's decision of 26.12.2026: people make the HubSpot account by hand, the wizard only asks for it.
+test('the wizard asks for a HubSpot account, unless it is unticked or already there', async ({ page }) => {
+  const add = async (email: string, hubspot: boolean) => {
+    await person(page, email);
+    for (let i = 0; i < 2; i++) await next(page);
+    const box = page.getByRole('checkbox', { name: /^Needs a HubSpot account/ });
+    await expect(box).toBeChecked();
+    if (!hubspot) await box.uncheck();
+    for (let i = 0; i < 3; i++) await next(page);
+    await expect(page.getByText(hubspot ? 'HubSpot account: requested after saving' : 'No HubSpot account')).toBeVisible();
+    await page.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(page.getByRole('dialog').getByText(/people who create HubSpot accounts are asked/)).toHaveCount(hubspot ? 1 : 0);
+    await page.getByRole('button', { name: /^Yes, / }).click();
+    await expect(page.getByText(/Invitation sent to/)).toBeVisible();
+  };
+  await backend.as(BOARD);
+  await add('anna.nowak@example.com', true);
+  await expect(page.getByText('The people who create HubSpot accounts were asked to make one.')).toBeVisible();
+  backend.hubspotOwners.push('ben.known@example.com');
+  await add('ben.known@example.com', true);
+  await expect(page.getByText('The person already has a HubSpot account.')).toBeVisible();
+  await add('no.hubspot@example.com', false);
+  await expect(page.getByText(/HubSpot account/)).toHaveCount(0);
+  expect(backend.accountChanges.filter((c) => 'email' in c.body).map((c) => c.body.hubspot)).toEqual([true, true, false]);
 });
 
 test('the mailbox step is passed over for an address outside the company domains', async ({ page }) => {
