@@ -8,6 +8,7 @@ import { dhostingPhone, inCompanyDomain, type MailboxSize } from './companyMailb
 import { cleanDoorCodes, DoorCodeError } from './doorCodes.js';
 import { cleanStartDate, profileChanges, ProfileError } from './profile.js';
 import type { AppId, Role } from './access.js';
+import type { Laptop } from './onboarding.js';
 import { cleanSignatureChoices, SignatureError, type SignatureChoices } from './signatureProfile.js';
 
 export type StepId = 'person' | 'team' | 'signature' | 'access' | 'mailbox' | 'microsoft' | 'doors' | 'signin' | 'summary';
@@ -75,6 +76,8 @@ export interface NewUserForm {
   microsoftLicense: string;
   /** The person needs a HubSpot account: who creates those gets a to-do (owner's decision of 26.12.2026). */
   hubspot: boolean;
+  /** A new onboarding list with this equipment (shared/onboarding.ts); '' = none (owner's request of 27.12.2026). */
+  onboarding: Laptop | '';
   invite: boolean;
   password: string;
   /**

@@ -33,10 +33,12 @@ import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
 import { SignatureEditor } from '../components/SignatureEditor';
+import { isLaptop, LAPTOP_NAMES, LAPTOPS, type OnboardingDetail } from '../../shared/onboarding.ts';
 import { TEXT_FIELDS, type SignatureChoices, type SignaturePerson } from '../../shared/signatureProfile.ts';
 import { available } from '../apps';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { ONBOARDING_API } from './onboarding/common';
 import { randomPassword } from '../lib/password';
 import { usePeople } from '../lib/people';
 import { useToast } from '../lib/toast';
@@ -53,6 +55,8 @@ interface Created {
   knowledgeBase: KnowledgeBaseAnswer;
   microsoft: MicrosoftResult | null;
   hubspot: HubSpotAnswer;
+  /** The person's onboarding list, 'failed' when it was not made or linked. */
+  onboarding: string | null;
   /** Steps saved after the account that did not work out, with what to do. */
   later: string[];
 }
@@ -161,6 +165,7 @@ export function NewUserPage() {
     microsoft: true,
     microsoftLicense: '',
     hubspot: true,
+    onboarding: available('onboarding') ? 'mac' : '',
     invite: true,
     password: randomPassword(),
     doorCodes: {},
@@ -192,6 +197,9 @@ export function NewUserPage() {
 
   // The step lives in the address (?step=team), so the browser's Back goes back a step.
   const [params, setParams] = useSearchParams();
+  // Opened from an onboarding list (/onboarding/<id>): its details fill the form and the account is linked to it.
+  const onboardingId = available('onboarding') ? params.get('onboarding') : null;
+  const [onboardingList, setOnboardingList] = useState<OnboardingDetail | null>(null);
   // The router shows a new address a moment later (a React transition). Until then the step just opened comes from here,
   // so another quick "Next" counts from it instead of repeating the step before.
   const { key: address } = useLocation();
@@ -208,7 +216,7 @@ export function NewUserPage() {
   const go = (index: number) => {
     setReached((r) => Math.max(r, index));
     setOpened({ from: address, id: steps[index].id });
-    setParams(index ? { step: steps[index].id } : {});
+    setParams({ ...(onboardingId ? { onboarding: onboardingId } : {}), ...(index ? { step: steps[index].id } : {}) });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const goTo = (id: StepId) => go(Math.max(0, steps.findIndex((s) => s.id === id)));
@@ -224,6 +232,23 @@ export function NewUserPage() {
       })
       .catch(() => setMailboxDomains([]));
   }, [loadPeople]);
+
+  useEffect(() => {
+    if (!onboardingId) return;
+    void api<{ onboarding: OnboardingDetail }>(`${ONBOARDING_API}&view=one&id=${encodeURIComponent(onboardingId)}`)
+      .then(({ onboarding: list }) => {
+        if (list.userId) return toast.error('This person already has an account', 'A new one will get a list of its own.');
+        setOnboardingList(list);
+        const suggested = templateForDepartment(list.department ?? '');
+        setForm((f) => ({
+          ...f, fullName: list.fullName, department: list.department ?? '', jobTitle: list.jobTitle ?? '', startDate: list.startDate ?? '',
+          apps: suggested ? applyTemplate(suggested, f.apps, grantable.filter((id) => available(id))) : f.apps,
+        }));
+      })
+      .catch((e: Error) => toast.error('The onboarding list was not found', e.message));
+    // Only when the page opens: what is typed later stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onboardingId]);
 
   // The licences come apart from the rest (Microsoft may take a few seconds), again for each new person: a seat may
   // have just been used. A licence with a free seat is chosen, or one to be bought; without any answer no account is offered.
@@ -328,7 +353,7 @@ export function NewUserPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer; microsoft?: MicrosoftResult | null; hubspot?: HubSpotAnswer }>('/api/admin/users', {
+      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer; microsoft?: MicrosoftResult | null; hubspot?: HubSpotAnswer; onboarding?: string | null }>('/api/admin/users', {
         method: 'POST',
         body: {
           email: form.email.trim(),
@@ -346,6 +371,8 @@ export function NewUserPage() {
             : undefined,
           microsoft: microsoft ? { license: form.microsoftLicense } : undefined,
           hubspot: form.hubspot,
+          onboardingId: onboardingList?.id,
+          laptop: !onboardingList && isLaptop(form.onboarding) ? form.onboarding : undefined,
           signature: form.signature,
         },
       });
@@ -365,7 +392,8 @@ export function NewUserPage() {
         }
       }
       toast.success(form.invite ? 'Invitation sent' : 'Account created');
-      setCreated({ id, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null, knowledgeBase: answer?.knowledgeBase ?? null, microsoft: answer?.microsoft ?? null, hubspot: answer?.hubspot ?? null, later });
+      setCreated({ id, email: form.email.trim().toLowerCase(), password: form.invite ? null : form.password, mailbox: answer?.mailbox ?? null, knowledgeBase: answer?.knowledgeBase ?? null, microsoft: answer?.microsoft ?? null, hubspot: answer?.hubspot ?? null, onboarding: answer?.onboarding ?? null, later });
+      setOnboardingList(null);
       setForm(emptyForm());
       setReached(0);
       setAppsTouched(false);
@@ -482,6 +510,8 @@ export function NewUserPage() {
                 {created.hubspot === 'requested' && <p className="mt-3">The people who create HubSpot accounts were asked to make one.</p>}
                 {created.hubspot === 'exists' && <p className="mt-3">The person already has a HubSpot account.</p>}
                 {created.hubspot === 'failed' && <p className="mt-3 text-amber-700">Nobody was asked to create the HubSpot account. Tell an administrator.</p>}
+                {created.onboarding === 'failed' && <p className="mt-3 text-amber-700">The onboarding list was not made or linked. Open Onboarding and check it.</p>}
+                {created.onboarding && created.onboarding !== 'failed' && <p className="mt-3">What is left to prepare: <Link to={`/onboarding/${created.onboarding}`} className="link">open the onboarding list</Link>.</p>}
                 {created.later.map((line) => (
                   <p key={line} className="mt-3 text-amber-700">
                     {line}
@@ -550,6 +580,14 @@ export function NewUserPage() {
                   </p>
                 </div>
 
+                {step.id === 'person' && onboardingList && (
+                  <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">From the onboarding list of {onboardingList.fullName}. The account is linked to it.</p>
+                )}
+                {step.id === 'person' && available('onboarding') && !onboardingList && (
+                  <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                    The person gets a company phone? Set it up first: start in <Link to="/onboarding" className="link">Onboarding</Link>, then create the account from there.
+                  </p>
+                )}
                 {step.id === 'person' && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Input label="E-mail" type="email" autoComplete="off" value={form.email} error={problems.email} aria-invalid={!!problems.email} onChange={(e) => set({ email: e.target.value })} />
@@ -595,6 +633,12 @@ export function NewUserPage() {
                       <Input label="Mobile" type="tel" autoComplete="off" placeholder="+48 600 100 200" value={form.mobile} error={problems.mobile} aria-invalid={!!problems.mobile} onChange={(e) => set({ mobile: e.target.value })} />
                       <Input id="new-start-date" label="Start date" type="date" value={form.startDate} error={problems.startDate} aria-invalid={!!problems.startDate} onChange={(e) => set({ startDate: e.target.value })} />
                       <BuddySelect id="new-buddy" value={form.buddyId} onChange={(buddyId) => set({ buddyId })} people={(people ?? []).map((p) => ({ id: p.id, email: p.email, full_name: p.name }))} />
+                      {available('onboarding') && !onboardingList && (
+                        <Select id="new-onboarding" label="Onboarding list" value={form.onboarding} onChange={(e) => set({ onboarding: e.target.value as NewUserForm['onboarding'] })} hint="Tasks to prepare the equipment and accounts.">
+                          {LAPTOPS.map((l) => <option key={l} value={l}>{LAPTOP_NAMES[l]}</option>)}
+                          <option value="">No list</option>
+                        </Select>
+                      )}
                     </div>
                     {isAdmin && (
                       <fieldset>
@@ -820,6 +864,12 @@ export function NewUserPage() {
                               {[`Manager: ${form.managerId ? colleagueName(form.managerId) : 'none'}`, form.officeId && `Office: ${officeName(form.officeId)}`, form.mobile, `Role: ${form.role === 'admin' ? 'Administrator' : 'User'}`]
                                 .filter(Boolean)
                                 .join(' · ')}
+                              {(onboardingList || form.onboarding) && (
+                                <>
+                                  <br />
+                                  Onboarding list: {onboardingList ? 'linked' : LAPTOP_NAMES[form.onboarding as keyof typeof LAPTOP_NAMES]}
+                                </>
+                              )}
                               {(form.startDate || form.buddyId) && (
                                 <>
                                   <br />

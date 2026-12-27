@@ -8,6 +8,7 @@ import { canUse, toApps } from '../../shared/access.js';
 import { centralDb } from './central.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
+import { hubspotReady } from './onboarding.js';
 import { logProfileEvent } from './profiles.js';
 import { db } from './supabase.js';
 
@@ -93,7 +94,11 @@ export async function closeHubSpotTodos(): Promise<number> {
     const ready = email !== undefined && known.has(email);
     if (email !== undefined && !ready) continue;
     await resolveTodos(PREFIX + id, null);
-    if (ready) await logProfileEvent(id, null, 'hubspot', { status: 'ready' });
+    if (ready) {
+      await logProfileEvent(id, null, 'hubspot', { status: 'ready' });
+      // The task on the person's onboarding list.
+      await hubspotReady(id).catch((e) => logError('onboarding.hubspot', e));
+    }
     closed++;
   }
   return closed;

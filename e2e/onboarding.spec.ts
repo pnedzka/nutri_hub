@@ -1,0 +1,185 @@
+import { expect, test, type Page } from '@playwright/test';
+import { startBackend, TRADER, userId, type Backend, type TestPerson } from './backend';
+
+// Onboarding (/onboarding, 27.12.2026): equipment, the list of tasks of a new person, Add user from it, the handover card.
+
+const OFFICE: TestPerson = { email: 'olga.office@example.com', name: 'Olga Office', role: 'user', apps: ['create-users', 'news'] };
+
+let backend: Backend;
+test.beforeEach(async ({ page }) => {
+  backend = await startBackend(page);
+  await backend.as(OFFICE);
+});
+
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+async function startList(page: Page, equipment = 'iPhone and MacBook') {
+  await page.goto('/onboarding');
+  await page.getByRole('button', { name: 'Start an onboarding' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Enter the first name and surname.');
+  await dialog.getByLabel('Full name').fill('Nina Newcomer');
+  await dialog.getByLabel('Department').fill('Trade');
+  await dialog.getByLabel('Job title').fill('Junior Trader');
+  await dialog.getByLabel('Start date').fill('2099-01-12');
+  await dialog.getByLabel('Equipment').selectOption(equipment);
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(heading(page, 'Nina Newcomer')).toBeVisible();
+}
+
+test('@phone from the equipment to the account and the handover card', async ({ page }) => {
+  await startList(page);
+  await expect(page.getByText('0 of 5 done')).toBeVisible();
+  await expect(page.getByRole('listitem', { name: 'Set up the Windows laptop' })).toHaveCount(0);
+  await expect(page.getByText('No free phone in the register.')).toBeVisible();
+  // Five working days before Monday 12 January, over Epiphany and the weekend.
+  await expect(page.getByRole('listitem', { name: 'Set aside a phone and a laptop' }).getByText('Due 2 Jan 2099 · Olga Office')).toBeVisible();
+
+  await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
+  await page.getByRole('button', { name: 'Reserve' }).click();
+  await expect(page.getByRole('button', { name: 'Release TestBook Air · TB_001' })).toBeVisible();
+  await page.getByRole('button', { name: 'How to: Set aside a phone and a laptop' }).click();
+  await expect(page.getByText('Check the stickers.')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Set aside a phone and a laptop' }).click();
+  await expect(page.getByText('1 of 5 done')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mark as handed over' })).toBeDisabled();
+  await fits(page);
+
+  await page.getByRole('button', { name: 'How to: Create the Intranet account' }).click();
+  await page.getByRole('link', { name: 'Create the account' }).click();
+  await expect(page.getByText('From the onboarding list of Nina Newcomer.')).toBeVisible();
+  await expect(page.getByLabel('Full name')).toHaveValue('Nina Newcomer');
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.org');
+  await page.getByLabel('Repeat e-mail').fill('nina@example.org');
+  const next = () => page.getByRole('button', { name: /^Next/ }).click();
+  await next();
+  await expect(page.getByLabel('Department')).toHaveValue('Trade');
+  await expect(page.getByLabel('Start date')).toHaveValue('2099-01-12');
+  await expect(page.getByLabel('Onboarding list')).toHaveCount(0);
+  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next();
+  await expect(page.getByText('Onboarding list: linked')).toBeVisible();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await page.getByRole('link', { name: 'open the onboarding list' }).click();
+
+  await expect(page.getByText('2 of 5 done')).toBeVisible();
+  await expect(page.getByRole('listitem', { name: 'Create the Intranet account' }).getByText('by the Intranet')).toBeVisible();
+  await page.getByLabel('Remarks').fill('A scratch on the lid');
+  const [card] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download card (PDF)' }).click()]);
+  expect(card.suggestedFilename()).toBe('Protokol przekazania sprzetu Nina Newcomer.pdf');
+  expect(backend.onboarding.lists[0].remarks).toBe('A scratch on the lid');
+  await page.getByRole('button', { name: 'Mark as handed over' }).click();
+  await page.getByRole('button', { name: 'Handed over', exact: true }).click();
+  await expect(page.getByText('3 of 5 done')).toBeVisible();
+  await expect(page.getByRole('listitem', { name: 'TestBook Air · TB_001' }).getByText('Handed over')).toBeVisible();
+
+  // Not needed counts as settled; the finished list moves away from the open ones.
+  await page.getByRole('button', { name: 'Actions for Synology account' }).click();
+  await page.getByRole('menuitem', { name: 'Not needed for this person' }).click();
+  await page.getByRole('checkbox', { name: 'Set up the MacBook' }).click();
+  await expect(page.getByText('Finished', { exact: true })).toBeVisible();
+  await page.goto('/onboarding');
+  await page.getByText('Finished (1)').click();
+  await expect(page.getByRole('link', { name: 'Nina Newcomer' })).toBeVisible();
+  await fits(page);
+});
+
+test('Add user without a list starts one, or none', async ({ page }) => {
+  await page.goto('/users/new');
+  await expect(page.getByText('Set it up first')).toBeVisible();
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('new.one@example.org');
+  await page.getByLabel('Repeat e-mail').fill('new.one@example.org');
+  await page.getByLabel('Full name').fill('New One');
+  const next = () => page.getByRole('button', { name: /^Next/ }).click();
+  await next();
+  await page.getByLabel('Onboarding list').selectOption('iPhone and Windows laptop');
+  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next();
+  await expect(page.getByText('Onboarding list: iPhone and Windows laptop')).toBeVisible();
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  await expect(page.getByRole('link', { name: 'open the onboarding list' })).toBeVisible();
+  expect(backend.onboarding.lists[0]).toMatchObject({ fullName: 'New One', laptop: 'windows', userId: expect.any(String) });
+});
+
+test('@phone the register: search, hand over, take back, add, history', async ({ page }) => {
+  await page.goto('/onboarding/equipment');
+  const monitor = page.getByRole('listitem', { name: 'Test Monitor 27 · TM_001' });
+  await expect(monitor.getByText('Take back')).toBeVisible();
+  await page.getByRole('button', { name: 'To take back (1)' }).click();
+  await expect(page.getByRole('listitem', { name: /TestBook/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Actions for Test Monitor 27' }).click();
+  await page.getByRole('menuitem', { name: 'Returned' }).click();
+  await page.getByRole('button', { name: 'Returned', exact: true }).click();
+  await page.getByRole('button', { name: /^All/ }).click();
+  await expect(monitor.getByText('Available')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Actions for Test Mouse' }).click();
+  await page.getByRole('menuitem', { name: 'Hand over' }).click();
+  await page.getByLabel('Person').selectOption({ label: TRADER.name });
+  await page.getByRole('dialog').getByRole('button', { name: 'Hand over' }).click();
+  await expect(page.getByRole('listitem', { name: 'Test Mouse · TX_001' }).getByText(TRADER.name)).toBeVisible();
+  expect(backend.onboarding.equipment.find((e) => e.code === 'TX_001')).toMatchObject({ holderId: userId(TRADER) });
+  await page.getByRole('button', { name: 'Actions for Test Mouse' }).click();
+  await page.getByRole('menuitem', { name: 'History' }).click();
+  await expect(page.getByText(`Handed over to ${TRADER.name}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Add a device' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Type').selectOption('Phone');
+  await dialog.getByLabel('Model').fill('TestPhone 16');
+  await dialog.getByLabel('Sticker code').fill('tb_001');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Another device already has the code tb_001.');
+  await dialog.getByLabel('Sticker code').fill('TP_001');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await page.getByLabel('Search equipment').fill('phone tp');
+  await expect(page.getByRole('listitem', { name: 'TestPhone 16 · TP_001' })).toBeVisible();
+  await expect(page.getByRole('listitem', { name: /Mouse/ })).toHaveCount(0);
+  await fits(page);
+});
+
+test('a device taken by someone else meanwhile, details changed, the list deleted', async ({ page }) => {
+  await startList(page);
+  await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
+  backend.onboarding.equipment[0].status = 'repair';
+  await page.getByRole('button', { name: 'Reserve' }).click();
+  await expect(page.getByText('Someone has just changed this device.')).toBeVisible();
+  await page.getByRole('button', { name: 'Actions for this onboarding' }).click();
+  await page.getByRole('menuitem', { name: 'Edit details' }).click();
+  await page.getByRole('dialog').getByLabel('Equipment').selectOption('No company equipment');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('listitem', { name: 'Set up the MacBook' })).toHaveCount(0);
+  await expect(page.getByText('0 of 2 done')).toBeVisible();
+  await page.getByRole('button', { name: 'Actions for this onboarding' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button').last().click();
+  await expect(page.getByText('Nobody is being onboarded right now.')).toBeVisible();
+});
+
+test('the task list: a new task is on the next list', async ({ page }) => {
+  await page.goto('/onboarding/tasks');
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Task').fill('Order business cards');
+  await dialog.getByLabel('Stage').selectOption('Access to tools');
+  await dialog.getByLabel('Due, in working days').fill('99');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('from -30 to 90');
+  await dialog.getByLabel('Due, in working days').fill('5');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('listitem', { name: 'Order business cards' }).getByText('5 working days after the start')).toBeVisible();
+  await page.getByRole('button', { name: 'Actions for Create the Intranet account' }).click();
+  await expect(page.getByRole('menuitem', { name: /Remove/ })).toBeDisabled();
+  await startList(page, 'No company equipment');
+  await expect(page.getByRole('listitem', { name: 'Order business cards' })).toBeVisible();
+});
+
+test('without the permission there is no tile and no page', async ({ page }) => {
+  await backend.as(TRADER);
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('link', { name: /Onboarding/ })).toHaveCount(0);
+});
