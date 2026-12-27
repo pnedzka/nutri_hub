@@ -32,10 +32,10 @@ type Change = (body: Record<string, unknown>, problem: string) => Promise<boolea
 
 const deviceName = (e: Equipment) => [e.model, e.code].filter(Boolean).join(' · ');
 
-/** One task with its instructions, which are open until it is done or not needed. */
-function Task({ item, change }: { item: OnboardingItem; change: Change }) {
+/** One task with its instructions, which are open until it is done or not needed (`folded`: until asked for). */
+function Task({ item, change, folded }: { item: OnboardingItem; change: Change; folded: boolean }) {
   const [chosen, setOpen] = useState<boolean | null>(null);
-  const open = chosen ?? item.status === 'open';
+  const open = chosen ?? (item.status === 'open' && !folded);
   const [busy, setBusy] = useState(false);
   const set = async (status: OnboardingItem['status']) => {
     setBusy(true);
@@ -293,7 +293,7 @@ export function OnboardingDetailPage() {
           </h2>
           {stage === 'account' && !data.userId && !createsUsers && <p className="mt-1 text-sm text-gray-500">An administrator or someone who creates user accounts makes the account here.</p>}
           <ul className="mt-2 divide-y divide-gray-100">
-            {items.map((item) => <Task key={item.id} item={item} change={change} />)}
+            {items.map((item) => <Task key={item.id} item={item} change={change} folded={filling && item.auto !== null} />)}
           </ul>
         </Card>
         {stage === 'equipment' && data.laptop !== 'none' && <EquipmentCard data={data} change={change} />}
@@ -315,7 +315,7 @@ export function OnboardingDetailPage() {
 
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-0 flex-1 basis-56">
+          <div className="min-w-0 flex-1 basis-40">
             <Select id="onboarding-lead" label="Led by" value={data.leadId ?? ''} onChange={(e) => void change({ action: 'lead', userId: e.target.value }, 'Not changed')}>
               {!answer.helpers.some((h) => h.id === data.leadId) && <option value={data.leadId ?? ''} disabled>{data.leadName ?? 'Nobody (administrators)'}</option>}
               {answer.helpers.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}

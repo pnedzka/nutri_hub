@@ -37,8 +37,9 @@ function ToastItem({ toast }: { toast: ToastMessage }) {
 export function Toasts() {
   const { toasts } = useToastStore();
   if (toasts.length === 0) return null;
+  // On phones and touch screens under the top bar: at the bottom they covered the buttons of dialogs and wizards.
   return (
-    <div className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-6 sm:bottom-6 z-[100] flex flex-col gap-2" role="status" aria-live="polite">
+    <div className="fixed inset-x-4 top-[calc(4.5rem+env(safe-area-inset-top))] sm:inset-x-auto sm:right-6 sm:pointer-fine:top-auto sm:pointer-fine:bottom-6 z-[100] flex flex-col gap-2" role="status" aria-live="polite">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} />
       ))}

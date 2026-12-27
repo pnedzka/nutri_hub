@@ -133,7 +133,7 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
           const on = key === 'showPhoto' ? choices.showPhoto !== false : Boolean(data[key]);
           const disabled = key === 'showPhoto' && !person.photoUrl;
           return (
-            <label key={key} className={`flex items-center gap-2 text-sm ${disabled ? 'text-gray-400' : 'text-gray-700'}`}>
+            <label key={key} className={`flex items-center gap-2 text-sm pointer-coarse:min-h-11 ${disabled ? 'text-gray-400' : 'text-gray-700'}`}>
               <input type="checkbox" checked={on && !disabled} disabled={disabled} onChange={(e) => set({ [key]: e.target.checked })} className="h-4 w-4 accent-[#CC1F1F]" />
               {SWITCH_LABELS[key]}
               {disabled && <span className="text-xs">(no photo in the profile)</span>}

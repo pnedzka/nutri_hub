@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+/// <reference lib="dom" />
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { startBackend, TRADER, userId, type Backend, type TestPerson } from './backend';
 
 // Onboarding (/onboarding, 27.12.2026): equipment, the list of tasks of a new person, Add user from it, the handover card.
@@ -30,12 +31,17 @@ async function startList(page: Page, equipment = 'iPhone and MacBook') {
 }
 
 const step = (page: Page) => page.getByRole('navigation', { name: 'Onboarding steps' });
-/** Scrolling closes an open menu, so the page comes to rest before the click. */
+/** Scrolling away closes an open menu, so the page comes to rest before the click. */
 async function openMenu(page: Page, name: string) {
   const button = page.getByRole('button', { name });
   await button.scrollIntoViewIfNeeded();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await button.click();
+}
+/** Opens a step from the indicator; on a phone its list opens first. */
+async function openStep(page: Page, name: RegExp) {
+  if (await step(page).getByText(/^Step \d of \d$/).isVisible()) await step(page).getByRole('button').first().click();
+  await step(page).getByRole('button', { name }).filter({ visible: true }).last().click();
 }
 const next = (page: Page) => page.getByRole('button', { name: /^Next/ }).click();
 
@@ -126,14 +132,14 @@ test('@phone one wizard from the equipment through the account to the handover c
   await fits(page);
 });
 
-test('steps open in any order, the browser goes back a step, quick clicks do not repeat one', async ({ page }) => {
+test('@phone steps open in any order, the browser goes back a step, quick clicks do not repeat one', async ({ page }) => {
   await startList(page);
-  await step(page).getByRole('button', { name: /^5\. Handover/ }).click();
+  await openStep(page, /Handover/);
   await expect(heading(page, 'Handover card')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close, continue later' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('checkbox', { name: 'Set aside a phone and a laptop' })).toBeVisible();
-  await step(page).getByRole('button', { name: /^3\. Laptop/ }).click();
+  await openStep(page, /Laptop/);
   await page.getByRole('button', { name: /^Next/ }).dblclick();
   await expect(heading(page, 'Handover card')).toBeVisible();
 });
@@ -160,19 +166,19 @@ test('@phone the register: search, hand over, take back, add, history', async ({
   await expect(monitor.getByText('Take back')).toBeVisible();
   await page.getByRole('button', { name: 'To take back (1)' }).click();
   await expect(page.getByRole('listitem', { name: /TestBook/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Actions for Test Monitor 27' }).click();
+  await openMenu(page, 'Actions for Test Monitor 27');
   await page.getByRole('menuitem', { name: 'Returned' }).click();
   await page.getByRole('button', { name: 'Returned', exact: true }).click();
   await page.getByRole('button', { name: /^All/ }).click();
   await expect(monitor.getByText('Available')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Actions for Test Mouse' }).click();
+  await openMenu(page, 'Actions for Test Mouse');
   await page.getByRole('menuitem', { name: 'Hand over' }).click();
   await page.getByLabel('Person').selectOption({ label: TRADER.name });
   await page.getByRole('dialog').getByRole('button', { name: 'Hand over' }).click();
   await expect(page.getByRole('listitem', { name: 'Test Mouse · TX_001' }).getByText(TRADER.name)).toBeVisible();
   expect(backend.onboarding.equipment.find((e) => e.code === 'TX_001')).toMatchObject({ holderId: userId(TRADER) });
-  await page.getByRole('button', { name: 'Actions for Test Mouse' }).click();
+  await openMenu(page, 'Actions for Test Mouse');
   await page.getByRole('menuitem', { name: 'History' }).click();
   await expect(page.getByText(`Handed over to ${TRADER.name}`)).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -192,7 +198,7 @@ test('@phone the register: search, hand over, take back, add, history', async ({
   await fits(page);
 });
 
-test('a device taken by someone else meanwhile, details changed, the list deleted', async ({ page }) => {
+test('@phone a device taken by someone else meanwhile, details changed, the list deleted', async ({ page }) => {
   await startList(page);
   await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
   backend.onboarding.equipment[0].status = 'repair';
@@ -211,7 +217,7 @@ test('a device taken by someone else meanwhile, details changed, the list delete
   await expect(page.getByText('Nobody is being onboarded right now.')).toBeVisible();
 });
 
-test('the task list: a new task is on the next list', async ({ page }) => {
+test('@phone the task list: a new task is on the next list', async ({ page }) => {
   await page.goto('/onboarding/tasks');
   await page.getByRole('button', { name: 'Add a task' }).click();
   const dialog = page.getByRole('dialog');
@@ -223,10 +229,10 @@ test('the task list: a new task is on the next list', async ({ page }) => {
   await dialog.getByLabel('Due, in working days').fill('5');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('listitem', { name: 'Order business cards' }).getByText('5 working days after the start')).toBeVisible();
-  await page.getByRole('button', { name: 'Actions for Create the Intranet account' }).click();
+  await openMenu(page, 'Actions for Create the Intranet account');
   await expect(page.getByRole('menuitem', { name: /Remove/ })).toBeDisabled();
   await startList(page, 'No company equipment');
-  await step(page).getByRole('button', { name: /Tools/ }).click();
+  await openStep(page, /Tools/);
   await expect(page.getByRole('listitem', { name: 'Order business cards' })).toBeVisible();
 });
 
@@ -236,3 +242,39 @@ test('without the permission there is no tile and no page', async ({ page }) => 
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('link', { name: /Onboarding/ })).toHaveCount(0);
 });
+
+// Paweł's tests on phones and tablets of 27.12.2026.
+for (const [name, size] of Object.entries({ 'a small phone': { width: 320, height: 568 }, 'a phone': { width: 393, height: 659 }, 'a phone sideways': { width: 734, height: 343 }, 'a tablet': { width: 768, height: 1024 }, 'a tablet sideways': { width: 1194, height: 834 } })) {
+  test.describe(name, () => {
+    test.use({ viewport: size, hasTouch: true, isMobile: true });
+    test('the account step: nothing covers "Next" or the step name, and nothing runs off the screen', async ({ page }) => {
+      backend.mailboxDomains.push('example.com');
+      backend.microsoftDomains.push('example.com');
+      await backend.as({ ...OFFICE, apps: [...OFFICE.apps, 'apex-chat'] });
+      const inSight = (l: Locator) => l.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].every((x) => e.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)));
+      });
+      const sideways = () => page.evaluate(() => document.documentElement.scrollWidth);
+      await startList(page);
+      await expect(page.getByRole('button', { name: 'Ask AI Assistant' })).toHaveCount(0);
+      await next(page);
+      await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('aleksandra.wisniewska@example.com');
+      await page.getByLabel('Repeat e-mail').fill('aleksandra.wisniewska@example.com');
+      const account = page.getByRole('navigation', { name: 'Account steps' });
+      for (let i = 2; !(await heading(page, 'Check and create').isVisible()); i++) {
+        await next(page);
+        await expect(account.getByText(`Step ${i} of`)).toBeVisible();
+        await expect.poll(() => inSight(account.getByText(`Step ${i} of`))).toBe(true);
+        await expect.poll(() => inSight(page.locator('form button[type=submit]'))).toBe(true);
+        expect(await sideways()).toBeLessThanOrEqual(size.width);
+      }
+      await page.getByRole('button', { name: 'Send invitation' }).click();
+      await page.getByRole('button', { name: /^Yes, / }).click();
+      const invited = page.getByText('Invitation sent to aleksandra.wisniewska@example.com');
+      await expect.poll(() => invited.evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThan(60);
+      expect(await invited.evaluate((e) => e.getBoundingClientRect().top)).toBeLessThan(size.height);
+      expect(await sideways()).toBeLessThanOrEqual(size.width);
+    });
+  });
+}

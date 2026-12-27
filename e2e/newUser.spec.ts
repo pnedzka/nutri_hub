@@ -315,8 +315,8 @@ test('with "Create user accounts" the whole wizard is there, without the adminis
   expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'] });
 });
 
-test('@phone the wizard fits a phone and its list of steps opens', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'Phone layout only.');
+test('@phone the wizard fits a phone and its list of steps opens', async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 640, 'Phone layout only; tablets show every step.');
   await backend.as(BOARD);
   await person(page, 'phone.person@example.com', 'Phone Person');
   await expect(steps(page).getByText('Step 2 of')).toBeVisible();
