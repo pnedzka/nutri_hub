@@ -1001,3 +1001,133 @@ create table if not exists public.microsoft_license_requests (
 );
 create unique index if not exists microsoft_license_requests_waiting on public.microsoft_license_requests (user_id) where status = 'waiting';
 alter table public.microsoft_license_requests enable row level security;
+
+-- Onboarding and equipment (27.12.2026, Paweł: the register of equipment moves from the old intranet, a list of tasks for
+-- each new person, a handover card). shared/onboarding.ts, api/_lib/onboarding.ts, README "Onboarding i sprzęt". RLS on
+-- and no policies: only the hub's server reads and writes these tables. Never any passwords here. Migration hub_onboarding.
+-- One list per new person; it may start before the account (user_id null until Add user makes it).
+create table if not exists public.onboardings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique references public.profiles (id) on delete set null,
+  full_name text not null check (char_length(btrim(full_name)) between 1 and 200),
+  job_title text check (char_length(job_title) <= 120),
+  department text check (char_length(department) <= 80),
+  start_date date,
+  laptop text not null check (laptop in ('mac', 'windows', 'none')),
+  -- Who leads the onboarding and does every task without a person of its own.
+  lead_id uuid references public.profiles (id) on delete set null,
+  -- The handover card.
+  accessories text not null default '' check (char_length(accessories) <= 500),
+  remarks text not null default '' check (char_length(remarks) <= 1000),
+  handed_over_on date,
+  closed_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.equipment (
+  id uuid primary key default gen_random_uuid(),
+  type text not null check (type in ('laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'charger', 'pc', 'other')),
+  model text not null check (char_length(btrim(model)) between 1 and 120),
+  -- The code on our sticker and the manufacturer's serial number.
+  code text check (char_length(code) between 1 and 60),
+  serial text check (char_length(serial) between 1 and 80),
+  notes text check (char_length(notes) <= 500),
+  status text not null default 'available' check (status in ('available', 'reserved', 'assigned', 'repair', 'retired')),
+  -- Who has it; the name stays when the account is gone or never existed here.
+  holder_id uuid references public.profiles (id) on delete set null,
+  holder_name text check (char_length(holder_name) <= 200),
+  onboarding_id uuid references public.onboardings (id) on delete set null,
+  -- The document in the old intranet (hardwareItems), so the import runs once.
+  legacy_id text unique,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check ((status in ('reserved', 'assigned')) = (holder_name is not null))
+);
+create unique index if not exists equipment_code on public.equipment (lower(code)) where code is not null;
+create index if not exists equipment_onboarding on public.equipment (onboarding_id) where onboarding_id is not null;
+
+create table if not exists public.equipment_events (
+  id bigint generated always as identity primary key,
+  equipment_id uuid not null references public.equipment (id) on delete cascade,
+  action text not null check (char_length(action) <= 40),
+  person text check (char_length(person) <= 200),
+  actor_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists equipment_events_item on public.equipment_events (equipment_id, created_at desc);
+
+-- The template: administration edits it on the tab Task list; a new person's list copies the tasks that fit.
+create table if not exists public.onboarding_tasks (
+  id uuid primary key default gen_random_uuid(),
+  stage text not null check (stage in ('equipment', 'phone', 'account', 'phone-finish', 'laptop', 'tools', 'handover')),
+  title text not null check (char_length(btrim(title)) between 1 and 160),
+  instructions text not null default '' check (char_length(instructions) <= 4000),
+  scope text not null default 'any' check (scope in ('any', 'equipment', 'mac', 'windows')),
+  departments text[] not null default '{}',
+  offset_days smallint not null default 0 check (offset_days between -30 and 90),
+  auto text check (auto in ('account', 'mailbox', 'microsoft', 'hubspot', 'handover')),
+  assignee_id uuid references public.profiles (id) on delete set null,
+  position integer not null default 0
+);
+
+create table if not exists public.onboarding_items (
+  id uuid primary key default gen_random_uuid(),
+  onboarding_id uuid not null references public.onboardings (id) on delete cascade,
+  -- The task of the template it was copied from (null once that is deleted).
+  task_id uuid references public.onboarding_tasks (id) on delete set null,
+  stage text not null,
+  title text not null,
+  instructions text not null default '',
+  auto text,
+  offset_days smallint not null default 0,
+  assignee_id uuid references public.profiles (id) on delete set null,
+  position integer not null default 0,
+  status text not null default 'open' check (status in ('open', 'done', 'skipped')),
+  done_at timestamptz,
+  done_by uuid references public.profiles (id) on delete set null
+);
+create index if not exists onboarding_items_list on public.onboarding_items (onboarding_id, position);
+
+alter table public.onboardings enable row level security;
+alter table public.equipment enable row level security;
+alter table public.equipment_events enable row level security;
+alter table public.onboarding_tasks enable row level security;
+alter table public.onboarding_items enable row level security;
+revoke all on public.onboardings, public.equipment, public.equipment_events, public.onboarding_tasks, public.onboarding_items from anon, authenticated;
+
+-- The first template, from Paweł's list of 27.12.2026 (only when the table is empty; changed in the Intranet later).
+insert into public.onboarding_tasks (stage, scope, departments, offset_days, auto, title, instructions, position)
+select v.stage, v.scope, v.departments::text[], v.offset_days, v.auto, v.title, v.instructions, 10 * row_number() over ()
+from (values
+  ('equipment', 'equipment', '{}', -3, null, 'Take the phone and laptop out of storage', E'Reserve a free phone and laptop under "Equipment" on this page, then take exactly those from storage.'),
+  ('equipment', 'equipment', '{}', -3, null, 'Check the stickers with codes', E'The codes on the phone and the laptop must be readable and the same as in the register. Replace a worn sticker now.'),
+  ('phone', 'equipment', '{}', -2, null, 'Start the iPhone and connect it', E'1. Put in the SIM card (or activate the eSIM) and switch the phone on.\n2. Connect it to the office WiFi. An administrator gives you the password.\n3. When it asks for an Apple account, choose to set it up later.\n4. Set a passcode. The new person changes it at the handover and adds Face ID.'),
+  ('phone', 'equipment', '{}', -2, null, 'Update the iPhone', E'Settings → General → Software Update.'),
+  ('phone', 'equipment', '{}', -2, null, 'Send a test text message to the new number', E'Create the account only after it arrives: the password to the mailbox comes to this phone by text message.'),
+  ('account', 'any', '{}', -2, 'account', 'Create the Intranet account', E'Use "Create the account" on this page: the name, department and start date are filled in already.\nIn the mailbox step tick "Send the mailbox password by text message" and enter the new number.'),
+  ('account', 'any', '{}', -2, 'mailbox', 'Company mailbox', E'Made in Add user, in the step "Company mailbox".'),
+  ('account', 'any', '{}', -2, 'microsoft', 'Microsoft 365 account', E'Made in Add user, in the step "Microsoft 365". Its login differs from the e-mail address and is shown after saving, with a start password.'),
+  ('account', 'any', '{}', -1, 'hubspot', 'HubSpot account', E'Someone who creates HubSpot accounts gets a to-do from Add user. Ticked by itself the morning after the account is in HubSpot.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Add the company mailbox to Mail', E'1. Settings → Apps → Mail → Mail Accounts → Add Account → Other.\n2. Enter the company address and the password from the text message.\n3. Send a test message and receive one.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Create the Apple account', E'1. Settings → sign in → create a new Apple account.\n2. Use the company address and, as the trusted number, the company number.\n3. The code comes to the mailbox you have just added.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Install WhatsApp', E'Install it from the App Store and activate it with the company number.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Set the signature in Mail', E'Settings → Apps → Mail → Signature. Use text only, without pictures: name, job title, Nutri Partners, phone.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Put the Intranet on the Home Screen', E'Open the Intranet in Safari → Share → Add to Home Screen. Place the icon next to WhatsApp.'),
+  ('phone-finish', 'equipment', '{}', -2, null, 'Add the colleagues to Contacts', E'Name, phone, e-mail and job title of everyone in Team.'),
+  ('laptop', 'mac', '{}', -1, null, 'Start the MacBook with the Apple account', E'1. Connect it to the office WiFi.\n2. Sign in with the Apple account made on the iPhone; the code shows on the phone. Do not create a new one here.'),
+  ('laptop', 'windows', '{}', -1, null, 'Start the Windows laptop', E'Connect it to the office WiFi and set up the user account.'),
+  ('laptop', 'mac', '{}', -1, null, 'Update macOS', E'System Settings → General → Software Update.'),
+  ('laptop', 'windows', '{}', -1, null, 'Update Windows', E'Settings → Windows Update. Repeat until nothing is left.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Install Office and sign in to Word', E'1. Sign in at office.com with the Microsoft 365 login from Add user (it is not the e-mail address) and install the apps.\n2. Open Word and sign in with the same login. This activates the whole package.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Set up Outlook with the signature', E'1. Add the company mailbox as an IMAP account with the password to the mailbox. If Outlook suggests Microsoft 365 or Exchange, change the provider to IMAP.\n2. Copy the signature from My profile in the Intranet and paste it into the signature settings of Outlook.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Add a WireGuard client for this laptop', E'For the network administrator: add a separate client in UniFi for this laptop and pass the file on by AirDrop or a USB stick.\nDo not send it by e-mail: it contains a private key. Delete the file after the import.'),
+  ('laptop', 'mac', '{}', -1, null, 'Set up WireGuard', E'1. Install WireGuard and import the tunnel from the file.\n2. Edit the tunnel: turn on On-Demand for Wi-Fi, choose "Except these SSIDs" and enter the name of the office WiFi.\n3. Check both: off in the office, on when connected through the phone''s hotspot.'),
+  ('laptop', 'windows', '{}', -1, null, 'Set up WireGuard', E'Install WireGuard and import the tunnel from the file. Check that it connects through the phone''s hotspot; in the office it stays off.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Install WhatsApp on the laptop', E'Connect it with the QR code: on the phone WhatsApp → Linked Devices.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Add favourites in the browser', E'Intranet, nutripartners.co, Synology Drive, dpoczta.pl.'),
+  ('laptop', 'equipment', '{}', -1, null, 'Pin the apps', E'Word, Excel, Outlook and WhatsApp: in the Dock on a MacBook, on the taskbar on Windows.'),
+  ('tools', 'any', '{Trade}', -1, null, 'Create the Synology account', E'Traders keep the margin calculator there. Check that the person opens it from the new laptop.'),
+  ('handover', 'equipment', '{}', 0, 'handover', 'Hand over the equipment', E'1. Download the handover card on this page, print it and sign it together.\n2. The person changes the passcode of the phone and the passwords to the laptop, the Apple account and the mailbox. Keep none of them.\n3. Press "Mark as handed over".')
+) as v (stage, scope, departments, offset_days, auto, title, instructions)
+where not exists (select 1 from public.onboarding_tasks);

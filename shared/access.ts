@@ -35,6 +35,7 @@ export const APP_IDS = [
   'recruitment',
   'recruitment-admin',
   'tool-invoices',
+  'onboarding',
   'apex-chat',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
@@ -70,6 +71,7 @@ export const APP_NAMES: Record<AppId, string> = {
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
   'tool-invoices': 'Tool invoices',
+  onboarding: 'Onboarding and equipment',
   'apex-chat': 'AI Assistant',
 };
 
@@ -104,10 +106,12 @@ export const APP_NAMES: Record<AppId, string> = {
  * HubSpot account, like the administrators; ticked by hand. The account itself is made in HubSpot.
  * "Tool invoices" (Paweł, 22.12.2026: administration downloads the invoices of the company's online tools itself) is
  * ticked by hand.
+ * "Onboarding and equipment" (Paweł, 27.12.2026: whoever prepares the phone, laptop and accounts of a new person, and the
+ * register of equipment) is ticked by hand; people with "Create user accounts" open it too (seesOnboarding).
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -127,7 +131,7 @@ export function toApps(value: unknown): AppId[] {
  * management are hidden and their API answers 404. Releasing a module: add it to VITE_HUB_MODULES in Production,
  * or remove it from this list.
  */
-export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat', 'tool-invoices', 'ai-costs'];
+export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'contracts', 'complaints', 'sales', 'regulatory', 'recruitment', 'apex-chat', 'tool-invoices', 'ai-costs', 'onboarding'];
 
 /**
  * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser (its

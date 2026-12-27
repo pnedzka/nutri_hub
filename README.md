@@ -378,6 +378,21 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
 - **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
 
+## Onboarding i sprzęt (moduł „Onboarding”, od 27.12.2026, tylko dev)
+
+`/onboarding`, uprawnienie `onboarding` „Onboarding and equipment” (szablon Administration, poza `DEFAULT_APPS`), moduł w `DEV_MODULES`. Otwierają go też admini i osoby z `create-users` (`seesOnboarding`). Prośba właściciela z 27.12.2026: osoba wdrażająca nowego pracownika ma widzieć, co po kolei zrobić (sprzęt, iPhone, konta, laptop, karta przekazania), a sprzęt brać z bazy; wybrał nową bazę w Intranecie zamiast spisu w starym intranecie. Instrukcja, z której powstał szablon: Claude Doc https://claude.ai/artifact/AhvvGKVVpXWqyAtLaVSu9n.
+
+- **New people:** lista zadań nowej osoby w etapach, z instrukcją („How to”), osobą i terminem. Listę zaczyna się **przed** założeniem konta („Start an onboarding”), bo najpierw musi działać telefon (SMS z hasłem do poczty). „Create the account” otwiera Add user z wypełnionymi danymi (`/users/new?onboarding=<id>`), a konto podpina się do listy. Add user bez listy: podpina otwartą listę o tym samym imieniu i nazwisku albo zakłada nową (pole „Onboarding list” w kroku Team, można wybrać „No list”).
+- **Terminy** liczą się w dniach roboczych od daty startu (po założeniu konta: `profiles.start_date`), więc zmiana daty przesuwa wszystkie. Zadanie robi wskazana osoba, a bez niej prowadzący listę („Led by”).
+- **Intranet odhacza sam** (`auto`): konto, skrzynkę, Microsoft 365, HubSpot (gdy `/api/daily` zamknie zadanie) i przekazanie sprzętu. Niewybrane w Add user oznacza jako niepotrzebne. Lista bez otwartych zadań zamyka się sama.
+- **Powiadomienia:** `onboarding.started` (osoba z własnymi zadaniami), `onboarding.lead` (nowy prowadzący), `onboarding.overdue` (To do + e-mail w dzień roboczy po terminie, raz, dopóki zadania nie są zrobione; bez prowadzącego dostają je admini).
+- **Equipment:** baza sprzętu firmy (typ, model, kod z naklejki, numer seryjny, status, osoba, historia). Rezerwacja na liście (`reserved`) → „Mark as handed over” (`assigned`). „Take back” = sprzęt u kogoś bez aktywnego konta.
+- **Handover card:** „Protokół przekazania sprzętu” po polsku, PDF robiony w przeglądarce (`handoverPdf.ts`), z akcesoriami i uwagami; puste pola zostają jako linie do wypełnienia.
+- **Task list:** szablon zadań; zmiana działa na listy założone później. Haseł (także WiFi) nie zapisujemy nigdzie.
+- **AI Assistant:** narzędzie `onboarding` (te same osoby co strona).
+- **Technicznie:** `shared/onboarding.ts`, `api/_lib/onboarding.ts` przez `api/people.ts?resource=onboarding`, `src/pages/onboarding/`, tabele `onboardings`, `onboarding_items`, `onboarding_tasks`, `equipment`, `equipment_events` w bazie Intranetu (migracja `hub_onboarding`: dev 27.12.2026).
+- **Wydanie:** migracja `hub_onboarding` na produkcji (z szablonem zadań), import spisu sprzętu przez MCP (nigdy w repo: jest publiczne), `onboarding` w Production `VITE_HUB_MODULES`, uprawnienie dla administracji.
+
 ## Koszty AI (moduł „AI costs”, od 23.12.2026, na produkcji od 24.12.2026)
 
 `/ai-costs`, kafelek w Administration, **tylko admini**; moduł `ai-costs` w `DEV_MODULES`. Prośba właściciela: jedno miejsce z wydatkami na wszystko, co jest związane z AI, a **pierwszorzędna funkcja to kontrola wydatków**, dlatego na górze są budżet, prognoza na koniec miesiąca i „Needs attention”, a wykresy pod nimi wyjaśniają dlaczego.

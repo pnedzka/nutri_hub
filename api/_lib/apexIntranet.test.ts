@@ -285,3 +285,20 @@ describe('AI Assistant: AI costs by month and by day (24.12.2026)', () => {
     for (const day of ['yesterday', '2027-03-18', '2025-01-01', '2027-02-99']) expect(aiCostsForChat(data, { day }, today)).toHaveProperty('error');
   });
 });
+
+describe('AI Assistant: onboarding and equipment (27.12.2026)', () => {
+  it('as the page: Onboarding, people who create user accounts and administrators, when the module is on', () => {
+    const on = process.env.VITE_HUB_MODULES;
+    process.env.VITE_HUB_MODULES = 'onboarding';
+    try {
+      expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'onboarding']))).toBe(true);
+      expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'create-users']))).toBe(true);
+      expect(intranetToolAllowed('onboarding', person('admin', []))).toBe(true);
+      expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'contracts-admin']))).toBe(false);
+      process.env.VITE_HUB_MODULES = 'contracts';
+      expect(intranetToolAllowed('onboarding', person('admin', []))).toBe(false);
+    } finally {
+      process.env.VITE_HUB_MODULES = on;
+    }
+  });
+});
