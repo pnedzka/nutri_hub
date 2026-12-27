@@ -285,9 +285,14 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  // Focus the step's first field when it opens (or its first field with a problem).
   const body = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
+  // The answer after saving starts with who was invited; the passwords come below it.
+  useEffect(() => {
+    if (created) top.current?.scrollIntoView({ block: 'start' });
+  }, [created]);
+
+  // Focus the step's first field when it opens (or its first field with a problem).
   useEffect(() => {
     const first = body.current?.querySelector<HTMLElement>('[aria-invalid="true"], input:not([type=radio]):not([type=checkbox]), select');
     first?.focus({ preventScroll: true });
@@ -449,7 +454,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const indicator = steps.map((s, i) => ({ ...s, title: STEP_TITLES[s.id], hint: hints[s.id], problem: problemSteps.includes(s.id) || (i <= reached && gaps(s).length > 0) }));
 
   return (
-    <div ref={top} className="scroll-mt-4 space-y-6">
+    <div ref={top} className="scroll-mt-20 space-y-6">
       {created ? (
         <Card>
           <CardBody className="space-y-4">
@@ -764,7 +769,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                             <option value="">No licence</option>
                           </Select>
                           {license && !license.free && <p className="text-xs text-amber-700">No free licence now. The account is created anyway, the administrators are asked to buy one, and the Intranet assigns it after the purchase, checking every hour from 9:00 to 17:00.</p>}
-                          <p className="text-xs text-gray-500">They sign in to Microsoft as {microsoftAddress}. Company e-mail stays on dhosting.</p>
+                          <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">They sign in to Microsoft as {microsoftAddress}. Company e-mail stays on dhosting.</p>
                         </>
                       )}
                     </div>

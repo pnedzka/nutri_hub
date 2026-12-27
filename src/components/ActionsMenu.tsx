@@ -49,6 +49,13 @@ export function ActionsMenu({ label, actions }: { label: string; actions: MenuAc
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
+    // Only when the button really moves away: on touch screens the event of a scroll that has just ended may come after
+    // the tap that opened the list.
+    const at = button.current?.getBoundingClientRect();
+    const onScroll = () => {
+      const now = button.current?.getBoundingClientRect();
+      if (!at || !now || Math.abs(now.top - at.top) > 2 || Math.abs(now.left - at.left) > 2) close();
+    };
     const onPointer = (e: PointerEvent) => {
       if (!menu.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close();
     };
@@ -61,13 +68,13 @@ export function ActionsMenu({ label, actions }: { label: string; actions: MenuAc
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    window.addEventListener('scroll', onScroll, true);
+    menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
 

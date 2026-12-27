@@ -185,16 +185,18 @@ export function EquipmentTab() {
           <ul className="divide-y divide-gray-100">
             {shown.map((e) => (
               <li key={e.id} aria-label={nameOf(e)} className="flex items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{e.model}</p>
-                  <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">{[TYPE_NAMES[e.type], e.code, e.serial && `S/N ${e.serial}`, e.notes].filter(Boolean).join(' · ')}</p>
-                </div>
-                <div className="flex max-w-[45%] flex-col items-end gap-1 text-right">
-                  <Pill tone={TONE[e.status]}>{EQUIPMENT_STATUS_NAMES[e.status]}</Pill>
-                  {e.holderName && (e.onboardingId && e.status === 'reserved'
-                    ? <Link to={`/onboarding/${e.onboardingId}`} className="link text-xs">{e.holderName}</Link>
-                    : <span className="text-xs text-gray-600 [overflow-wrap:anywhere]">{e.holderName}</span>)}
-                  {e.holderLeft && <Pill tone="amber" title="This person has no active account.">Take back</Pill>}
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-36">
+                    <p className="text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{e.model}</p>
+                    <p className="text-xs text-gray-500 [overflow-wrap:anywhere]">{[TYPE_NAMES[e.type], e.code, e.serial && `S/N ${e.serial}`, e.notes].filter(Boolean).join(' · ')}</p>
+                  </div>
+                  <div className="flex min-w-0 max-w-full flex-row flex-wrap items-center gap-1.5 min-[400px]:max-w-[45%] min-[400px]:flex-col min-[400px]:items-end min-[400px]:gap-1 min-[400px]:text-right">
+                    <Pill tone={TONE[e.status]}>{EQUIPMENT_STATUS_NAMES[e.status]}</Pill>
+                    {e.holderName && (e.onboardingId && e.status === 'reserved'
+                      ? <Link to={`/onboarding/${e.onboardingId}`} className="link text-xs pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{e.holderName}</Link>
+                      : <span className="text-xs text-gray-600 [overflow-wrap:anywhere]">{e.holderName}</span>)}
+                    {e.holderLeft && <Pill tone="amber" title="This person has no active account.">Take back</Pill>}
+                  </div>
                 </div>
                 <ActionsMenu label={`Actions for ${nameOf(e)}`} actions={actions(e)} />
               </li>
