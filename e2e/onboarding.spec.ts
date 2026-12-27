@@ -29,42 +29,81 @@ async function startList(page: Page, equipment = 'iPhone and MacBook') {
   await expect(heading(page, 'Nina Newcomer')).toBeVisible();
 }
 
-test('@phone from the equipment to the account and the handover card', async ({ page }) => {
+const step = (page: Page) => page.getByRole('navigation', { name: 'Onboarding steps' });
+/** Scrolling closes an open menu, so the page comes to rest before the click. */
+async function openMenu(page: Page, name: string) {
+  const button = page.getByRole('button', { name });
+  await button.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await button.click();
+}
+const next = (page: Page) => page.getByRole('button', { name: /^Next/ }).click();
+
+test('@phone one wizard from the equipment through the account to the handover card', async ({ page }) => {
   await startList(page);
   await expect(page.getByText('0 of 5 done')).toBeVisible();
+  await expect(heading(page, 'Phone and laptop')).toBeVisible();
   await expect(page.getByText('No free phone in the register.')).toBeVisible();
   // Five working days before Monday 12 January, over Epiphany and the weekend.
   await expect(page.getByRole('listitem', { name: 'Set aside a phone and a laptop' }).getByText('Due 2 Jan 2099 · Olga Office')).toBeVisible();
+  // The instructions of an open task are there without a click.
+  await expect(page.getByText('Check the stickers.')).toBeVisible();
 
   await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
   await page.getByRole('button', { name: 'Reserve' }).click();
   await expect(page.getByRole('button', { name: 'Release TestBook Air · TB_001' })).toBeVisible();
-  await page.getByRole('button', { name: 'How to: Set aside a phone and a laptop' }).click();
-  await expect(page.getByText('Check the stickers.')).toBeVisible();
+  await expect(page.getByText('1 task is still open here.')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Set aside a phone and a laptop' }).click();
   await expect(page.getByText('1 of 5 done')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Mark as handed over' })).toBeDisabled();
+  // Ticking the last task does not turn the page; the instructions fold.
+  await expect(page.getByText('Check the stickers.')).toHaveCount(0);
   await fits(page);
 
-  await page.getByRole('button', { name: 'How to: Create the Intranet account' }).click();
-  await page.getByRole('link', { name: 'Create the account' }).click();
-  await expect(page.getByText('From the onboarding list of Nina Newcomer.')).toBeVisible();
+  // The account is a step of the same wizard, with the details filled in.
+  await next(page);
   await expect(page.getByLabel('Full name')).toHaveValue('Nina Newcomer');
+  await expect(page.getByText('Set it up first')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.org');
   await page.getByLabel('Repeat e-mail').fill('nina@example.org');
-  const next = () => page.getByRole('button', { name: /^Next/ }).click();
-  await next();
+  await next(page);
   await expect(page.getByLabel('Department')).toHaveValue('Trade');
   await expect(page.getByLabel('Start date')).toHaveValue('2099-01-12');
   await expect(page.getByLabel('Onboarding list')).toHaveCount(0);
-  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next();
-  await expect(page.getByText('Onboarding list: linked')).toBeVisible();
+  await fits(page);
+  // Back leads through the account's steps to the step before; what was typed stays.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByLabel('Full name')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByText('Handed over', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Set aside a phone and a laptop' })).toBeChecked();
+  await next(page);
+  await expect(page.getByRole('textbox', { name: 'E-mail', exact: true })).toHaveValue('nina@example.org');
+  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next(page);
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await page.getByRole('button', { name: /^Yes, / }).click();
-  await page.getByRole('link', { name: 'open the onboarding list' }).click();
-
+  await expect(page.getByText('Invitation sent to nina@example.org')).toBeVisible();
   await expect(page.getByText('2 of 5 done')).toBeVisible();
   await expect(page.getByRole('listitem', { name: 'Create the Intranet account' }).getByText('by the Intranet')).toBeVisible();
+  expect(backend.onboarding.lists).toHaveLength(1);
+
+  await next(page);
+  await page.getByRole('checkbox', { name: 'Set up the MacBook' }).click();
+  await expect(page.getByText('3 of 5 done')).toBeVisible();
+  // What was shown only once after saving is still there on the way back.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByText('Invitation sent to nina@example.org')).toBeVisible();
+  await next(page);
+  await next(page);
+
+  // Left and opened again: it continues where work waits.
+  await page.goto('/onboarding');
+  await page.getByRole('link', { name: 'Nina Newcomer' }).click();
+  await expect(page.getByRole('heading', { name: 'Access to tools 0 of 1' })).toBeVisible();
+  await openMenu(page, 'Actions for Synology account');
+  await page.getByRole('menuitem', { name: 'Not needed for this person' }).click();
+  await expect(page.getByText('4 of 5 done')).toBeVisible();
+  await next(page);
+
   await page.getByRole('checkbox', { name: 'Mouse' }).check();
   await page.getByRole('checkbox', { name: 'Charger' }).check();
   // Ticked by mistake and unticked before the answer comes back.
@@ -78,21 +117,25 @@ test('@phone from the equipment to the account and the handover card', async ({ 
   expect(backend.onboarding.lists[0]).toMatchObject({ accessories: 'Ładowarka, Mysz, bag', remarks: 'A scratch on the lid' });
   await page.getByRole('button', { name: 'Mark as handed over' }).click();
   await page.getByRole('button', { name: 'Handed over', exact: true }).click();
-  await expect(page.getByText('3 of 5 done')).toBeVisible();
-  await expect(page.getByRole('listitem', { name: 'TestBook Air · TB_001' }).getByText('Handed over')).toBeVisible();
-
-  // Not needed counts as settled; the finished list moves away from the open ones.
-  // Scrolling closes an open menu, so the page comes to rest before the click.
-  await page.getByRole('button', { name: 'Actions for Synology account' }).scrollIntoViewIfNeeded();
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.getByRole('button', { name: 'Actions for Synology account' }).click();
-  await page.getByRole('menuitem', { name: 'Not needed for this person' }).click();
-  await page.getByRole('checkbox', { name: 'Set up the MacBook' }).click();
+  await expect(page.getByText('5 of 5 done')).toBeVisible();
   await expect(page.getByText('Finished', { exact: true })).toBeVisible();
-  await page.goto('/onboarding');
+  await fits(page);
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.getByText('Finished (1)').click();
   await expect(page.getByRole('link', { name: 'Nina Newcomer' })).toBeVisible();
   await fits(page);
+});
+
+test('steps open in any order, the browser goes back a step, quick clicks do not repeat one', async ({ page }) => {
+  await startList(page);
+  await step(page).getByRole('button', { name: /^5\. Handover/ }).click();
+  await expect(heading(page, 'Handover card')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close, continue later' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('checkbox', { name: 'Set aside a phone and a laptop' })).toBeVisible();
+  await step(page).getByRole('button', { name: /^3\. Laptop/ }).click();
+  await page.getByRole('button', { name: /^Next/ }).dblclick();
+  await expect(heading(page, 'Handover card')).toBeVisible();
 });
 
 test('Add user without a list starts one, or none', async ({ page }) => {
@@ -101,10 +144,9 @@ test('Add user without a list starts one, or none', async ({ page }) => {
   await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('new.one@example.org');
   await page.getByLabel('Repeat e-mail').fill('new.one@example.org');
   await page.getByLabel('Full name').fill('New One');
-  const next = () => page.getByRole('button', { name: /^Next/ }).click();
-  await next();
+  await next(page);
   await page.getByLabel('Onboarding list').selectOption('No company equipment');
-  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next();
+  for (let i = 0; i < 10 && !(await heading(page, 'Check and create').isVisible()); i++) await next(page);
   await expect(page.getByText('Onboarding list: No company equipment')).toBeVisible();
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await page.getByRole('button', { name: /^Yes, / }).click();
@@ -156,13 +198,14 @@ test('a device taken by someone else meanwhile, details changed, the list delete
   backend.onboarding.equipment[0].status = 'repair';
   await page.getByRole('button', { name: 'Reserve' }).click();
   await expect(page.getByText('Someone has just changed this device.')).toBeVisible();
-  await page.getByRole('button', { name: 'Actions for this onboarding' }).click();
+  await openMenu(page, 'Actions for this onboarding');
   await page.getByRole('menuitem', { name: 'Edit details' }).click();
   await page.getByRole('dialog').getByLabel('Equipment').selectOption('No company equipment');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('listitem', { name: 'Set up the MacBook' })).toHaveCount(0);
   await expect(page.getByText('0 of 2 done')).toBeVisible();
-  await page.getByRole('button', { name: 'Actions for this onboarding' }).click();
+  await expect(step(page).getByRole('button', { name: /Laptop/ })).toHaveCount(0);
+  await openMenu(page, 'Actions for this onboarding');
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button').last().click();
   await expect(page.getByText('Nobody is being onboarded right now.')).toBeVisible();
@@ -183,6 +226,7 @@ test('the task list: a new task is on the next list', async ({ page }) => {
   await page.getByRole('button', { name: 'Actions for Create the Intranet account' }).click();
   await expect(page.getByRole('menuitem', { name: /Remove/ })).toBeDisabled();
   await startList(page, 'No company equipment');
+  await step(page).getByRole('button', { name: /Tools/ }).click();
   await expect(page.getByRole('listitem', { name: 'Order business cards' })).toBeVisible();
 });
 

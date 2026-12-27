@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
+import { blockingProblems, doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
@@ -99,5 +99,18 @@ describe('the signature step', () => {
     expect(stepProblems('signature', form({ signature: { template: 'modern' } }), ctx)).toEqual({});
     expect(stepProblems('signature', form({ signature: { accent: 'red' } }), ctx).signature).toBeTruthy();
     expect(stepOfServerError('Job title in the signature is invalid.')).toBe('signature');
+  });
+});
+
+describe('what stops "Next"', () => {
+  it('lets an empty number and an empty start password wait, not a wrong one, and never the person', () => {
+    const waiting = form({ sms: true, invite: false });
+    expect(blockingProblems('mailbox', waiting, ctx)).toEqual({});
+    expect(blockingProblems('signin', waiting, ctx)).toEqual({});
+    expect(firstStepWithProblems(wizardSteps(waiting, ctx), waiting, ctx)).toBe('mailbox');
+    expect(blockingProblems('mailbox', form({ sms: true, phone: '12' }), ctx).phone).toBeTruthy();
+    expect(blockingProblems('signin', form({ invite: false, password: 'short' }), ctx).password).toBeTruthy();
+    expect(blockingProblems('team', form({ mobile: 'abc' }), ctx).mobile).toBeTruthy();
+    expect(blockingProblems('person', form({ fullName: '' }), ctx).fullName).toBeTruthy();
   });
 });

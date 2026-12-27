@@ -202,6 +202,18 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
   return problems;
 }
 
+/**
+ * The problems that stop "Next": all of them in Person (the address decides which steps follow); elsewhere only what was
+ * typed wrong. A field still empty (the number for the text message, the start password) can wait until the end.
+ */
+export function blockingProblems(step: StepId, form: NewUserForm, ctx: WizardContext): Record<string, string> {
+  const problems = stepProblems(step, form, ctx);
+  if (step === 'person') return problems;
+  if (!form.phone.trim()) delete problems.phone;
+  if (!form.password) delete problems.password;
+  return problems;
+}
+
 /** The first step (in order) with a problem, or null when everything can be saved. */
 export function firstStepWithProblems(steps: readonly WizardStep[], form: NewUserForm, ctx: WizardContext): StepId | null {
   for (const step of steps) if (!step.skipped && Object.keys(stepProblems(step.id, form, ctx)).length) return step.id;

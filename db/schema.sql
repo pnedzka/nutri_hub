@@ -1105,7 +1105,7 @@ from (values
   ('phone', 'equipment', '{}', -2, null, 'Start the iPhone and connect it', E'1. Put in the SIM card (or activate the eSIM) and switch the phone on.\n2. Connect it to the office WiFi. An administrator gives you the password.\n3. When it asks for an Apple account, choose to set it up later.\n4. Set a passcode. The new person changes it at the handover and adds Face ID.'),
   ('phone', 'equipment', '{}', -2, null, 'Update the iPhone', E'Settings → General → Software Update.'),
   ('phone', 'equipment', '{}', -2, null, 'Send a test text message to the new number', E'Create the account only after it arrives: the password to the mailbox comes to this phone by text message.'),
-  ('account', 'any', '{}', -2, 'account', 'Create the Intranet account', E'Use "Create the account" on this page: the name, department and start date are filled in already.\nIn the mailbox step tick "Send the mailbox password by text message" and enter the new number.'),
+  ('account', 'any', '{}', -2, 'account', 'Create the Intranet account', E'Fill in the form in this step: the name, department and start date are there already.\nUnder "Company mailbox" tick "Send the mailbox password by text message" and enter the new number.'),
   ('account', 'any', '{}', -2, 'mailbox', 'Company mailbox', E'Made in Add user, in the step "Company mailbox".'),
   ('account', 'any', '{}', -2, 'microsoft', 'Microsoft 365 account', E'Made in Add user, in the step "Microsoft 365". Its login differs from the e-mail address and is shown after saving, with a start password.'),
   ('account', 'any', '{}', -1, 'hubspot', 'HubSpot account', E'Someone who creates HubSpot accounts gets a to-do from Add user. Ticked by itself the morning after the account is in HubSpot.'),

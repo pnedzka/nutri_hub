@@ -108,6 +108,17 @@ export const STAGE_NAMES: Record<Stage, string> = {
   equipment: 'Equipment', phone: 'iPhone: first start', account: 'Accounts', 'phone-finish': 'iPhone: mail, Apple account, apps', laptop: 'Laptop', tools: 'Access to tools', handover: 'Handover',
 };
 
+/** Under the circles of the wizard. */
+export const STAGE_SHORT: Record<Stage, string> = {
+  equipment: 'Equipment', phone: 'iPhone', account: 'Accounts', 'phone-finish': 'iPhone apps', laptop: 'Laptop', tools: 'Tools', handover: 'Handover',
+};
+
+/** The step the wizard opens on: where work waits, for a helper (`helperId`) the first step with a task of their own. */
+export function startStage(items: readonly Pick<OnboardingItem, 'stage' | 'status' | 'assigneeId'>[], helperId: string | null): Stage {
+  const open = STAGES.flatMap((stage) => items.filter((i) => i.stage === stage && i.status === 'open'));
+  return ((helperId && open.find((i) => i.assigneeId === helperId)) || open[0])?.stage ?? items.find((i) => i.stage === 'handover')?.stage ?? STAGES.find((s) => items.some((i) => i.stage === s)) ?? 'account';
+}
+
 /** What the new person gets; decides which tasks their list has. No Windows laptops any more (Paweł 27.12.2026). */
 export const LAPTOPS = ['mac', 'none'] as const;
 export type Laptop = (typeof LAPTOPS)[number];

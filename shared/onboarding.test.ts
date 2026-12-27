@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, joinAccessories, manualStatuses, matchesEquipment, offsetLabel, progress, seesOnboarding, splitAccessories, taskApplies, type Equipment } from './onboarding.ts';
+import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, joinAccessories, manualStatuses, matchesEquipment, offsetLabel, progress, seesOnboarding, splitAccessories, startStage, taskApplies, type Equipment } from './onboarding.ts';
 
 describe('who opens Onboarding', () => {
   it('administrators, its permission and people who create accounts', () => {
@@ -84,4 +84,14 @@ it('progress counts skipped tasks as settled and late open ones as overdue', () 
     { status: 'open' as const, dueOn: null },
   ];
   expect(progress(items, '2027-01-05')).toEqual({ done: 2, total: 5, overdue: 1 });
+});
+
+it('the wizard opens where work waits, for a helper at their own task', () => {
+  const item = (stage: 'handover' | 'laptop' | 'phone', status: 'open' | 'done', assigneeId = 'lead') => ({ stage, status, assigneeId });
+  const items = [item('handover', 'open'), item('laptop', 'open', 'net'), item('phone', 'open'), item('phone', 'done')];
+  expect(startStage(items, null)).toBe('phone');
+  expect(startStage(items, 'net')).toBe('laptop');
+  expect(startStage(items, 'someone')).toBe('phone');
+  expect(startStage([item('phone', 'done'), item('handover', 'done')], null)).toBe('handover');
+  expect(startStage([item('phone', 'done')], null)).toBe('phone');
 });
