@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Download, UserPlus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, Download } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatDay } from '../../../shared/format.ts';
 import {
-  ACCESSORIES, isOverdue, joinAccessories, LAPTOP_NAMES, REMARKS_MAX, splitAccessories, STAGE_NAMES, STAGES, TYPE_NAMES,
-  type Equipment, type Helper, type OnboardingDetail, type OnboardingItem,
+  ACCESSORIES, isOverdue, joinAccessories, LAPTOP_NAMES, REMARKS_MAX, splitAccessories, STAGE_NAMES, STAGE_SHORT, STAGES, startStage, TYPE_NAMES,
+  type Equipment, type Helper, type OnboardingDetail, type OnboardingItem, type Stage,
 } from '../../../shared/onboarding.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
@@ -12,12 +12,15 @@ import { Card } from '../../components/Card';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
-import { ErrorNote, Loading } from '../../components/States';
+import { EmptyState, ErrorNote, Loading } from '../../components/States';
+import { Stepper } from '../../components/Stepper';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { usePageHead } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
+import { useStepParam } from '../../lib/stepParam';
 import { useToast } from '../../lib/toast';
+import { NewUserWizard } from '../NewUserPage';
 import { ONBOARDING_API, post, today } from './common';
 import { downloadHandoverCard } from './handoverPdf';
 import { OnboardingDialog } from './OnboardingDialog';
@@ -29,11 +32,14 @@ type Change = (body: Record<string, unknown>, problem: string) => Promise<boolea
 
 const deviceName = (e: Equipment) => [e.model, e.code].filter(Boolean).join(' · ');
 
-function Task({ item, change, children }: { item: OnboardingItem; change: Change; children?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** One task with its instructions, which are open until it is done or not needed. */
+function Task({ item, change }: { item: OnboardingItem; change: Change }) {
+  const [chosen, setOpen] = useState<boolean | null>(null);
+  const open = chosen ?? item.status === 'open';
   const [busy, setBusy] = useState(false);
   const set = async (status: OnboardingItem['status']) => {
     setBusy(true);
+    setOpen(null);
     await change({ action: 'item', task: { id: item.id }, status }, 'The task was not saved');
     setBusy(false);
   };
@@ -52,19 +58,14 @@ function Task({ item, change, children }: { item: OnboardingItem; change: Change
           </span>
         </span>
       </label>
-      {(item.instructions || children) && (
-        <button type="button" aria-expanded={open} aria-label={`How to: ${item.title}`} onClick={() => setOpen((o) => !o)}
+      {item.instructions && (
+        <button type="button" aria-expanded={open} aria-label={`How to: ${item.title}`} onClick={() => setOpen(!open)}
           className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-600 hover:bg-gray-100 pointer-coarse:min-h-11">
           How to<ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       )}
       <ActionsMenu label={`Actions for ${item.title}`} actions={item.status === 'skipped' ? [{ label: 'Needed after all', onSelect: () => void set('open') }] : [{ label: 'Not needed for this person', onSelect: () => void set('skipped') }]} />
-      {open && (
-        <div className="w-full basis-full space-y-2 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
-          {item.instructions && <p className="whitespace-pre-line [overflow-wrap:anywhere]">{item.instructions}</p>}
-          {children}
-        </div>
-      )}
+      {open && item.instructions && <p className="w-full basis-full whitespace-pre-line rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700 [overflow-wrap:anywhere]">{item.instructions}</p>}
     </li>
   );
 }
@@ -83,7 +84,7 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
   const lacking = [lacks('phone') && 'phone', lacks('laptop') && 'laptop'].filter(Boolean).join(' or ');
   return (
     <Card className="space-y-4 p-5">
-      <h2 className="font-semibold text-gray-900">Equipment</h2>
+      <h2 className="font-semibold text-gray-900">Phone and laptop</h2>
       {data.equipment.length ? (
         <ul className="divide-y divide-gray-100">
           {data.equipment.map((e) => (
@@ -187,6 +188,11 @@ function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Cha
   );
 }
 
+/**
+ * One new person's onboarding as a wizard (Paweł 27.12.2026: one way from the equipment to the handover, with the
+ * account as a step of it). A step is done when its tasks are; any step can be opened, because the work takes days and
+ * several people. Everything ticked is saved at once, so it can be left and taken up again: it opens where work waits.
+ */
 export function OnboardingDetailPage() {
   const { id } = useParams();
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -195,6 +201,11 @@ export function OnboardingDetailPage() {
   const me = useAuth((s) => s.user);
   const toast = useToast();
   const navigate = useNavigate();
+  const [stepId, openStep] = useStepParam('step');
+  // Where it opened: ticking the last task of a step must not turn the page by itself.
+  const [first, setFirst] = useState<{ list: string; stage: Stage } | null>(null);
+  // The account wizard stays (hidden) on other steps: what was typed, and the passwords shown only once, are not lost.
+  const [account, setAccount] = useState<{ list: string; made: boolean } | null>(null);
 
   useEffect(() => {
     let left = false;
@@ -216,6 +227,8 @@ export function OnboardingDetailPage() {
       return false;
     }
   };
+  // After Add user: what it ticked, and the account.
+  const refresh = () => api<Answer>(`${ONBOARDING_API}&view=one&id=${id}`).then(setAnswer).catch((e: Error) => toast.error('The list was not refreshed', e.message));
   const remove = async () => {
     if (!data || !(await askConfirm(`Delete the onboarding of ${data.fullName}?\n\nThe list and its history disappear. Reserved equipment becomes free again; the account and handed over equipment stay.`))) return;
     try {
@@ -227,16 +240,79 @@ export function OnboardingDetailPage() {
     }
   };
 
+  // Set while rendering (React's way to keep something from the first data), so the first paint is already right.
+  if (data && first?.list !== data.id) setFirst({ list: data.id, stage: startStage(data.items, data.leadId === me?.id ? null : (me?.id ?? null)) });
+
   if (error) return <ErrorNote>{error}</ErrorNote>;
-  if (!data || !answer) return <Loading />;
-  const createsUsers = me?.role === 'admin' || me?.apps.includes('create-users');
+  if (!data || !answer || !first) return <Loading />;
+  if (!data.items.length) return <EmptyState card>This onboarding has no tasks. Add them under Task list, then start it again.</EmptyState>;
+  const createsUsers = me?.role === 'admin' || Boolean(me?.apps.includes('create-users'));
   const stages = STAGES.map((stage) => ({ stage, items: data.items.filter((i) => i.stage === stage) })).filter((s) => s.items.length);
-  const accountLink = !data.userId && (createsUsers
-    ? <Link to={`/users/new?onboarding=${data.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#CC1F1F] px-4 text-sm font-medium text-white hover:bg-[#b01a1a] sm:min-h-9"><UserPlus size={16} />Create the account</Link>
-    : <p className="text-xs text-gray-500">An administrator or someone who creates user accounts does this.</p>);
+  const asked = stages.findIndex((s) => s.stage === stepId);
+  const current = Math.max(0, asked >= 0 ? asked : stages.findIndex((s) => s.stage === first.stage));
+  const { stage, items } = stages[current];
+  const left = (list: OnboardingItem[]) => list.filter((i) => i.status === 'open').length;
+  const go = (index: number) => {
+    openStep(stages[index].stage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const made = account?.list === data.id && account.made;
+  const offersAccount = createsUsers && (!data.userId || made);
+  if (stage === 'account' && offersAccount && account?.list !== data.id) setAccount({ list: data.id, made: false });
+  const filling = stage === 'account' && offersAccount && !made;
+  const phoneOpen = stage === 'account' && !data.userId && left(data.items.filter((i) => i.stage === 'phone')) > 0;
+  const last = current === stages.length - 1;
+  const open = left(items);
 
   return (
     <div className="space-y-6">
+      <Stepper
+        label="Onboarding steps"
+        current={current}
+        reached={current}
+        onSelect={go}
+        steps={stages.map((s) => ({ id: s.stage, label: STAGE_SHORT[s.stage], title: STAGE_NAMES[s.stage], done: !left(s.items), hint: `${s.items.length - left(s.items)} of ${s.items.length}` }))}
+      />
+
+      {phoneOpen && <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">The phone is not ready yet. The password to the mailbox goes to it by text message, so finish the step “{STAGE_NAMES.phone}” first.</p>}
+      {account?.list === data.id && offersAccount && (
+        <div hidden={stage !== 'account'}>
+          <NewUserWizard key={data.id} list={data} onBack={current > 0 ? () => go(current - 1) : undefined} onCreated={() => {
+            setAccount({ list: data.id, made: true });
+            void refresh();
+          }} />
+        </div>
+      )}
+
+      <div className={`grid items-start gap-6 ${stage === 'equipment' || stage === 'handover' ? 'lg:grid-cols-3' : ''}`}>
+        <Card className="min-w-0 p-5 lg:col-span-2">
+          <h2 className="flex items-baseline justify-between gap-3 font-semibold text-gray-900">
+            <span>{stage === 'account' && offersAccount ? 'Ticked by the Intranet' : STAGE_NAMES[stage]}</span>
+            <span className="text-xs font-normal text-gray-500">{items.length - open} of {items.length}</span>
+          </h2>
+          {stage === 'account' && !data.userId && !createsUsers && <p className="mt-1 text-sm text-gray-500">An administrator or someone who creates user accounts makes the account here.</p>}
+          <ul className="mt-2 divide-y divide-gray-100">
+            {items.map((item) => <Task key={item.id} item={item} change={change} />)}
+          </ul>
+        </Card>
+        {stage === 'equipment' && data.laptop !== 'none' && <EquipmentCard data={data} change={change} />}
+        {stage === 'handover' && <HandoverCardBox data={data} change={change} />}
+      </div>
+
+      {/* While the account is being filled in, its own Back and Next lead. */}
+      {!filling && (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {open > 0 && <p className="mr-auto text-sm text-gray-500">{open === 1 ? '1 task is' : `${open} tasks are`} still open here. You can go on and come back.</p>}
+          <div className="ml-auto flex gap-2">
+            {current > 0 && <Button variant="secondary" aria-label="Back" onClick={() => go(current - 1)}><ArrowLeft size={16} /> <span className="hidden sm:inline">Back</span></Button>}
+            {last
+              ? <Button variant={data.closedAt ? undefined : 'secondary'} onClick={() => navigate('/onboarding')}>{data.closedAt ? 'Finish' : 'Close, continue later'}</Button>
+              : <Button variant={open ? 'secondary' : undefined} onClick={() => go(current + 1)}><span>Next<span className="hidden sm:inline">: {STAGE_NAMES[stages[current + 1].stage]}</span></span> <ArrowRight size={16} /></Button>}
+          </div>
+        </div>
+      )}
+
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-0 flex-1 basis-56">
@@ -253,25 +329,6 @@ export function OnboardingDetailPage() {
         </div>
         <ProgressBar done={data.done} total={data.total} />
       </Card>
-
-      {/* On a phone in the order of the work: equipment, tasks, handover card. */}
-      <div className="grid items-start gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
-        <div className="min-w-0 lg:col-start-3"><EquipmentCard data={data} change={change} /></div>
-        <div className="min-w-0 space-y-6 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          {stages.map(({ stage, items }, n) => (
-            <Card key={stage} className="p-5">
-              <h2 className="flex items-baseline justify-between gap-3 font-semibold text-gray-900">
-                <span>{n + 1}. {STAGE_NAMES[stage]}</span>
-                <span className="text-xs font-normal text-gray-500">{items.filter((i) => i.status !== 'open').length} of {items.length}</span>
-              </h2>
-              <ul className="mt-2 divide-y divide-gray-100">
-                {items.map((item) => <Task key={item.id} item={item} change={change}>{item.auto === 'account' ? accountLink || undefined : undefined}</Task>)}
-              </ul>
-            </Card>
-          ))}
-        </div>
-        <div className="min-w-0 lg:col-start-3"><HandoverCardBox data={data} change={change} /></div>
-      </div>
       {editing && (
         <OnboardingDialog start={data} withAccount={Boolean(data.userId)} onClose={() => setEditing(false)} onSave={async (onboarding) => {
           setAnswer(await post<Answer>({ action: 'edit', id, onboarding }));
