@@ -94,8 +94,7 @@ beforeEach(() => {
       task(11, 'equipment', 'Reserve', { scope: 'equipment', offset_days: -5 }),
       task(12, 'account', 'Create the account', { auto: 'account', offset_days: -3 }),
       task(13, 'account', 'HubSpot', { auto: 'hubspot', offset_days: -1 }),
-      task(14, 'laptop', 'MacBook', { scope: 'mac', offset_days: -1 }),
-      task(15, 'laptop', 'Windows', { scope: 'windows', offset_days: -1 }),
+      task(14, 'laptop', 'MacBook', { scope: 'equipment', offset_days: -1 }),
       task(16, 'tools', 'Synology', { departments: ['Trade'] }),
       task(17, 'laptop', 'VPN', { scope: 'equipment', assignee_id: NET }),
       task(18, 'handover', 'Hand over', { auto: 'handover', scope: 'equipment' }),
@@ -149,8 +148,8 @@ describe('a list', () => {
     const before = await detail(id);
     const done = before.items.find((i) => i.title === 'Synology')!;
     await call({ action: 'item', id, task: { id: done.id }, status: 'done' });
-    const { body } = await call({ action: 'edit', id, onboarding: { ...nina, laptop: 'windows', department: 'Logistics' } });
-    expect(titles(body.onboarding)).toEqual(['Reserve', 'Create the account', 'HubSpot', 'Windows', 'VPN', 'Synology', 'Hand over']);
+    const { body } = await call({ action: 'edit', id, onboarding: { ...nina, laptop: 'none', department: 'Logistics' } });
+    expect(titles(body.onboarding)).toEqual(['Create the account', 'HubSpot', 'Synology']);
     expect(body.onboarding.items.find((i) => i.title === 'Synology')).toMatchObject({ status: 'done', doneBy: 'Lea Lead' });
   });
 
@@ -193,7 +192,7 @@ describe('Add user', () => {
 
   it('finds an open list with the same name; otherwise makes one, or none', async () => {
     const id = await start();
-    expect(await accountCreated(HUB, creator(), { id: NEW, name: ' nina new ' }, { ...outcome, laptop: 'windows' })).toBe(id);
+    expect(await accountCreated(HUB, creator(), { id: NEW, name: ' nina new ' }, { ...outcome, laptop: 'mac' })).toBe(id);
     expect(state.tables.onboardings).toHaveLength(1);
     // The list has an account now, so another account does not take it.
     expect(await accountCreated(HUB, creator(), { id: NET, name: 'Nina New' }, outcome)).toBeNull();
@@ -269,9 +268,9 @@ describe('the task list', () => {
   it('moves tasks within a stage and keeps those the Intranet ticks', async () => {
     await call({ action: 'taskMove', id: uuid(17), up: true });
     const laptop = async () => ((await get('view=tasks')).body.tasks as { stage: string; title: string }[]).filter((t) => t.stage === 'laptop').map((t) => t.title);
-    expect(await laptop()).toEqual(['MacBook', 'VPN', 'Windows']);
-    await call({ action: 'taskMove', id: uuid(14), up: true });
-    expect(await laptop()).toEqual(['MacBook', 'VPN', 'Windows']);
+    expect(await laptop()).toEqual(['VPN', 'MacBook']);
+    await call({ action: 'taskMove', id: uuid(17), up: true });
+    expect(await laptop()).toEqual(['VPN', 'MacBook']);
     await call({ action: 'taskRemove', id: uuid(17) });
     await call({ action: 'taskRemove', id: uuid(12) });
     expect(state.tables.onboarding_tasks.map((t) => t.id)).toEqual(expect.not.arrayContaining([uuid(17)]));

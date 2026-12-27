@@ -108,16 +108,16 @@ export const STAGE_NAMES: Record<Stage, string> = {
   equipment: 'Equipment', phone: 'iPhone: first start', account: 'Accounts', 'phone-finish': 'iPhone: mail, Apple account, apps', laptop: 'Laptop', tools: 'Access to tools', handover: 'Handover',
 };
 
-/** What the new person gets; decides which tasks their list has. */
-export const LAPTOPS = ['mac', 'windows', 'none'] as const;
+/** What the new person gets; decides which tasks their list has. No Windows laptops any more (Paweł 27.12.2026). */
+export const LAPTOPS = ['mac', 'none'] as const;
 export type Laptop = (typeof LAPTOPS)[number];
-export const LAPTOP_NAMES: Record<Laptop, string> = { mac: 'iPhone and MacBook', windows: 'iPhone and Windows laptop', none: 'No company equipment' };
+export const LAPTOP_NAMES: Record<Laptop, string> = { mac: 'iPhone and MacBook', none: 'No company equipment' };
 export const isLaptop = (value: unknown): value is Laptop => (LAPTOPS as readonly unknown[]).includes(value);
 
-/** Whom a task is for: everyone, people with company equipment, or one kind of laptop. */
-export const SCOPES = ['any', 'equipment', 'mac', 'windows'] as const;
+/** Whom a task is for: everyone, or people with company equipment. */
+export const SCOPES = ['any', 'equipment'] as const;
 export type Scope = (typeof SCOPES)[number];
-export const SCOPE_NAMES: Record<Scope, string> = { any: 'Everyone', equipment: 'With company equipment', mac: 'With a MacBook', windows: 'With a Windows laptop' };
+export const SCOPE_NAMES: Record<Scope, string> = { any: 'Everyone', equipment: 'With company equipment' };
 
 /** Tasks the Intranet ticks itself when the thing is done. */
 export const AUTOS = ['account', 'mailbox', 'microsoft', 'hubspot', 'handover'] as const;
@@ -164,7 +164,7 @@ export function cleanTask(value: unknown): TaskInput {
 
 /** Whether a new person's list gets this task. */
 export function taskApplies(task: Pick<TaskInput, 'scope' | 'departments'>, person: { laptop: Laptop; department: string | null }): boolean {
-  const kit = task.scope === 'any' || (task.scope === 'equipment' ? person.laptop !== 'none' : task.scope === person.laptop);
+  const kit = task.scope === 'any' || person.laptop !== 'none';
   const own = (person.department ?? '').trim().toLowerCase();
   return kit && (!task.departments.length || task.departments.some((d) => d.trim().toLowerCase() === own));
 }
@@ -253,6 +253,23 @@ export function cleanOnboarding(value: unknown): OnboardingInput {
   if (startDate && !parseDate(startDate)) throw new OnboardingError('Start date: choose a day from the calendar.');
   return { fullName, jobTitle: text(v.jobTitle, 120, 'The job title') || null, department: text(v.department, 80, 'The department') || null, startDate, laptop: v.laptop };
 }
+
+/** Ticked on the handover card (Paweł 27.12.2026: the full set); `pl` is what the card, which is in Polish, says. */
+export const ACCESSORIES = [
+  { name: 'Charger', pl: 'Ładowarka' }, { name: 'Cable', pl: 'Kabel' }, { name: 'Case', pl: 'Etui' }, { name: 'Monitor', pl: 'Monitor' },
+  { name: 'Mouse', pl: 'Mysz' }, { name: 'Keyboard', pl: 'Klawiatura' }, { name: 'Headphones', pl: 'Słuchawki' },
+] as const;
+
+/** The saved text ("Ładowarka, Mysz, torba") as the ticked accessories and the rest, typed by hand. */
+export function splitAccessories(saved: string): { ticked: string[]; other: string } {
+  const parts = saved.split(',').map((part) => part.trim()).filter(Boolean);
+  const known = (part: string) => ACCESSORIES.some((a) => a.pl === part);
+  return { ticked: parts.filter(known), other: parts.filter((part) => !known(part)).join(', ') };
+}
+
+/** The text to save: the ticked ones in the order of the card, then the rest. */
+export const joinAccessories = (ticked: readonly string[], other: string) =>
+  [...ACCESSORIES.map((a) => a.pl).filter((pl) => ticked.includes(pl)), other.trim()].filter(Boolean).join(', ');
 
 export const ACCESSORIES_MAX = 500;
 export const REMARKS_MAX = 1000;

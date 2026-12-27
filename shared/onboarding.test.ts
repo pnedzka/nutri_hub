@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, manualStatuses, matchesEquipment, offsetLabel, progress, seesOnboarding, taskApplies, type Equipment } from './onboarding.ts';
+import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, joinAccessories, manualStatuses, matchesEquipment, offsetLabel, progress, seesOnboarding, splitAccessories, taskApplies, type Equipment } from './onboarding.ts';
 
 describe('who opens Onboarding', () => {
   it('administrators, its permission and people who create accounts', () => {
@@ -26,11 +26,11 @@ describe('due days', () => {
 });
 
 describe('which tasks a person gets', () => {
-  const task = (scope: 'any' | 'equipment' | 'mac' | 'windows', departments: string[] = []) => ({ scope, departments });
+  const task = (scope: 'any' | 'equipment', departments: string[] = []) => ({ scope, departments });
   it('follows the equipment', () => {
     const mac = { laptop: 'mac' as const, department: 'Trade' };
-    expect([task('any'), task('equipment'), task('mac'), task('windows')].map((t) => taskApplies(t, mac))).toEqual([true, true, true, false]);
-    expect([task('any'), task('equipment'), task('mac')].map((t) => taskApplies(t, { laptop: 'none', department: null }))).toEqual([true, false, false]);
+    expect([task('any'), task('equipment')].map((t) => taskApplies(t, mac))).toEqual([true, true]);
+    expect([task('any'), task('equipment')].map((t) => taskApplies(t, { laptop: 'none', department: null }))).toEqual([true, false]);
   });
   it('follows the department, whatever the letters', () => {
     expect(taskApplies(task('any', ['Trade']), { laptop: 'mac', department: ' trade' })).toBe(true);
@@ -48,6 +48,13 @@ describe('what is saved', () => {
     const task = { stage: 'laptop', title: 'Install Office', scope: 'any', offsetDays: '-1', departments: ['Trade', 'Trade', ''] };
     expect(cleanTask(task)).toMatchObject({ offsetDays: -1, departments: ['Trade'], assigneeId: null });
     for (const offsetDays of ['', '1.5', 'x', 91]) expect(() => cleanTask({ ...task, offsetDays })).toThrow('whole number');
+  });
+  it('accessories are one text: the ticked ones in order, then the rest', () => {
+    const saved = joinAccessories(['Mysz', 'Ładowarka'], ' torba, adapter ');
+    expect(saved).toBe('Ładowarka, Mysz, torba, adapter');
+    expect(splitAccessories(saved)).toEqual({ ticked: ['Ładowarka', 'Mysz'], other: 'torba, adapter' });
+    expect(splitAccessories('')).toEqual({ ticked: [], other: '' });
+    expect(joinAccessories([], ' ')).toBe('');
   });
   it('a new person needs a name and a real date', () => {
     expect(cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '' })).toEqual({ fullName: 'New One', jobTitle: null, department: null, startDate: null, laptop: 'mac' });
