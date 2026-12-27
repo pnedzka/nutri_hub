@@ -31,8 +31,7 @@ export function onboardingFake(): OnboardingFake {
     tasks: [
       task(1, 'equipment', 'Set aside a phone and a laptop', { scope: 'equipment', offsetDays: -5, instructions: 'Choose them on the right.\nCheck the stickers.' }),
       task(2, 'account', 'Create the Intranet account', { auto: 'account', offsetDays: -3, instructions: 'Add user, step by step.' }),
-      task(3, 'laptop', 'Set up the MacBook', { scope: 'mac', offsetDays: -1 }),
-      task(4, 'laptop', 'Set up the Windows laptop', { scope: 'windows', offsetDays: -1 }),
+      task(3, 'laptop', 'Set up the MacBook', { scope: 'equipment', offsetDays: -1 }),
       task(5, 'tools', 'Synology account', { departments: ['Trade'] }),
       task(6, 'handover', 'Hand over the equipment', { auto: 'handover', scope: 'equipment' }),
     ],

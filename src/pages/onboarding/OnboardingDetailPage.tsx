@@ -1,15 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Download, UserPlus } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatDay } from '../../../shared/format.ts';
 import {
-  ACCESSORIES_MAX, isOverdue, LAPTOP_NAMES, REMARKS_MAX, STAGE_NAMES, STAGES, TYPE_NAMES,
+  ACCESSORIES, isOverdue, joinAccessories, LAPTOP_NAMES, REMARKS_MAX, splitAccessories, STAGE_NAMES, STAGES, TYPE_NAMES,
   type Equipment, type Helper, type OnboardingDetail, type OnboardingItem,
 } from '../../../shared/onboarding.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Select, Textarea } from '../../components/Field';
+import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
@@ -113,18 +114,34 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
 }
 
 function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Change }) {
-  const [accessories, setAccessories] = useState(data.accessories);
+  const [ticked, setTicked] = useState(() => splitAccessories(data.accessories).ticked);
+  const [other, setOther] = useState(() => splitAccessories(data.accessories).other);
   const [remarks, setRemarks] = useState(data.remarks);
   const [busy, setBusy] = useState<'pdf' | 'over' | null>(null);
   const toast = useToast();
   const reserved = data.equipment.some((e) => e.status === 'reserved');
-  const save = () =>
-    accessories.trim() === data.accessories && remarks.trim() === data.remarks ? Promise.resolve(true) : change({ action: 'card', card: { accessories, remarks } }, 'The card was not saved');
+  // What was last sent, not what came back: unticking a box at once must not count as "nothing changed".
+  const sent = useRef({ accessories: data.accessories, remarks: data.remarks });
+  const save = async (list = joinAccessories(ticked, other)) => {
+    const card = { accessories: list, remarks: remarks.trim() };
+    const before = sent.current;
+    if (card.accessories === before.accessories && card.remarks === before.remarks) return true;
+    sent.current = card;
+    const saved = await change({ action: 'card', card }, 'The card was not saved');
+    if (!saved && sent.current === card) sent.current = before;
+    return saved;
+  };
+  // Saved at once: Safari does not focus a ticked box, so there may be no blur.
+  const tick = (pl: string, on: boolean) => {
+    const next = on ? [...ticked, pl] : ticked.filter((t) => t !== pl);
+    setTicked(next);
+    void save(joinAccessories(next, other));
+  };
 
   const download = async () => {
     setBusy('pdf');
     try {
-      if (await save()) await downloadHandoverCard({ person: data.fullName, jobTitle: data.jobTitle, date: data.handedOverOn, items: data.equipment, accessories: accessories.trim(), remarks: remarks.trim() });
+      if (await save()) await downloadHandoverCard({ person: data.fullName, jobTitle: data.jobTitle, date: data.handedOverOn, items: data.equipment, accessories: joinAccessories(ticked, other), remarks: remarks.trim() });
     } catch (e) {
       toast.error('The card was not made', (e as Error).message);
     }
@@ -141,9 +158,25 @@ function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Cha
     <Card className="space-y-4 p-5">
       <div>
         <h2 className="font-semibold text-gray-900">Handover card</h2>
-        <p className="text-sm text-gray-500">{data.handedOverOn ? `Handed over on ${formatDay(data.handedOverOn)}.` : 'Print it, and both sides sign. Empty fields leave lines to write on.'}</p>
+        <p className="text-sm text-gray-500">{data.handedOverOn ? `Handed over on ${formatDay(data.handedOverOn)}.` : 'Print it, and both sides sign. What is not ticked or filled in here can be added by hand.'}</p>
       </div>
-      <Textarea id="card-accessories" label="Accessories" rows={2} maxLength={ACCESSORIES_MAX} placeholder="Charger, cable, case" value={accessories} onChange={(e) => setAccessories(e.target.value)} onBlur={() => void save()} />
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500">Accessories</legend>
+        <div className="grid grid-cols-2 gap-x-3">
+          {ACCESSORIES.map(({ name, pl }) => (
+            <label key={pl} className="flex items-center gap-2 py-1 text-sm text-gray-700 pointer-coarse:min-h-11">
+              <input
+                type="checkbox"
+                className="h-4 w-4 shrink-0 accent-[#CC1F1F]"
+                checked={ticked.includes(pl)}
+                onChange={(e) => tick(pl, e.target.checked)}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Input id="card-accessories" label="Other accessories" maxLength={300} placeholder="Bag, adapter" value={other} onChange={(e) => setOther(e.target.value)} onBlur={() => void save()} />
       <Textarea id="card-remarks" label="Remarks" rows={3} maxLength={REMARKS_MAX} placeholder="Condition, damage" value={remarks} onChange={(e) => setRemarks(e.target.value)} onBlur={() => void save()} />
       <div className="flex flex-col gap-2">
         <Button variant="secondary" disabled={!data.equipment.length} isLoading={busy === 'pdf'} onClick={() => void download()}>{busy !== 'pdf' && <Download size={16} />}Download card (PDF)</Button>

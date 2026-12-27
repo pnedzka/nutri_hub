@@ -283,7 +283,7 @@ const FREE = { status: 'available', holder_id: null, holder_name: null, onboardi
 export interface AccountOutcome {
   /** The list Add user was opened from. */
   onboardingId: unknown;
-  /** 'mac' | 'windows' | 'none' for a new list; anything else = no list. */
+  /** 'mac' | 'none' for a new list; anything else = no list. */
   laptop: unknown;
   jobTitle: string | null;
   department: string | null;

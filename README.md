@@ -387,11 +387,12 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Intranet odhacza sam** (`auto`): konto, skrzynkę, Microsoft 365, HubSpot (gdy `/api/daily` zamknie zadanie) i przekazanie sprzętu. Niewybrane w Add user oznacza jako niepotrzebne. Lista bez otwartych zadań zamyka się sama.
 - **Powiadomienia:** `onboarding.started` (osoba z własnymi zadaniami), `onboarding.lead` (nowy prowadzący), `onboarding.overdue` (To do + e-mail w dzień roboczy po terminie, raz, dopóki zadania nie są zrobione; bez prowadzącego dostają je admini).
 - **Equipment:** baza sprzętu firmy (typ, model, kod z naklejki, numer seryjny, status, osoba, historia). Rezerwacja na liście (`reserved`) → „Mark as handed over” (`assigned`). „Take back” = sprzęt u kogoś bez aktywnego konta.
-- **Handover card:** „Protokół przekazania sprzętu” po polsku, PDF robiony w przeglądarce (`handoverPdf.ts`), z akcesoriami i uwagami; puste pola zostają jako linie do wypełnienia.
+- **Handover card:** „Protokół przekazania sprzętu” po polsku, PDF robiony w przeglądarce (`handoverPdf.ts`), z akcesoriami do zaznaczenia (ładowarka, kabel, etui, monitor, mysz, klawiatura, słuchawki + „Other”; na wydruku kratki, więc można też odręcznie) i uwagami; puste pola zostają do wypełnienia.
+- **Decyzje właściciela (27.12.2026):** nowe osoby dostają tylko MacBooki (bez wariantu Windows); WireGuard w UniFi i konto na Synology (dla każdej nowej osoby) robi Paweł.
 - **Task list:** szablon zadań; zmiana działa na listy założone później. Haseł (także WiFi) nie zapisujemy nigdzie.
 - **AI Assistant:** narzędzie `onboarding` (te same osoby co strona).
 - **Technicznie:** `shared/onboarding.ts`, `api/_lib/onboarding.ts` przez `api/people.ts?resource=onboarding`, `src/pages/onboarding/`, tabele `onboardings`, `onboarding_items`, `onboarding_tasks`, `equipment`, `equipment_events` w bazie Intranetu (migracja `hub_onboarding`: dev 27.12.2026).
-- **Wydanie:** migracja `hub_onboarding` na produkcji (z szablonem zadań), import spisu sprzętu przez MCP (nigdy w repo: jest publiczne), `onboarding` w Production `VITE_HUB_MODULES`, uprawnienie dla administracji.
+- **Wydanie:** migracja `hub_onboarding` na produkcji (z szablonem zadań), import spisu sprzętu przez MCP (nigdy w repo: jest publiczne), wskazanie osoby przy zadaniach WireGuard („Add a WireGuard client…”) i Synology w Task list (szablon w `db/schema.sql` jej nie ma), `onboarding` w Production `VITE_HUB_MODULES`, uprawnienie dla administracji.
 
 ## Koszty AI (moduł „AI costs”, od 23.12.2026, na produkcji od 24.12.2026)
 

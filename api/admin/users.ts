@@ -18,7 +18,7 @@
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, startDate?, buddyId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
 //                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? }, hubspot?: boolean,
-//                                   signature?: SignatureChoices, onboardingId?, laptop?: 'mac' | 'windows' | 'none' }
+//                                   signature?: SignatureChoices, onboardingId?, laptop?: 'mac' | 'none' }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
 //                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null,
 //                                hubspot: 'requested' | 'exists' | 'failed' | null,   the to-do for who creates HubSpot accounts
