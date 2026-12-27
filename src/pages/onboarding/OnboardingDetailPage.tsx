@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Download, UserPlus } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatDay } from '../../../shared/format.ts';
@@ -120,8 +120,17 @@ function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Cha
   const [busy, setBusy] = useState<'pdf' | 'over' | null>(null);
   const toast = useToast();
   const reserved = data.equipment.some((e) => e.status === 'reserved');
-  const save = (list = joinAccessories(ticked, other)) =>
-    list === data.accessories && remarks.trim() === data.remarks ? Promise.resolve(true) : change({ action: 'card', card: { accessories: list, remarks } }, 'The card was not saved');
+  // What was last sent, not what came back: unticking a box at once must not count as "nothing changed".
+  const sent = useRef({ accessories: data.accessories, remarks: data.remarks });
+  const save = async (list = joinAccessories(ticked, other)) => {
+    const card = { accessories: list, remarks: remarks.trim() };
+    const before = sent.current;
+    if (card.accessories === before.accessories && card.remarks === before.remarks) return true;
+    sent.current = card;
+    const saved = await change({ action: 'card', card }, 'The card was not saved');
+    if (!saved && sent.current === card) sent.current = before;
+    return saved;
+  };
   // Saved at once: Safari does not focus a ticked box, so there may be no blur.
   const tick = (pl: string, on: boolean) => {
     const next = on ? [...ticked, pl] : ticked.filter((t) => t !== pl);

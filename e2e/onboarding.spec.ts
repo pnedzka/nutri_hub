@@ -67,6 +67,10 @@ test('@phone from the equipment to the account and the handover card', async ({ 
   await expect(page.getByRole('listitem', { name: 'Create the Intranet account' }).getByText('by the Intranet')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Mouse' }).check();
   await page.getByRole('checkbox', { name: 'Charger' }).check();
+  // Ticked by mistake and unticked before the answer comes back.
+  await page.getByRole('checkbox', { name: 'Monitor' }).check();
+  await page.getByRole('checkbox', { name: 'Monitor' }).uncheck();
+  await expect.poll(() => backend.onboarding.lists[0].accessories).toBe('Ładowarka, Mysz');
   await page.getByLabel('Other accessories').fill('bag');
   await page.getByLabel('Remarks').fill('A scratch on the lid');
   const [card] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download card (PDF)' }).click()]);
