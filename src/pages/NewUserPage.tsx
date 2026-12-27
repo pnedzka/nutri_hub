@@ -7,6 +7,7 @@ import { APP_NAMES, DEFAULT_APPS, grantableApps, type AppId } from '../../shared
 import { applyTemplate, matchingTemplate } from '../../shared/accessGroups.ts';
 import {
   doorCodesToSave,
+  blockingProblems,
   firstStepWithProblems,
   makesMailbox,
   makesMicrosoft,
@@ -91,15 +92,23 @@ function Check({ checked, onChange, title, children }: { checked: boolean; onCha
 }
 
 /** One line of the summary: what a step holds, with "Edit" to go back to it. */
-function SummaryRow({ number, title, onEdit, children }: { number: number; title: string; onEdit: () => void; children: ReactNode }) {
+function SummaryRow({ number, title, problems, onEdit, children }: { number: number; title: string; problems: string[]; onEdit: () => void; children: ReactNode }) {
   return (
     <li className="flex items-start gap-3 rounded-lg border border-gray-100 px-4 py-3">
-      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#CC1F1F] text-xs font-semibold text-white" aria-hidden>
-        {number}
+      <span
+        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${problems.length ? 'border-2 border-[#CC1F1F] text-[#CC1F1F]' : 'bg-[#CC1F1F] text-white'}`}
+        aria-hidden
+      >
+        {problems.length ? '!' : number}
       </span>
       <div className="min-w-0 flex-1 text-sm text-gray-700">
         <h3 className="font-semibold text-gray-900">{title}</h3>
         <div className="mt-0.5 break-words">{children}</div>
+        {problems.map((p) => (
+          <p key={p} className="mt-1 text-red-600">
+            {p}
+          </p>
+        ))}
       </div>
       <button type="button" onClick={onEdit} className="shrink-0 rounded-lg px-2 py-1 min-h-11 sm:min-h-0 text-xs font-semibold text-gray-700 hover:bg-gray-100" aria-label={`Edit ${title}`}>
         Edit
@@ -147,9 +156,9 @@ export function NewUserPage() {
 /**
  * User management → Add user, as a wizard (owner's decision of 13.12.2026): Person, Team and role, Access, Company
  * mailbox, Door codes, Sign-in and a summary; nothing is saved before "Create". The indicator on top shows where one
- * is; steps already visited can be opened again without losing anything, "Next" checks the step first. People with
- * "Create user accounts" go through the same wizard, but always make a user (not an administrator) with apps they
- * have themselves (newAccountProblem on the server).
+ * is; steps already visited can be opened again without losing anything, and a field left empty can wait until the end
+ * (only the person comes first). People with "Create user accounts" go through the same wizard, but always make a user (not an
+ * administrator) with apps they have themselves (newAccountProblem on the server).
  *
  * It is also the step "Accounts" of an onboarding (Paweł 27.12.2026: one wizard for the whole way): `list` fills the
  * form and gets the account, `onBack` leaves its first step, `onCreated` runs once the account is there.
@@ -220,7 +229,11 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const asked = steps.findIndex((s) => s.id === stepId);
   const current = asked >= 0 && asked <= reached ? asked : 0;
   const step = steps[current];
+  // What still has to be filled in or corrected, by step ("Next" lets it wait, see below).
+  const gaps = (s: { id: StepId; skipped: boolean }) => (s.skipped ? [] : Object.values(stepProblems(s.id, form, ctx)));
   const go = (index: number) => {
+    // A step opened again says what is missing in it; a new one does not start with errors.
+    setProblems(index <= reached ? stepProblems(steps[index].id, form, ctx) : {});
     setReached((r) => Math.max(r, index));
     openStep(index ? steps[index].id : null);
     if (list) top.current?.scrollIntoView({ behavior: 'smooth' });
@@ -293,7 +306,9 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const next = () => {
     // The licences are still on their way (the step says so): without them the account would get none.
     if (step.id === 'microsoft' && form.microsoft && !licenses) return;
-    const found = { ...stepProblems(step.id, form, ctx), ...unfinishedDate() };
+    // A field left empty can wait: the step gets a "!", the summary names it and nothing is created until it is filled in
+    // (owner's request of 27.12.2026). The person and anything typed wrong stop here.
+    const found = { ...blockingProblems(step.id, form, ctx), ...unfinishedDate() };
     setProblems(found);
     if (Object.keys(found).length) return;
     setProblemSteps((list) => list.filter((id) => id !== step.id));
@@ -302,7 +317,6 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     go(i);
   };
   const back = () => {
-    setProblems({});
     let i = current - 1;
     while (i > 0 && steps[i]?.skipped) i--;
     go(Math.max(0, i));
@@ -315,8 +329,6 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const submit = async () => {
     const wrong = firstStepWithProblems(steps, form, ctx);
     if (wrong) {
-      setProblemSteps([wrong]);
-      setProblems(stepProblems(wrong, form, ctx));
       goTo(wrong);
       return;
     }
@@ -434,7 +446,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     signin: form.invite ? 'Invitation' : 'Start password',
   };
 
-  const indicator = steps.map((s) => ({ ...s, title: STEP_TITLES[s.id], hint: hints[s.id], problem: problemSteps.includes(s.id) }));
+  const indicator = steps.map((s, i) => ({ ...s, title: STEP_TITLES[s.id], hint: hints[s.id], problem: problemSteps.includes(s.id) || (i <= reached && gaps(s).length > 0) }));
 
   return (
     <div ref={top} className="scroll-mt-4 space-y-6">
@@ -830,7 +842,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                     {steps
                       .filter((s) => s.id !== 'summary')
                       .map((s, i) => (
-                        <SummaryRow key={s.id} number={i + 1} title={STEP_TITLES[s.id]} onEdit={() => goTo(s.id)}>
+                        <SummaryRow key={s.id} number={i + 1} title={STEP_TITLES[s.id]} problems={gaps(s)} onEdit={() => goTo(s.id)}>
                           {s.id === 'person' && (
                             <>
                               {form.fullName} · {form.email.trim().toLowerCase()}
@@ -880,7 +892,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                                 Create {form.email.trim().toLowerCase()} · {form.mailboxSize === 'unlimited' ? 'unlimited' : `${form.mailboxSize} GB`}
                                 {form.mailboxDescription.trim() && ` · "${form.mailboxDescription.trim()}"`}
                                 <br />
-                                {form.sms ? `Password by text message to ${form.phone.trim()}` : 'Password shown after saving, you pass it on yourself'}
+                                {form.sms ? `Password by text message${form.phone.trim() && ` to ${form.phone.trim()}`}` : 'Password shown after saving, you pass it on yourself'}
                                 {knowledgeBaseOn && ` · ${form.knowledgeBase ? 'connected to the knowledge base' : 'not in the knowledge base'}`}
                               </>
                             ) : (
