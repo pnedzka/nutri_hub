@@ -1101,7 +1101,7 @@ revoke all on public.onboardings, public.equipment, public.equipment_events, pub
 
 -- The first template, from Paweł's list of 27.12.2026 (only when the table is empty; changed in the Intranet later).
 -- In Polish since 28.12.2026 (migration hub_onboarding_polish renamed the English tasks by title);
--- clearer instructions the same day (data update on production and nutri-dev, also in lists already started).
+-- clearer instructions the same day (data update on production, also in the list already started; nutri-dev keeps the older texts).
 insert into public.onboarding_tasks (stage, scope, departments, offset_days, auto, title, instructions, position)
 select v.stage, v.scope, v.departments::text[], v.offset_days, v.auto, v.title, v.instructions, 10 * row_number() over ()
 from (values
