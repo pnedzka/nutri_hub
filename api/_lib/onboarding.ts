@@ -15,10 +15,10 @@
 //   POST { action, … }          → start, edit, lead, item, reserve, release, card, handover, remove, equipmentSave,
 //                                 equipmentAssign, equipmentReturn, equipmentStatus, taskSave, taskMove, taskRemove
 
-import { isAvailable, toApps } from '../../shared/access.js';
+import { isAvailable, toApps, type Role } from '../../shared/access.js';
 import {
   cleanCard, cleanEquipment, cleanOnboarding, cleanTask, dueOn, EQUIPMENT_STATUS_NAMES, EQUIPMENT_TYPES, ITEM_STATUSES, isLaptop, isOverdue, LAPTOP_NAMES, manualStatuses,
-  OnboardingError, progress, seesOnboarding, STAGE_NAMES, STAGES, taskApplies, TYPE_NAMES,
+  OnboardingError, progress, seesEquipment, seesOnboarding, STAGE_NAMES, STAGES, taskApplies, TYPE_NAMES,
   type Auto, type Equipment, type EquipmentEvent, type EquipmentStatus, type EquipmentType, type HeldDevice, type Helper, type ItemStatus, type Laptop,
   type OnboardingDetail, type OnboardingInput, type OnboardingItem, type OnboardingSummary, type Scope, type Stage, type TemplateTask,
 } from '../../shared/onboarding.js';
@@ -45,6 +45,17 @@ async function requireOnboarding(request: Request): Promise<Profile> {
   if (!seesOnboarding(person)) throw new HttpError(403, "You don't have access to Onboarding. Ask your administrator.");
   return person;
 }
+
+/** The register opens also with "Equipment" alone (28.12.2026). */
+async function requireEquipment(request: Request): Promise<Profile> {
+  if (!onboardingOn()) throw new HttpError(404, 'Equipment is not available yet.');
+  const person = await requireUser(request);
+  if (!seesEquipment(person)) throw new HttpError(403, "You don't have access to Equipment. Ask your administrator.");
+  return person;
+}
+
+const REGISTER_VIEWS = ['equipment', 'equipment-history'];
+const REGISTER_ACTIONS = ['equipmentSave', 'equipmentAssign', 'equipmentReturn', 'equipmentStatus'];
 
 function idOf(value: unknown, what: string): string {
   if (typeof value !== 'string' || !isUuid(value)) throw new HttpError(400, `${what} is invalid.`);
@@ -383,14 +394,15 @@ export async function remindOnboarding(baseUrl: string, today: string): Promise<
   return sent;
 }
 
-/** For the AI Assistant: open lists with what is left, and the register, as the pages show them. */
-export async function onboardingForChat() {
+/** For the AI Assistant: open lists with what is left, and the register, as the pages show them; `lists` only for people who open Onboarding. */
+export async function onboardingForChat(person: { role: Role; apps: readonly string[] }) {
   const people = await accounts();
   const today = todayInPoland();
-  const [all, equipment] = await Promise.all([lists(people, today), equipmentList(people)]);
+  const [all, equipment] = await Promise.all([seesOnboarding(person) ? lists(people, today) : null, equipmentList(people)]);
   return {
-    page: '/onboarding',
-    onboardings: all.slice(0, 20).map(({ summary: s, items }) => ({
+    page: all ? '/onboarding' : '/equipment',
+    equipmentPage: '/equipment',
+    onboardings: all?.slice(0, 20).map(({ summary: s, items }) => ({
       person: s.fullName, department: s.department, firstDay: s.startDate, equipment: LAPTOP_NAMES[s.laptop], ledBy: s.leadName, finished: Boolean(s.closedAt), done: s.done, tasks: s.total, page: `/onboarding/${s.id}`,
       open: items.filter((i) => i.status === 'open').map((i) => ({ task: i.title, stage: STAGE_NAMES[i.stage], due: i.dueOn, who: i.assigneeName, ...(isOverdue(i, today) ? { late: true } : {}) })),
     })),
@@ -408,10 +420,10 @@ export function onboardingGet(request: Request): Promise<Response> {
       const me = await requireUser(request);
       const asked = params.get('user');
       const userId = asked === null ? me.id : idOf(asked, 'The person');
-      if (userId !== me.id && !seesOnboarding(me)) throw new HttpError(403, 'You can only see your own equipment.');
+      if (userId !== me.id && !seesEquipment(me)) throw new HttpError(403, 'You can only see your own equipment.');
       return json({ equipment: await heldBy(userId) });
     }
-    await requireOnboarding(request);
+    await (REGISTER_VIEWS.includes(params.get('view') ?? '') ? requireEquipment(request) : requireOnboarding(request));
     switch (params.get('view')) {
       case 'one':
         return json(await detail(idOf(params.get('id'), 'The onboarding')));
@@ -451,9 +463,11 @@ interface Body {
 
 export function onboardingPost(request: Request): Promise<Response> {
   return handle(async () => {
-    const me = await requireOnboarding(request);
+    const me = await requireEquipment(request);
     const by = { name: me.full_name || me.email };
     const body = await readJson<Body>(request);
+    // Everything but the register belongs to Onboarding.
+    if (!REGISTER_ACTIONS.includes(String(body.action)) && !seesOnboarding(me)) throw new HttpError(403, "You don't have access to Onboarding. Ask your administrator.");
     const listId = () => idOf(body.id, 'The onboarding');
     const deviceId = () => idOf(body.equipmentId, 'The device');
 

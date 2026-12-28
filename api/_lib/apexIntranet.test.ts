@@ -293,6 +293,7 @@ describe('AI Assistant: onboarding and equipment (27.12.2026)', () => {
     try {
       expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'onboarding']))).toBe(true);
       expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'create-users']))).toBe(true);
+      expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'equipment']))).toBe(true);
       expect(intranetToolAllowed('onboarding', person('admin', []))).toBe(true);
       expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'contracts-admin']))).toBe(false);
       expect(intranetToolAllowed('my_equipment', person('user', ['apex-chat']))).toBe(true);

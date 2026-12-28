@@ -1,6 +1,6 @@
 import type { Request } from '@playwright/test';
 import {
-  cleanCard, cleanEquipment, cleanOnboarding, cleanTask, dueOn, OnboardingError, progress, seesOnboarding, STAGES, taskApplies,
+  cleanCard, cleanEquipment, cleanOnboarding, cleanTask, dueOn, OnboardingError, progress, seesEquipment, seesOnboarding, STAGES, taskApplies,
   type Equipment, type EquipmentEvent, type Laptop, type OnboardingDetail, type OnboardingInput, type OnboardingItem, type TemplateTask,
 } from '../shared/onboarding.ts';
 
@@ -68,12 +68,14 @@ export function onboardingAccount(fake: OnboardingFake, body: Record<string, unk
 }
 
 export function onboardingAnswer(fake: OnboardingFake, request: Request, url: URL, me: Me, people: { id: string; name: string }[]): { body: unknown; status?: number } {
+  const who = { role: me.role === 'admin' ? 'admin' as const : 'user' as const, apps: me.apps };
   if (url.searchParams.get('view') === 'held') {
     const asked = url.searchParams.get('user') ?? me.id;
-    if (asked !== me.id && !seesOnboarding({ role: me.role === 'admin' ? 'admin' : 'user', apps: me.apps })) return { status: 403, body: { error: 'You can only see your own equipment.' } };
+    if (asked !== me.id && !seesEquipment(who)) return { status: 403, body: { error: 'You can only see your own equipment.' } };
     return { body: { equipment: fake.equipment.filter((e) => e.holderId === asked && e.status === 'assigned').map(({ id, type, model, code, serial }) => ({ id, type, model, code, serial })) } };
   }
-  if (!seesOnboarding({ role: me.role === 'admin' ? 'admin' : 'user', apps: me.apps })) return { status: 403, body: { error: "You don't have access to Onboarding." } };
+  const register = request.method() === 'GET' ? url.searchParams.get('view')?.startsWith('equipment') : String((request.postDataJSON() as { action?: unknown }).action).startsWith('equipment');
+  if (!(register ? seesEquipment(who) : seesOnboarding(who))) return { status: 403, body: { error: "You don't have access to Onboarding." } };
   const helpers = [{ id: me.id, name: me.name }, ...people.filter((p) => p.id !== me.id).slice(0, 1)];
   const nameOf = (person: string | null) => people.find((p) => p.id === person)?.name ?? (person === me.id ? me.name : null);
   const view = (l: List): OnboardingDetail => {

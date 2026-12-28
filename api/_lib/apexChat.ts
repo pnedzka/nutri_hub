@@ -102,7 +102,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
- * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the page (seesOnboarding);
+ * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
+ *   lists of new people only with seesOnboarding);
  *   one's own equipment (my_equipment): everyone, as on My profile.
  * - Tool invoices (tool_invoices in apexIntranet.ts): as the page, for people with `tool-invoices`.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.

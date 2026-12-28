@@ -1,7 +1,7 @@
-import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Gauge, Laptop, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
-import { seesOnboarding } from '../shared/onboarding.ts';
+import { seesEquipment, seesOnboarding } from '../shared/onboarding.ts';
 import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
@@ -20,9 +20,10 @@ export interface AppTile {
    * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
    * 'transfers': Client transfers, for the people who ask for a client, decide or hand over (seesClientTransfers).
    * 'onboarding': Onboarding, also for people who create user accounts (seesOnboarding, shared/onboarding.ts).
+   * 'equipment': the register of equipment, also for everyone who opens Onboarding (seesEquipment).
    * 'admin': administrators, and people with the permission of the same id if there is one (Sales contests). Hiding a tile is only a convenience: each app checks access itself.
    */
-  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'transfers' | 'onboarding' | 'admin';
+  audience: 'app' | 'everyone' | 'calendar' | 'regulatory' | 'transfers' | 'onboarding' | 'equipment' | 'admin';
   /**
    * Opens in a new tab: apps outside our user base (the intranet). Our own apps open in the same tab and link back
    * to the hub from their header.
@@ -185,13 +186,22 @@ export const APPS: AppTile[] = [
     audience: 'app',
   },
   {
-    // Onboarding (27.12.2026): the tasks for each new person, their equipment and the register of equipment.
+    // Onboarding (27.12.2026): the tasks for each new person and their equipment.
     id: 'onboarding',
     name: 'Onboarding',
-    description: 'Prepare the phone, laptop and accounts of a new person, and keep the register of equipment.',
+    description: 'Prepare the phone, laptop and accounts of a new person, step by step.',
     url: '/onboarding',
     icon: Laptop,
     audience: 'onboarding',
+  },
+  {
+    // The register of company equipment (28.12.2026, Paweł: a module of its own, not a tab of Onboarding).
+    id: 'equipment',
+    name: 'Equipment',
+    description: 'Company laptops, phones, monitors and accessories: who has what and what is free.',
+    url: '/equipment',
+    icon: MonitorSmartphone,
+    audience: 'equipment',
   },
   {
     // Your personal Nutri APEX (14.12.2026): chat about the data the person may see in the Intranet; the assistant
@@ -281,6 +291,7 @@ export function sectionsFor(
           (a.audience === 'transfers' && seesClientTransfers(user, enabledModules)) ||
           (a.audience === 'regulatory' && available('regulatory', enabledModules) && seesRegulatory(user)) ||
           (a.audience === 'onboarding' && available('onboarding', enabledModules) && seesOnboarding(user)) ||
+          (a.audience === 'equipment' && available('equipment', enabledModules) && seesEquipment(user)) ||
           // An administrators' tool given to someone else (Sales contests, 22.12.2026).
           (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && canUse(user, a.id)) ||
           // Administrators create accounts in User management (Administration).
@@ -317,7 +328,7 @@ export function navSectionsFor(
   enabledModules: string | undefined = env.VITE_HUB_MODULES,
 ): AppSection[] {
   const visible = sectionsFor(user, apps, enabledModules).flatMap((s) => s.apps);
-  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding';
+  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding' || a.id === 'equipment';
   const sections: AppSection[] = [
     { title: 'Work', apps: visible.filter((a) => !isAdminTool(a) && a.url.startsWith('/')) },
     { title: 'Tools', apps: visible.filter((a) => !isAdminTool(a) && !a.url.startsWith('/')) },

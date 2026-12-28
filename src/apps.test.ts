@@ -63,9 +63,10 @@ describe('sectionsFor', () => {
   });
 
   it('shows Onboarding with its permission and to people who create user accounts (27.12.2026)', () => {
-    expect(ids({ role: 'user', apps: ['onboarding'] }, 'onboarding')).toEqual([['Your apps', ['team', 'onboarding']]]);
-    expect(ids({ role: 'user', apps: ['create-users'] }, 'onboarding')).toEqual([['Your apps', ['team', 'create-users', 'onboarding']]]);
-    expect(ids({ role: 'user', apps: ['onboarding'] }, '')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'user', apps: ['onboarding'] }, 'onboarding')).toEqual([['Your apps', ['team', 'onboarding', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['create-users'] }, 'onboarding')).toEqual([['Your apps', ['team', 'create-users', 'onboarding', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['equipment'] }, 'onboarding')).toEqual([['Your apps', ['team', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['onboarding', 'equipment'] }, '')).toEqual([['Your apps', ['team']]]);
   });
 
   it('shows an admin every app and the Administration section', () => {
@@ -78,8 +79,8 @@ describe('sectionsFor', () => {
 
 describe('APPS', () => {
   it('has a tile for every app id', () => {
-    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers, "Create HubSpot accounts" only brings to-dos. "Sales contests" opens the administrators' tile; Onboarding also opens for people who create user accounts.
-    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'hubspot-accounts' && id !== 'contests' && id !== 'recruitment-admin' && id !== 'onboarding');
+    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers, "Create HubSpot accounts" only brings to-dos. "Sales contests" opens the administrators' tile; Onboarding also opens for people who create user accounts, and Equipment for everyone who opens Onboarding.
+    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'hubspot-accounts' && id !== 'contests' && id !== 'recruitment-admin' && id !== 'onboarding' && id !== 'equipment');
     expect(APPS.filter((a) => a.audience === 'app').map((a) => a.id)).toEqual(withTiles);
     expect(APPS.find((a) => a.id === 'create-users')?.url).toBe('/users/new');
   });
