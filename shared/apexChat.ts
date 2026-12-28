@@ -145,6 +145,7 @@ export const TOOL_LABELS: Record<string, string> = {
   product_card: 'Product card',
   tool_invoices: 'Tool invoices',
   onboarding: 'Onboarding and equipment',
+  my_equipment: 'Your company equipment',
   ai_costs: 'AI costs',
   bid_cards: 'BID board',
   bid_card: 'BID card',

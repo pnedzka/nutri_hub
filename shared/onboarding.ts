@@ -17,14 +17,14 @@ export const seesOnboarding = (person: { role: Role; apps: readonly string[] }) 
 
 // ─── Equipment ────────────────────────────────────────────────────────────
 
-export const EQUIPMENT_TYPES = ['laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'charger', 'pc', 'other'] as const;
+export const EQUIPMENT_TYPES = ['laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'headphones', 'charger', 'pc', 'other'] as const;
 export type EquipmentType = (typeof EQUIPMENT_TYPES)[number];
 export const TYPE_NAMES: Record<EquipmentType, string> = {
-  laptop: 'Laptop', phone: 'Phone', monitor: 'Monitor', docking: 'Docking station', keyboard: 'Keyboard', mouse: 'Mouse', charger: 'Charger', pc: 'PC', other: 'Other',
+  laptop: 'Laptop', phone: 'Phone', monitor: 'Monitor', docking: 'Docking station', keyboard: 'Keyboard', mouse: 'Mouse', headphones: 'Headphones', charger: 'Charger', pc: 'PC', other: 'Other',
 };
 /** For the handover card, which is in Polish. */
 export const TYPE_NAMES_PL: Record<EquipmentType, string> = {
-  laptop: 'Laptop', phone: 'Telefon', monitor: 'Monitor', docking: 'Stacja dokująca', keyboard: 'Klawiatura', mouse: 'Mysz', charger: 'Ładowarka', pc: 'Komputer stacjonarny', other: 'Inne',
+  laptop: 'Laptop', phone: 'Telefon', monitor: 'Monitor', docking: 'Stacja dokująca', keyboard: 'Klawiatura', mouse: 'Mysz', headphones: 'Słuchawki', charger: 'Ładowarka', pc: 'Komputer stacjonarny', other: 'Inne',
 };
 
 /** `reserved`: set aside for a new person whose list is open; `assigned`: handed over. */
@@ -56,6 +56,9 @@ export interface Equipment extends EquipmentInput {
   onboardingId: string | null;
 }
 
+/** What a person sees of a device they have; the notes are for the people who keep the register. */
+export type HeldDevice = Pick<Equipment, 'id' | 'type' | 'model' | 'code' | 'serial'>;
+
 export interface EquipmentEvent {
   id: string;
   action: string;
@@ -65,7 +68,7 @@ export interface EquipmentEvent {
 }
 
 export const EQUIPMENT_EVENT_NAMES: Record<string, string> = {
-  added: 'Added', imported: 'Moved from the old intranet', edited: 'Details changed', reserved: 'Reserved for', released: 'Reservation cancelled',
+  added: 'Added', imported: 'Added from the equipment list', edited: 'Details changed', reserved: 'Reserved for', released: 'Reservation cancelled',
   assigned: 'Handed over to', returned: 'Returned by', repair: 'Sent to repair', retired: 'Retired', available: 'Available again',
 };
 
