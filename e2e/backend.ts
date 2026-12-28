@@ -45,6 +45,7 @@ import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesT
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 import { aiCostsAnswer, aiCostsFake, type AiCostsFake } from './aiCostsBackend.ts';
 import { onboardingAccount, onboardingAnswer, onboardingFake, type OnboardingFake } from './onboardingBackend.ts';
+import { downloadsAnswer, downloadsFake, type DownloadsFake } from './downloadsBackend.ts';
 import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -213,6 +214,8 @@ export interface Backend {
   aiCosts: AiCostsFake;
   /** Onboarding and equipment (e2e/onboardingBackend.ts). */
   onboarding: OnboardingFake;
+  /** Downloads (e2e/downloadsBackend.ts). */
+  downloads: DownloadsFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
@@ -306,6 +309,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const recruitment = recruitmentFake();
   const onboarding = onboardingFake();
+  const downloads = downloadsFake();
   const toolInvoices = toolInvoicesFake();
   const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
@@ -544,6 +548,10 @@ export async function startBackend(page: Page): Promise<Backend> {
     }
     if (url.searchParams.get('resource') === 'onboarding') {
       const answer = onboardingAnswer(onboarding, request, url, { ...me, id: userId(me) }, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'downloads') {
+      const answer = downloadsAnswer(downloads, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'tool-invoices') {
@@ -1112,6 +1120,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     doorCodes,
     recruitment,
     onboarding,
+    downloads,
     toolInvoices,
     aiCosts,
     clientOwners,

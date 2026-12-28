@@ -47,7 +47,7 @@ export interface AccessGroup {
 export const GROUPS: AccessGroup[] = [
   { title: 'Apps', ids: ['neutralizer', 'owner-lookup'] },
   { title: 'Intranet modules', ids: ['contracts', 'contracts-view', 'complaints', 'leave', 'news', 'purchase', 'phone-calls', 'contests', 'recruitment', 'tool-invoices', 'onboarding', 'equipment', 'apex-chat'] },
-  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts'] },
+  { title: 'Permissions', ids: ['create-users', 'edit-users', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'downloads-admin'] },
 ];
 
 /** Short names for the summary of a collapsed module and the columns of the Access table. */
@@ -84,6 +84,7 @@ export const SHORT_NAMES: Record<AppId, string> = {
   'tool-invoices': 'Tool invoices',
   onboarding: 'Onboarding',
   equipment: 'Equipment',
+  'downloads-admin': 'Downloads',
   'apex-chat': 'AI Assistant',
 };
 
@@ -113,8 +114,8 @@ export const TEMPLATES: AccessTemplate[] = [
   {
     id: 'administration',
     label: 'Administration',
-    description: 'As Trade, plus accepting contracts, contracts for others, packing lists, leave administration, tool invoices, onboarding, equipment, calendar events and user accounts.',
-    apps: [...TRADE, 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'contracts-archive-pdf', 'leave-admin', 'tool-invoices', 'onboarding', 'equipment', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
+    description: 'As Trade, plus accepting contracts, contracts for others, packing lists, leave administration, tool invoices, onboarding, equipment, downloads, calendar events and user accounts.',
+    apps: [...TRADE, 'contracts-admin', 'contracts-for-others', 'contracts-packing', 'contracts-archive', 'contracts-archive-pdf', 'leave-admin', 'tool-invoices', 'onboarding', 'equipment', 'downloads-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'create-users', 'edit-users'],
   },
   // Logistics looks at every contract without files (Paweł, 9.12.2026) and prepares packing lists (Paweł 18.12.2026).
   { id: 'logistics', label: 'Logistics', description: 'Every contract without files, preparing packing lists, leave, news and the AI Assistant.', apps: ['contracts-view', 'contracts-packing', 'leave', 'news', 'apex-chat'] },
