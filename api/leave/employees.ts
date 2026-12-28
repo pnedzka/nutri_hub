@@ -97,7 +97,8 @@ export function PUT(request: Request): Promise<Response> {
     const nextAllowance = nextYear !== null && body.nextAllowance !== undefined ? halfDays(body.nextAllowance, 60) : undefined;
     if (annualDays === null || allowance === null || nextAllowance === null) throw new HttpError(400, 'Days of leave: a number from 0 to 60, in half days.');
     if (carriedOver === null) throw new HttpError(400, 'Days carried over: a number from 0, in half days.');
-    if (!Number.isInteger(startYear) || startYear < 2020 || startYear > year) throw new HttpError(400, `First year: 2020 to ${year}.`);
+    // The next year too: someone hired in December who starts in January (Add user).
+    if (!Number.isInteger(startYear) || startYear < 2020 || startYear > year + 1) throw new HttpError(400, `First year: 2020 to ${year + 1}.`);
 
     const [before, { data: allowanceRow, error: readError }, trips, noApproval, next] = await Promise.all([
       allSettings().then((all) => settingsFor(all.get(userId), year)),

@@ -1,3 +1,4 @@
+import { firstLeaveDays, firstLeaveYear, isLeaveDays } from './leave';
 import { describe, expect, it } from 'vitest';
 import {
   nextLeaveYear,
@@ -150,5 +151,20 @@ describe('nextLeaveYear', () => {
     expect(nextLeaveYear('2026-12-31')).toBe(2027);
     expect(nextLeaveYear('2026-11-30')).toBeNull();
     expect(nextLeaveYear('2027-01-01')).toBeNull();
+  });
+});
+
+describe('the first year of leave (Add user, 28.12.2026)', () => {
+  const today = '2026-12-28';
+  it('starts with the first day at work, never in a year already over', () => {
+    expect(['2027-01-04', '', '2019-05-01'].map((d) => firstLeaveYear(d, today))).toEqual([2027, 2026, 2026]);
+  });
+  it('gives 1/12 for each month from the start, rounded up to a whole day', () => {
+    expect([firstLeaveDays(26, '2027-01-04', today), firstLeaveDays(26, '2027-07-15', today), firstLeaveDays(20, '2027-12-01', today), firstLeaveDays(20.5, '2027-01-04', today)]).toEqual([26, 13, 2, 20.5]);
+    expect(firstLeaveDays(26, '2019-05-01', today)).toBe(26);
+  });
+  it('accepts 0 to 60 in half days', () => {
+    expect([0, 26, '20.5', 60].map(isLeaveDays)).toEqual([true, true, true, true]);
+    expect([-1, 60.5, 20.3, 'x'].map(isLeaveDays)).toEqual([false, false, false, false]);
   });
 });

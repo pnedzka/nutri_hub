@@ -1,8 +1,9 @@
 // Onboarding (/onboarding, Paweł 27.12.2026): preparing the phone, laptop and accounts of a new person as a list of tasks
 // with instructions, who does them and by when, the register of company equipment, and the handover card. Rules shared by
-// the pages, the server (api/_lib/onboarding.ts) and the tests. README "Onboarding i sprzęt".
+// the pages, the server (api/_lib/onboarding.ts) and the tests. Onboarding is in Polish, the register of equipment in
+// English like the rest of the Intranet (Paweł 28.12.2026). README "Onboarding i sprzęt".
 
-import type { Role } from './access.js';
+import { canUse, type Role } from './access.js';
 import { isWorkingDay, parseDate, toIso } from './leave.js';
 
 /** Input that cannot be saved, with a message for the person. */
@@ -13,10 +14,10 @@ export class OnboardingError extends Error {}
  * list starts with the account they make.
  */
 export const seesOnboarding = (person: { role: Role; apps: readonly string[] }) =>
-  person.role === 'admin' || person.apps.includes('onboarding') || person.apps.includes('create-users');
+  canUse(person, 'onboarding');
 
 /** Who opens the register of equipment (/equipment): its own permission, and everyone who opens Onboarding. */
-export const seesEquipment = (person: { role: Role; apps: readonly string[] }) => seesOnboarding(person) || person.apps.includes('equipment');
+export const seesEquipment = (person: { role: Role; apps: readonly string[] }) => seesOnboarding(person) || canUse(person, 'equipment');
 
 // ─── Equipment ────────────────────────────────────────────────────────────
 
@@ -83,18 +84,19 @@ export function manualStatuses(status: EquipmentStatus): EquipmentStatus[] {
   return [];
 }
 
-function text(value: unknown, max: number, label: string): string {
+/** `problem`: the message for a text that is too long (the register is in English, onboardings in Polish). */
+function text(value: unknown, max: number, problem: string): string {
   const clean = typeof value === 'string' ? value.trim() : '';
-  if (clean.length > max) throw new OnboardingError(`${label} can have at most ${max} characters.`);
+  if (clean.length > max) throw new OnboardingError(problem);
   return clean;
 }
 
 export function cleanEquipment(value: unknown): EquipmentInput {
   const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   if (!(EQUIPMENT_TYPES as readonly unknown[]).includes(v.type)) throw new OnboardingError('Choose what it is.');
-  const model = text(v.model, 120, 'The model');
+  const model = text(v.model, 120, 'The model can have at most 120 characters.');
   if (!model) throw new OnboardingError('Enter the model.');
-  return { type: v.type as EquipmentType, model, code: text(v.code, 60, 'The sticker code') || null, serial: text(v.serial, 80, 'The serial number') || null, notes: text(v.notes, 500, 'The notes') || null };
+  return { type: v.type as EquipmentType, model, code: text(v.code, 60, 'The sticker code can have at most 60 characters.') || null, serial: text(v.serial, 80, 'The serial number can have at most 80 characters.') || null, notes: text(v.notes, 500, 'The notes can have at most 500 characters.') || null };
 }
 
 const fold = (value: string) => value.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -168,12 +170,12 @@ export function groupEquipment(items: readonly Equipment[], by: EquipmentGroupin
 export const STAGES = ['equipment', 'phone', 'account', 'phone-finish', 'laptop', 'tools', 'handover'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_NAMES: Record<Stage, string> = {
-  equipment: 'Equipment', phone: 'iPhone: first start', account: 'Accounts', 'phone-finish': 'iPhone: mail, Apple account, apps', laptop: 'Laptop', tools: 'Access to tools', handover: 'Handover',
+  equipment: 'Sprzęt', phone: 'iPhone: pierwsze uruchomienie', account: 'Konta', 'phone-finish': 'iPhone: poczta, konto Apple, aplikacje', laptop: 'Laptop', tools: 'Dostęp do narzędzi', handover: 'Przekazanie',
 };
 
 /** Under the circles of the wizard. */
 export const STAGE_SHORT: Record<Stage, string> = {
-  equipment: 'Equipment', phone: 'iPhone', account: 'Accounts', 'phone-finish': 'iPhone apps', laptop: 'Laptop', tools: 'Tools', handover: 'Handover',
+  equipment: 'Sprzęt', phone: 'iPhone', account: 'Konta', 'phone-finish': 'Aplikacje', laptop: 'Laptop', tools: 'Narzędzia', handover: 'Przekazanie',
 };
 
 /** The step the wizard opens on: where work waits, for a helper (`helperId`) the first step with a task of their own. */
@@ -186,12 +188,13 @@ export function startStage(items: readonly Pick<OnboardingItem, 'stage' | 'statu
 export const LAPTOPS = ['mac', 'none'] as const;
 export type Laptop = (typeof LAPTOPS)[number];
 export const LAPTOP_NAMES: Record<Laptop, string> = { mac: 'iPhone and MacBook', none: 'No company equipment' };
+export const LAPTOP_NAMES_PL: Record<Laptop, string> = { mac: 'iPhone i MacBook', none: 'Bez sprzętu firmowego' };
 export const isLaptop = (value: unknown): value is Laptop => (LAPTOPS as readonly unknown[]).includes(value);
 
 /** Whom a task is for: everyone, or people with company equipment. */
 export const SCOPES = ['any', 'equipment'] as const;
 export type Scope = (typeof SCOPES)[number];
-export const SCOPE_NAMES: Record<Scope, string> = { any: 'Everyone', equipment: 'With company equipment' };
+export const SCOPE_NAMES: Record<Scope, string> = { any: 'Wszyscy', equipment: 'Osoby ze sprzętem firmowym' };
 
 /** Tasks the Intranet ticks itself when the thing is done. */
 export const AUTOS = ['account', 'mailbox', 'microsoft', 'hubspot', 'handover'] as const;
@@ -221,17 +224,17 @@ export const OFFSET_MAX = 90;
 
 export function cleanTask(value: unknown): TaskInput {
   const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const title = text(v.title, 160, 'The task');
-  if (!title) throw new OnboardingError('Enter the task.');
-  if (!(STAGES as readonly unknown[]).includes(v.stage)) throw new OnboardingError('Choose the stage.');
-  if (!(SCOPES as readonly unknown[]).includes(v.scope)) throw new OnboardingError('Choose whom the task is for.');
+  const title = text(v.title, 160, 'Zadanie może mieć najwyżej 160 znaków.');
+  if (!title) throw new OnboardingError('Wpisz zadanie.');
+  if (!(STAGES as readonly unknown[]).includes(v.stage)) throw new OnboardingError('Wybierz etap.');
+  if (!(SCOPES as readonly unknown[]).includes(v.scope)) throw new OnboardingError('Wybierz, dla kogo jest zadanie.');
   const offsetDays = Number(v.offsetDays);
   if (v.offsetDays === '' || v.offsetDays === null || !Number.isInteger(offsetDays) || offsetDays < OFFSET_MIN || offsetDays > OFFSET_MAX) {
-    throw new OnboardingError(`The due day must be a whole number from ${OFFSET_MIN} to ${OFFSET_MAX}.`);
+    throw new OnboardingError(`Termin musi być liczbą całkowitą od ${OFFSET_MIN} do ${OFFSET_MAX}.`);
   }
-  const departments = [...new Set((Array.isArray(v.departments) ? v.departments : []).map((d) => text(d, 80, 'A department')).filter(Boolean))].slice(0, 20);
+  const departments = [...new Set((Array.isArray(v.departments) ? v.departments : []).map((d) => text(d, 80, 'Nazwa działu może mieć najwyżej 80 znaków.')).filter(Boolean))].slice(0, 20);
   return {
-    stage: v.stage as Stage, title, instructions: text(v.instructions, 4000, 'The instructions'), scope: v.scope as Scope, departments, offsetDays,
+    stage: v.stage as Stage, title, instructions: text(v.instructions, 4000, 'Instrukcja może mieć najwyżej 4000 znaków.'), scope: v.scope as Scope, departments, offsetDays,
     assigneeId: typeof v.assigneeId === 'string' && v.assigneeId ? v.assigneeId : null,
   };
 }
@@ -254,11 +257,13 @@ export function dueOn(startDate: string | null, offset: number): string | null {
   return toIso(day);
 }
 
-/** "2 working days before the start", for the template. */
+/** "2 dni robocze przed startem", for the template. */
 export function offsetLabel(offset: number): string {
-  if (offset === 0) return 'On the first day';
+  if (offset === 0) return 'W dniu startu';
   const n = Math.abs(offset);
-  return `${n} working ${n === 1 ? 'day' : 'days'} ${offset < 0 ? 'before' : 'after'} the start`;
+  // 1 dzień, 2–4 dni robocze (also 22, 33), 5+ and 12–14 dni roboczych.
+  const few = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14);
+  return `${n} ${n === 1 ? 'dzień roboczy' : few ? 'dni robocze' : 'dni roboczych'} ${offset < 0 ? 'przed startem' : 'po starcie'}`;
 }
 
 // ─── A new person's list ──────────────────────────────────────────────────
@@ -320,12 +325,12 @@ export interface Helper {
 
 export function cleanOnboarding(value: unknown): OnboardingInput {
   const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const fullName = text(v.fullName, 200, 'The name');
-  if (!fullName) throw new OnboardingError('Enter the first name and surname.');
-  if (!isLaptop(v.laptop)) throw new OnboardingError('Choose the equipment.');
+  const fullName = text(v.fullName, 200, 'Imię i nazwisko może mieć najwyżej 200 znaków.');
+  if (!fullName) throw new OnboardingError('Wpisz imię i nazwisko.');
+  if (!isLaptop(v.laptop)) throw new OnboardingError('Wybierz sprzęt.');
   const startDate = v.startDate === null || v.startDate === undefined || v.startDate === '' ? null : String(v.startDate);
-  if (startDate && !parseDate(startDate)) throw new OnboardingError('Start date: choose a day from the calendar.');
-  return { fullName, jobTitle: text(v.jobTitle, 120, 'The job title') || null, department: text(v.department, 80, 'The department') || null, startDate, laptop: v.laptop };
+  if (startDate && !parseDate(startDate)) throw new OnboardingError('Data startu: wybierz dzień z kalendarza.');
+  return { fullName, jobTitle: text(v.jobTitle, 120, 'Stanowisko może mieć najwyżej 120 znaków.') || null, department: text(v.department, 80, 'Dział może mieć najwyżej 80 znaków.') || null, startDate, laptop: v.laptop };
 }
 
 /** What is handed over but not in the register (cable, case); chargers, mice and the like are devices (Paweł 28.12.2026). */
@@ -333,7 +338,7 @@ export const ACCESSORIES_MAX = 500;
 export const REMARKS_MAX = 1000;
 export function cleanCard(value: unknown): { accessories: string; remarks: string } {
   const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  return { accessories: text(v.accessories, ACCESSORIES_MAX, 'The accessories'), remarks: text(v.remarks, REMARKS_MAX, 'The remarks') };
+  return { accessories: text(v.accessories, ACCESSORIES_MAX, `Rzeczy spoza bazy: najwyżej ${ACCESSORIES_MAX} znaków.`), remarks: text(v.remarks, REMARKS_MAX, `Uwagi mogą mieć najwyżej ${REMARKS_MAX} znaków.`) };
 }
 
 export const isOverdue = (item: Pick<OnboardingItem, 'status' | 'dueOn'>, today: string) => item.status === 'open' && item.dueOn !== null && item.dueOn < today;

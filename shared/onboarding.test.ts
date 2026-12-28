@@ -25,7 +25,7 @@ describe('due days', () => {
   });
   it('are empty without a start date', () => expect(dueOn(null, -2)).toBeNull());
   it('read as words', () => {
-    expect([offsetLabel(0), offsetLabel(-1), offsetLabel(3)]).toEqual(['On the first day', '1 working day before the start', '3 working days after the start']);
+    expect([offsetLabel(0), offsetLabel(-1), offsetLabel(3), offsetLabel(5), offsetLabel(12), offsetLabel(-22)]).toEqual(['W dniu startu', '1 dzień roboczy przed startem', '3 dni robocze po starcie', '5 dni roboczych po starcie', '12 dni roboczych po starcie', '22 dni robocze przed startem']);
   });
 });
 
@@ -51,11 +51,11 @@ describe('what is saved', () => {
   it('a task needs a whole number of days', () => {
     const task = { stage: 'laptop', title: 'Install Office', scope: 'any', offsetDays: '-1', departments: ['Trade', 'Trade', ''] };
     expect(cleanTask(task)).toMatchObject({ offsetDays: -1, departments: ['Trade'], assigneeId: null });
-    for (const offsetDays of ['', '1.5', 'x', 91]) expect(() => cleanTask({ ...task, offsetDays })).toThrow('whole number');
+    for (const offsetDays of ['', '1.5', 'x', 91]) expect(() => cleanTask({ ...task, offsetDays })).toThrow('liczbą całkowitą');
   });
   it('a new person needs a name and a real date', () => {
     expect(cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '' })).toEqual({ fullName: 'New One', jobTitle: null, department: null, startDate: null, laptop: 'mac' });
-    expect(() => cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '2027-02-31' })).toThrow('Start date');
+    expect(() => cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '2027-02-31' })).toThrow('Data startu');
   });
 });
 

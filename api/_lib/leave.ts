@@ -4,6 +4,7 @@
 import {
   ADMIN_ONLY,
   DEFAULT_ANNUAL_DAYS,
+  firstLeaveYear,
   leaveBalance,
   type Balance,
   type CountedRequest,
@@ -59,6 +60,16 @@ export const isSaved = (settings: LeaveSettings | undefined): boolean => Boolean
 /** The settings that count for a year: the saved ones, or the defaults of that year with the person's manager. */
 export function settingsFor(settings: LeaveSettings | undefined, year: number): LeaveSettings {
   return settings && isSaved(settings) ? settings : { ...defaultSettings(year), managerId: settings?.managerId ?? null };
+}
+
+/** Days of leave set together with a new account (Add user): a year, and in the first one (shared/leave.ts, firstLeaveYear). */
+export async function saveFirstLeave(userId: string, by: string, days: { annualDays: number; firstYearDays: number }, startDate: string | null): Promise<void> {
+  const year = firstLeaveYear(startDate, todayInPoland());
+  const { error } = await db().from('leave_settings').upsert({ user_id: userId, annual_days: days.annualDays, start_year: year, carried_over: 0, updated_by: by });
+  if (error) throw error;
+  if (days.firstYearDays === days.annualDays) return;
+  const { error: allowanceError } = await db().from('leave_allowances').upsert({ user_id: userId, year, days: days.firstYearDays }, { onConflict: 'user_id,year' });
+  if (allowanceError) throw allowanceError;
 }
 
 /** Everyone's manager (profiles.manager_id, set in User management), by person. */

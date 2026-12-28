@@ -1,3 +1,4 @@
+import { useLang } from '../lib/lang';
 import { Select } from './Field';
 
 interface Candidate {
@@ -36,10 +37,12 @@ function ColleagueSelect({ id, value, onChange, people, personId, disabled, labe
 
 /** The person's manager (profiles.manager_id): approves their leave, besides the administrators. */
 export function ManagerSelect(props: Props) {
-  return <ColleagueSelect {...props} label="Manager" none="None (administrators approve)" hint="Approves this person's leave requests. Administrators can always approve." />;
+  const { tr } = useLang();
+  return <ColleagueSelect {...props} label={tr('Manager')} none={tr('None (administrators approve)')} hint={tr("Approves this person's leave requests. Administrators can always approve.")} />;
 }
 
 /** The person's buddy (profiles.buddy_id): a colleague who helps them in the first weeks. */
 export function BuddySelect(props: Props) {
-  return <ColleagueSelect {...props} label="Buddy" none="None" hint="A colleague who helps this person in the first weeks." />;
+  const { tr } = useLang();
+  return <ColleagueSelect {...props} label={tr('Buddy')} none={tr('None')} hint={tr('A colleague who helps this person in the first weeks.')} />;
 }

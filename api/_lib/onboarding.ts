@@ -6,6 +6,9 @@
 // (accountCreated); an account made without a list gets one. The Intranet ticks what it knows itself (account, mailbox,
 // Microsoft 365, HubSpot, handover). No passwords are kept here.
 //
+// Onboarding is in Polish (Paweł 28.12.2026), also its notifications. Errors are in English like everywhere on the
+// server, because the register and reservations share them; the pages translate them (shared/polish.ts).
+//
 //   GET ?view=board             → { onboardings: OnboardingSummary[], helpers: Helper[] }
 //   GET ?view=one&id=           → { onboarding: OnboardingDetail, helpers }
 //   GET ?view=held[&user=]      → { equipment: HeldDevice[] }: one's own (everyone); another person's (as the module)
@@ -107,7 +110,7 @@ function itemOf(row: Row, onboarding: Row, people: Map<string, Account>): Item {
   return {
     id: String(row.id), stage: row.stage as Stage, title: String(row.title), instructions: String(row.instructions ?? ''), auto: (str(row.auto) as Auto | null) ?? null,
     dueOn: dueOn(startOf(onboarding, people), Number(row.offset_days)), assigneeId: assignee?.id ?? null, assigneeName: assignee?.name ?? null,
-    status: row.status as ItemStatus, doneAt: str(row.done_at), doneBy: row.done_by ? (people.get(String(row.done_by))?.name ?? 'Former user') : null, position: Number(row.position),
+    status: row.status as ItemStatus, doneAt: str(row.done_at), doneBy: row.done_by ? (people.get(String(row.done_by))?.name ?? 'Były użytkownik') : null, position: Number(row.position),
   };
 }
 
@@ -272,7 +275,7 @@ async function announce(baseUrl: string, id: string, actor: Profile): Promise<vo
     if (!person?.helps) continue;
     await notify(baseUrl, {
       module: 'onboarding', kind: 'onboarding.started', to: [person], actorId: actor.id, subject: subjectOf(id), link: `/onboarding/${id}`,
-      title: `You have ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} in the onboarding of ${summary.fullName}`,
+      title: `Masz zadania przy wdrożeniu: ${summary.fullName} (${tasks.length})`,
       body: tasks.map((t) => t.title).join(', '),
       email: {
         module: 'Wdrożenie', title: `Zadania przy wdrożeniu: ${summary.fullName}`, lead: `${actor.full_name || actor.email} przygotowuje sprzęt i konta dla nowej osoby. Część zadań jest Twoja.`,
@@ -381,7 +384,7 @@ export async function remindOnboarding(baseUrl: string, today: string): Promise<
       if (told.has(`${subjectOf(summary.id)}|${userId}`)) continue;
       await notify(baseUrl, {
         module: 'onboarding', kind: OVERDUE, to: [people.get(userId)!], actorId: null, subject: subjectOf(summary.id), link: `/onboarding/${summary.id}`,
-        title: `${tasks.length} late ${tasks.length === 1 ? 'task' : 'tasks'} in the onboarding of ${summary.fullName}`,
+        title: `Zaległe zadania przy wdrożeniu: ${summary.fullName} (${tasks.length})`,
         body: tasks.map((t) => t.title).join(', '),
         email: {
           module: 'Wdrożenie', title: `Zaległe zadania: ${summary.fullName}`, lead: `Na liście wdrożenia tej osoby minął termin zadań: ${tasks.length}.`,
@@ -488,13 +491,13 @@ export function onboardingPost(request: Request): Promise<Response> {
         return json(await detail(listId()));
       }
       case 'lead': {
-        const { people } = await one(listId());
+        const { people, summary } = await one(listId());
         const lead = people.get(idOf(body.userId, 'The person'));
         if (!lead?.helps) throw new HttpError(400, 'Choose someone who has access to Onboarding.');
         const { error } = await db().from('onboardings').update({ lead_id: lead.id }).eq('id', listId());
         if (error) throw error;
         await settle(listId(), by);
-        await notify(appUrl(request), { module: 'onboarding', kind: 'onboarding.lead', to: [lead], actorId: me.id, subject: subjectOf(listId()), link: `/onboarding/${listId()}`, title: 'You lead the onboarding of a new person', body: 'Open the list of tasks.' });
+        await notify(appUrl(request), { module: 'onboarding', kind: 'onboarding.lead', to: [lead], actorId: me.id, subject: subjectOf(listId()), link: `/onboarding/${listId()}`, title: `Prowadzisz wdrożenie: ${summary.fullName}`, body: 'Otwórz listę zadań.' });
         return json(await detail(listId()));
       }
       case 'item': {

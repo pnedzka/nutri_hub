@@ -307,12 +307,15 @@ test('with "Create user accounts" the whole wizard is there, without the adminis
   await next(page);
   await expect(page.getByLabel('Create the mailbox on dhosting')).toBeVisible();
   await next(page);
+  // Comes with the permission (28.12.2026), as do the days of leave of the new person.
+  await expect(page.getByRole('heading', { name: 'Door codes', exact: true })).toBeVisible();
+  await next(page);
   await page.getByText('Set a start password').click();
   await next(page);
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('button', { name: /^Yes, / }).click();
   await expect(page.getByText('Account created. Pass on the sign-in details:')).toBeVisible();
-  expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'] });
+  expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'], leave: { annualDays: 26 } });
 });
 
 test('@phone the wizard fits a phone and its list of steps opens', async ({ page }) => {

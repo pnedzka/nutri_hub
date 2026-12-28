@@ -102,7 +102,7 @@ function EditForm({
               label="First year in the app"
               type="number"
               min={2020}
-              max={year}
+              max={year + 1}
               step={1}
               required
               value={startYear}

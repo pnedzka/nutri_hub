@@ -300,7 +300,7 @@ describe('every morning', () => {
     vi.mocked(notify).mockClear();
     expect(await remindOnboarding(HUB, '2027-01-12')).toBe(2);
     const calls = vi.mocked(notify).mock.calls.map((c) => c[1]);
-    expect(calls.map((c) => [c.to[0].id, c.title])).toEqual([[LEAD, '6 late tasks in the onboarding of Nina New'], [NET, '1 late task in the onboarding of Nina New']]);
+    expect(calls.map((c) => [c.to[0].id, c.title])).toEqual([[LEAD, 'Zaległe zadania przy wdrożeniu: Nina New (6)'], [NET, 'Zaległe zadania przy wdrożeniu: Nina New (1)']]);
     expect(calls[1].email!.details).toEqual([['Do 11.01.2027', 'VPN']]);
 
     // They have the to-do already.
