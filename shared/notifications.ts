@@ -43,9 +43,15 @@ export interface NotificationItem {
   /** A to-do that is done: by this person or someone else (resolved_by), or ticked off. */
   resolved_at: string | null;
   resolved_by: string | null;
+  /** Who caused it; in "… joined the Intranet" the new person. */
+  actor_id?: string | null;
 }
 
-export const NOTIFICATION_COLUMNS = 'id, module, kind, title, body, link, created_at, read_at, action, subject, resolved_at, resolved_by';
+/** The new person in "… joined the Intranet" / "… accepted your invitation" ("Add to contacts" in the bell), or null. */
+export const newColleague = (n: Pick<NotificationItem, 'kind' | 'actor_id'>): string | null =>
+  n.kind === 'account.joined' || n.kind === 'account.invite_accepted' ? (n.actor_id ?? null) : null;
+
+export const NOTIFICATION_COLUMNS = 'id, module, kind, title, body, link, created_at, read_at, action, subject, resolved_at, resolved_by, actor_id';
 
 /**
  * The kinds that ask the person to act ("To do"); everything else is an update. One list for the server (notify())

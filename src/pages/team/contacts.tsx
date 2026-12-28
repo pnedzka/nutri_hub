@@ -1,11 +1,12 @@
 import { ExternalLink, Mail, Phone, Smartphone } from 'lucide-react';
 import type { TeamMember } from '../../../shared/profile.ts';
+import { AddToContacts } from '../../components/AddToContacts';
 
 const tel = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
 
 const contactClass = 'inline-flex items-center gap-2 min-w-0 min-h-11 sm:min-h-0 pointer-coarse:min-h-11 text-sm text-gray-600 hover:text-[#CC1F1F] [overflow-wrap:anywhere]';
 
-/** E-mail, phones and LinkedIn of a person, one link per line. */
+/** E-mail, phones and LinkedIn of a person, one link per line, and "Add to contacts". */
 export function ContactLinks({ person }: { person: TeamMember }) {
   return (
     <div className="flex flex-col">
@@ -27,6 +28,7 @@ export function ContactLinks({ person }: { person: TeamMember }) {
           <ExternalLink size={14} className="shrink-0" /> LinkedIn
         </a>
       )}
+      <AddToContacts personId={person.id} className="mt-3 self-start" />
     </div>
   );
 }

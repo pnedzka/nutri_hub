@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { PageSection, SectionNav } from '../components/SectionNav';
 import { EVENT_LABELS, START_DATE_PROBLEM, type ProfileEvent, type TeamMember } from '../../shared/profile.ts';
 import { APP_NAMES, isAppId, type AppId } from '../../shared/access.ts';
+import { AddToContacts } from '../components/AddToContacts';
 import { AppPicker } from '../components/AppPicker';
 import { accessChanges } from '../../shared/accessGroups.ts';
 import { Button } from '../components/Button';
@@ -462,7 +463,7 @@ export function UserEditPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]} facts>
+      <PageHeader title={user ? user.full_name || user.email : 'Edit account'} trail={[HOME, { to: '/users', label: 'User management' }]} facts actions={user && user.status !== 'deactivated' && <AddToContacts personId={user.id} />}>
         {user && (
           <>
             {user.email} · last sign-in {formatDateTime(user.last_sign_in_at)}

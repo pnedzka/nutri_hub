@@ -20,6 +20,7 @@
 // `?resource=signature` is the person's e-mail signature (api/_lib/emailSignature.ts, shared/signatureProfile.ts).
 // `?resource=tool-invoices` is Tool invoices: invoices of the online tools (api/_lib/toolInvoices.ts, shared/toolInvoices.ts).
 // `?resource=onboarding` is Onboarding: tasks of new people and the register of equipment (api/_lib/onboarding.ts, shared/onboarding.ts).
+// `?resource=contacts` is colleagues as a contact file for the phone (api/_lib/contacts.ts, shared/vcard.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -33,6 +34,7 @@ import { dashboardDelete, dashboardGet, dashboardPatch, dashboardPost, isDashboa
 import { clientTransfersGet, clientTransfersPost, isClientTransfersRequest } from './_lib/clientTransfers.js';
 import { companyMailboxGet, companyMailboxPut, isCompanyMailboxRequest } from './_lib/companyMailbox.js';
 import { complaintsGet, complaintsPost, isComplaintsRequest } from './_lib/complaints.js';
+import { contactsGet, contactsPost, isContactsRequest } from './_lib/contacts.js';
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from './_lib/doorCodes.js';
 import { handle, HttpError, json, readJson } from './_lib/http.js';
@@ -68,6 +70,7 @@ export function GET(request: Request): Promise<Response> {
   if (isCompanyMailboxRequest(request)) return companyMailboxGet(request);
   if (isDashboardRequest(request)) return dashboardGet(request);
   if (isQuotesRequest(request)) return quotesGet();
+  if (isContactsRequest(request)) return contactsGet(request);
   if (isSignatureRequest(request)) return signatureGet(request);
   if (isDoorCodesRequest(request)) return doorCodesGet(request);
   if (isRegulatoryRequest(request)) return regulatoryGet(request);
@@ -109,6 +112,7 @@ export function POST(request: Request): Promise<Response> {
   if (isMailboxRequest(request)) return mailboxPost(request);
   if (isDashboardRequest(request)) return dashboardPost(request);
   if (isDoorCodesRequest(request)) return doorCodesPost(request);
+  if (isContactsRequest(request)) return contactsPost(request);
   if (isRecruitmentRequest(request)) return recruitmentPost(request);
   if (isApexRequest(request)) return apexPost(request);
   if (isToolInvoicesRequest(request)) return toolInvoicesPost(request);

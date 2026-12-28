@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Bell, Bot, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, DoorOpen, FileSignature, Gauge, Inbox, Laptop, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, UserRoundSearch, type LucideIcon } from 'lucide-react';
-import { timeAgo, waiting, type NotificationItem, type NotificationModule, type UpdateGroup } from '../../shared/notifications.ts';
+import { newColleague, timeAgo, waiting, type NotificationItem, type NotificationModule, type UpdateGroup } from '../../shared/notifications.ts';
+import { AddToContacts } from './AddToContacts';
 import { api } from '../lib/api';
 import { useToastStore } from '../lib/toast';
 
@@ -198,6 +199,7 @@ export function UpdateRow({ group, fresh, onOpen, onRead }: { group: UpdateGroup
             <span className={`block text-sm [overflow-wrap:anywhere] ${fresh ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>{first.title}</span>
             {first.body && <span className="block text-xs text-gray-500 mt-0.5 line-clamp-2 [overflow-wrap:anywhere]">{first.body}</span>}
           </button>
+          {newColleague(first) && <AddToContacts personId={newColleague(first)!} className="mt-2 mr-3" />}
           {rest.length > 0 && (
             <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 inline-flex items-center gap-1 text-xs font-medium link min-h-8 pointer-coarse:min-h-11">
               {rest.length + 1} updates <ChevronDown size={14} className={open ? 'rotate-180' : ''} />
