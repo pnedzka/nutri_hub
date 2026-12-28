@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { cleanOnboarding, LAPTOP_NAMES, LAPTOPS, type Laptop, type OnboardingInput } from '../../../shared/onboarding.ts';
+import { cleanOnboarding, LAPTOP_NAMES_PL, LAPTOPS, type Laptop, type OnboardingInput } from '../../../shared/onboarding.ts';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { usePeople } from '../../lib/people';
+import { problemOf } from './common';
 
 /** The new person's details: for a new list and to correct one. `withAccount`: the start date is kept in User management. */
 export function OnboardingDialog({ start, withAccount = false, onClose, onSave }: {
@@ -23,40 +24,40 @@ export function OnboardingDialog({ start, withAccount = false, onClose, onSave }
 
   const save = async (field: HTMLFormElement) => {
     // A date typed only in part has an empty value; only the field knows about it.
-    if (field.querySelector<HTMLInputElement>('#onboarding-start')?.validity.badInput) return setError('Start date: choose a day from the calendar.');
+    if (field.querySelector<HTMLInputElement>('#onboarding-start')?.validity.badInput) return setError('Data startu: wybierz dzień z kalendarza.');
     setBusy(true);
     try {
       await onSave(cleanOnboarding(form));
     } catch (e) {
-      setError((e as Error).message);
+      setError(problemOf(e));
       setBusy(false);
     }
   };
 
   return (
     <Dialog
-      title={start ? 'Edit details' : 'Start an onboarding'}
+      title={start ? 'Zmień dane' : 'Rozpocznij wdrożenie'}
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="onboarding-form" isLoading={busy}>{start ? 'Save' : 'Start'}</Button>
+          <Button variant="secondary" onClick={onClose}>Anuluj</Button>
+          <Button type="submit" form="onboarding-form" isLoading={busy}>{start ? 'Zapisz' : 'Rozpocznij'}</Button>
         </>
       }
     >
       <form id="onboarding-form" noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
-        {!start && <p>Start before you create the account: the equipment and a working phone come first.</p>}
+        {!start && <p>Zacznij przed założeniem konta: najpierw sprzęt i działający telefon.</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}
-        <Input id="onboarding-name" label="Full name" autoComplete="off" value={form.fullName} onChange={(e) => set({ fullName: e.target.value })} />
-        <Input id="onboarding-department" label="Department" list="onboarding-departments" autoComplete="off" value={form.department} onChange={(e) => set({ department: e.target.value })} />
+        <Input id="onboarding-name" label="Imię i nazwisko" autoComplete="off" value={form.fullName} onChange={(e) => set({ fullName: e.target.value })} />
+        <Input id="onboarding-department" label="Dział" list="onboarding-departments" autoComplete="off" value={form.department} onChange={(e) => set({ department: e.target.value })} />
         <datalist id="onboarding-departments">{departments.map((d) => <option key={d} value={d} />)}</datalist>
-        <Input id="onboarding-job" label="Job title" autoComplete="off" value={form.jobTitle} onChange={(e) => set({ jobTitle: e.target.value })} />
+        <Input id="onboarding-job" label="Stanowisko" autoComplete="off" value={form.jobTitle} onChange={(e) => set({ jobTitle: e.target.value })} />
         <div>
-          <Input id="onboarding-start" label="Start date" type="date" disabled={withAccount} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
-          <p className="mt-1 text-xs text-gray-500">{withAccount ? 'Change it in User management.' : 'The due dates are counted from it.'}</p>
+          <Input id="onboarding-start" label="Data startu" type="date" disabled={withAccount} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
+          <p className="mt-1 text-xs text-gray-500">{withAccount ? 'Zmienisz ją w User management.' : 'Od niej liczymy terminy zadań.'}</p>
         </div>
-        <Select id="onboarding-laptop" label="Equipment" value={form.laptop} onChange={(e) => set({ laptop: e.target.value as Laptop })} hint="Decides which tasks are on the list.">
-          {LAPTOPS.map((l) => <option key={l} value={l}>{LAPTOP_NAMES[l]}</option>)}
+        <Select id="onboarding-laptop" label="Sprzęt" value={form.laptop} onChange={(e) => set({ laptop: e.target.value as Laptop })} hint="Od tego zależy, które zadania są na liście.">
+          {LAPTOPS.map((l) => <option key={l} value={l}>{LAPTOP_NAMES_PL[l]}</option>)}
         </Select>
       </form>
     </Dialog>

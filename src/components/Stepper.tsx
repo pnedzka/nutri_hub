@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { useLang } from '../lib/lang';
 
 // The step indicator of a wizard (User management → Add user, 13.12.2026). Wider screens: circles on a line, a done
 // step red with a tick and a short note of what was entered, the current one ringed, a skipped one dashed, a step
@@ -47,7 +48,7 @@ function Dot({ state, number, small }: { state: State; number: number; small?: b
   );
 }
 
-const STATE_NAMES: Record<State, string> = { done: 'done', current: 'current step', todo: 'not started', skipped: 'skipped', problem: 'needs a fix' };
+const STATE_NAMES = { done: 'done', current: 'current step', todo: 'not started', skipped: 'skipped', problem: 'needs a fix' } as const satisfies Record<State, string>;
 
 export function Stepper({
   steps,
@@ -55,7 +56,7 @@ export function Stepper({
   reached,
   onSelect,
   compact = false,
-  label = 'Steps',
+  label,
 }: {
   steps: StepperStep[];
   /** Index of the step shown now. */
@@ -67,6 +68,7 @@ export function Stepper({
   compact?: boolean;
   label?: string;
 }) {
+  const { tr } = useLang();
   const [open, setOpen] = useState(false);
   const step = steps[current];
   const pick = (i: number) => {
@@ -76,7 +78,7 @@ export function Stepper({
   const clickable = (i: number) => i !== current && (steps[i].done !== undefined || i <= reached) && !steps[i].skipped;
 
   return (
-    <nav aria-label={label} className="rounded-xl border border-gray-100 bg-white">
+    <nav aria-label={label ?? tr('Steps')} className="rounded-xl border border-gray-100 bg-white">
       {/* Wider screens: the whole line. */}
       <ol className={`hidden px-4 py-4 ${compact ? '' : 'sm:flex'}`}>
         {steps.map((s, i) => {
@@ -92,13 +94,13 @@ export function Stepper({
                 onClick={() => pick(i)}
                 disabled={!clickable(i)}
                 aria-current={i === current ? 'step' : undefined}
-                aria-label={`${i + 1}. ${s.label}, ${STATE_NAMES[state]}`}
+                aria-label={`${i + 1}. ${s.label}, ${tr(STATE_NAMES[state])}`}
                 className="group flex flex-col items-center rounded-lg px-1 outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]/40 disabled:cursor-default enabled:cursor-pointer"
               >
                 <Dot state={state} number={i + 1} />
                 <span className={`mt-2 text-xs font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'} group-enabled:group-hover:text-[#CC1F1F]`}>{s.label}</span>
                 <span className="mt-0.5 block max-w-[7.5rem] truncate text-xs text-gray-500">
-                  {state === 'current' ? 'Now' : state === 'skipped' ? 'Not needed' : state === 'problem' ? 'Needs a fix' : state === 'done' || s.done !== undefined ? s.hint ?? '' : ''}
+                  {state === 'current' ? tr('Now') : state === 'skipped' ? tr('Not needed') : state === 'problem' ? tr('Needs a fix') : state === 'done' || s.done !== undefined ? s.hint ?? '' : ''}
                 </span>
               </button>
             </li>
@@ -113,7 +115,7 @@ export function Stepper({
             {current + 1}. {step.title ?? step.label}
           </span>
           <span className="flex shrink-0 items-center gap-1 text-xs text-gray-500">
-            Step {current + 1} of {steps.length}
+            {tr('Step {n} of {total}', { n: current + 1, total: steps.length })}
             <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
           </span>
         </button>
@@ -144,8 +146,8 @@ export function Stepper({
                     <span className="min-w-0">
                       <span className={`block text-sm font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'}`}>{s.label}</span>
                       {(state === 'done' || s.done !== undefined) && s.hint && <span className="block truncate text-xs text-gray-500">{s.hint}</span>}
-                      {state === 'skipped' && <span className="block text-xs text-gray-500">Not needed</span>}
-                      {state === 'problem' && <span className="block text-xs text-[#CC1F1F]">Needs a fix</span>}
+                      {state === 'skipped' && <span className="block text-xs text-gray-500">{tr('Not needed')}</span>}
+                      {state === 'problem' && <span className="block text-xs text-[#CC1F1F]">{tr('Needs a fix')}</span>}
                     </span>
                   </button>
                 </li>

@@ -13,11 +13,13 @@ import {
   type SignatureChoices,
   type SignaturePerson,
 } from '../../shared/signatureProfile.ts';
+import { useLang } from '../lib/lang';
 import { useToast } from '../lib/toast';
 import { Button } from './Button';
 
 /** The signature as a mail client shows it, in a frame so the Intranet's styles do not touch it. */
-export function SignaturePreview({ html, title = 'Signature preview' }: { html: string; title?: string }) {
+export function SignaturePreview({ html, title }: { html: string; title?: string }) {
+  const { tr } = useLang();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(220);
   // A signature wider than the frame (a phone) is shown smaller, so nothing is cut off (S10, 23.12.2026).
@@ -44,7 +46,7 @@ export function SignaturePreview({ html, title = 'Signature preview' }: { html: 
   return (
     <iframe
       ref={frame}
-      title={title}
+      title={title ?? tr('Signature preview')}
       data-testid="signature-preview"
       srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:16px;background:#fff;">${html}</body></html>`}
       sandbox="allow-same-origin allow-popups"
@@ -79,6 +81,7 @@ interface Props {
  * Used in Add user, User management → Edit and My profile.
  */
 export function SignatureEditor({ person, choices, onChange, copy = false }: Props) {
+  const { tr, trAny } = useLang();
   const toast = useToast();
   const [details, setDetails] = useState(TEXT_FIELDS.some((f) => choices[f] !== undefined));
   const built = useMemo(() => buildSignature(person, choices), [person, choices]);
@@ -91,8 +94,8 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
       <SignaturePreview html={built.html} />
 
       <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Layout</p>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Signature layout">
+        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{tr('Layout')}</p>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr('Signature layout')}>
           {TEMPLATES.map((t) => (
             <button
               key={t.id}
@@ -102,22 +105,22 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
               onClick={() => set({ template: t.id })}
               className={chipClass(data.template === t.id)}
             >
-              {{ modern: 'Modern', minimal: 'Minimal', banner: 'Banner' }[t.id]}
+              {tr(({ modern: 'Modern', minimal: 'Minimal', banner: 'Banner' } as const)[t.id])}
             </button>
           ))}
         </div>
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Colour</p>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Signature colour">
+        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{tr('Colour')}</p>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr('Signature colour')}>
           {ACCENT_PRESETS.map((a) => (
             <button
               key={a.value}
               type="button"
               role="radio"
               aria-checked={data.accent.toUpperCase() === a.value.toUpperCase()}
-              aria-label={{ '#A50029': 'Burgundy', '#CC1F1F': 'Red', '#111827': 'Graphite', '#2F7D4F': 'Green' }[a.value] ?? a.value}
+              aria-label={trAny({ '#A50029': 'Burgundy', '#CC1F1F': 'Red', '#111827': 'Graphite', '#2F7D4F': 'Green' }[a.value] ?? a.value)}
               onClick={() => set({ accent: a.value })}
               className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 pointer-coarse:h-11 pointer-coarse:w-11"
               style={{ background: a.value }}
@@ -135,8 +138,8 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
           return (
             <label key={key} className={`flex items-center gap-2 text-sm pointer-coarse:min-h-11 ${disabled ? 'text-gray-400' : 'text-gray-700'}`}>
               <input type="checkbox" checked={on && !disabled} disabled={disabled} onChange={(e) => set({ [key]: e.target.checked })} className="h-4 w-4 accent-[#CC1F1F]" />
-              {SWITCH_LABELS[key]}
-              {disabled && <span className="text-xs">(no photo in the profile)</span>}
+              {trAny(SWITCH_LABELS[key])}
+              {disabled && <span className="text-xs">{tr('(no photo in the profile)')}</span>}
             </label>
           );
         })}
@@ -145,8 +148,8 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
       <div className="rounded-lg border border-gray-100">
         <button type="button" onClick={() => setDetails((d) => !d)} aria-expanded={details} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm font-medium text-gray-700">
           <span>
-            Correct the details{corrected.length ? ` (${corrected.length} corrected)` : ''}
-            <span className="block text-xs font-normal text-gray-500">They come from the profile. A corrected field stays as typed here.</span>
+            {corrected.length ? tr('Correct the details ({n} corrected)', { n: corrected.length }) : tr('Correct the details')}
+            <span className="block text-xs font-normal text-gray-500">{tr('They come from the profile. A corrected field stays as typed here.')}</span>
           </span>
           <ChevronDown size={16} className={`shrink-0 transition-transform ${details ? 'rotate-180' : ''}`} />
         </button>
@@ -154,7 +157,7 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
           <div className="grid grid-cols-1 gap-3 border-t border-gray-100 p-3 sm:grid-cols-2">
             {TEXT_FIELDS.map((key) => (
               <div key={key} className="space-y-1">
-                <label htmlFor={`signature-${key}`} className="text-xs font-semibold uppercase tracking-wider text-gray-500">{TEXT_LABELS[key]}</label>
+                <label htmlFor={`signature-${key}`} className="text-xs font-semibold uppercase tracking-wider text-gray-500">{trAny(TEXT_LABELS[key])}</label>
                 <div className="flex gap-2">
                   <input
                     id={`signature-${key}`}
@@ -172,7 +175,7 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
                         onChange(next);
                       }}
                     >
-                      From profile
+                      {tr('From profile')}
                     </button>
                   )}
                 </div>
@@ -190,19 +193,19 @@ export function SignatureEditor({ person, choices, onChange, copy = false }: Pro
             size="sm"
             onClick={() =>
               copyRichText(built.html, built.text).then(
-                () => toast.success('Signature copied', 'Paste it into the signature settings of your e-mail program.'),
-                () => toast.error('Could not copy', 'Download the file instead.'),
+                () => toast.success(tr('Signature copied'), tr('Paste it into the signature settings of your e-mail program.')),
+                () => toast.error(tr('Could not copy'), tr('Download the file instead.')),
               )
             }
           >
-            <Copy size={14} /> Copy signature
+            <Copy size={14} /> {tr('Copy signature')}
           </Button>
           <a
             className="inline-flex items-center rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
             download="email-signature-nutri-partners.htm"
             href={`data:text/html;charset=utf-8,${encodeURIComponent(buildSignatureDocument(data))}`}
           >
-            Download for Outlook
+            {tr('Download for Outlook')}
           </a>
         </div>
       )}

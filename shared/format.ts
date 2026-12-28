@@ -21,6 +21,12 @@ const DAY_TIME = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'shor
 export const formatDay = (iso: string | null | undefined, empty = ''): string =>
   iso ? DAY.format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso)) : empty;
 
+const DAY_PL = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Warsaw' });
+
+/** The same day in Polish, for Onboarding: "24 lis 2026". */
+export const formatDayPl = (iso: string | null | undefined, empty = ''): string =>
+  iso ? DAY_PL.format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso)) : empty;
+
 /** A moment in Polish time: "24 Nov 2026, 07:14"; `empty` without one. */
 export const formatDayTime = (iso: string | null | undefined, empty = ''): string => (iso ? DAY_TIME.format(new Date(iso)) : empty);
 

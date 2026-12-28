@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, Download, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, Download, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { seesEquipment, seesOnboarding } from '../shared/onboarding.ts';
@@ -150,16 +150,8 @@ export const APPS: AppTile[] = [
     audience: 'everyone',
   },
   {
-    // The "Create user accounts" permission: User management with only the form for a new account.
-    id: 'create-users',
-    name: 'New user accounts',
-    description: 'Invite new colleagues and choose which of your apps they can use.',
-    url: '/users/new',
-    icon: UserPlus,
-    audience: 'app',
-  },
-  {
     // The "Edit user profiles" permission: User management with contact details, photo, name and manager of everyone.
+    // "Create user accounts" opens it too (WITH_CREATE_USERS); "Add user" is on that page.
     id: 'edit-users',
     name: 'User profiles',
     description: "Change colleagues' contact details, photo and manager.",
@@ -304,12 +296,10 @@ export function sectionsFor(
           // An administrators' tool given to someone else (Sales contests, 22.12.2026).
           (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && canUse(user, a.id)) ||
           // Administrators create accounts in User management (Administration).
-          (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) && !(a.id === 'create-users' && user.role === 'admin') &&
+          (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) &&
             !(a.id === 'edit-users' && user.role === 'admin') &&
             // Administrators open Phone calls analyser from Administration.
-            !(a.id === 'phone-calls' && user.role === 'admin') &&
-            // With "Edit user profiles", "Add user" is on the User profiles page.
-            !(a.id === 'create-users' && user.apps.includes('edit-users'))),
+            !(a.id === 'phone-calls' && user.role === 'admin')),
       ),
     },
   ];
@@ -328,7 +318,7 @@ export function tileTarget(app: AppTile, ssoApp: (id: string) => boolean): { pat
 
 /**
  * The side menu (decision of 23.11.2026: apps move from the home page to a menu): "Work" = modules of the hub,
- * "Tools" = separate apps, "Administration" = administrators' tools and "New user accounts". Same apps and the same
+ * "Tools" = separate apps, "Administration" = administrators' tools and "User profiles". Same apps and the same
  * rules as the tiles (sectionsFor).
  */
 export function navSectionsFor(
@@ -337,7 +327,7 @@ export function navSectionsFor(
   enabledModules: string | undefined = env.VITE_HUB_MODULES,
 ): AppSection[] {
   const visible = sectionsFor(user, apps, enabledModules).flatMap((s) => s.apps);
-  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'create-users' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding' || a.id === 'equipment';
+  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding' || a.id === 'equipment';
   const sections: AppSection[] = [
     { title: 'Work', apps: visible.filter((a) => !isAdminTool(a) && a.url.startsWith('/')) },
     { title: 'Tools', apps: visible.filter((a) => !isAdminTool(a) && !a.url.startsWith('/')) },

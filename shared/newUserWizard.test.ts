@@ -3,7 +3,7 @@ import { blockingProblems, doorCodesToSave, firstStepWithProblems, makesMicrosof
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
   email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
-  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', sms: false, phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, onboarding: '', invite: true, password: '', doorCodes: {}, signature: {},
+  role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', sms: false, phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, leaveDays: '26', leaveFirstDays: '', onboarding: '', invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
 const ctx = { mailboxDomains: ['example.com'], microsoftDomains: ['example.com'], doorCodes: true };
@@ -90,6 +90,7 @@ describe('stepOfServerError', () => {
     expect(stepOfServerError('The buddy must have an active account.')).toBe('team');
     expect(stepOfServerError('Start date: choose a day from the calendar.')).toBe('team');
     expect(stepOfServerError('You can only give apps you have yourself (not: Purchase).')).toBe('access');
+    expect(stepOfServerError('Days of leave: a number from 0 to 60, in half days.')).toBe('access');
     expect(stepOfServerError('Something else.')).toBe('summary');
   });
 });
@@ -99,6 +100,16 @@ describe('the signature step', () => {
     expect(stepProblems('signature', form({ signature: { template: 'modern' } }), ctx)).toEqual({});
     expect(stepProblems('signature', form({ signature: { accent: 'red' } }), ctx).signature).toBeTruthy();
     expect(stepOfServerError('Job title in the signature is invalid.')).toBe('signature');
+  });
+});
+
+describe('days of leave (Paweł, 28.12.2026)', () => {
+  it('are asked only for whoever gets Leave; an empty first year is its share', () => {
+    const of = (patch: Partial<NewUserForm>) => Object.keys(stepProblems('access', form(patch), ctx));
+    expect(of({ apps: ['news'], leaveDays: 'x' })).toEqual([]);
+    expect(of({ apps: ['leave'] })).toEqual([]);
+    expect(of({ apps: ['leave'], leaveDays: '', leaveFirstDays: '61' })).toEqual(['leaveDays', 'leaveFirstDays']);
+    expect(Object.keys(blockingProblems('access', form({ apps: ['leave'], leaveDays: '' }), ctx))).toEqual([]);
   });
 });
 

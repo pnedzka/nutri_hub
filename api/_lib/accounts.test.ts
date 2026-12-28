@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Start date and buddy on the server (owner's request of 25.12.2026): POST, PATCH and GET of /api/admin/users against
 // tables in memory.
 type Row = Record<string, unknown>;
-const state = vi.hoisted(() => ({ profiles: [] as Row[], events: [] as Row[], created: 0 }));
+const state = vi.hoisted(() => ({ profiles: [] as Row[], events: [] as Row[], created: 0, tables: {} as Record<string, Row[]> }));
 const NEW_ID = '00000000-0000-4000-8000-0000000000ff';
 
 vi.mock('./supabase.js', () => {
   const from = (table: string) => {
-    const rows = table === 'profiles' ? state.profiles : table === 'profile_events' ? state.events : [];
+    const rows = table === 'profiles' ? state.profiles : table === 'profile_events' ? state.events : (state.tables[table] ??= []);
     const tests: ((r: Row) => boolean)[] = [];
     let patch: Row | null = null;
     const run = () => {
@@ -70,6 +70,7 @@ beforeEach(() => {
   ];
   state.events = [];
   state.created = 0;
+  state.tables = {};
 });
 
 describe('PATCH: start date and buddy', () => {
@@ -110,11 +111,11 @@ describe('PATCH: start date and buddy', () => {
     expect(row(ANNA)).toMatchObject({ start_date: '2027-01-04', buddy_id: LEFT });
   });
 
-  it('is open to "Edit user profiles" and closed to everyone else', async () => {
+  it('is open to "Edit user profiles" and "Create user accounts", and closed to everyone else', async () => {
     expect((await patch({ startDate: '2027-01-04', buddyId: BEN }, EDITOR)).status).toBe(200);
-    expect((await patch({ startDate: '2027-01-05' }, CREATOR)).status).toBe(403);
-    expect((await patch({ startDate: '2027-01-05' }, ANNA)).status).toBe(403);
-    expect(row(ANNA)!.start_date).toBe('2027-01-04');
+    expect((await patch({ startDate: '2027-01-05' }, CREATOR)).status).toBe(200);
+    expect((await patch({ startDate: '2027-01-06' }, ANNA)).status).toBe(403);
+    expect(row(ANNA)!.start_date).toBe('2027-01-05');
   });
 });
 
@@ -135,6 +136,34 @@ describe('POST: start date and buddy', () => {
     expect((await post(body)).status).toBe(400);
     expect(state.created).toBe(0);
     expect(row(NEW_ID)).toBeUndefined();
+  });
+});
+
+describe('POST: days of leave (Paweł, 28.12.2026)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
+    state.profiles.find((p) => p.id === CREATOR)!.apps = ['create-users', 'leave'];
+    return () => vi.useRealTimers();
+  });
+
+  it('saves them from the year of the first day, without Leave administration', async () => {
+    const answer = await post({ apps: ['leave'], startDate: '2027-07-01', leave: { annualDays: 26, firstYearDays: 13 } }, CREATOR);
+    expect(answer.body.leave).toBe(true);
+    expect(state.tables.leave_settings).toMatchObject([{ user_id: NEW_ID, annual_days: 26, start_year: 2027, carried_over: 0, updated_by: CREATOR }]);
+    expect(state.tables.leave_allowances).toMatchObject([{ user_id: NEW_ID, year: 2027, days: 13 }]);
+  });
+
+  it('keeps no separate first year when it is a whole one, and nothing for someone without Leave', async () => {
+    await post({ apps: ['leave'], startDate: '2027-01-04', leave: { annualDays: 20, firstYearDays: 20 } }, CREATOR);
+    expect(state.tables.leave_allowances).toBeUndefined();
+    state.tables = {};
+    expect((await post({ email: 'two@example.com', apps: [], leave: { annualDays: 20, firstYearDays: 20 } })).body.leave).toBeNull();
+    expect(state.tables.leave_settings).toBeUndefined();
+  });
+
+  it('refuses a wrong number before the account is made', async () => {
+    expect((await post({ apps: ['leave'], leave: { annualDays: 26.3, firstYearDays: 20 } })).status).toBe(400);
+    expect(state.created).toBe(0);
   });
 });
 

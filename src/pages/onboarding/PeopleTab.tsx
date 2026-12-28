@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { formatDay } from '../../../shared/format.ts';
-import { LAPTOP_NAMES, type Helper, type OnboardingSummary } from '../../../shared/onboarding.ts';
+import { formatDayPl } from '../../../shared/format.ts';
+import { LAPTOP_NAMES_PL, type Helper, type OnboardingSummary } from '../../../shared/onboarding.ts';
+import { toPolish } from '../../../shared/polish.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -18,7 +19,7 @@ export function ProgressBar({ done, total }: { done: number; total: number }) {
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
         <div className="h-full rounded-full bg-green-600" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
       </div>
-      <span className="shrink-0 text-xs text-gray-500">{done} of {total} done</span>
+      <span className="shrink-0 text-xs text-gray-500">Zrobione: {done} z {total}</span>
     </div>
   );
 }
@@ -30,17 +31,17 @@ function PersonCard({ person, onDelete }: { person: OnboardingSummary; onDelete:
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <Link to={`/onboarding/${person.id}`} className="font-semibold text-gray-900 [overflow-wrap:anywhere] after:absolute after:inset-0">{person.fullName}</Link>
-            <p className="text-sm text-gray-500 [overflow-wrap:anywhere]">{[person.jobTitle, person.department].filter(Boolean).join(' · ') || LAPTOP_NAMES[person.laptop]}</p>
+            <p className="text-sm text-gray-500 [overflow-wrap:anywhere]">{[person.jobTitle, person.department].filter(Boolean).join(' · ') || LAPTOP_NAMES_PL[person.laptop]}</p>
           </div>
           {/* Above the link that covers the card. */}
           <div className="relative z-10 -my-1.5 -mr-2 flex shrink-0 items-center gap-1">
-            {person.closedAt ? <Pill tone="green">Finished</Pill> : person.overdue > 0 ? <Pill tone="red">{person.overdue} late</Pill> : null}
-            <ActionsMenu label={`Actions for ${person.fullName}`} actions={[{ label: 'Open', to: `/onboarding/${person.id}` }, { label: 'Delete', danger: true, onSelect: () => onDelete(person) }]} />
+            {person.closedAt ? <Pill tone="green">Zakończone</Pill> : person.overdue > 0 ? <Pill tone="red">Po terminie: {person.overdue}</Pill> : null}
+            <ActionsMenu label={`Działania: ${person.fullName}`} actions={[{ label: 'Otwórz', to: `/onboarding/${person.id}` }, { label: 'Usuń', danger: true, onSelect: () => onDelete(person) }]} />
           </div>
         </div>
         <ProgressBar done={person.done} total={person.total} />
         <p className="text-xs text-gray-500">
-          {[person.startDate ? `Starts ${formatDay(person.startDate)}` : 'No start date yet', person.leadName && `led by ${person.leadName}`, !person.userId && 'no account yet'].filter(Boolean).join(' · ')}
+          {[person.startDate ? `Start: ${formatDayPl(person.startDate)}` : 'Bez daty startu', person.leadName && `prowadzi ${person.leadName}`, !person.userId && 'jeszcze bez konta'].filter(Boolean).join(' · ')}
         </p>
       </Card>
     </li>
@@ -60,15 +61,15 @@ export function PeopleTab() {
   return (
     <div className="space-y-6">
       <div className="flex justify-end">
-        <Button onClick={() => setStarting(true)}><Plus size={16} />Start an onboarding</Button>
+        <Button onClick={() => setStarting(true)}><Plus size={16} />Rozpocznij wdrożenie</Button>
       </div>
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {!data && !error && <Loading />}
-      {data && !open.length && <EmptyState card>Nobody is being onboarded right now. Start a list as soon as you know who joins and when.</EmptyState>}
+      {error && <ErrorNote>{toPolish(error)}</ErrorNote>}
+      {!data && !error && <Loading label="Wczytywanie…" />}
+      {data && !open.length && <EmptyState card>Nikogo teraz nie wdrażamy. Rozpocznij wdrożenie, gdy tylko wiadomo, kto i kiedy zaczyna.</EmptyState>}
       {open.length > 0 && <ul className="grid gap-4 sm:grid-cols-2">{open.map((o) => <PersonCard key={o.id} person={o} onDelete={(p) => void remove(p)} />)}</ul>}
       {finished.length > 0 && (
         <details>
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-gray-700">Finished ({finished.length})</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-gray-700">Zakończone ({finished.length})</summary>
           <ul className="mt-3 grid gap-4 sm:grid-cols-2">{finished.map((o) => <PersonCard key={o.id} person={o} onDelete={(p) => void remove(p)} />)}</ul>
         </details>
       )}
