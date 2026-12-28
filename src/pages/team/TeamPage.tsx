@@ -3,6 +3,7 @@ import { LayoutGrid, MapPin, Network, Search, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ViewTabs } from '../../components/ModuleTabs';
 import type { Office, TeamMember } from '../../../shared/profile.ts';
+import { DownloadContacts } from '../../components/AddToContacts';
 import { Avatar } from '../../components/Avatar';
 import { Card } from '../../components/Card';
 import { Select } from '../../components/Field';
@@ -68,6 +69,8 @@ export function TeamPage() {
   const hasManagers = (people ?? []).some((p) => p.managerId);
   const asked = params.get('view');
   const view: View = asked === 'chart' || asked === 'list' ? asked : hasManagers ? 'chart' : 'list';
+  // ?person=<id> (the notification that someone joined) opens their card on the chart.
+  const askedPerson = params.get('person');
   const setView = (next: View) => setParams((p) => {
     p.set('view', next);
     return p;
@@ -75,7 +78,7 @@ export function TeamPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Team" icon={UsersRound}>
+      <PageHeader title="Team" icon={UsersRound} actions={<DownloadContacts />}>
         Who is who at Nutri Partners and who reports to whom. Your own details are in <Link to="/profile" className="link">My profile</Link>.
       </PageHeader>
       <ViewTabs
@@ -112,7 +115,7 @@ export function TeamPage() {
       {!people && !error && <Loading />}
       {people && shown.length === 0 && <Empty>Nobody matches your search.</Empty>}
       {people && view === 'chart' && (shown.length > 0 || !filtered) && (
-        <OrgChart people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
+        <OrgChart key={askedPerson ?? ''} openPerson={askedPerson} people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
       )}
       {view === 'list' && shown.length > 0 && (
         <ul className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">

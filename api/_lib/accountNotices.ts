@@ -74,7 +74,7 @@ export async function notifyJoined(baseUrl: string, userId: string): Promise<voi
         actorId: userId,
         title: `${person.name} accepted your invitation`,
         body: 'They can now sign in to the Nutri Partners Intranet.',
-        link: '/team',
+        link: `/team?person=${userId}`,
       });
     }
     await notify(baseUrl, {
@@ -84,7 +84,7 @@ export async function notifyJoined(baseUrl: string, userId: string): Promise<voi
       actorId: userId,
       title: `${person.name} joined the Nutri Partners Intranet`,
       body: 'Say hello! Their profile is in Team.',
-      link: '/team',
+      link: `/team?person=${userId}`,
     });
   } catch (error) {
     logError('notifications', error, { kind: 'account.joined' });

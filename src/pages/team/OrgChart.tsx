@@ -39,14 +39,16 @@ interface Props {
   isAdmin: boolean;
   /** People matching the search and office filter, or null when nothing is filtered. */
   matches: Set<string> | null;
+  /** The person whose details are open at the start. */
+  openPerson?: string | null;
 }
 
-export function OrgChart({ people, offices, me, isAdmin, matches }: Props) {
+export function OrgChart({ people, offices, me, isAdmin, matches, openPerson = null }: Props) {
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const officeById = useMemo(() => new Map(offices.map((o) => [o.id, o])), [offices]);
   const tree = useMemo(() => buildOrgTree(people), [people]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(openPerson);
 
   // Found people are always on the chart: the teams above them open.
   const shownCollapsed = useMemo(() => {

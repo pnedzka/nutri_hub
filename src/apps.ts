@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, Download, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserPlus, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { seesEquipment, seesOnboarding } from '../shared/onboarding.ts';
@@ -6,8 +6,8 @@ import { canSeeWidget } from '../shared/dashboard.ts';
 import type { AppUser } from './lib/user';
 
 export interface AppTile {
-  /** 'users', 'calls', 'sales' and 'ai-costs' are administrators' tools (not in profiles.apps), 'team' is for everyone. */
-  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'ai-costs' | 'calendar' | 'regulatory' | 'client-transfers';
+  /** 'users', 'calls', 'sales' and 'ai-costs' are administrators' tools (not in profiles.apps), 'team' and 'downloads' are for everyone. */
+  id: AppId | 'users' | 'team' | 'calls' | 'sales' | 'ai-costs' | 'calendar' | 'regulatory' | 'client-transfers' | 'downloads';
   name: string;
   description: string;
   /** An address, or a path inside the hub (starts with "/"). */
@@ -15,7 +15,7 @@ export interface AppTile {
   icon: LucideIcon;
   /**
    * 'app': shown to people who may use the app (`profiles.apps`; administrators see all).
-   * 'everyone': every signed-in person (Team).
+   * 'everyone': every signed-in person (Team, Downloads).
    * 'calendar': the Calendar module, for the people who see the calendar widget (seesCalendar).
    * 'regulatory': Regulatory status, for everyone who works with products (seesRegulatory, shared/access.ts).
    * 'transfers': Client transfers, for the people who ask for a client, decide or hand over (seesClientTransfers).
@@ -138,6 +138,15 @@ export const APPS: AppTile[] = [
     description: 'Contact details of your colleagues: phones, e-mails and offices.',
     url: '/team',
     icon: UsersRound,
+    audience: 'everyone',
+  },
+  {
+    // Company files (28.12.2026): everyone downloads, people with "Manage downloads" add them.
+    id: 'downloads',
+    name: 'Downloads',
+    description: 'Company files to download: the letterhead, templates, logos and forms.',
+    url: '/downloads',
+    icon: Download,
     audience: 'everyone',
   },
   {
