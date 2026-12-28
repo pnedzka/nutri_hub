@@ -8,70 +8,70 @@ const ids = (user: Parameters<typeof sectionsFor>[0], modules: string | undefine
 
 describe('sectionsFor', () => {
   it('shows a user only the apps they may use', () => {
-    expect(ids({ role: 'user', apps: ['neutralizer', 'intranet' as never] })).toEqual([['Your apps', ['neutralizer', 'team']]]);
+    expect(ids({ role: 'user', apps: ['neutralizer', 'intranet' as never] })).toEqual([['Your apps', ['neutralizer', 'team', 'downloads']]]);
   });
 
   it('shows the New user accounts tile to people allowed to create accounts, not to administrators', () => {
-    expect(ids({ role: 'user', apps: ['neutralizer', 'create-users'] })).toEqual([['Your apps', ['neutralizer', 'team', 'create-users']]]);
+    expect(ids({ role: 'user', apps: ['neutralizer', 'create-users'] })).toEqual([['Your apps', ['neutralizer', 'team', 'downloads', 'create-users']]]);
     expect(ids({ role: 'admin', apps: ['create-users'] })[0][1]).not.toContain('create-users');
     // "Edit user profiles" opens User management, where "Add user" is too.
-    expect(ids({ role: 'user', apps: ['create-users', 'edit-users'] })).toEqual([['Your apps', ['team', 'edit-users']]]);
+    expect(ids({ role: 'user', apps: ['create-users', 'edit-users'] })).toEqual([['Your apps', ['team', 'downloads', 'edit-users']]]);
     expect(ids({ role: 'admin', apps: ['edit-users'] })[0][1]).not.toContain('edit-users');
   });
 
-  it('shows only Team to a user without apps', () => {
-    expect(ids({ role: 'user', apps: [] })).toEqual([['Your apps', ['team']]]);
+  it('shows only Team and Downloads to a user without apps', () => {
+    expect(ids({ role: 'user', apps: [] })).toEqual([['Your apps', ['team', 'downloads']]]);
   });
 
   it('shows News, Leave and Purchase Manager, modules of the hub, as paths inside it', () => {
-    expect(ids({ role: 'user', apps: ['leave', 'news'] })).toEqual([['Your apps', ['news', 'leave', 'calendar', 'team']]]);
-    expect(ids({ role: 'user', apps: ['purchase'] })).toEqual([['Your apps', ['purchase', 'team']]]);
+    expect(ids({ role: 'user', apps: ['leave', 'news'] })).toEqual([['Your apps', ['news', 'leave', 'calendar', 'team', 'downloads']]]);
+    expect(ids({ role: 'user', apps: ['purchase'] })).toEqual([['Your apps', ['purchase', 'team', 'downloads']]]);
     expect(APPS.filter((a) => ['news', 'leave', 'purchase'].includes(a.id)).map((a) => a.url)).toEqual(['/news', '/leave', '/purchase']);
   });
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads']],
       ['Administration', ['users', 'contests']],
     ]);
-    expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team']]]);
+    expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team', 'downloads']]]);
   });
 
   it('shows the Calendar module to the people who see the calendar widget (9.12.2026)', () => {
-    expect(ids({ role: 'user', apps: ['calendar-all'] })).toEqual([['Your apps', ['calendar', 'team']]]);
-    expect(ids({ role: 'user', apps: ['calendar-events'] })).toEqual([['Your apps', ['calendar', 'team']]]);
-    expect(ids({ role: 'user', apps: ['calendar-labels'] })).toEqual([['Your apps', ['team']]]);
-    expect(ids({ role: 'user', apps: ['leave'] }, '')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'user', apps: ['calendar-all'] })).toEqual([['Your apps', ['calendar', 'team', 'downloads']]]);
+    expect(ids({ role: 'user', apps: ['calendar-events'] })).toEqual([['Your apps', ['calendar', 'team', 'downloads']]]);
+    expect(ids({ role: 'user', apps: ['calendar-labels'] })).toEqual([['Your apps', ['team', 'downloads']]]);
+    expect(ids({ role: 'user', apps: ['leave'] }, '')).toEqual([['Your apps', ['team', 'downloads']]]);
     expect(APPS.find((a) => a.id === 'calendar')?.url).toBe('/calendar');
   });
 
   it('shows Sales performance to admins only where VITE_HUB_MODULES lists it', () => {
     expect(ids({ role: 'admin', apps: [] }, 'calls,sales').at(-1)).toEqual(['Administration', ['users', 'calls', 'sales', 'contests']]);
-    expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team']]]);
+    expect(ids({ role: 'user', apps: ['news'] }, 'news,sales')).toEqual([['Your apps', ['news', 'team', 'downloads']]]);
   });
 
   it('shows Phone calls analyser to a user with the permission, where the module is on (12.12.2026)', () => {
-    expect(ids({ role: 'user', apps: ['phone-calls'] })).toEqual([['Your apps', ['team', 'phone-calls']]]);
-    expect(ids({ role: 'user', apps: ['phone-calls'] }, 'news')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'user', apps: ['phone-calls'] })).toEqual([['Your apps', ['team', 'downloads', 'phone-calls']]]);
+    expect(ids({ role: 'user', apps: ['phone-calls'] }, 'news')).toEqual([['Your apps', ['team', 'downloads']]]);
     expect(ids({ role: 'admin', apps: ['phone-calls'] })[0][1]).not.toContain('phone-calls');
     expect(APPS.find((a) => a.id === 'phone-calls')?.url).toBe('/calls');
   });
 
   it('shows Sales contests to a user with the permission (22.12.2026)', () => {
-    expect(ids({ role: 'user', apps: ['contests'] }, '')).toEqual([['Your apps', ['team', 'contests']]]);
+    expect(ids({ role: 'user', apps: ['contests'] }, '')).toEqual([['Your apps', ['team', 'downloads', 'contests']]]);
     expect(ids({ role: 'admin', apps: ['contests'] })[0][1]).not.toContain('contests');
   });
 
   it('shows Onboarding with its permission and to people who create user accounts (27.12.2026)', () => {
-    expect(ids({ role: 'user', apps: ['onboarding'] }, 'onboarding')).toEqual([['Your apps', ['team', 'onboarding', 'equipment']]]);
-    expect(ids({ role: 'user', apps: ['create-users'] }, 'onboarding')).toEqual([['Your apps', ['team', 'create-users', 'onboarding', 'equipment']]]);
-    expect(ids({ role: 'user', apps: ['equipment'] }, 'onboarding')).toEqual([['Your apps', ['team', 'equipment']]]);
-    expect(ids({ role: 'user', apps: ['onboarding', 'equipment'] }, '')).toEqual([['Your apps', ['team']]]);
+    expect(ids({ role: 'user', apps: ['onboarding'] }, 'onboarding')).toEqual([['Your apps', ['team', 'downloads', 'onboarding', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['create-users'] }, 'onboarding')).toEqual([['Your apps', ['team', 'downloads', 'create-users', 'onboarding', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['equipment'] }, 'onboarding')).toEqual([['Your apps', ['team', 'downloads', 'equipment']]]);
+    expect(ids({ role: 'user', apps: ['onboarding', 'equipment'] }, '')).toEqual([['Your apps', ['team', 'downloads']]]);
   });
 
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
@@ -79,8 +79,8 @@ describe('sectionsFor', () => {
 
 describe('APPS', () => {
   it('has a tile for every app id', () => {
-    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers, "Create HubSpot accounts" only brings to-dos. "Sales contests" opens the administrators' tile; Onboarding also opens for people who create user accounts, and Equipment for everyone who opens Onboarding.
-    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'hubspot-accounts' && id !== 'contests' && id !== 'recruitment-admin' && id !== 'onboarding' && id !== 'equipment');
+    // The extra permissions of the Contract generator, Leave and Complaints share their module's tile; "Add calendar events", "Full calendar" and "Manage calendar labels" work in the Calendar widget and module, "Manage door codes" in the Office door codes widget, "Hand over own clients" on Client transfers, "Create HubSpot accounts" only brings to-dos. "Sales contests" opens the administrators' tile; Onboarding also opens for people who create user accounts, and Equipment for everyone who opens Onboarding. "Manage downloads" works on Downloads, which everyone opens.
+    const withTiles = APP_IDS.filter((id) => !id.startsWith('contracts-') && id !== 'leave-admin' && id !== 'complaints-admin' && id !== 'calendar-events' && id !== 'calendar-all' && id !== 'calendar-labels' && id !== 'door-codes-admin' && id !== 'client-handover' && id !== 'hubspot-accounts' && id !== 'contests' && id !== 'recruitment-admin' && id !== 'onboarding' && id !== 'equipment' && id !== 'downloads-admin');
     expect(APPS.filter((a) => a.audience === 'app').map((a) => a.id)).toEqual(withTiles);
     expect(APPS.find((a) => a.id === 'create-users')?.url).toBe('/users/new');
   });
@@ -100,7 +100,7 @@ describe('navSectionsFor', () => {
 
   it('splits the apps into modules of the hub, separate apps and administration', () => {
     expect(nav({ role: 'user', apps: ['news', 'owner-lookup', 'create-users'] })).toEqual([
-      ['Work', ['news', 'client-transfers', 'team']],
+      ['Work', ['news', 'client-transfers', 'team', 'downloads']],
       ['Tools', ['owner-lookup']],
       ['Administration', ['create-users']],
     ]);
@@ -113,11 +113,11 @@ describe('navSectionsFor', () => {
   });
 
   it('puts Sales contests under Administration for a user with the permission', () => {
-    expect(nav({ role: 'user', apps: ['contests'] })).toEqual([['Work', ['team']], ['Administration', ['contests']]]);
+    expect(nav({ role: 'user', apps: ['contests'] })).toEqual([['Work', ['team', 'downloads']], ['Administration', ['contests']]]);
   });
 
-  it('shows only Team to a user without apps', () => {
-    expect(nav({ role: 'user', apps: [] })).toEqual([['Work', ['team']]]);
+  it('shows only Team and Downloads to a user without apps', () => {
+    expect(nav({ role: 'user', apps: [] })).toEqual([['Work', ['team', 'downloads']]]);
   });
 });
 

@@ -21,6 +21,7 @@ import { transfersFor } from './clientTransfers.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
 import { productCard, search as regulatorySearch } from './regulatory.js';
 import { toolInvoicesBoard } from './toolInvoices.js';
+import { listDownloads } from './downloads.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
@@ -180,6 +181,11 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'company_files',
+    description: 'The company files everyone may download (Intranet → Downloads): letterhead, templates, logos, forms, with the category, description, type, date and a link to the file on the page. Use it for "where is the letterhead", "do we have a logo in PNG".',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'ai_costs',
     description:
       'What the company spends on AI (Intranet → AI costs, administrators only), in USD for one month: the total, the forecast and the budget, active alerts, every area (n8n automations, Intranet, code review, subscriptions, infrastructure…) with its workflows, API keys or tools, tokens and cost per model, and the cost of each day. With `day` it gives one day instead: its areas, workflows, keys and models. Use it for "how much do we spend on AI / Claude", "which automation costs most", "are we within the budget", "what did we spend yesterday", "why was Tuesday expensive".',
@@ -235,6 +241,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
   if (name === 'my_equipment') return isAvailable('onboarding', modules);
+  if (name === 'company_files') return true;
   if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
   if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
@@ -300,6 +307,10 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'ai_costs') return { text: JSON.stringify(await aiCostsOf(input)), isError: false };
   if (name === 'onboarding') return { text: JSON.stringify(await onboardingForChat(person!)), isError: false };
   if (name === 'my_equipment') return { text: JSON.stringify({ page: '/profile', equipment: (await heldBy(person!.id)).map(({ type, model, code, serial }) => ({ type: TYPE_NAMES[type], model, stickerCode: code, serial })) }), isError: false };
+  if (name === 'company_files') {
+    const files = (await listDownloads()).map((f) => ({ name: f.title, category: f.category, description: f.description, fileName: f.fileName, addedOn: f.fileAt.slice(0, 10), link: `/downloads?${new URLSearchParams({ q: f.title })}` }));
+    return { text: JSON.stringify({ page: '/downloads', files }), isError: false };
+  }
   if (name === 'tool_invoices') return { text: JSON.stringify(await toolInvoicesOf(input)), isError: false };
   if (name === 'product_card') return productCardOf(person!, input);
   const today = todayInPoland();
