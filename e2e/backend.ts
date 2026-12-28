@@ -32,6 +32,7 @@ import type { TeamMember } from '../shared/profile.ts';
 import { sizeChanger } from '../shared/companyMailbox.ts';
 import type { MicrosoftLicense } from '../shared/microsoft365.ts';
 import type { NotificationItem } from '../shared/notifications.ts';
+import { vcard, vcardFileName } from '../shared/vcard.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductCardContract, type ProductCardHistory, type ProductCardTicket, type ProductRegulatory } from '../shared/regulatory.ts';
 
@@ -580,6 +581,19 @@ export async function startBackend(page: Page): Promise<Backend> {
         posts: [{ id: 'post-1', title: 'Team breakfast', excerpt: '', author: null, createdAt: '2026-11-20T08:00:00Z', cover: null, imageCount: 0, likeCount: 2, commentCount: 1, likedByMe: false }],
         nextCursor: null, canPublish: false, isAdmin: false,
       });
+    }
+    // Contact files (api/_lib/contacts.ts): the link, then the file, made by the same code as the server's.
+    if (url.pathname === '/api/people' && url.searchParams.get('resource') === 'contacts') {
+      const active = backend.people.filter((p) => !deactivated.has(p.id));
+      if (request.method() === 'POST') {
+        const { id } = request.postDataJSON() as { id?: string };
+        if (id && !active.some((p) => p.id === id)) return json(route, { error: 'This person no longer has an account.' }, 404);
+        return json(route, { url: `/api/people?resource=contacts&who=${id ?? 'all'}` });
+      }
+      const who = url.searchParams.get('who');
+      const people = active.filter((p) => who === 'all' || p.id === who);
+      const name = who === 'all' ? 'Nutri Partners contacts' : people[0].name!;
+      return route.fulfill({ contentType: 'text/vcard', headers: { 'content-disposition': `inline; filename="${vcardFileName(name)}"` }, body: people.map((p) => vcard(p)).join('') });
     }
     if (url.pathname === '/api/people' && !url.searchParams.has('resource') && request.method() === 'GET') {
       return json(route, { people: backend.people.filter((p) => !deactivated.has(p.id)), offices: doorCodes.offices.map((o) => ({ id: o.id, name: o.name, address: '' })), me: userId(me) });
