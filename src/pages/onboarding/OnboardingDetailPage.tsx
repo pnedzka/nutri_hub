@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Download } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { canEditProfiles } from '../../../shared/access.ts';
 import { formatDay } from '../../../shared/format.ts';
 import {
   ACCESSORIES_MAX, isOverdue, LAPTOP_NAMES, REMARKS_MAX, STAGE_NAMES, STAGE_SHORT, STAGES, startStage, TYPE_NAMES,
@@ -107,6 +108,7 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
             <option value="">Choose a free device</option>
             {data.free.map((e) => <option key={e.id} value={e.id}>{TYPE_NAMES[e.type]}: {deviceName(e)}</option>)}
           </Select>
+          {device?.notes && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 [overflow-wrap:anywhere]">Note in the register: {device.notes}</p>}
           <Button variant="secondary" className="w-full" disabled={!device} isLoading={busy} onClick={() => void reserve()}>Reserve</Button>
         </div>
       )}
@@ -231,9 +233,12 @@ export function OnboardingDetailPage() {
   const offersAccount = createsUsers && (!data.userId || made);
   if (stage === 'account' && offersAccount && account?.list !== data.id) setAccount({ list: data.id, made: false });
   const filling = stage === 'account' && offersAccount && !made;
-  const phoneOpen = stage === 'account' && !data.userId && left(data.items.filter((i) => i.stage === 'phone')) > 0;
+  // Gone together with the form, so the answer after saving does not slide under the header.
+  const phoneOpen = stage === 'account' && !data.userId && !made && left(data.items.filter((i) => i.stage === 'phone')) > 0;
   const last = current === stages.length - 1;
   const open = left(items);
+  // Reserving and the handover card; nothing to hand over to someone without company equipment.
+  const side = (stage === 'equipment' || stage === 'handover') && (data.laptop !== 'none' || data.equipment.length > 0);
 
   return (
     <div className="space-y-6">
@@ -255,7 +260,7 @@ export function OnboardingDetailPage() {
         </div>
       )}
 
-      <div className={`grid items-start gap-6 ${stage === 'equipment' || stage === 'handover' ? 'lg:grid-cols-3' : ''}`}>
+      <div className={`grid items-start gap-6 ${side ? 'lg:grid-cols-3' : ''}`}>
         <Card className="min-w-0 p-5 lg:col-span-2">
           <h2 className="flex items-baseline justify-between gap-3 font-semibold text-gray-900">
             <span>{stage === 'account' && offersAccount ? 'Ticked by the Intranet' : STAGE_NAMES[stage]}</span>
@@ -266,8 +271,8 @@ export function OnboardingDetailPage() {
             {items.map((item) => <Task key={item.id} item={item} change={change} folded={filling && item.auto !== null} />)}
           </ul>
         </Card>
-        {stage === 'equipment' && data.laptop !== 'none' && <EquipmentCard data={data} change={change} />}
-        {stage === 'handover' && <HandoverCardBox data={data} change={change} />}
+        {side && stage === 'equipment' && <EquipmentCard data={data} change={change} />}
+        {side && stage === 'handover' && <HandoverCardBox data={data} change={change} />}
       </div>
 
       {/* While the account is being filled in, its own Back and Next lead. */}
@@ -293,7 +298,7 @@ export function OnboardingDetailPage() {
           </div>
           <div className="flex min-h-11 items-center gap-2">
             {data.closedAt ? <Pill tone="green">Finished</Pill> : data.overdue > 0 ? <Pill tone="red">{data.overdue} late</Pill> : null}
-            {data.userId && me?.role === 'admin' && <Link to={`/users/${data.userId}`} className="link text-sm">Account</Link>}
+            {data.userId && me && canEditProfiles(me) && <Link to={`/users/${data.userId}`} className="link text-sm">Account</Link>}
             <ActionsMenu label="Actions for this onboarding" actions={[{ label: 'Edit details', onSelect: () => setEditing(true) }, { label: 'Delete', danger: true, onSelect: () => void remove() }]} />
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Plus, Trash2, UserPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { INVITE_HOURS, inviteExpires } from '../../shared/accountLink.ts';
 import { DEFAULT_MAILBOX_SIZE, MAILBOX_SIZES, inCompanyDomain, type MailboxSize } from '../../shared/companyMailbox.ts';
 import { canManageDoorCodes, CODE_PATTERN, LABEL_MAX, MAX_CODES_PER_OFFICE, type DoorCodeHolder } from '../../shared/doorCodes.ts';
 import { APP_NAMES, DEFAULT_APPS, grantableApps, type AppId } from '../../shared/access.ts';
@@ -171,6 +172,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const { people, offices, load: loadPeople } = usePeople();
   const suggested = templateForDepartment(list?.department ?? '');
   const defaultApps = DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[];
+  const givesPhone = Boolean(list && list.laptop !== 'none');
   const emptyForm = (): NewUserForm => ({
     email: '',
     emailConfirm: '',
@@ -188,7 +190,8 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     mailbox: true,
     mailboxDescription: '',
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
-    sms: false,
+    // In an onboarding the company phone is already working (its step comes first), so the password goes to it.
+    sms: givesPhone,
     phone: '',
     knowledgeBase: true,
     microsoft: true,
@@ -201,6 +204,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     signature: {},
   });
   const [form, setForm] = useState<NewUserForm>(emptyForm);
+  const [now] = useState(() => new Date());
   const set = (patch: Partial<NewUserForm>) => setForm((f) => ({ ...f, ...patch }));
   const [mailboxDomains, setMailboxDomains] = useState<string[]>([]);
   const [microsoftDomains, setMicrosoftDomains] = useState<string[]>([]);
@@ -277,7 +281,9 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   }, [setsDoorCodes]);
 
   // Leaving with something typed asks first (closing the tab or reloading).
-  const dirty = !created && Boolean(form.email || (!list && form.fullName));
+  // So does closing it while passwords shown only once are on the page.
+  const secrets = Boolean(created && (created.password || created.mailbox?.status === 'created' || created.microsoft?.status === 'created'));
+  const dirty = created ? secrets : Boolean(form.email || (!list && form.fullName));
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -420,6 +426,10 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   };
 
   const backLink = isAdmin ? { to: '/users', label: 'Users' } : HOME;
+  // Someone who starts later opens the invitation on the first day.
+  const usualEnd = inviteExpires(null, now);
+  const end = inviteExpires(form.startDate || null, now);
+  const linkUntil = end > usualEnd ? formatDay(new Date(end.getTime() - 24 * 3600_000).toISOString()) : null;
   const officeName = (id: string) => offices.find((o) => o.id === id)?.name ?? '';
   const colleagueName = (id: string) => people?.find((p) => p.id === id)?.name ?? people?.find((p) => p.id === id)?.email ?? '';
   const template = matchingTemplate(form.apps, grantable.filter((id) => available(id)));
@@ -626,7 +636,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                           </option>
                         ))}
                       </Select>
-                      <Input label="Mobile" type="tel" autoComplete="off" placeholder="+48 600 100 200" value={form.mobile} error={problems.mobile} aria-invalid={!!problems.mobile} onChange={(e) => set({ mobile: e.target.value })} />
+                      <Input label="Mobile" type="tel" autoComplete="off" placeholder="+48 600 100 200" value={form.mobile} error={problems.mobile} aria-invalid={!!problems.mobile} onChange={(e) => set({ mobile: e.target.value, ...(givesPhone && form.phone === form.mobile ? { phone: e.target.value } : {}) })} />
                       <Input id="new-start-date" label="Start date" type="date" value={form.startDate} error={problems.startDate} aria-invalid={!!problems.startDate} onChange={(e) => set({ startDate: e.target.value })} />
                       <BuddySelect id="new-buddy" value={form.buddyId} onChange={(buddyId) => set({ buddyId })} people={(people ?? []).map((p) => ({ id: p.id, email: p.email, full_name: p.name }))} />
                       {available('onboarding') && !list && (
@@ -832,7 +842,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                   <div className="space-y-3">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Choice name="signin" checked={form.invite} onSelect={() => set({ invite: true })} title="Send an e-mail invitation">
-                        Recommended. Sent as soon as you save. The person sets their own password with the link, which works for 72 hours.
+                        Recommended. Sent as soon as you save. The person sets their own password with the link, which works {linkUntil ? `until ${linkUntil}, so it waits for the first day` : `for ${INVITE_HOURS} hours`}.
                       </Choice>
                       <Choice name="signin" checked={!form.invite} onSelect={() => set({ invite: false })} title="Set a start password">
                         You pass the password on yourself.
