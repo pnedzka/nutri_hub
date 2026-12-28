@@ -1133,3 +1133,29 @@ from (values
   ('handover', 'equipment', '{}', 0, 'handover', 'Hand over the equipment', E'1. Download the handover card on this page, print it and sign it together.\n2. The person changes the passcode of the phone (and adds Face ID) and the passwords to the laptop, the Apple account and Microsoft 365. Keep none of them.\n3. The password to the mailbox comes last: change it in the settings at dpoczta.pl (or ask an administrator), then enter the new one in Mail on the iPhone, in Outlook and in the Intranet under My profile → Mailbox in the knowledge base. Otherwise e-mails stop coming there.\n4. Press "Mark as handed over".')
 ) as v (stage, scope, departments, offset_days, auto, title, instructions)
 where not exists (select 1 from public.onboarding_tasks);
+
+-- Downloads (28.12.2026, Paweł: company files everyone may download, e.g. the letterhead). Everyone signed in downloads;
+-- administrators and people with 'downloads-admin' add, replace and delete. Migration hub_downloads: nutri-dev with the
+-- PR, production before the release.
+create table if not exists public.download_files (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  description text not null default '' check (char_length(description) <= 500),
+  -- Files with the same category are listed together; empty: "Other files".
+  category text not null default '' check (char_length(category) <= 60),
+  file_name text not null check (char_length(file_name) between 1 and 160),
+  size_bytes bigint not null check (size_bytes > 0),
+  path text not null unique,
+  created_at timestamptz not null default now(),
+  created_by uuid references public.profiles (id) on delete set null,
+  -- When the file itself was last put in (a new version), not when its name was corrected.
+  file_at timestamptz not null default now(),
+  file_by uuid references public.profiles (id) on delete set null
+);
+alter table public.download_files enable row level security;
+revoke all on public.download_files from anon, authenticated;
+
+-- The private bucket (only the server, with one-time upload links and short signed links to download).
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('downloads', 'downloads', false, 52428800)
+on conflict (id) do nothing;

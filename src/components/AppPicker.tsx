@@ -35,6 +35,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'tool-invoices': 'Downloads the invoices of the online tools the company pays for.',
   onboarding: 'Leads the onboarding of new people (tasks, equipment, handover card), with the equipment register. People who create user accounts have it anyway.',
   equipment: 'Keeps the register of company equipment: adds and corrects devices and changes who has them. Comes with Onboarding anyway.',
+  'downloads-admin': 'Adds, replaces and deletes the files on Downloads (letterhead, templates, logos). Everyone can download them.',
   recruitment: "Sees candidates' applications and CVs from join@, changes their status, rates them and adds notes (personal data).",
   'recruitment-admin': 'Opens and closes positions, deletes candidates on request and sets how long applications are kept.',
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",
