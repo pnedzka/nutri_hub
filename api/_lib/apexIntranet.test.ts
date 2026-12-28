@@ -297,6 +297,8 @@ describe('AI Assistant: onboarding and equipment (27.12.2026)', () => {
       expect(intranetToolAllowed('onboarding', person('admin', []))).toBe(true);
       expect(intranetToolAllowed('onboarding', person('user', ['apex-chat', 'contracts-admin']))).toBe(false);
       expect(intranetToolAllowed('my_equipment', person('user', ['apex-chat']))).toBe(true);
+      // Downloads are for everyone (28.12.2026).
+      expect(intranetToolAllowed('company_files', person('user', ['apex-chat']))).toBe(true);
       process.env.VITE_HUB_MODULES = 'contracts';
       expect(intranetToolAllowed('onboarding', person('admin', []))).toBe(false);
     } finally {

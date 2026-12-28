@@ -20,12 +20,12 @@ export function useStepParam(name: string): [string | null, (step: string | null
   const open = useCallback(
     (step: string | null) => {
       setOpened({ from: address, step });
-      setParams((before) => {
-        const after = new URLSearchParams(before);
-        if (step) after.set(name, step);
-        else after.delete(name);
-        return after;
-      });
+      // From the browser's address, not from the router's: the router's may still miss a step just opened in the wizard
+      // around this one, and writing it back would close that step.
+      const after = new URLSearchParams(window.location.search);
+      if (step) after.set(name, step);
+      else after.delete(name);
+      setParams(after);
     },
     [address, name, setParams],
   );

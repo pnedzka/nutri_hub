@@ -142,6 +142,24 @@ test('@phone steps open in any order, the browser goes back a step, quick clicks
 });
 
 // Review of 28.12.2026, before the first real onboarding: the account is made a few days before the first day.
+test('a quick "Next" in the account step does not lead back to the equipment', async ({ page }) => {
+  await backend.as(OFFICE);
+  await startList(page);
+  await next(page);
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.com');
+  await page.getByLabel('Powtórz e-mail').fill('nina@example.com');
+  await openStep(page, /Sprzęt/);
+  // Two clicks before the router shows the address of the first one.
+  await page.evaluate(async () => {
+    const click = (text: RegExp) => [...document.querySelectorAll('button')].filter((b) => b.offsetParent && text.test(b.innerText)).at(-1)!.click();
+    click(/^Dalej/);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    click(/^Dalej: Zespół/);
+  });
+  await expect(heading(page, 'Zespół i rola')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('step')).toBe('account');
+});
+
 test('@phone the account of someone who starts later: text message, invitation until after the first day, signature', async ({ page }) => {
   const inDays = (n: number) => new Date(Date.now() + n * 24 * 3600_000).toISOString();
   await backend.as({ ...OFFICE, apps: [...OFFICE.apps, 'edit-users'] });

@@ -24,6 +24,7 @@ const TITLES: Record<string, string> = {
   'ai-costs': 'AI costs',
   onboarding: 'Onboarding',
   equipment: 'Equipment',
+  downloads: 'Downloads',
 };
 
 export function pageTitle(pathname: string): string {
