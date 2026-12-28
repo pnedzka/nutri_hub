@@ -101,7 +101,7 @@ test('an administrator goes through every step and creates the account with its 
   await next(page);
 
   await expect(page.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
-  await expect(page.getByText(/which works for 72 hours/)).toBeVisible();
+  await expect(page.getByText(/which works (for 72 hours|until \d+ \w+ \d{4})/)).toBeVisible();
   await next(page);
 
   // Summary: Edit goes back and the answers stay.

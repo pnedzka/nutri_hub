@@ -53,7 +53,7 @@ import { requestLicense } from '../_lib/microsoftLicenseRequests.js';
 import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
 import { HttpError, appUrl, handle, json, readJson } from '../_lib/http.js';
-import { createInvitedUser, issueAccountLink } from '../_lib/accountLinks.js';
+import { createInvitedUser, issueAccountLink, linkExpires } from '../_lib/accountLinks.js';
 import { notifyAccessChanged } from '../_lib/accountNotices.js';
 import { sendAccountMail } from '../_lib/mail.js';
 import { db } from '../_lib/supabase.js';
@@ -303,7 +303,8 @@ export function POST(request: Request): Promise<Response> {
     });
     if (invite) {
       try {
-        const url = await issueAccountLink('invite', created.user.id, appUrl(request));
+        const expires = linkExpires('invite', startDate);
+        const url = await issueAccountLink('invite', created.user.id, appUrl(request), expires);
         await sendAccountMail({
           kind: 'invite',
           email,
@@ -311,6 +312,7 @@ export function POST(request: Request): Promise<Response> {
           appUrl: appUrl(request),
           invitedBy: creator.full_name || creator.email,
           apps: profile.role === 'admin' ? 'all' : profile.apps,
+          expires,
         });
         await logProfileEvent(profile.id, creator.id, 'invited');
       } catch (error) {
@@ -400,7 +402,8 @@ export function PATCH(request: Request): Promise<Response> {
       const person = toProfile(current);
       // An unused invitation is sent again; anyone else gets a password-reset link.
       sent = accountStatus(found.user) === 'invited' ? 'invite' : 'recovery';
-      const url = await issueAccountLink(sent, found.user.id, appUrl(request));
+      const expires = linkExpires(sent, (current.start_date as string | null) ?? null);
+      const url = await issueAccountLink(sent, found.user.id, appUrl(request), expires);
       await sendAccountMail({
         kind: sent,
         email: found.user.email,
@@ -408,6 +411,7 @@ export function PATCH(request: Request): Promise<Response> {
         appUrl: appUrl(request),
         invitedBy: admin.full_name || admin.email,
         apps: person.role === 'admin' ? 'all' : person.apps,
+        expires,
       });
       await logProfileEvent(body.id, admin.id, 'link', { kind: sent });
     }

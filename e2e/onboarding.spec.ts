@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { formatDay } from '../shared/format.ts';
 import { startBackend, TRADER, userId, type Backend, type TestPerson } from './backend';
 
 // Onboarding (/onboarding, 27.12.2026): equipment, the list of tasks of a new person, Add user from it, the handover card.
@@ -138,6 +139,51 @@ test('@phone steps open in any order, the browser goes back a step, quick clicks
   await openStep(page, /Laptop/);
   await page.getByRole('button', { name: /^Next/ }).dblclick();
   await expect(heading(page, 'Handover card')).toBeVisible();
+});
+
+// Review of 28.12.2026, before the first real onboarding: the account is made a few days before the first day.
+test('@phone the account of someone who starts later: text message, invitation until after the first day, signature', async ({ page }) => {
+  const inDays = (n: number) => new Date(Date.now() + n * 24 * 3600_000).toISOString();
+  await backend.as({ ...OFFICE, apps: [...OFFICE.apps, 'edit-users'] });
+  backend.mailboxDomains.push('example.com');
+  backend.onboarding.tasks.push({ ...backend.onboarding.tasks[0], id: userId(TRADER), stage: 'phone', title: 'Start the iPhone' });
+  backend.onboarding.equipment[0].notes = 'Check where it is';
+  await startList(page);
+  await openMenu(page, 'Actions for this onboarding');
+  await page.getByRole('menuitem', { name: 'Edit details' }).click();
+  await page.getByRole('dialog').getByLabel('Start date').fill(inDays(10).slice(0, 10));
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(`starts ${formatDay(inDays(10).slice(0, 10))}`)).toBeVisible();
+  await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
+  await expect(page.getByText('Note in the register: Check where it is')).toBeVisible();
+
+  await openStep(page, /Accounts/);
+  await expect(page.getByText('The phone is not ready yet.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.com');
+  await page.getByLabel('Repeat e-mail').fill('nina@example.com');
+  await next(page);
+  await page.getByLabel('Mobile', { exact: true }).pressSequentially('+48 600 100 200');
+  for (let i = 0; i < 5 && !(await heading(page, 'Company mailbox').isVisible()); i++) await next(page);
+  await expect(page.getByRole('checkbox', { name: /Send the mailbox password by text message/ })).toBeChecked();
+  await expect(page.getByLabel('Mobile for the password')).toHaveValue('+48 600 100 200');
+  for (let i = 0; i < 5 && !(await heading(page, 'Sign-in').isVisible()); i++) await next(page);
+  await expect(page.getByText(`which works until ${formatDay(inDays(12).slice(0, 10))}`)).toBeVisible();
+  await next(page);
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByRole('button', { name: /^Yes, / }).click();
+  const invited = page.getByText('Invitation sent to nina@example.com');
+  await expect(page.getByText('The phone is not ready yet.')).toHaveCount(0);
+  await expect.poll(() => invited.evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThan(60);
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
+  await fits(page);
+});
+
+test('nothing to hand over: no handover card for someone without company equipment', async ({ page }) => {
+  backend.onboarding.tasks.push({ ...backend.onboarding.tasks[4], id: userId(TRADER), title: 'First sign-in', scope: 'any', auto: null });
+  await startList(page, 'No company equipment');
+  await openStep(page, /Handover/);
+  await expect(page.getByRole('checkbox', { name: 'First sign-in' })).toBeVisible();
+  await expect(heading(page, 'Handover card')).toHaveCount(0);
 });
 
 test('Add user without a list starts one, or none', async ({ page }) => {
@@ -355,6 +401,7 @@ for (const [name, size] of Object.entries({ 'a small phone': { width: 320, heigh
         await expect(account.getByText(`Step ${i} of`)).toBeVisible();
         await expect.poll(() => inSight(account.getByText(`Step ${i} of`))).toBe(true);
         await expect.poll(() => inSight(page.locator('form button[type=submit]'))).toBe(true);
+        if (await page.getByLabel('Mobile', { exact: true }).isVisible()) await page.getByLabel('Mobile', { exact: true }).fill('+48 600 100 200');
         expect(await sideways()).toBeLessThanOrEqual(size.width);
       }
       await page.getByRole('button', { name: 'Send invitation' }).click();
