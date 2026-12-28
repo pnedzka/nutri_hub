@@ -23,6 +23,8 @@ export interface AccountMail {
   invitedBy?: string | null;
   /** The apps the invitation opens; "all" for an administrator. */
   apps?: AppId[] | 'all';
+  /** When the link stops working, if later than usual (an invitation before the start date). */
+  expires?: Date;
 }
 
 function appList(apps: AccountMail['apps']): string | null {
@@ -31,9 +33,13 @@ function appList(apps: AccountMail['apps']): string | null {
   return shown.length ? shown.map((id) => APP_NAMES[id]).join(', ') : null;
 }
 
-export function accountMessage({ kind, email, url, appUrl, invitedBy, apps }: AccountMail) {
+export function accountMessage({ kind, email, url, appUrl, invitedBy, apps, expires }: AccountMail) {
   const invite = kind === 'invite';
-  const validity = hours(LINK_VALIDITY_HOURS[kind]);
+  const usual = LINK_VALIDITY_HOURS[kind];
+  const later = expires && expires.getTime() > Date.now() + (usual + 1) * 3600_000;
+  // The last whole day: the link stops at midnight UTC.
+  const lastDay = later && new Date(expires.getTime() - 24 * 3600_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Warsaw' });
+  const validity = lastDay ? `until the end of ${lastDay}` : `for ${hours(usual)}`;
   const subject = invite ? 'Invitation to the Nutri Partners Intranet' : `${SYSTEM}: set a new password`;
   const paragraphs = invite
     ? [
@@ -44,8 +50,8 @@ export function accountMessage({ kind, email, url, appUrl, invitedBy, apps }: Ac
     : [`Hello,`, `I'm Nutri APEX, the AI assistant of Nutri Partners. I've received a request to set a new password for your account in the ${SYSTEM}.`];
   const button = invite ? 'Set your password and sign in' : 'Set a new password';
   const after = invite
-    ? `The link is valid for ${validity} and works once. If it expires, click "Forgot password?" on the sign-in page and enter your address, or ask your administrator for a new invitation.`
-    : `The link is valid for ${validity} and works once. If you didn't ask to change your password, ignore this message – your password won't change.`;
+    ? `The link is valid ${validity} and works once. If it expires, click "Forgot password?" on the sign-in page and enter your address, or ask your administrator for a new invitation.`
+    : `The link is valid ${validity} and works once. If you didn't ask to change your password, ignore this message – your password won't change.`;
   const signature = `This message was sent automatically by Nutri APEX, the AI assistant of Nutri Partners, on behalf of the ${SYSTEM}. Please do not reply.`;
   const list = invite ? appList(apps) : null;
 
