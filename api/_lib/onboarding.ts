@@ -8,6 +8,7 @@
 //
 //   GET ?view=board             → { onboardings: OnboardingSummary[], helpers: Helper[] }
 //   GET ?view=one&id=           → { onboarding: OnboardingDetail, helpers }
+//   GET ?view=held[&user=]      → { equipment: HeldDevice[] }: one's own (everyone); another person's (as the module)
 //   GET ?view=equipment         → { equipment: Equipment[] }
 //   GET ?view=equipment-history&id= → { events: EquipmentEvent[] }
 //   GET ?view=tasks             → { tasks: TemplateTask[], helpers }
@@ -16,9 +17,9 @@
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import {
-  cleanCard, cleanEquipment, cleanOnboarding, cleanTask, dueOn, EQUIPMENT_STATUS_NAMES, ITEM_STATUSES, isLaptop, isOverdue, LAPTOP_NAMES, manualStatuses,
+  cleanCard, cleanEquipment, cleanOnboarding, cleanTask, dueOn, EQUIPMENT_STATUS_NAMES, EQUIPMENT_TYPES, ITEM_STATUSES, isLaptop, isOverdue, LAPTOP_NAMES, manualStatuses,
   OnboardingError, progress, seesOnboarding, STAGE_NAMES, STAGES, taskApplies, TYPE_NAMES,
-  type Auto, type Equipment, type EquipmentEvent, type EquipmentStatus, type EquipmentType, type Helper, type ItemStatus, type Laptop,
+  type Auto, type Equipment, type EquipmentEvent, type EquipmentStatus, type EquipmentType, type HeldDevice, type Helper, type ItemStatus, type Laptop,
   type OnboardingDetail, type OnboardingInput, type OnboardingItem, type OnboardingSummary, type Scope, type Stage, type TemplateTask,
 } from '../../shared/onboarding.js';
 import { isUuid } from '../../shared/profile.js';
@@ -120,6 +121,15 @@ async function equipmentList(people: Map<string, Account>): Promise<Equipment[]>
   const { data, error } = await db().from('equipment').select(EQUIPMENT_COLUMNS);
   if (error) throw error;
   return ((data ?? []) as Row[]).map((r) => equipmentOf(r, people)).sort((a, b) => TYPE_NAMES[a.type].localeCompare(TYPE_NAMES[b.type]) || (a.code ?? a.model).localeCompare(b.code ?? b.model, 'pl', { numeric: true }));
+}
+
+/** What the person has now, without the register's notes. */
+export async function heldBy(userId: string): Promise<HeldDevice[]> {
+  const { data, error } = await db().from('equipment').select('id, type, model, code, serial').eq('holder_id', userId).eq('status', 'assigned');
+  if (error) throw error;
+  return ((data ?? []) as Row[])
+    .map((r) => ({ id: String(r.id), type: r.type as EquipmentType, model: String(r.model), code: str(r.code), serial: str(r.serial) }))
+    .sort((a, b) => EQUIPMENT_TYPES.indexOf(a.type) - EQUIPMENT_TYPES.indexOf(b.type) || a.model.localeCompare(b.model, 'pl'));
 }
 
 /** Every list with its tasks, the open ones first, by start date. */
@@ -392,8 +402,16 @@ export async function onboardingForChat() {
 
 export function onboardingGet(request: Request): Promise<Response> {
   return handle(async () => {
-    await requireOnboarding(request);
     const params = new URL(request.url).searchParams;
+    if (params.get('view') === 'held') {
+      if (!onboardingOn()) throw new HttpError(404, 'Onboarding is not available yet.');
+      const me = await requireUser(request);
+      const asked = params.get('user');
+      const userId = asked === null ? me.id : idOf(asked, 'The person');
+      if (userId !== me.id && !seesOnboarding(me)) throw new HttpError(403, 'You can only see your own equipment.');
+      return json({ equipment: await heldBy(userId) });
+    }
+    await requireOnboarding(request);
     switch (params.get('view')) {
       case 'one':
         return json(await detail(idOf(params.get('id'), 'The onboarding')));
@@ -538,7 +556,11 @@ export function onboardingPost(request: Request): Promise<Response> {
       case 'equipmentAssign': {
         const person = (await accounts()).get(idOf(body.userId, 'The person'));
         if (!person?.active) throw new HttpError(400, 'Choose someone with an active account.');
-        await moveEquipment(deviceId(), ['available'], { status: 'assigned', holder_id: person.id, holder_name: person.name, onboarding_id: null });
+        // Also straight from someone else: the register is corrected in one step, and the history shows both.
+        const before = (await equipmentList(await accounts())).find((e) => e.id === deviceId());
+        if (before?.status === 'assigned' && before.holderId === person.id) throw new HttpError(400, `${person.name} already has this device.`);
+        await moveEquipment(deviceId(), ['available', 'assigned'], { status: 'assigned', holder_id: person.id, holder_name: person.name, onboarding_id: null });
+        if (before?.status === 'assigned') await log([deviceId()], 'returned', before.holderName, me.id);
         await log([deviceId()], 'assigned', person.name, me.id);
         return json({ ok: true });
       }

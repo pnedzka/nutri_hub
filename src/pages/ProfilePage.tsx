@@ -3,6 +3,7 @@ import { UserRound } from 'lucide-react';
 import { PageSection, SectionNav } from '../components/SectionNav';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
+import { EquipmentCard } from '../components/EquipmentCard';
 import { MailboxCard } from '../components/MailboxCard';
 import { SignatureCard } from '../components/SignatureCard';
 import { TwoStepCard } from '../components/TwoStepCard';
@@ -48,6 +49,9 @@ export function ProfilePage() {
       </PageSection>
       <PageSection id="signature" label="E-mail signature">
         {me && <SignatureCard key={JSON.stringify(me)} />}
+      </PageSection>
+      <PageSection id="equipment" label="Equipment">
+        <EquipmentCard />
       </PageSection>
       <PageSection id="mailbox" label="Mailbox">
         <CompanyMailboxCard />

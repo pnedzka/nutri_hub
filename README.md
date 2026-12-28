@@ -378,7 +378,7 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Technicznie:** `shared/toolInvoices.ts`, `api/_lib/toolInvoices.ts` przez `api/people.ts?resource=tool-invoices`, `src/pages/toolInvoices/`, SQL `db/central/tool_invoices.sql` (`core.tools`, `core.tool_invoices`, funkcje w `mailbox_api`; w `nutri-central-db` od 22.12.2026, wspólnej dla dev i produkcji). Pliki idą przez serwer Intranetu, bez publicznych linków. AI Assistant ma narzędzie `tool_invoices` dla osób z tym uprawnieniem. Test e2e: `e2e/toolInvoices.spec.ts` (dane zmyślone; repo jest publiczne).
 - **Wydanie:** na produkcji od 22.12.2026 (26.79): `tool-invoices` w Production `VITE_HUB_MODULES`, uprawnienie ma administracja.
 
-## Onboarding i sprzęt (moduł „Onboarding”, od 27.12.2026, tylko dev)
+## Onboarding i sprzęt (moduł „Onboarding”, od 27.12.2026, na produkcji od 28.12.2026)
 
 `/onboarding`, uprawnienie `onboarding` „Onboarding and equipment” (szablon Administration, poza `DEFAULT_APPS`), moduł w `DEV_MODULES`. Otwierają go też admini i osoby z `create-users` (`seesOnboarding`). Prośba właściciela z 27.12.2026: osoba wdrażająca nowego pracownika ma widzieć, co po kolei zrobić (sprzęt, iPhone, konta, laptop, karta przekazania), a sprzęt brać z bazy; wybrał nową bazę w Intranecie zamiast spisu w starym intranecie. Instrukcja, z której powstał szablon: Claude Doc https://claude.ai/artifact/AhvvGKVVpXWqyAtLaVSu9n.
 
@@ -390,12 +390,13 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Terminy** liczą się w dniach roboczych od daty startu (po założeniu konta: `profiles.start_date`), więc zmiana daty przesuwa wszystkie. Zadanie robi wskazana osoba, a bez niej prowadzący listę („Led by”).
 - **Intranet odhacza sam** (`auto`): konto, skrzynkę, Microsoft 365, HubSpot (gdy `/api/daily` zamknie zadanie) i przekazanie sprzętu. Niewybrane w Add user oznacza jako niepotrzebne. Lista bez otwartych zadań zamyka się sama.
 - **Powiadomienia:** `onboarding.started` (osoba z własnymi zadaniami), `onboarding.lead` (nowy prowadzący), `onboarding.overdue` (To do + e-mail w dzień roboczy po terminie, raz, dopóki zadania nie są zrobione; bez prowadzącego dostają je admini).
-- **Equipment:** baza sprzętu firmy (typ, model, kod z naklejki, numer seryjny, status, osoba, historia). Rezerwacja na liście (`reserved`) → „Mark as handed over” (`assigned`). „Take back” = sprzęt u kogoś bez aktywnego konta.
+- **Equipment:** baza sprzętu firmy (typ, model, kod z naklejki, numer seryjny, status, osoba, historia). Rezerwacja na liście (`reserved`) → „Mark as handed over” (`assigned`). „Take back” = sprzęt u kogoś bez aktywnego konta. Spis pochodzi z pliku właściciela z 28.12.2026 (każda rzecz raz, u obecnej osoby); poprawia go administracja: „Edit” (typ, model, kod, numer seryjny, notatki), „Change the person” (jednym krokiem, historia pokazuje obie osoby), „Returned”, „Retire”, „Add a device”.
+- **Sprzęt w profilu** (28.12.2026, prośba właściciela): karta „Company equipment” w My profile (każdy widzi swój, bez notatek z bazy) i w User management → Edit (osoby z dostępem do bazy sprzętu); `EquipmentCard.tsx`, `?resource=onboarding&view=held`.
 - **Handover card:** „Protokół przekazania sprzętu” po polsku, PDF robiony w przeglądarce (`handoverPdf.ts`), z akcesoriami do zaznaczenia (ładowarka, kabel, etui, monitor, mysz, klawiatura, słuchawki + „Other”; na wydruku kratki, więc można też odręcznie) i uwagami; puste pola zostają do wypełnienia.
 - **Decyzje właściciela (27.12.2026):** nowe osoby dostają tylko MacBooki (bez wariantu Windows); WireGuard w UniFi i konto na Synology (dla każdej nowej osoby) robi Paweł.
 - **Task list:** szablon zadań; zmiana działa na listy założone później. Haseł (także WiFi) nie zapisujemy nigdzie.
-- **AI Assistant:** narzędzie `onboarding` (te same osoby co strona).
-- **Technicznie:** `shared/onboarding.ts`, `api/_lib/onboarding.ts` przez `api/people.ts?resource=onboarding`, `src/pages/onboarding/`, tabele `onboardings`, `onboarding_items`, `onboarding_tasks`, `equipment`, `equipment_events` w bazie Intranetu (migracja `hub_onboarding`: dev 27.12.2026).
+- **AI Assistant:** narzędzie `onboarding` (te same osoby co strona) i `my_equipment` (każdy: własny sprzęt).
+- **Technicznie:** `shared/onboarding.ts`, `api/_lib/onboarding.ts` przez `api/people.ts?resource=onboarding`, `src/pages/onboarding/`, tabele `onboardings`, `onboarding_items`, `onboarding_tasks`, `equipment`, `equipment_events` w bazie Intranetu (migracja `hub_onboarding`: dev 27.12.2026, produkcja 28.12.2026; `hub_equipment_headphones`: dev 28.12.2026, na produkcji zawarta w pierwszej).
 - **Wydanie:** migracja `hub_onboarding` na produkcji (z szablonem zadań), import spisu sprzętu przez MCP (nigdy w repo: jest publiczne), wskazanie osoby przy zadaniach WireGuard („Add a WireGuard client…”) i Synology w Task list (szablon w `db/schema.sql` jej nie ma), `onboarding` w Production `VITE_HUB_MODULES`, uprawnienie dla administracji.
 
 ## Koszty AI (moduł „AI costs”, od 23.12.2026, na produkcji od 24.12.2026)

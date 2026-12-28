@@ -246,7 +246,6 @@ describe('equipment', () => {
 
   it('shows what to take back, and returns, repairs and assigns it', async () => {
     expect((await list()).find((e) => e.id === uuid(23))).toMatchObject({ holderLeft: true, holderName: 'Old Person' });
-    expect((await call({ action: 'equipmentAssign', equipmentId: uuid(23), userId: NEW })).status).toBe(409);
     expect((await call({ action: 'equipmentStatus', equipmentId: uuid(23), status: 'retired' })).status).toBe(409);
     await call({ action: 'equipmentReturn', equipmentId: uuid(23) });
     expect(events().at(-1)).toEqual(['returned', 'Old Person']);
@@ -255,6 +254,21 @@ describe('equipment', () => {
     await call({ action: 'equipmentAssign', equipmentId: uuid(23), userId: NEW });
     expect((await list()).find((e) => e.id === uuid(23))).toMatchObject({ status: 'assigned', holderName: 'Nina New', holderLeft: false });
     expect((await call({ action: 'equipmentStatus', equipmentId: uuid(23), status: 'reserved' })).status).toBe(400);
+  });
+
+  it('passes from one person to another in one step, and each person sees only their own', async () => {
+    expect((await call({ action: 'equipmentAssign', equipmentId: uuid(23), userId: NEW })).status).toBe(200);
+    expect((await call({ action: 'equipmentAssign', equipmentId: uuid(23), userId: NEW })).status).toBe(400);
+    expect(state.tables.equipment_events.map((e) => [e.action, e.person])).toEqual([['returned', 'Old Person'], ['assigned', 'Nina New']]);
+    expect((await get(`view=held&user=${NEW}`)).body.equipment).toHaveLength(1);
+    expect((await get('view=held')).body).toEqual({ equipment: [] });
+
+    state.tables.equipment[2].notes = 'Check where it is';
+    state.me = { ...state.me, id: NEW, apps: ['news'] };
+    expect((await get('view=held')).body).toEqual({ equipment: [{ id: uuid(23), type: 'monitor', model: 'Test monitor', code: 'T_23', serial: null }] });
+    expect((await get(`view=held&user=${LEAD}`)).status).toBe(403);
+    process.env.VITE_HUB_MODULES = '';
+    expect((await get('view=held')).status).toBe(404);
   });
 
   it('refuses a second device with the same code', async () => {

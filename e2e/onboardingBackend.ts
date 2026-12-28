@@ -68,6 +68,11 @@ export function onboardingAccount(fake: OnboardingFake, body: Record<string, unk
 }
 
 export function onboardingAnswer(fake: OnboardingFake, request: Request, url: URL, me: Me, people: { id: string; name: string }[]): { body: unknown; status?: number } {
+  if (url.searchParams.get('view') === 'held') {
+    const asked = url.searchParams.get('user') ?? me.id;
+    if (asked !== me.id && !seesOnboarding({ role: me.role === 'admin' ? 'admin' : 'user', apps: me.apps })) return { status: 403, body: { error: 'You can only see your own equipment.' } };
+    return { body: { equipment: fake.equipment.filter((e) => e.holderId === asked && e.status === 'assigned').map(({ id, type, model, code, serial }) => ({ id, type, model, code, serial })) } };
+  }
   if (!seesOnboarding({ role: me.role === 'admin' ? 'admin' : 'user', apps: me.apps })) return { status: 403, body: { error: "You don't have access to Onboarding." } };
   const helpers = [{ id: me.id, name: me.name }, ...people.filter((p) => p.id !== me.id).slice(0, 1)];
   const nameOf = (person: string | null) => people.find((p) => p.id === person)?.name ?? (person === me.id ? me.name : null);
@@ -140,8 +145,9 @@ export function onboardingAnswer(fake: OnboardingFake, request: Request, url: UR
         return { body: { ok: true } };
       }
       case 'equipmentAssign':
-        if (device.status !== 'available') return conflict;
-        Object.assign(device, { status: 'assigned', holderId: body.userId, holderName: nameOf(String(body.userId)) });
+        if (device.status !== 'available' && device.status !== 'assigned') return conflict;
+        if (device.status === 'assigned') log(device.id, 'returned', device.holderName);
+        Object.assign(device, { status: 'assigned', holderLeft: false, holderId: body.userId, holderName: nameOf(String(body.userId)) });
         log(device.id, 'assigned', device.holderName);
         return { body: { ok: true } };
       case 'equipmentReturn': log(device.id, 'returned', device.holderName); Object.assign(device, free); return { body: { ok: true } };

@@ -1027,7 +1027,7 @@ create table if not exists public.onboardings (
 
 create table if not exists public.equipment (
   id uuid primary key default gen_random_uuid(),
-  type text not null check (type in ('laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'charger', 'pc', 'other')),
+  type text not null check (type in ('laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'headphones', 'charger', 'pc', 'other')),
   model text not null check (char_length(btrim(model)) between 1 and 120),
   -- The code on our sticker and the manufacturer's serial number.
   code text check (char_length(code) between 1 and 60),
@@ -1038,12 +1038,15 @@ create table if not exists public.equipment (
   holder_id uuid references public.profiles (id) on delete set null,
   holder_name text check (char_length(holder_name) <= 200),
   onboarding_id uuid references public.onboardings (id) on delete set null,
-  -- The document in the old intranet (hardwareItems), so the import runs once.
+  -- The id in the list a device was imported from, so an import runs once.
   legacy_id text unique,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check ((status in ('reserved', 'assigned')) = (holder_name is not null))
 );
+-- 28.12.2026: headphones (dev only, where the table was older; migration hub_equipment_headphones).
+alter table public.equipment drop constraint if exists equipment_type_check;
+alter table public.equipment add constraint equipment_type_check check (type in ('laptop', 'phone', 'monitor', 'docking', 'keyboard', 'mouse', 'headphones', 'charger', 'pc', 'other'));
 create unique index if not exists equipment_code on public.equipment (lower(code)) where code is not null;
 create index if not exists equipment_onboarding on public.equipment (onboarding_id) where onboarding_id is not null;
 

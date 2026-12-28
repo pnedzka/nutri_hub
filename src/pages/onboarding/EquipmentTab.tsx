@@ -79,18 +79,18 @@ function AssignDialog({ device, onClose, onSaved }: { device: Equipment; onClose
     }
   };
   return (
-    <Dialog title={`Hand over ${nameOf(device)}`} onClose={onClose} footer={
+    <Dialog title={`${device.holderName ? 'Change the person' : 'Hand over'}: ${nameOf(device)}`} onClose={onClose} footer={
       <>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button disabled={!userId} isLoading={busy} onClick={() => void save()}>Hand over</Button>
+        <Button disabled={!userId} isLoading={busy} onClick={() => void save()}>{device.holderName ? 'Save' : 'Hand over'}</Button>
       </>
     }>
       <div className="space-y-4">
         {error && <p role="alert" className="text-red-600">{error}</p>}
-        <p>For someone who already works here. For a new person, reserve it on their onboarding list.</p>
+        <p>{device.holderName ? `Now with ${device.holderName}. The history keeps both people.` : 'For someone who already works here. For a new person, reserve it on their onboarding list.'}</p>
         <Select id="assign-person" label="Person" value={userId} onChange={(e) => setUserId(e.target.value)}>
           <option value="">Choose a person</option>
-          {[...(people ?? [])].map((p) => ({ id: p.id, name: p.name || p.email })).sort((a, b) => a.name.localeCompare(b.name, 'pl')).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {[...(people ?? [])].map((p) => ({ id: p.id, name: p.name || p.email })).filter((p) => p.id !== device.holderId).sort((a, b) => a.name.localeCompare(b.name, 'pl')).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </div>
     </Dialog>
@@ -115,7 +115,7 @@ function HistoryDialog({ device, onClose }: { device: Equipment; onClose: () => 
   );
 }
 
-/** The register of company equipment (moved from the old intranet on 27.12.2026): what we have, what is free, who has what. */
+/** The register of company equipment (from Paweł's list of 28.12.2026): what we have, what is free, who has what. */
 export function EquipmentTab() {
   const { data, error, reload } = useApi<{ equipment: Equipment[] }>(`${ONBOARDING_API}&view=equipment`);
   const { people, load } = usePeople();
@@ -151,7 +151,7 @@ export function EquipmentTab() {
   };
   const actions = (e: Equipment): MenuAction[] => [
     ...(e.status === 'available' ? [{ label: 'Hand over', onSelect: () => setOpen({ type: 'assign', device: e }) }] : []),
-    ...(e.status === 'assigned' ? [{ label: 'Returned', onSelect: () => void takeBack(e) }, { label: 'Handover card (PDF)', onSelect: () => void card(e) }] : []),
+    ...(e.status === 'assigned' ? [{ label: 'Change the person', onSelect: () => setOpen({ type: 'assign', device: e }) }, { label: 'Returned', onSelect: () => void takeBack(e) }, { label: 'Handover card (PDF)', onSelect: () => void card(e) }] : []),
     ...(e.status === 'reserved' && e.onboardingId ? [{ label: 'Open the onboarding', to: `/onboarding/${e.onboardingId}` }] : []),
     { label: 'Edit', onSelect: () => setOpen({ type: 'edit', device: e }) },
     { label: 'History', onSelect: () => setOpen({ type: 'history', device: e }) },

@@ -243,6 +243,31 @@ test('without the permission there is no tile and no page', async ({ page }) => 
   await expect(page.getByRole('link', { name: /Onboarding/ })).toHaveCount(0);
 });
 
+// Paweł 28.12.2026: administration corrects the register, and people see what they have on their profile.
+test('@phone a device passes to another person in one step, and its new holder sees it on My profile', async ({ page }) => {
+  await backend.as({ ...OFFICE, apps: [...OFFICE.apps, 'edit-users'] });
+  const tia = backend.people.find((p) => p.email === TRADER.email)!;
+  await page.goto('/onboarding/equipment');
+  await openMenu(page, 'Actions for Test Monitor 27');
+  await page.getByRole('menuitem', { name: 'Change the person' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Now with Gone Person.')).toBeVisible();
+  await dialog.getByLabel('Person').selectOption({ label: tia.name! });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('listitem', { name: 'Test Monitor 27' }).getByText(tia.name!)).toBeVisible();
+
+  await page.goto(`/users/${tia.id}`);
+  await expect(page.getByRole('list', { name: 'Company equipment' }).getByText('Test Monitor 27')).toBeVisible();
+
+  backend.onboarding.equipment[1].notes = 'Only for the register';
+  await backend.as(TRADER);
+  await page.goto('/profile');
+  await expect(page.getByRole('list', { name: 'Company equipment' }).getByText('Monitor · TM_001')).toBeVisible();
+  await expect(page.getByText('Tell administration.')).toBeVisible();
+  await expect(page.getByText('Only for the register')).toHaveCount(0);
+  await fits(page);
+});
+
 // Paweł's tests on phones and tablets of 27.12.2026.
 for (const [name, size] of Object.entries({ 'a small phone': { width: 320, height: 568 }, 'a phone': { width: 393, height: 659 }, 'a phone sideways': { width: 734, height: 343 }, 'a tablet': { width: 768, height: 1024 }, 'a tablet sideways': { width: 1194, height: 834 } })) {
   test.describe(name, () => {
