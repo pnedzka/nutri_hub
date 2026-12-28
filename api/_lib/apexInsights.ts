@@ -30,6 +30,7 @@ import {
   type ReviewStatus,
   type RiskKind,
 } from '../../shared/apexInsights.js';
+import { dayStart, shiftDay } from '../../shared/dashboard.js';
 import { parseDate } from '../../shared/leave.js';
 import { isUuid } from '../../shared/profile.js';
 import { logAiCall } from './aiCosts.js';
@@ -235,7 +236,9 @@ export async function reviewPending(baseUrl: string, now = new Date(), limit = 6
   return done;
 }
 
-const REVIEW_COLUMNS = 'id, message_id, conversation_id, user_id, question, outcome, topic, satisfied, error, error_note, risk, risks, gap, summary, suggestion, status, answer_cost_usd, answered_at, profiles(full_name, email, department), apex_messages(rating)';
+// The person is named through the user_id key: decided_by points at profiles too, and PostgREST refuses to embed when it
+// has to choose (production error 28.12.2026).
+export const REVIEW_COLUMNS = 'id, message_id, conversation_id, user_id, question, outcome, topic, satisfied, error, error_note, risk, risks, gap, summary, suggestion, status, answer_cost_usd, answered_at, profiles!apex_reviews_user_id_fkey(full_name, email, department), apex_messages(rating)';
 
 function toItem(row: Record<string, unknown>): ReviewItem & { costUsd: number } {
   const one = <T>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | null;
@@ -259,16 +262,17 @@ function toItem(row: Record<string, unknown>): ReviewItem & { costUsd: number } 
   };
 }
 
-/** The reviews of answers given in the last `days` days. */
-async function reviewsSince(days: number, now = new Date()): Promise<(ReviewItem & { costUsd: number })[]> {
-  const since = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const { data, error } = await db().from('apex_reviews').select(REVIEW_COLUMNS).gte('answered_at', since).order('answered_at', { ascending: false }).limit(5000);
+/** The reviews of answers given from `since`, before `until` if given (ISO times), newest first. */
+async function reviewsBetween(since: string, until?: string): Promise<(ReviewItem & { costUsd: number })[]> {
+  let query = db().from('apex_reviews').select(REVIEW_COLUMNS).gte('answered_at', since);
+  if (until) query = query.lt('answered_at', until);
+  const { data, error } = await query.order('answered_at', { ascending: false }).limit(5000);
   if (error) throw error;
   return (data ?? []).map((r) => toItem(r as Record<string, unknown>));
 }
 
 export async function insights(days: number): Promise<ApexInsights> {
-  const items = await reviewsSince(days);
+  const items = await reviewsBetween(new Date(Date.now() - days * 86_400_000).toISOString());
   const lists = sortReviews(items);
   // The page shows the newest 50 of each list; the counts cover the whole period.
   return { days, stats: insightsStats(items), flagged: lists.flagged.slice(0, 50), gaps: lists.gaps.slice(0, 50), suggestions: lists.suggestions.slice(0, 50) };
@@ -290,11 +294,17 @@ export async function setReviewStatus(user: AppUser, body: Record<string, unknow
   if (status !== 'open') await resolveTodos(subjectOf(String(body.id)), { name: user.name ?? user.email });
 }
 
-/** Mondays (daily run): last week's summary by e-mail and bell to the administrators. */
+/**
+ * Last week's summary (Monday to Sunday) by e-mail and bell to the administrators, once a week: on Monday, or on the
+ * next daily run when Monday's failed (28.12.2026).
+ */
 export async function weeklySummary(baseUrl: string, today = todayInPoland()): Promise<boolean> {
   if (!isAvailable('apex-chat', process.env.VITE_HUB_MODULES)) return false;
-  if (parseDate(today)?.getUTCDay() !== 1) return false;
-  const items = await reviewsSince(7);
+  const monday = shiftDay(today, -((parseDate(today)!.getUTCDay() + 6) % 7));
+  const { data: sent, error } = await db().from('notifications').select('id').eq('kind', 'apex.weekly').gte('created_at', dayStart(monday)).limit(1);
+  if (error) throw error;
+  if (sent?.length) return false;
+  const items = await reviewsBetween(dayStart(shiftDay(monday, -7)), dayStart(monday));
   const stats = insightsStats(items);
   const lists = sortReviews(items);
   const mail = weeklyMail(stats, lists);
