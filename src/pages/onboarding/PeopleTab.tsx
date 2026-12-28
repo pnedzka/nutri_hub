@@ -3,12 +3,13 @@ import { Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatDay } from '../../../shared/format.ts';
 import { LAPTOP_NAMES, type Helper, type OnboardingSummary } from '../../../shared/onboarding.ts';
+import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Pill } from '../../components/Pill';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
-import { ONBOARDING_API, post } from './common';
+import { ONBOARDING_API, post, useDeleteOnboarding } from './common';
 import { OnboardingDialog } from './OnboardingDialog';
 
 export function ProgressBar({ done, total }: { done: number; total: number }) {
@@ -22,7 +23,7 @@ export function ProgressBar({ done, total }: { done: number; total: number }) {
   );
 }
 
-function PersonCard({ person }: { person: OnboardingSummary }) {
+function PersonCard({ person, onDelete }: { person: OnboardingSummary; onDelete: (person: OnboardingSummary) => void }) {
   return (
     <li aria-label={person.fullName}>
       <Card className="relative h-full space-y-3 p-5 hover:border-gray-200">
@@ -31,7 +32,11 @@ function PersonCard({ person }: { person: OnboardingSummary }) {
             <Link to={`/onboarding/${person.id}`} className="font-semibold text-gray-900 [overflow-wrap:anywhere] after:absolute after:inset-0">{person.fullName}</Link>
             <p className="text-sm text-gray-500 [overflow-wrap:anywhere]">{[person.jobTitle, person.department].filter(Boolean).join(' · ') || LAPTOP_NAMES[person.laptop]}</p>
           </div>
-          {person.closedAt ? <Pill tone="green">Finished</Pill> : person.overdue > 0 ? <Pill tone="red">{person.overdue} late</Pill> : null}
+          {/* Above the link that covers the card. */}
+          <div className="relative z-10 -my-1.5 -mr-2 flex shrink-0 items-center gap-1">
+            {person.closedAt ? <Pill tone="green">Finished</Pill> : person.overdue > 0 ? <Pill tone="red">{person.overdue} late</Pill> : null}
+            <ActionsMenu label={`Actions for ${person.fullName}`} actions={[{ label: 'Open', to: `/onboarding/${person.id}` }, { label: 'Delete', danger: true, onSelect: () => onDelete(person) }]} />
+          </div>
         </div>
         <ProgressBar done={person.done} total={person.total} />
         <p className="text-xs text-gray-500">
@@ -43,9 +48,13 @@ function PersonCard({ person }: { person: OnboardingSummary }) {
 }
 
 export function PeopleTab() {
-  const { data, error } = useApi<{ onboardings: OnboardingSummary[]; helpers: Helper[] }>(`${ONBOARDING_API}&view=board`);
+  const { data, error, reload } = useApi<{ onboardings: OnboardingSummary[]; helpers: Helper[] }>(`${ONBOARDING_API}&view=board`);
   const [starting, setStarting] = useState(false);
   const navigate = useNavigate();
+  const deleteOnboarding = useDeleteOnboarding();
+  const remove = async (person: OnboardingSummary) => {
+    if (await deleteOnboarding(person)) reload();
+  };
   const open = data?.onboardings.filter((o) => !o.closedAt) ?? [];
   const finished = data?.onboardings.filter((o) => o.closedAt) ?? [];
   return (
@@ -56,11 +65,11 @@ export function PeopleTab() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data && !error && <Loading />}
       {data && !open.length && <EmptyState card>Nobody is being onboarded right now. Start a list as soon as you know who joins and when.</EmptyState>}
-      {open.length > 0 && <ul className="grid gap-4 sm:grid-cols-2">{open.map((o) => <PersonCard key={o.id} person={o} />)}</ul>}
+      {open.length > 0 && <ul className="grid gap-4 sm:grid-cols-2">{open.map((o) => <PersonCard key={o.id} person={o} onDelete={(p) => void remove(p)} />)}</ul>}
       {finished.length > 0 && (
         <details>
           <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-gray-700">Finished ({finished.length})</summary>
-          <ul className="mt-3 grid gap-4 sm:grid-cols-2">{finished.map((o) => <PersonCard key={o.id} person={o} />)}</ul>
+          <ul className="mt-3 grid gap-4 sm:grid-cols-2">{finished.map((o) => <PersonCard key={o.id} person={o} onDelete={(p) => void remove(p)} />)}</ul>
         </details>
       )}
       {starting && (

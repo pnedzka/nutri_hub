@@ -324,8 +324,27 @@ describe('every morning', () => {
 
 it('answers the AI Assistant with what is left and who has what', async () => {
   const id = await start();
-  const answer = await onboardingForChat();
-  expect(answer.onboardings[0]).toMatchObject({ person: 'Nina New', done: 0, tasks: 7, page: `/onboarding/${id}` });
-  expect(answer.onboardings[0].open[0]).toMatchObject({ task: 'Reserve', due: '2026-12-31', who: 'Lea Lead', late: true });
+  const answer = await onboardingForChat({ role: 'user', apps: ['onboarding'] });
+  expect(answer.onboardings![0]).toMatchObject({ person: 'Nina New', done: 0, tasks: 7, page: `/onboarding/${id}` });
+  expect(answer.onboardings![0].open[0]).toMatchObject({ task: 'Reserve', due: '2026-12-31', who: 'Lea Lead', late: true });
   expect(answer.equipment.find((e) => e.stickerCode === 'T_23')).toMatchObject({ type: 'Monitor', status: 'In use', person: 'Old Person', personLeft: true });
+  // With the register alone, new people stay out of the answer.
+  const register = await onboardingForChat({ role: 'user', apps: ['equipment'] });
+  expect(register.onboardings).toBeUndefined();
+  expect(register.equipment).toHaveLength(answer.equipment.length);
+});
+
+// Paweł 28.12.2026: the register is a module of its own, with its own permission.
+it('"Equipment" alone opens the register and nothing of Onboarding', async () => {
+  const id = await start();
+  state.me = { ...state.me, role: 'user', apps: ['equipment'] };
+  const get = async (view: string) => (await onboardingGet(new Request(`${HUB}/api/people?resource=onboarding&view=${view}`))).status;
+  const post = async (body: Row) => (await onboardingPost(new Request(`${HUB}/api/people?resource=onboarding`, { method: 'POST', body: JSON.stringify(body) }))).status;
+  const device = String(state.tables.equipment[0].id);
+  expect([await get('equipment'), await get(`equipment-history&id=${device}`), await get(`held&user=${LEAD}`)]).toEqual([200, 200, 200]);
+  expect([await get('board'), await get(`one&id=${id}`), await get('tasks')]).toEqual([403, 403, 403]);
+  expect(await post({ action: 'equipmentSave', equipment: { type: 'mouse', model: 'Mouse' } })).toBe(200);
+  expect([await post({ action: 'remove', id }), await post({ action: 'reserve', id, equipmentId: device }), await post({})]).toEqual([403, 403, 403]);
+  state.me = { ...state.me, apps: ['contracts'] };
+  expect([await get('equipment'), await post({ action: 'equipmentSave' })]).toEqual([403, 403]);
 });

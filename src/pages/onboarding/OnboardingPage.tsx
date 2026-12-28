@@ -3,20 +3,18 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
 import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
-import { EquipmentTab } from './EquipmentTab';
 import { OnboardingDetailPage } from './OnboardingDetailPage';
 import { PeopleTab } from './PeopleTab';
 import { TasksTab } from './TasksTab';
 
 const TABS = [
   { to: '/onboarding', label: 'New people' },
-  { to: '/onboarding/equipment', label: 'Equipment' },
   { to: '/onboarding/tasks', label: 'Task list' },
 ];
 
 /**
- * Onboarding (/onboarding, Paweł 27.12.2026): what to prepare for each new person, step by step with instructions; the
- * register of company equipment (moved from the old intranet); and the task list new people start with. API:
+ * Onboarding (/onboarding, Paweł 27.12.2026): what to prepare for each new person, step by step with instructions, and
+ * the task list new people start with. The register of equipment is a module of its own (/equipment). API:
  * api/_lib/onboarding.ts, rules: shared/onboarding.ts.
  */
 export function OnboardingPage() {
@@ -30,7 +28,8 @@ export function OnboardingPage() {
       <CrumbsContext.Provider value={context}>
         <Routes>
           <Route index element={<PeopleTab />} />
-          <Route path="equipment" element={<EquipmentTab />} />
+          {/* The register's address until 28.12.2026. */}
+          <Route path="equipment" element={<Navigate to="/equipment" replace />} />
           <Route path="tasks" element={<TasksTab />} />
           <Route path=":id" element={<OnboardingDetailPage />} />
           <Route path="*" element={<Navigate to="/onboarding" replace />} />

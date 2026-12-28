@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, Download } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatDay } from '../../../shared/format.ts';
 import {
-  ACCESSORIES, isOverdue, joinAccessories, LAPTOP_NAMES, REMARKS_MAX, splitAccessories, STAGE_NAMES, STAGE_SHORT, STAGES, startStage, TYPE_NAMES,
+  ACCESSORIES_MAX, isOverdue, LAPTOP_NAMES, REMARKS_MAX, STAGE_NAMES, STAGE_SHORT, STAGES, startStage, TYPE_NAMES,
   type Equipment, type Helper, type OnboardingDetail, type OnboardingItem, type Stage,
 } from '../../../shared/onboarding.ts';
 import { ActionsMenu } from '../../components/ActionsMenu';
@@ -21,7 +21,7 @@ import { askConfirm } from '../../lib/confirm';
 import { useStepParam } from '../../lib/stepParam';
 import { useToast } from '../../lib/toast';
 import { NewUserWizard } from '../NewUserPage';
-import { ONBOARDING_API, post, today } from './common';
+import { ONBOARDING_API, post, useDeleteOnboarding, today } from './common';
 import { downloadHandoverCard } from './handoverPdf';
 import { OnboardingDialog } from './OnboardingDialog';
 import { ProgressBar } from './PeopleTab';
@@ -84,7 +84,7 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
   const lacking = [lacks('phone') && 'phone', lacks('laptop') && 'laptop'].filter(Boolean).join(' or ');
   return (
     <Card className="space-y-4 p-5">
-      <h2 className="font-semibold text-gray-900">Phone and laptop</h2>
+      <h2 className="font-semibold text-gray-900">Equipment for this person</h2>
       {data.equipment.length ? (
         <ul className="divide-y divide-gray-100">
           {data.equipment.map((e) => (
@@ -100,7 +100,7 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
           ))}
         </ul>
       ) : <p className="text-sm text-gray-500">Nothing is set aside yet.</p>}
-      {lacking && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">No free {lacking} in the register. Take one back or buy one and add it under <Link to="/onboarding/equipment" className="link">Equipment</Link>.</p>}
+      {lacking && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">No free {lacking} in the register. Take one back or buy one and add it under <Link to="/equipment" className="link">Equipment</Link>.</p>}
       {data.free.length > 0 && (
         <div className="space-y-2">
           <Select id="reserve-device" label="Set aside" value={device ? chosen : ''} onChange={(e) => setChosen(e.target.value)}>
@@ -115,16 +115,15 @@ function EquipmentCard({ data, change }: { data: OnboardingDetail; change: Chang
 }
 
 function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Change }) {
-  const [ticked, setTicked] = useState(() => splitAccessories(data.accessories).ticked);
-  const [other, setOther] = useState(() => splitAccessories(data.accessories).other);
+  const [accessories, setAccessories] = useState(data.accessories);
   const [remarks, setRemarks] = useState(data.remarks);
   const [busy, setBusy] = useState<'pdf' | 'over' | null>(null);
   const toast = useToast();
   const reserved = data.equipment.some((e) => e.status === 'reserved');
-  // What was last sent, not what came back: unticking a box at once must not count as "nothing changed".
+  // What was last sent, not what came back: a quick correction must not count as "nothing changed".
   const sent = useRef({ accessories: data.accessories, remarks: data.remarks });
-  const save = async (list = joinAccessories(ticked, other)) => {
-    const card = { accessories: list, remarks: remarks.trim() };
+  const save = async () => {
+    const card = { accessories: accessories.trim(), remarks: remarks.trim() };
     const before = sent.current;
     if (card.accessories === before.accessories && card.remarks === before.remarks) return true;
     sent.current = card;
@@ -132,17 +131,10 @@ function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Cha
     if (!saved && sent.current === card) sent.current = before;
     return saved;
   };
-  // Saved at once: Safari does not focus a ticked box, so there may be no blur.
-  const tick = (pl: string, on: boolean) => {
-    const next = on ? [...ticked, pl] : ticked.filter((t) => t !== pl);
-    setTicked(next);
-    void save(joinAccessories(next, other));
-  };
-
   const download = async () => {
     setBusy('pdf');
     try {
-      if (await save()) await downloadHandoverCard({ person: data.fullName, jobTitle: data.jobTitle, date: data.handedOverOn, items: data.equipment, accessories: joinAccessories(ticked, other), remarks: remarks.trim() });
+      if (await save()) await downloadHandoverCard({ person: data.fullName, jobTitle: data.jobTitle, date: data.handedOverOn, items: data.equipment, accessories: accessories.trim(), remarks: remarks.trim() });
     } catch (e) {
       toast.error('The card was not made', (e as Error).message);
     }
@@ -159,25 +151,9 @@ function HandoverCardBox({ data, change }: { data: OnboardingDetail; change: Cha
     <Card className="space-y-4 p-5">
       <div>
         <h2 className="font-semibold text-gray-900">Handover card</h2>
-        <p className="text-sm text-gray-500">{data.handedOverOn ? `Handed over on ${formatDay(data.handedOverOn)}.` : 'Print it, and both sides sign. What is not ticked or filled in here can be added by hand.'}</p>
+        <p className="text-sm text-gray-500">{data.handedOverOn ? `Handed over on ${formatDay(data.handedOverOn)}.` : 'It lists everything set aside for this person in Equipment. Print it, and both sides sign.'}</p>
       </div>
-      <fieldset>
-        <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500">Accessories</legend>
-        <div className="grid grid-cols-2 gap-x-3">
-          {ACCESSORIES.map(({ name, pl }) => (
-            <label key={pl} className="flex items-center gap-2 py-1 text-sm text-gray-700 pointer-coarse:min-h-11">
-              <input
-                type="checkbox"
-                className="h-4 w-4 shrink-0 accent-[#CC1F1F]"
-                checked={ticked.includes(pl)}
-                onChange={(e) => tick(pl, e.target.checked)}
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <Input id="card-accessories" label="Other accessories" maxLength={300} placeholder="Bag, adapter" value={other} onChange={(e) => setOther(e.target.value)} onBlur={() => void save()} />
+      <Input id="card-accessories" label="Not in the equipment register" maxLength={ACCESSORIES_MAX} placeholder="Cable, case, bag" value={accessories} onChange={(e) => setAccessories(e.target.value)} onBlur={() => void save()} />
       <Textarea id="card-remarks" label="Remarks" rows={3} maxLength={REMARKS_MAX} placeholder="Condition, damage" value={remarks} onChange={(e) => setRemarks(e.target.value)} onBlur={() => void save()} />
       <div className="flex flex-col gap-2">
         <Button variant="secondary" disabled={!data.equipment.length} isLoading={busy === 'pdf'} onClick={() => void download()}>{busy !== 'pdf' && <Download size={16} />}Download card (PDF)</Button>
@@ -229,15 +205,9 @@ export function OnboardingDetailPage() {
   };
   // After Add user: what it ticked, and the account.
   const refresh = () => api<Answer>(`${ONBOARDING_API}&view=one&id=${id}`).then(setAnswer).catch((e: Error) => toast.error('The list was not refreshed', e.message));
+  const deleteOnboarding = useDeleteOnboarding();
   const remove = async () => {
-    if (!data || !(await askConfirm(`Delete the onboarding of ${data.fullName}?\n\nThe list and its history disappear. Reserved equipment becomes free again; the account and handed over equipment stay.`))) return;
-    try {
-      await post({ action: 'remove', id });
-      toast.success('Onboarding deleted');
-      navigate('/onboarding');
-    } catch (e) {
-      toast.error('Not deleted', (e as Error).message);
-    }
+    if (data && (await deleteOnboarding(data))) navigate('/onboarding');
   };
 
   // Set while rendering (React's way to keep something from the first data), so the first paint is already right.
