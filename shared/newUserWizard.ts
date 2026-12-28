@@ -6,6 +6,7 @@
 import { TEMPLATES, type AccessTemplate } from './accessGroups.js';
 import { dhostingPhone, inCompanyDomain, type MailboxSize } from './companyMailbox.js';
 import { cleanDoorCodes, DoorCodeError } from './doorCodes.js';
+import { isLeaveDays, LEAVE_DAYS_PROBLEM } from './leave.js';
 import { cleanStartDate, profileChanges, ProfileError } from './profile.js';
 import type { AppId, Role } from './access.js';
 import type { Laptop } from './onboarding.js';
@@ -76,6 +77,9 @@ export interface NewUserForm {
   microsoftLicense: string;
   /** The person needs a HubSpot account: who creates those gets a to-do (owner's decision of 26.12.2026). */
   hubspot: boolean;
+  /** Days of annual leave a year and in the first year ('' = its share from the start date), for who gets Leave (Paweł, 28.12.2026). */
+  leaveDays: string;
+  leaveFirstDays: string;
   /** A new onboarding list with this equipment (shared/onboarding.ts); '' = none (owner's request of 27.12.2026). */
   onboarding: Laptop | '';
   invite: boolean;
@@ -125,6 +129,9 @@ export const makesMailbox = (form: Pick<NewUserForm, 'email' | 'mailbox'>, ctx: 
 export const makesMicrosoft = (form: Pick<NewUserForm, 'email' | 'microsoft'>, ctx: Pick<WizardContext, 'microsoftDomains'>) =>
   form.microsoft && inCompanyDomain(form.email, ctx.microsoftDomains);
 
+/** Whether the person gets Leave, so the days of leave are set with the account. */
+export const getsLeave = (form: Pick<NewUserForm, 'role' | 'apps'>) => form.role === 'admin' || form.apps.includes('leave');
+
 /** The template of a department (Trade, Administration, Logistics by name; any other department: Basic). */
 export function templateForDepartment(department: string): AccessTemplate | undefined {
   const name = department.trim().toLowerCase();
@@ -144,7 +151,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
  * What is wrong in one step, by field (empty: the step is fine). Fields: email, emailConfirm, fullName, jobTitle, department,
- * mobile, startDate, signature, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
+ * mobile, startDate, signature, leaveDays, leaveFirstDays, phone, mailboxDescription, password, and `doors:<officeId>` for the door codes of an office.
  */
 export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext): Record<string, string> {
   const problems: Record<string, string> = {};
@@ -175,6 +182,12 @@ export function stepProblems(step: StepId, form: NewUserForm, ctx: WizardContext
       } catch (error) {
         if (error instanceof SignatureError) problems.signature = error.message;
         else throw error;
+      }
+      break;
+    case 'access':
+      if (getsLeave(form)) {
+        if (!form.leaveDays.trim() || !isLeaveDays(form.leaveDays)) problems.leaveDays = LEAVE_DAYS_PROBLEM;
+        if (form.leaveFirstDays.trim() && !isLeaveDays(form.leaveFirstDays)) problems.leaveFirstDays = LEAVE_DAYS_PROBLEM;
       }
       break;
     case 'mailbox':
@@ -211,6 +224,7 @@ export function blockingProblems(step: StepId, form: NewUserForm, ctx: WizardCon
   if (step === 'person') return problems;
   if (!form.phone.trim()) delete problems.phone;
   if (!form.password) delete problems.password;
+  if (!form.leaveDays.trim()) delete problems.leaveDays;
   return problems;
 }
 
@@ -226,7 +240,7 @@ export function stepOfServerError(message: string): StepId {
   if (/signature/i.test(message)) return 'signature';
   if (/address|e-mail|already exists/i.test(message) && !/mailbox|dhosting/i.test(message)) return 'person';
   if (/mailbox|dhosting|phone number|plan/i.test(message)) return 'mailbox';
-  if (/apps|administrator accounts/i.test(message)) return 'access';
+  if (/days of leave|apps|administrator accounts/i.test(message)) return 'access';
   if (/manager|buddy|start date|office|job title|department|mobile/i.test(message)) return 'team';
   if (/password/i.test(message)) return 'signin';
   return 'summary';

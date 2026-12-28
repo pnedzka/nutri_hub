@@ -175,6 +175,29 @@ export interface LeaveSettings {
 
 export const DEFAULT_ANNUAL_DAYS = 26;
 
+export const LEAVE_DAYS_PROBLEM = 'Days of leave: a number from 0 to 60, in half days.';
+
+/** Days of leave for a year: 0 to 60, in half days. */
+export function isLeaveDays(value: unknown): boolean {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 60 && Number.isInteger(n * 2);
+}
+
+/** The first year of leave of a new account: the year of the first day at work, but never one already over. */
+export const firstLeaveYear = (startDate: string | null, today: string): number => Math.max(yearOf(startDate || today), yearOf(today));
+
+/**
+ * Days for that first year when nothing else is agreed: 1/12 of the yearly days for each month from the start date, a
+ * month already begun and a part of a day counting as whole (Labour Code, art. 155¹–155³). Someone who has worked here
+ * since an earlier year gets the whole year.
+ */
+export function firstLeaveDays(annualDays: number, startDate: string | null, today: string): number {
+  const start = startDate || today;
+  if (yearOf(start) < yearOf(today)) return annualDays;
+  const months = 13 - Number(start.slice(5, 7));
+  return Math.min(annualDays, Math.ceil((annualDays * months) / 12));
+}
+
 /** A request as the balance needs it. */
 export interface CountedRequest {
   type: LeaveType;

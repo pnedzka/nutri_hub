@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_APPS, canEditProfiles, canUse, grantableApps, isAvailable, newAccountProblem, toApps } from './access';
+import { APP_IDS, DEFAULT_APPS, canEditProfiles, canUse, grantableApps, isAvailable, newAccountProblem, toApps } from './access';
 
 describe('toApps', () => {
   it('keeps known apps once, in a fixed order', () => {
@@ -80,6 +80,15 @@ describe('edit-users', () => {
   it('lets its holder and administrators edit profiles', () => {
     expect(canEditProfiles({ role: 'user', apps: ['edit-users'] })).toBe(true);
     expect(canEditProfiles({ role: 'admin', apps: [] })).toBe(true);
-    expect(canEditProfiles({ role: 'user', apps: ['create-users'] })).toBe(false);
+    expect(canEditProfiles({ role: 'user', apps: ['news'] })).toBe(false);
+  });
+});
+
+describe('create-users (Paweł, 28.12.2026)', () => {
+  it('opens what the wizard and an onboarding take, and nothing else', () => {
+    const creator = { role: 'user' as const, apps: ['create-users'] };
+    expect(APP_IDS.filter((id) => canUse(creator, id)).sort()).toEqual(['create-users', 'door-codes-admin', 'edit-users', 'equipment', 'onboarding']);
+    // Opened, not ticked: it is not passed on to a new account.
+    expect(grantableApps(creator)).toEqual(['create-users']);
   });
 });

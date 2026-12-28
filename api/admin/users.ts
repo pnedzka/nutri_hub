@@ -17,12 +17,13 @@
 //   GET   /api/admin/users?resource=new-user-microsoft → { licenses: MicrosoftLicense[] }   for its Microsoft 365 step
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, startDate?, buddyId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
-//                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? }, hubspot?: boolean,
+//                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? }, hubspot?: boolean, leave?: { annualDays, firstYearDays },
 //                                   signature?: SignatureChoices, onboardingId?, laptop?: 'mac' | 'none' }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
 //                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null,
 //                                hubspot: 'requested' | 'exists' | 'failed' | null,   the to-do for who creates HubSpot accounts
-//                                onboarding: the id of the person's onboarding list | 'failed' | null }   (api/_lib/onboarding.ts)
+//                                onboarding: the id of the person's onboarding list | 'failed' | null,   (api/_lib/onboarding.ts)
+//                                leave: whether the days of leave were saved | null }
 //
 // `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
 // Edit → Mailbox in the knowledge base); a failure there does not undo the account.
@@ -45,10 +46,12 @@
 
 import type { User } from '@supabase/supabase-js';
 import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
+import { isLeaveDays, LEAVE_DAYS_PROBLEM } from '../../shared/leave.js';
 import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
 import { requestHubSpotAccount } from '../_lib/hubspotAccounts.js';
 import { accountCreated } from '../_lib/onboarding.js';
+import { saveFirstLeave } from '../_lib/leave.js';
 import { requestLicense } from '../_lib/microsoftLicenseRequests.js';
 import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
@@ -207,7 +210,7 @@ export function POST(request: Request): Promise<Response> {
   if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; hubspot?: unknown; profile?: unknown; signature?: unknown; onboardingId?: unknown; laptop?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; hubspot?: unknown; leave?: unknown; profile?: unknown; signature?: unknown; onboardingId?: unknown; laptop?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -243,6 +246,12 @@ export function POST(request: Request): Promise<Response> {
       if (error instanceof SignatureError) throw new HttpError(400, error.message);
       throw error;
     }
+
+    // Days of leave, for who gets Leave (Paweł, 28.12.2026): whoever creates the account sets them, also without
+    // Leave administration, but only for this new person.
+    const days = body.leave && typeof body.leave === 'object' ? (body.leave as { annualDays?: unknown; firstYearDays?: unknown }) : null;
+    if (days && !(isLeaveDays(days.annualDays) && isLeaveDays(days.firstYearDays))) throw new HttpError(400, LEAVE_DAYS_PROBLEM);
+    const leave = days && (role(body.role) === 'admin' || toApps(body.apps).includes('leave')) ? { annualDays: Number(days.annualDays), firstYearDays: Number(days.firstYearDays) } : null;
 
     // Microsoft 365: access and the licence are checked before anything is created (one without a free seat may be
     // chosen: the administrators are asked to buy it); the account itself is made after
@@ -281,6 +290,8 @@ export function POST(request: Request): Promise<Response> {
     if (buddyId) await logProfileEvent(profile.id, creator.id, 'buddy', { to: await colleagueName(buddyId) });
     if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
     if (Object.keys(contact).length) await saveProfile(profile.id, contact, creator.id);
+    // Nor does a failure here: the answer says to set the days in Leave.
+    const leaveSaved = leave ? await saveFirstLeave(profile.id, creator.id, leave, startDate).then(() => true, (error) => (logError('users.leave', error), false)) : null;
     // A failure here does not undo the account: the signature can be set again in Edit.
     if (body.signature) await saveSignatureChoices(profile.id, body.signature).catch((error) => logError('users.signature', error));
     // The new mailbox in the knowledge base, with the password dhosting just accepted (only a mailbox made now).
@@ -323,7 +334,7 @@ export function POST(request: Request): Promise<Response> {
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}${ms}`);
       }
     }
-    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot, onboarding }, 201);
+    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot, onboarding, leave: leaveSaved }, 201);
   });
 }
 

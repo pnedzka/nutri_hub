@@ -162,16 +162,23 @@ export function isAvailable(app: ModuleId, enabledModules: string | undefined): 
   return (enabledModules ?? '').split(',').map((id) => id.trim()).includes(module);
 }
 
+/**
+ * What "Create user accounts" opens by itself, because the Add user wizard and an onboarding take it (Paweł,
+ * 28.12.2026): the list of tasks, the equipment, everyone's contact details and the door codes. The days of leave of the
+ * new person are set in the wizard; Leave administration stays separate, as it shows everyone's kind of leave.
+ */
+export const WITH_CREATE_USERS: readonly AppId[] = ['onboarding', 'equipment', 'edit-users', 'door-codes-admin'];
+
 export function canUse(person: { role: Role; apps: readonly string[] }, app: AppId): boolean {
-  return person.role === 'admin' || person.apps.includes(app);
+  return person.role === 'admin' || person.apps.includes(app) || (WITH_CREATE_USERS.includes(app) && person.apps.includes('create-users'));
 }
 
 /**
- * The apps a person may give a new account: administrators any, others only the ones they have themselves, except
+ * The apps a person may give a new account: administrators any, others only the ones ticked for them, except
  * "Edit user profiles", which only administrators give.
  */
 export function grantableApps(person: { role: Role; apps: readonly string[] }): AppId[] {
-  return APP_IDS.filter((id) => canUse(person, id) && (id !== 'edit-users' || person.role === 'admin'));
+  return APP_IDS.filter((id) => person.role === 'admin' || (person.apps.includes(id) && id !== 'edit-users'));
 }
 
 /**
