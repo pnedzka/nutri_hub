@@ -64,12 +64,8 @@ returns text[] language sql immutable set search_path to 'public','extensions' a
       'organic','instant','instantized','food','feed','grade','natural','naturalny','premium','quality','anhydrous','monohydrate','whey','milk','acid','kwas',
       'mesh','type','free','form','standard','standardized','bulk','with','from','high','pure','brand','isolate','concentrate','regular','acetate','citrate','oxide',
       'sodium','hydrochloride','extrait','root','leaf','seed','fruit','plant','water','soluble','product','products','materials','ingredient','ingredients',
-      'polmlek','mlekpol','spomlek','viscofan','alima','cremo','arla','cargill','bovine','fish','wolowy','clear','mono','monohydrat','basis','purity','stand',
-      'standaryzowany','standardised','white','green','full','vitamin','vitamins','witamina','blends','herb','flower','berry','kwasu','spozywczy','probka','bean',
-      'peptides','hydrolysed','hydrolyzed','hydrolizowany','proteines','polvere','butter','cream','polysaccharides','polyphenols','beverage','techno',
-      'other','various','kosher','halal','vegan','conventional','version','sample','samples','eur','usd','unflavoured','unflavored','flavour','flavor','quote',
-      'request','inquiry','offer','oferta','zapytanie','agglomerated','micronized','granular','blend','fine','content','approx','masz','nowe','przeslanie','dotyczace',
-      'formularza','hubspot','supplier','wholesale','specialty','nutri','partners')
+      'polmlek','mlekpol','spomlek','viscofan','alima','cremo','arla','cargill','bovine','fish','wolowy','clear','mono','monohydrat','basis','purity','stand','standaryzowany','standardised','white','green','full','vitamin','vitamins','witamina','blends','herb','flower','berry','kwasu','spozywczy','probka','bean','peptides','hydrolysed','hydrolyzed','hydrolizowany','proteines','polvere','butter','cream','polysaccharides','polyphenols','beverage','techno','other','various','kosher','halal','vegan','conventional','version','sample','samples','eur','usd','unflavoured','unflavored','flavour','flavor','quote',
+      'request','inquiry','offer','oferta','zapytanie','agglomerated','micronized','granular','blend','fine','content','approx','masz','nowe','przeslanie','dotyczace','formularza','hubspot','form')
 $$;
 
 -- Adres klienta: formularz HubSpot i maile przekazane przez pracownika mają go tylko w treści.
@@ -199,7 +195,7 @@ create table if not exists cases.contract_cases (
   run_id bigint not null, contract_id text not null, case_id text,
   confidence text not null,                         -- manual / certain / probable / uncertain / none
   method text not null, evidence text,
-  repeat_order boolean not null default false,      -- kolejny kontrakt w tej samej sprawie: nie liczyć czasu od zapytania
+  repeat_order boolean not null default false,      -- kolejny zakup tego towaru bez nowego zapytania
   bought_before boolean not null default false,     -- klient kupił ten towar w ostatnich 12 miesiącach
   company_id bigint, customer_name text, employee_id bigint,
   contract_at timestamptz not null, signed_at timestamptz, amount_eur numeric,
@@ -217,6 +213,16 @@ create table if not exists cases.contract_invoices (
 create table if not exists cases.decisions (
   contract_id text primary key, inquiry_ref text, note text, decided_by text not null, decided_at timestamptz not null default now()
 );
+
+alter table cases.case_events add column if not exists tokens text[] not null default '{}';
+alter table cases.case_events add column if not exists product_ids bigint[] not null default '{}';
+alter table cases.contract_cases add column if not exists tokens text[] not null default '{}';
+alter table cases.contract_cases add column if not exists product_ids bigint[] not null default '{}';
+-- Zapytanie i oferta właśnie o towar z kontraktu; product = zgodny towar, case = zapytanie bez nazwy towaru
+alter table cases.contract_cases add column if not exists inquiry_at timestamptz;
+alter table cases.contract_cases add column if not exists inquiry_ref text;
+alter table cases.contract_cases add column if not exists inquiry_match text;
+alter table cases.contract_cases add column if not exists offer_at timestamptz;
 
 do $$ declare t text; begin
   foreach t in array array['mails','mail_seen','runs','sales_cases','case_events','contract_cases','contract_invoices','decisions'] loop
@@ -289,9 +295,9 @@ begin
           then (select coalesce(array_agg(distinct z), '{}') from unnest(s.tokens || r.tokens) z) else s.tokens end
       where s.run_id = p_run and s.case_id = v_case;
     end if;
-    insert into cases.case_events (run_id, ref, case_id, kind, direction, at, mailbox, forwarded, forwarded_at, address, email_id, thread, confidence, method)
+    insert into cases.case_events (run_id, ref, case_id, kind, direction, at, mailbox, forwarded, forwarded_at, address, email_id, thread, confidence, method, tokens, product_ids)
     values (p_run, r.ref, v_case, r.kind, r.direction, r.at, r.mailbox, r.forwarded, case when r.forwarded then r.sent_at end,
-      r.address, r.email_id, r.thread, v_conf, v_meth);
+      r.address, r.email_id, r.thread, v_conf, v_meth, r.tokens, r.product_ids);
     v_n := v_n + 1;
   end loop;
   return v_n;
@@ -367,7 +373,7 @@ begin
   man as (select d.*, ev.case_id from cases.decisions d left join cases.case_events ev on ev.run_id = p_run and ev.ref = d.inquiry_ref),
   cover as (select o.employee_id, min(e.sent_at) as since from core.mailbox_owners o join raw.emails e on e.mailbox = o.mailbox where o.employee_id is not null group by 1)
   insert into cases.contract_cases (run_id, contract_id, case_id, confidence, method, evidence, bought_before, company_id, customer_name, employee_id,
-    contract_at, signed_at, amount_eur, products, candidates)
+    contract_at, signed_at, amount_eur, products, candidates, tokens, product_ids)
   select p_run, c.contract_id, case when man.contract_id is not null then man.case_id else best.case_id end,
     case when man.contract_id is not null then 'manual' else coalesce(best.confidence, 'none') end,
     case when man.contract_id is not null then 'decision'
@@ -381,13 +387,34 @@ begin
     exists (select 1 from c b where b.contract_id <> c.contract_id and b.company_id = c.company_id
       and b.contract_at < c.contract_at - interval '7 days' and b.contract_at > c.contract_at - interval '365 days'
       and (b.product_ids && c.product_ids or b.tokens && c.tokens)),
-    c.company_id, c.customer_name, c.employee_id, c.contract_at, c.signed_at, round(c.amount_eur, 2), c.products, coalesce(best.n, 0)
+    c.company_id, c.customer_name, c.employee_id, c.contract_at, c.signed_at, round(c.amount_eur, 2), c.products, coalesce(best.n, 0), c.tokens, c.product_ids
   from c left join best on best.contract_id = c.contract_id left join man on man.contract_id = c.contract_id
   left join cover on cover.employee_id = c.employee_id;
   get diagnostics v_n = row_count;
 
-  update cases.contract_cases a set repeat_order = true where a.run_id = p_run and a.case_id is not null
-    and exists (select 1 from cases.contract_cases b where b.run_id = p_run and b.case_id = a.case_id and b.contract_at < a.contract_at - interval '7 days');
+  -- Czas liczymy od zapytania o ten towar, a przy kolejnym zakupie od zapytania po poprzednim kontrakcie.
+  update cases.contract_cases a set repeat_order = x.prev_at is not null and x.ref is null,
+    inquiry_at = x.at, inquiry_ref = x.ref, inquiry_match = x.match, offer_at = x.offer_at
+  from (
+    select k.contract_id, pr.prev_at, q.at, q.ref, q.match, o.offer_at
+    from cases.contract_cases k
+    left join lateral (select max(b.contract_at) as prev_at from cases.contract_cases b
+      where b.run_id = p_run and b.case_id = k.case_id and b.contract_at < k.contract_at - interval '1 day'
+        and (b.tokens && k.tokens or b.product_ids && k.product_ids)) pr on true
+    left join lateral (
+      select ev.at, ev.ref, case when ev.tokens && k.tokens or ev.product_ids && k.product_ids then 'product' else 'case' end as match
+      from cases.case_events ev
+      where ev.run_id = p_run and ev.case_id = k.case_id and ev.kind = 'inquiry' and ev.at <= k.contract_at
+        and (pr.prev_at is null or ev.at > pr.prev_at)
+        and (ev.tokens && k.tokens or ev.product_ids && k.product_ids or (ev.tokens = '{}' and pr.prev_at is null))
+      order by (ev.tokens && k.tokens or ev.product_ids && k.product_ids) desc, ev.at limit 1) q on true
+    left join lateral (
+      select min(ev.at) as offer_at from cases.case_events ev
+      where ev.run_id = p_run and ev.case_id = k.case_id and ev.kind = 'offer' and ev.at <= k.contract_at
+        and ev.at > coalesce(pr.prev_at, '-infinity') and ev.at >= coalesce(q.at, '-infinity')
+        and (ev.tokens && k.tokens or ev.product_ids && k.product_ids)) o on true
+    where k.run_id = p_run and k.case_id is not null) x
+  where a.run_id = p_run and a.contract_id = x.contract_id;
   return v_n;
 end $$;
 
@@ -401,18 +428,22 @@ begin
       core.company_root(core.company_for_name(t.client_name)) as company_id
     from reports.margin_transactions t where t.revenue_eur_cents > 0),
   p as (
-    select k.contract_id, i.key, abs(i.eur - k.amount_eur) <= greatest(k.amount_eur * 0.02, 1) as full_amount, i.eur, k.amount_eur
+    select k.contract_id, i.key, abs(i.eur - k.amount_eur) <= greatest(k.amount_eur * 0.02, 1) as full_amount, i.eur, k.amount_eur, i.issue_date, k.contract_at
     from cases.contract_cases k join i on (i.company_id = k.company_id or i.nname = core.norm_company_name(k.customer_name))
       and i.issue_date between k.contract_at::date - 1 and k.contract_at::date + 120
     where k.run_id = p_run and k.amount_eur > 0 and i.eur <= k.amount_eur * 1.02),
   q as (
     select p.*, count(*) over (partition by key) as contracts, count(*) filter (where full_amount) over (partition by key) as full_contracts,
-      count(*) filter (where full_amount) over (partition by contract_id) as full_invoices from p)
+      count(*) filter (where full_amount) over (partition by contract_id) as full_invoices,
+      -- kilka takich samych kwot: faktura należy do ostatniego kontraktu przed nią, kontrakt do pierwszej faktury po nim
+      row_number() over (partition by contract_id, full_amount order by issue_date, key) as first_invoice,
+      row_number() over (partition by key, full_amount order by contract_at desc, contract_id) as last_contract from p)
   insert into cases.contract_invoices (run_id, contract_id, invoice_key, confidence, method)
   select p_run, contract_id, key,
-    case when full_amount and full_contracts = 1 and full_invoices = 1 then 'certain' when full_amount then 'uncertain' else 'uncertain' end,
+    case when full_amount and full_contracts = 1 and full_invoices = 1 then 'certain'
+         when full_amount and first_invoice = 1 and last_contract = 1 then 'probable' else 'uncertain' end,
     case when full_amount then 'customer_and_amount' else 'partial_amount' end
-  from q where full_amount or (full_contracts = 0 and contracts = 1 and full_invoices = 0);
+  from q where (full_amount and first_invoice = 1 and last_contract = 1) or (full_contracts = 0 and contracts = 1 and full_invoices = 0);
   get diagnostics v_n = row_count;
   return v_n;
 end $$;
@@ -474,13 +505,15 @@ where s.run_id = cases.current_run();
 create or replace view cases.v_contracts as
 select k.contract_id, k.customer_name, k.company_id, em.full_name as trader, k.products, k.amount_eur, k.contract_at, k.signed_at,
   k.confidence, k.method, k.evidence, k.candidates, k.repeat_order, k.bought_before, k.case_id, v.origin,
-  v.opened_at as inquiry_at, v.first_reply_at, v.first_offer_at, v.order_at, i.first_invoice_at, i.invoices, i.invoice_confidence,
-  case when v.origin in ('form','email_inquiry') and not k.repeat_order
-       then round((extract(epoch from k.contract_at - v.opened_at) / 86400)::numeric, 1) end as days_inquiry_to_contract,
-  i.first_invoice_at - k.contract_at::date as days_contract_to_invoice
+  k.inquiry_at,
+  (select min(ev.at) from cases.case_events ev where ev.run_id = k.run_id and ev.case_id = k.case_id and ev.direction = 'out' and ev.at > k.inquiry_at) as first_reply_at,
+  k.offer_at as first_offer_at, v.order_at, i.first_invoice_at, i.invoices, i.invoice_confidence,
+  round((extract(epoch from k.contract_at - k.inquiry_at) / 86400)::numeric, 1) as days_inquiry_to_contract,
+  i.first_invoice_at - k.contract_at::date as days_contract_to_invoice,
+  k.inquiry_ref, k.inquiry_match, v.opened_at as case_opened_at
 from cases.contract_cases k left join core.employees em on em.id = k.employee_id left join cases.v_cases v on v.case_id = k.case_id
 left join lateral (select min(t.issue_date) as first_invoice_at, array_agg(t.invoice_number order by t.issue_date) as invoices,
-    case when bool_and(x.confidence = 'certain') then 'certain' else 'uncertain' end as invoice_confidence
+    case when bool_or(x.confidence = 'uncertain') then 'uncertain' when bool_or(x.confidence = 'probable') then 'probable' else 'certain' end as invoice_confidence
   from cases.contract_invoices x join reports.margin_transactions t on t.key = x.invoice_key
   where x.run_id = k.run_id and x.contract_id = k.contract_id having count(*) > 0) i on true
 where k.run_id = cases.current_run();
