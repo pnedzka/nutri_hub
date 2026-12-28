@@ -15,6 +15,11 @@ export interface StepperStep {
   hint?: string;
   skipped?: boolean;
   problem?: boolean;
+  /**
+   * For steps that are done by what is ticked in them, not by having been opened (an onboarding): each can be opened
+   * at any time.
+   */
+  done?: boolean;
 }
 
 type State = 'done' | 'current' | 'todo' | 'skipped' | 'problem';
@@ -23,7 +28,7 @@ function stateOf(step: StepperStep, index: number, current: number, reached: num
   if (index === current) return 'current';
   if (step.problem) return 'problem';
   if (step.skipped) return 'skipped';
-  return index <= reached ? 'done' : 'todo';
+  return (step.done ?? index <= reached) ? 'done' : 'todo';
 }
 
 function Dot({ state, number, small }: { state: State; number: number; small?: boolean }) {
@@ -49,6 +54,8 @@ export function Stepper({
   current,
   reached,
   onSelect,
+  compact = false,
+  label = 'Steps',
 }: {
   steps: StepperStep[];
   /** Index of the step shown now. */
@@ -56,6 +63,9 @@ export function Stepper({
   /** The furthest step visited (it and the ones before can be clicked). */
   reached: number;
   onSelect: (index: number) => void;
+  /** The phone's look on every screen, for a wizard inside a step of another one. */
+  compact?: boolean;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const step = steps[current];
@@ -63,15 +73,15 @@ export function Stepper({
     setOpen(false);
     onSelect(i);
   };
-  const clickable = (i: number) => i !== current && i <= reached && !steps[i].skipped;
+  const clickable = (i: number) => i !== current && (steps[i].done !== undefined || i <= reached) && !steps[i].skipped;
 
   return (
-    <nav aria-label="Steps" className="rounded-xl border border-gray-100 bg-white">
+    <nav aria-label={label} className="rounded-xl border border-gray-100 bg-white">
       {/* Wider screens: the whole line. */}
-      <ol className="hidden sm:flex px-4 py-4">
+      <ol className={`hidden px-4 py-4 ${compact ? '' : 'sm:flex'}`}>
         {steps.map((s, i) => {
           const state = stateOf(s, i, current, reached);
-          const lineDone = i + 1 <= reached;
+          const lineDone = s.done ?? i + 1 <= reached;
           return (
             <li key={s.id} className="relative flex flex-1 flex-col items-center text-center">
               {i < steps.length - 1 && (
@@ -88,7 +98,7 @@ export function Stepper({
                 <Dot state={state} number={i + 1} />
                 <span className={`mt-2 text-xs font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'} group-enabled:group-hover:text-[#CC1F1F]`}>{s.label}</span>
                 <span className="mt-0.5 block max-w-[7.5rem] truncate text-xs text-gray-500">
-                  {state === 'current' ? 'Now' : state === 'skipped' ? 'Not needed' : state === 'problem' ? 'Needs a fix' : state === 'done' ? s.hint ?? '' : ''}
+                  {state === 'current' ? 'Now' : state === 'skipped' ? 'Not needed' : state === 'problem' ? 'Needs a fix' : state === 'done' || s.done !== undefined ? s.hint ?? '' : ''}
                 </span>
               </button>
             </li>
@@ -97,7 +107,7 @@ export function Stepper({
       </ol>
 
       {/* Phones: the current step and a bar; a tap shows the list. */}
-      <div className="sm:hidden px-4 py-3">
+      <div className={`px-4 py-3 ${compact ? '' : 'sm:hidden'}`}>
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full min-h-11 items-center justify-between gap-3 text-left">
           <span className="text-[15px] font-semibold text-gray-900">
             {current + 1}. {step.title ?? step.label}
@@ -112,7 +122,7 @@ export function Stepper({
             <span
               key={s.id}
               className={`h-1.5 flex-1 rounded-full ${
-                s.problem ? 'bg-[#CC1F1F]/40' : i < current || (i <= reached && i !== current && !s.skipped) ? 'bg-[#CC1F1F]' : i === current ? 'bg-gradient-to-r from-[#CC1F1F] from-50% to-[#F3C4C4] to-50%' : 'bg-gray-200'
+                s.problem ? 'bg-[#CC1F1F]/40' : (s.done ?? (i < current || (i <= reached && !s.skipped))) && i !== current ? 'bg-[#CC1F1F]' : i === current ? 'bg-gradient-to-r from-[#CC1F1F] from-50% to-[#F3C4C4] to-50%' : 'bg-gray-200'
               }`}
             />
           ))}
@@ -133,7 +143,7 @@ export function Stepper({
                     <Dot state={state} number={i + 1} small />
                     <span className="min-w-0">
                       <span className={`block text-sm font-semibold ${state === 'todo' || state === 'skipped' ? 'text-gray-500' : 'text-gray-900'}`}>{s.label}</span>
-                      {state === 'done' && s.hint && <span className="block truncate text-xs text-gray-500">{s.hint}</span>}
+                      {(state === 'done' || s.done !== undefined) && s.hint && <span className="block truncate text-xs text-gray-500">{s.hint}</span>}
                       {state === 'skipped' && <span className="block text-xs text-gray-500">Not needed</span>}
                       {state === 'problem' && <span className="block text-xs text-[#CC1F1F]">Needs a fix</span>}
                     </span>

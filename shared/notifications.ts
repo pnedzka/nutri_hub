@@ -2,7 +2,7 @@
 // (api/_lib/notifications.ts); the browser reads its own rows straight from Supabase (RLS) and marks them as read.
 // The full plan of notifications per module: README, "Powiadomienia".
 
-export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs'] as const;
+export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs', 'onboarding'] as const;
 export type NotificationModule = (typeof NOTIFICATION_MODULES)[number];
 
 export const MODULE_NAMES: Record<NotificationModule, string> = {
@@ -20,6 +20,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   recruitment: 'Recruitment',
   apex: 'AI Assistant',
   'ai-costs': 'AI costs',
+  onboarding: 'Onboarding',
 };
 
 export const isNotificationModule = (value: unknown): value is NotificationModule =>
@@ -69,6 +70,8 @@ export const ACTION_KINDS: readonly string[] = [
   // A new person needs a HubSpot account (26.12.2026): someone who makes them does; done when it shows up in HubSpot
   // (api/_lib/hubspotAccounts.ts).
   'account.hubspot',
+  // Tasks of a new person's onboarding are late (27.12.2026); done when none of them is (api/_lib/onboarding.ts).
+  'onboarding.overdue',
   // The BID BUY board (15.12.2026): a new card, a card overdue in its column, a sale that may belong to a card. Done
   // when the card moves (api/_lib/purchase.ts).
   'purchase.bid.new',

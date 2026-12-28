@@ -93,8 +93,9 @@ test('the board chooses the period: a shortcut or own dates, kept in the address
 
   await period.getByRole('button', { name: 'Last month' }).click();
   await expect(page).toHaveURL(/\/sales\?period=last-month$/);
+  // The first day first: today's date could pass for the end of a month.
+  await expect.poll(() => requests.at(-1)!.searchParams.get('from')?.slice(8)).toBe('01');
   await expect.poll(() => requests.at(-1)!.searchParams.get('to')?.slice(8)).toMatch(/^(28|29|30|31)$/);
-  expect(requests.at(-1)!.searchParams.get('from')!.slice(8)).toBe('01');
 
   await period.getByRole('button', { name: 'Custom' }).click();
   await period.getByLabel('From').fill('2026-03-01');

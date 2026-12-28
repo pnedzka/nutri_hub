@@ -5,6 +5,7 @@ import { ConfirmHost } from './components/ConfirmHost';
 import { Loading } from './components/States';
 import { Toasts } from './components/Toasts';
 import { canEditProfiles, canUse, seesRegulatory, type AppId } from '../shared/access.ts';
+import { seesOnboarding } from '../shared/onboarding.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { available, seesCalendar } from './apps';
 import { useAuth } from './lib/auth';
@@ -17,6 +18,7 @@ import { ApexInsights } from './pages/apex/ApexInsights';
 import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { ToolInvoicesPage } from './pages/toolInvoices/ToolInvoicesPage';
+import { OnboardingPage } from './pages/onboarding/OnboardingPage';
 import { SalesPage } from './pages/sales/SalesPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ComplaintsPage } from './pages/complaints/ComplaintsPage';
@@ -94,6 +96,12 @@ function RegulatoryOnly({ children }: { children: ReactNode }) {
   return user && seesRegulatory(user) ? <>{children}</> : <Navigate to="/" replace />;
 }
 
+/** Onboarding: its permission and people who create user accounts; the API checks again. */
+function OnboardingOnly({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  return user && seesOnboarding(user) ? <>{children}</> : <Navigate to="/" replace />;
+}
+
 export default function App() {
   const { status, init, passwordSetup, mfa } = useAuth();
   useEffect(() => init(), [init]);
@@ -134,6 +142,7 @@ export default function App() {
           <Route path="/contests" element={<AppOnly app="contests"><ContestsPage /></AppOnly>} />
           {available('calls') && <Route path="/calls" element={<AppOnly app="phone-calls"><CallsPage /></AppOnly>} />}
           {available('tool-invoices') && <Route path="/tool-invoices/*" element={<AppOnly app="tool-invoices"><ToolInvoicesPage /></AppOnly>} />}
+          {available('onboarding') && <Route path="/onboarding/*" element={<OnboardingOnly><OnboardingPage /></OnboardingOnly>} />}
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />

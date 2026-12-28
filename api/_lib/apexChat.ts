@@ -102,6 +102,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
+ * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the page (seesOnboarding);
+ *   one's own equipment (my_equipment): everyone, as on My profile.
  * - Tool invoices (tool_invoices in apexIntranet.ts): as the page, for people with `tool-invoices`.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
  */
@@ -354,6 +356,7 @@ How to answer:
   gives other people only what the home page shows them: never invent values of other traders).
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
+- Onboarding of new people (what is left to do) and company equipment (free laptops and phones, who has a device): onboarding. The asker's own equipment: my_equipment.
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot
   move cards or add notes: that is done on the board.

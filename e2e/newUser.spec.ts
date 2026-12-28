@@ -2,8 +2,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BOARD, TRADER, startBackend, type Backend, type TestPerson } from './backend';
 
-// User management → Add user as a wizard (owner's decision of 13.12.2026): a step indicator on top, "Next" checks the
-// step, visited steps open again without losing anything, a summary with Edit before the only save.
+// User management → Add user as a wizard (owner's decision of 13.12.2026): a step indicator on top, a gap can wait
+// until the end, visited steps open again without losing anything, a summary with Edit before the only save.
 
 let backend: Backend;
 
@@ -86,7 +86,10 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByLabel('Mobile for the password')).toHaveCount(0);
   await sms.check();
   await expect(page.getByText(/Set up the phone first/)).toBeVisible();
+  // The missing number does not stop "Next": the step is marked and says what is missing when opened again.
   await next(page);
+  await expect(page.getByRole('heading', { name: 'Door codes' })).toBeVisible();
+  await steps(page).getByRole('button', { name: /5\. Mailbox, needs a fix/ }).click();
   await expect(page.getByText('Enter a mobile number, e.g. +48 600 100 200.')).toBeVisible();
   await page.getByRole('button', { name: /Use their mobile/ }).click();
   await page.getByLabel('Mailbox description').fill('Anna Nowak, Trade');
@@ -251,6 +254,37 @@ test('quick clicks on "Next" each open the next step, and Back returns through t
   await expect(page.getByRole('heading', { name: 'E-mail signature' })).toBeVisible();
 });
 
+// Owner's request of 27.12.2026: a gap can wait until the end; only the person has to be right to go on.
+test('@phone a gap can wait: the summary names it and "Create account" opens the step', async ({ page }) => {
+  await backend.as(BOARD);
+  await person(page, 'anna@gmail.com');
+  for (const title of ['Team and role', 'E-mail signature', 'Apps and access', 'Door codes']) {
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await next(page);
+  }
+  await page.getByRole('radio', { name: /start password/i }).check();
+  await page.getByRole('textbox', { name: 'Start password' }).fill('short');
+  await next(page);
+  // Something typed wrong stops at once; an empty field does not.
+  await expect(page.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Start password' }).fill('');
+  await next(page);
+
+  await expect(page.getByRole('heading', { name: 'Check and create' })).toBeVisible();
+  const missing = page.getByText('The password must be at least 10 characters long.');
+  await expect(missing).toBeVisible();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
+  await expect(missing).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Start password' })).toBeFocused();
+  await page.getByRole('textbox', { name: 'Start password' }).fill('Long-Enough-1');
+  await next(page);
+  await expect(page.getByRole('heading', { name: 'Check and create' })).toBeVisible();
+  await expect(missing).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('dialog').getByText('Create the account for Anna Nowak?')).toBeVisible();
+});
+
 test('a refusal from the server takes the wizard back to the step it is about', async ({ page }) => {
   await backend.as(BOARD);
   await person(page, TRADER.email, TRADER.name);
@@ -281,8 +315,8 @@ test('with "Create user accounts" the whole wizard is there, without the adminis
   expect(posted()).toMatchObject({ role: 'user', invite: false, apps: ['news', 'leave'] });
 });
 
-test('@phone the wizard fits a phone and its list of steps opens', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'Phone layout only.');
+test('@phone the wizard fits a phone and its list of steps opens', async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 640, 'Phone layout only; tablets show every step.');
   await backend.as(BOARD);
   await person(page, 'phone.person@example.com', 'Phone Person');
   await expect(steps(page).getByText('Step 2 of')).toBeVisible();

@@ -18,10 +18,11 @@
 //   POST  /api/admin/users   body { email, fullName?, role?, apps?, invite?, password?, managerId?, startDate?, buddyId?,
 //                                   profile?: { jobTitle?, department?, mobile?, officeId? },
 //                                   mailbox?: { phone?, description?, size?, knowledgeBase? }, microsoft?: { license? }, hubspot?: boolean,
-//                                   signature?: SignatureChoices }
+//                                   signature?: SignatureChoices, onboardingId?, laptop?: 'mac' | 'none' }
 //                            → { user, invited, mailbox: { status: 'created', password, sms } | { status: 'exists' } | null,
 //                                knowledgeBase: KnowledgeBaseResult | null, microsoft: MicrosoftResult | null,
-//                                hubspot: 'requested' | 'exists' | 'failed' | null }   the to-do for who creates HubSpot accounts
+//                                hubspot: 'requested' | 'exists' | 'failed' | null,   the to-do for who creates HubSpot accounts
+//                                onboarding: the id of the person's onboarding list | 'failed' | null }   (api/_lib/onboarding.ts)
 //
 // `mailbox.knowledgeBase: true` connects the new dhosting mailbox to the knowledge base with its new password (as under
 // Edit → Mailbox in the knowledge base); a failure there does not undo the account.
@@ -47,6 +48,7 @@ import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
 import { mailboxSize } from '../../shared/companyMailbox.js';
 import { createCompanyMailbox, mailboxDomains } from '../_lib/companyMailbox.js';
 import { requestHubSpotAccount } from '../_lib/hubspotAccounts.js';
+import { accountCreated } from '../_lib/onboarding.js';
 import { requestLicense } from '../_lib/microsoftLicenseRequests.js';
 import { microsoftAccountDomain, microsoftDomains, microsoftLicenses, prepareMicrosoftAccount } from '../_lib/microsoft365.js';
 import { PROFILE_COLUMNS, requireAdmin, requireProfileEditor, requireUser, toProfile, type Profile } from '../_lib/auth.js';
@@ -205,7 +207,7 @@ export function POST(request: Request): Promise<Response> {
   if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {
     const creator = await requireUser(request);
-    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; hubspot?: unknown; profile?: unknown; signature?: unknown }>(request);
+    const body = await readJson<{ email?: unknown; fullName?: unknown; password?: unknown; role?: unknown; apps?: unknown; invite?: unknown; managerId?: unknown; startDate?: unknown; buddyId?: unknown; mailbox?: unknown; microsoft?: unknown; hubspot?: unknown; profile?: unknown; signature?: unknown; onboardingId?: unknown; laptop?: unknown }>(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const fullName = typeof body.fullName === 'string' && body.fullName.trim() ? body.fullName.trim().slice(0, 200) : null;
     const invite = body.invite !== false;
@@ -292,6 +294,13 @@ export function POST(request: Request): Promise<Response> {
       body.hubspot === true
         ? await requestHubSpotAccount(appUrl(request), { id: profile.id, name: fullName ?? email, email, jobTitle: contact.jobTitle, department: contact.department }, { id: creator.id, name: creator.full_name || creator.email })
         : null;
+    // The person's onboarding list: the one Add user was opened from, or a new one (`laptop` says with which equipment).
+    const onboarding = await accountCreated(appUrl(request), creator, { id: profile.id, name: fullName ?? email }, {
+      onboardingId: body.onboardingId, laptop: body.laptop, jobTitle: contact.jobTitle?.trim() || null, department: contact.department?.trim() || null, startDate,
+      mailbox: mailbox ? 'done' : 'skipped',
+      microsoft: !microsoft ? 'skipped' : microsoft.status === 'failed' ? 'open' : 'done',
+      hubspot: hubspot === null ? 'skipped' : hubspot === 'exists' ? 'done' : 'open',
+    });
     if (invite) {
       try {
         const url = await issueAccountLink('invite', created.user.id, appUrl(request));
@@ -312,7 +321,7 @@ export function POST(request: Request): Promise<Response> {
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}${ms}`);
       }
     }
-    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot }, 201);
+    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot, onboarding }, 201);
   });
 }
 

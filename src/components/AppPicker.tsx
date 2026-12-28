@@ -33,6 +33,7 @@ const DESCRIPTIONS: Partial<Record<AppId, string>> = {
   'phone-calls': 'Imports the T-Mobile invoices and sees the phone calls report of every employee (personal data).',
   contests: "Sets up sales contests (participants, days, prize) and sees every participant's contracts and their value in EUR.",
   'tool-invoices': 'Downloads the invoices of the online tools the company pays for.',
+  onboarding: 'Leads the onboarding of new people (tasks, equipment, handover card) and keeps the register of company equipment. People who create user accounts have it anyway.',
   recruitment: "Sees candidates' applications and CVs from join@, changes their status, rates them and adds notes (personal data).",
   'recruitment-admin': 'Opens and closes positions, deletes candidates on request and sets how long applications are kept.',
   'edit-users': "Changes everyone's contact details, photo, name and manager in User management. Roles, apps and passwords stay with administrators.",

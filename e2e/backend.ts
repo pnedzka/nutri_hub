@@ -44,6 +44,7 @@ const REG_ENTRIES = [
 import { canDecideTransfer, cleanHandoverIds, cleanReason, requestProblem, seesTransfer, type TransferCompany, type TransferViewer } from '../shared/clientTransfers.ts';
 import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesBackend.ts';
 import { aiCostsAnswer, aiCostsFake, type AiCostsFake } from './aiCostsBackend.ts';
+import { onboardingAccount, onboardingAnswer, onboardingFake, type OnboardingFake } from './onboardingBackend.ts';
 import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -210,6 +211,8 @@ export interface Backend {
   recruitment: RecruitmentFake;
   /** AI costs (e2e/aiCostsBackend.ts). */
   aiCosts: AiCostsFake;
+  /** Onboarding and equipment (e2e/onboardingBackend.ts). */
+  onboarding: OnboardingFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
@@ -302,6 +305,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const doorCodes = doorCodesFake(userId(TRADER), userId(TRADER_TWO));
   const recruitment = recruitmentFake();
+  const onboarding = onboardingFake();
   const toolInvoices = toolInvoicesFake();
   const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
@@ -538,6 +542,10 @@ export async function startBackend(page: Page): Promise<Backend> {
       const answer = aiCostsAnswer(aiCosts, request, me);
       return json(route, answer.body, answer.status ?? 200);
     }
+    if (url.searchParams.get('resource') === 'onboarding') {
+      const answer = onboardingAnswer(onboarding, request, url, { ...me, id: userId(me) }, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
+      return json(route, answer.body, answer.status ?? 200);
+    }
     if (url.searchParams.get('resource') === 'tool-invoices') {
       const answer = toolInvoicesAnswer(toolInvoices, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
@@ -620,6 +628,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           knowledgeBase: box?.knowledgeBase ? { status: 'connected' } : null,
           microsoft: ms ? { status: 'created', login: `${String(body.email).split('@')[0]}@company.onmicrosoft.com`, password: 'Ms-Test-Pass-42', license: microsoftLicenses.find((l) => l.id === ms.license && l.free)?.name ?? null, waiting: microsoftLicenses.find((l) => l.id === ms.license && !l.free)?.name ?? null, warning: null } : null,
           hubspot: body.hubspot === true ? (hubspotOwners.includes(String(body.email)) ? 'exists' : 'requested') : null,
+          onboarding: onboardingAccount(onboarding, body, { ...me, id: userId(me) }, '00000000-0000-4000-8000-00000000e001'),
         }, 201);
       }
       return json(route, { user: { id: body.id } });
@@ -1102,6 +1111,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     contracts,
     doorCodes,
     recruitment,
+    onboarding,
     toolInvoices,
     aiCosts,
     clientOwners,

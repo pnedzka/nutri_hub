@@ -296,6 +296,8 @@ test('the Calendar module shows the month; Add event and the details work there 
   await month.getByRole('button', { name: 'Details of Stocktaking' }).click();
   await expect(page.getByRole('dialog', { name: 'Stocktaking' }).getByRole('button', { name: 'Edit' })).toBeVisible();
   await page.keyboard.press('Escape');
+  // Two months on: at the end of a month the next one's grid still shows today.
+  await page.getByRole('button', { name: 'Next month' }).click();
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(month.getByText('Meeting Board')).toHaveCount(0);
   await page.getByRole('button', { name: 'Today' }).click();
