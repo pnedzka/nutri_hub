@@ -64,7 +64,10 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      <Footer appName="Intranet" hubUrl="" Link={HubLink} />
+      {/* Above the side menu, which reaches the bottom of the window. */}
+      <div className="relative z-10">
+        <Footer appName="Intranet" hubUrl="" Link={HubLink} />
+      </div>
       {/* Your personal Nutri APEX: the assistant button on every screen (people with the chat). */}
       <ErrorBoundary where="apex" resetKey={pathname}>
         <ApexAssistant />
