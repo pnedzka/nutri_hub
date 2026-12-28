@@ -74,11 +74,30 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** The menu as a column on large screens. */
+/**
+ * The menu as a column on large screens, with a scroll of its own (28.12.2026): it stays where it is while the page
+ * scrolls, and a long menu scrolls without moving the page. The footer covers its bottom at the end of the
+ * page, so the list ends with room for it (pb-36, scroll-pb-36 for the keyboard).
+ */
 export function SideNav() {
+  const { pathname } = useLocation();
+  const column = useRef<HTMLDivElement>(null);
+  // The open module stays in sight, e.g. after opening a link to a module far down the list.
+  useEffect(() => {
+    const box = column.current;
+    const active = box?.querySelector('[aria-current="page"]');
+    if (!box || !active) return;
+    const view = box.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.top < view.top || item.bottom > view.bottom - 144) box.scrollTop += item.top - view.top - view.height / 2;
+  }, [pathname]);
   return (
-    <aside className="hidden lg:block w-60 shrink-0 pl-6 pr-2 py-12">
-      <div className="sticky top-24">
+    <aside className="hidden lg:block w-60 shrink-0">
+      <div
+        ref={column}
+        data-testid="side-menu"
+        className="fixed bottom-0 top-[calc(4rem+1px+env(safe-area-inset-top))] w-60 overflow-y-auto overscroll-contain pl-6 pr-2 pt-12 pb-36 scroll-pb-36 [scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent]"
+      >
         <NavList />
       </div>
     </aside>
@@ -116,7 +135,7 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
       {open && (
         <div ref={drawer} className="lg:hidden fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Apps" id="mobile-nav">
           <div className="absolute inset-0 bg-black/30" onClick={() => onOpenChange(false)} aria-hidden="true" />
-          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-[#F5F5F5] px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] shadow-xl">
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto overscroll-contain bg-[#F5F5F5] px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] shadow-xl">
             <div className="mb-3 flex justify-end">
               <button
                 data-autofocus
