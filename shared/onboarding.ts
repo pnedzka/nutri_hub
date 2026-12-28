@@ -9,11 +9,14 @@ import { isWorkingDay, parseDate, toIso } from './leave.js';
 export class OnboardingError extends Error {}
 
 /**
- * Who opens the module: administrators, "Onboarding and equipment", and people who create user accounts, because the
+ * Who opens the module: administrators, "Onboarding", and people who create user accounts, because the
  * list starts with the account they make.
  */
 export const seesOnboarding = (person: { role: Role; apps: readonly string[] }) =>
   person.role === 'admin' || person.apps.includes('onboarding') || person.apps.includes('create-users');
+
+/** Who opens the register of equipment (/equipment): its own permission, and everyone who opens Onboarding. */
+export const seesEquipment = (person: { role: Role; apps: readonly string[] }) => seesOnboarding(person) || person.apps.includes('equipment');
 
 // ─── Equipment ────────────────────────────────────────────────────────────
 
@@ -100,6 +103,63 @@ const fold = (value: string) => value.toLowerCase().replace(/ł/g, 'l').normaliz
 export function matchesEquipment(item: Equipment, query: string): boolean {
   const haystack = fold([TYPE_NAMES[item.type], item.model, item.code, item.serial, item.notes, item.holderName].filter(Boolean).join(' '));
   return fold(query).split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
+}
+
+/** What to look for when the register is checked against the office. */
+export const EQUIPMENT_CHECKS = ['note', 'no-code', 'no-serial'] as const;
+export type EquipmentCheck = (typeof EQUIPMENT_CHECKS)[number];
+export const EQUIPMENT_CHECK_NAMES: Record<EquipmentCheck, string> = { note: 'With a note', 'no-code': 'Without a sticker code', 'no-serial': 'Without a serial number' };
+
+/** Who has the device, as a key: the account, or the name of someone without one; '' = nobody. */
+export const holderKey = (e: Pick<Equipment, 'holderId' | 'holderName'>) => e.holderId ?? e.holderName ?? '';
+export const NOBODY = 'nobody';
+
+export interface EquipmentFilter {
+  query: string;
+  /** 'left': with someone who has no active account. */
+  status: EquipmentStatus | 'left' | null;
+  type: EquipmentType | null;
+  /** holderKey, or NOBODY. */
+  person: string | null;
+  check: EquipmentCheck | null;
+}
+
+export function filterEquipment(items: readonly Equipment[], f: EquipmentFilter): Equipment[] {
+  return items.filter((e) =>
+    (!f.status || (f.status === 'left' ? e.holderLeft : e.status === f.status)) &&
+    (!f.type || e.type === f.type) &&
+    (!f.person || (holderKey(e) || NOBODY) === f.person) &&
+    (!f.check || (f.check === 'note' ? Boolean(e.notes) : f.check === 'no-code' ? !e.code : !e.serial)) &&
+    matchesEquipment(e, f.query));
+}
+
+export const EQUIPMENT_GROUPINGS = ['type', 'person', 'status', 'none'] as const;
+export type EquipmentGrouping = (typeof EQUIPMENT_GROUPINGS)[number];
+export const EQUIPMENT_GROUPING_NAMES: Record<EquipmentGrouping, string> = { type: 'Type', person: 'Person', status: 'Status', none: 'No groups' };
+export const EQUIPMENT_SORTS = ['code', 'model', 'person'] as const;
+export type EquipmentSort = (typeof EQUIPMENT_SORTS)[number];
+export const EQUIPMENT_SORT_NAMES: Record<EquipmentSort, string> = { code: 'Sticker code', model: 'Model', person: 'Person' };
+
+/** By the chosen detail, devices without it last. */
+export function sortEquipment(items: readonly Equipment[], sort: EquipmentSort): Equipment[] {
+  const compare = (a: string | null, b: string | null) => (a && b ? a.localeCompare(b, 'pl', { numeric: true }) : a ? -1 : b ? 1 : 0);
+  const of = (e: Equipment) => (sort === 'code' ? e.code : sort === 'model' ? e.model : e.holderName);
+  return [...items].sort((a, b) => compare(of(a), of(b)) || compare(a.model, b.model) || compare(a.code, b.code));
+}
+
+/** The groups in a fixed order (types and statuses as listed above, people by name, nobody last), without empty ones. */
+export function groupEquipment(items: readonly Equipment[], by: EquipmentGrouping): { key: string; title: string; items: Equipment[] }[] {
+  if (by === 'type') return EQUIPMENT_TYPES.map((t) => ({ key: t, title: TYPE_NAMES[t], items: items.filter((e) => e.type === t) })).filter((g) => g.items.length);
+  if (by === 'status') return EQUIPMENT_STATUSES.map((s) => ({ key: s, title: EQUIPMENT_STATUS_NAMES[s], items: items.filter((e) => e.status === s) })).filter((g) => g.items.length);
+  if (by === 'none') return items.length ? [{ key: 'all', title: '', items: [...items] }] : [];
+  const groups = new Map<string, { key: string; title: string; items: Equipment[] }>();
+  for (const e of items) {
+    const key = holderKey(e) || NOBODY;
+    const group = groups.get(key) ?? { key, title: e.holderName ?? 'Nobody', items: [] };
+    group.items.push(e);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => Number(a.key === NOBODY) - Number(b.key === NOBODY) || a.title.localeCompare(b.title, 'pl'));
 }
 
 // ─── Tasks ────────────────────────────────────────────────────────────────
@@ -268,23 +328,7 @@ export function cleanOnboarding(value: unknown): OnboardingInput {
   return { fullName, jobTitle: text(v.jobTitle, 120, 'The job title') || null, department: text(v.department, 80, 'The department') || null, startDate, laptop: v.laptop };
 }
 
-/** Ticked on the handover card (Paweł 27.12.2026: the full set); `pl` is what the card, which is in Polish, says. */
-export const ACCESSORIES = [
-  { name: 'Charger', pl: 'Ładowarka' }, { name: 'Cable', pl: 'Kabel' }, { name: 'Case', pl: 'Etui' }, { name: 'Monitor', pl: 'Monitor' },
-  { name: 'Mouse', pl: 'Mysz' }, { name: 'Keyboard', pl: 'Klawiatura' }, { name: 'Headphones', pl: 'Słuchawki' },
-] as const;
-
-/** The saved text ("Ładowarka, Mysz, torba") as the ticked accessories and the rest, typed by hand. */
-export function splitAccessories(saved: string): { ticked: string[]; other: string } {
-  const parts = saved.split(',').map((part) => part.trim()).filter(Boolean);
-  const known = (part: string) => ACCESSORIES.some((a) => a.pl === part);
-  return { ticked: parts.filter(known), other: parts.filter((part) => !known(part)).join(', ') };
-}
-
-/** The text to save: the ticked ones in the order of the card, then the rest. */
-export const joinAccessories = (ticked: readonly string[], other: string) =>
-  [...ACCESSORIES.map((a) => a.pl).filter((pl) => ticked.includes(pl)), other.trim()].filter(Boolean).join(', ');
-
+/** What is handed over but not in the register (cable, case); chargers, mice and the like are devices (Paweł 28.12.2026). */
 export const ACCESSORIES_MAX = 500;
 export const REMARKS_MAX = 1000;
 export function cleanCard(value: unknown): { accessories: string; remarks: string } {

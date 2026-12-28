@@ -1103,7 +1103,7 @@ revoke all on public.onboardings, public.equipment, public.equipment_events, pub
 insert into public.onboarding_tasks (stage, scope, departments, offset_days, auto, title, instructions, position)
 select v.stage, v.scope, v.departments::text[], v.offset_days, v.auto, v.title, v.instructions, 10 * row_number() over ()
 from (values
-  ('equipment', 'equipment', '{}', -3, null, 'Take the phone and laptop out of storage', E'Reserve a free phone and laptop under "Phone and laptop" on this page, then take exactly those from storage.'),
+  ('equipment', 'equipment', '{}', -3, null, 'Take the phone and laptop out of storage', E'Reserve a free phone, laptop and the accessories (charger, mouse, headphones) under "Equipment for this person" on this page, then take exactly those from storage.'),
   ('equipment', 'equipment', '{}', -3, null, 'Check the stickers with codes', E'The codes on the phone and the laptop must be readable and the same as in the register. Replace a worn sticker now.'),
   ('phone', 'equipment', '{}', -2, null, 'Start the iPhone and connect it', E'1. Put in the SIM card (or activate the eSIM) and switch the phone on.\n2. Connect it to the office WiFi. An administrator gives you the password.\n3. When it asks for an Apple account, choose to set it up later.\n4. Set a passcode. The new person changes it at the handover and adds Face ID.'),
   ('phone', 'equipment', '{}', -2, null, 'Update the iPhone', E'Settings → General → Software Update.'),

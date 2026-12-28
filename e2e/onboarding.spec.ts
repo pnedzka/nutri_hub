@@ -48,7 +48,7 @@ const next = (page: Page) => page.getByRole('button', { name: /^Next/ }).click()
 test('@phone one wizard from the equipment through the account to the handover card', async ({ page }) => {
   await startList(page);
   await expect(page.getByText('0 of 5 done')).toBeVisible();
-  await expect(heading(page, 'Phone and laptop')).toBeVisible();
+  await expect(heading(page, 'Equipment for this person')).toBeVisible();
   await expect(page.getByText('No free phone in the register.')).toBeVisible();
   // Five working days before Monday 12 January, over Epiphany and the weekend.
   await expect(page.getByRole('listitem', { name: 'Set aside a phone and a laptop' }).getByText('Due 2 Jan 2099 · Olga Office')).toBeVisible();
@@ -110,17 +110,13 @@ test('@phone one wizard from the equipment through the account to the handover c
   await expect(page.getByText('4 of 5 done')).toBeVisible();
   await next(page);
 
-  await page.getByRole('checkbox', { name: 'Mouse' }).check();
-  await page.getByRole('checkbox', { name: 'Charger' }).check();
-  // Ticked by mistake and unticked before the answer comes back.
-  await page.getByRole('checkbox', { name: 'Monitor' }).check();
-  await page.getByRole('checkbox', { name: 'Monitor' }).uncheck();
-  await expect.poll(() => backend.onboarding.lists[0].accessories).toBe('Ładowarka, Mysz');
-  await page.getByLabel('Other accessories').fill('bag');
+  // Chargers, mice and the like come from the register (Paweł 28.12.2026); only the rest is typed.
+  await expect(page.getByRole('checkbox', { name: 'Mouse' })).toHaveCount(0);
+  await page.getByLabel('Not in the equipment register').fill('Cable, bag');
   await page.getByLabel('Remarks').fill('A scratch on the lid');
   const [card] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download card (PDF)' }).click()]);
   expect(card.suggestedFilename()).toBe('Protokol przekazania sprzetu Nina Newcomer.pdf');
-  expect(backend.onboarding.lists[0]).toMatchObject({ accessories: 'Ładowarka, Mysz, bag', remarks: 'A scratch on the lid' });
+  expect(backend.onboarding.lists[0]).toMatchObject({ accessories: 'Cable, bag', remarks: 'A scratch on the lid' });
   await page.getByRole('button', { name: 'Mark as handed over' }).click();
   await page.getByRole('button', { name: 'Handed over', exact: true }).click();
   await expect(page.getByText('5 of 5 done')).toBeVisible();
@@ -161,7 +157,7 @@ test('Add user without a list starts one, or none', async ({ page }) => {
 });
 
 test('@phone the register: search, hand over, take back, add, history', async ({ page }) => {
-  await page.goto('/onboarding/equipment');
+  await page.goto('/equipment');
   const monitor = page.getByRole('listitem', { name: 'Test Monitor 27 · TM_001' });
   await expect(monitor.getByText('Take back')).toBeVisible();
   await page.getByRole('button', { name: 'To take back (1)' }).click();
@@ -174,14 +170,14 @@ test('@phone the register: search, hand over, take back, add, history', async ({
 
   await openMenu(page, 'Actions for Test Mouse');
   await page.getByRole('menuitem', { name: 'Hand over' }).click();
-  await page.getByLabel('Person').selectOption({ label: TRADER.name });
+  await page.getByRole('dialog').getByLabel('Person').selectOption({ label: TRADER.name });
   await page.getByRole('dialog').getByRole('button', { name: 'Hand over' }).click();
   await expect(page.getByRole('listitem', { name: 'Test Mouse · TX_001' }).getByText(TRADER.name)).toBeVisible();
   expect(backend.onboarding.equipment.find((e) => e.code === 'TX_001')).toMatchObject({ holderId: userId(TRADER) });
   await openMenu(page, 'Actions for Test Mouse');
   await page.getByRole('menuitem', { name: 'History' }).click();
   await expect(page.getByText(`Handed over to ${TRADER.name}`)).toBeVisible();
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
 
   await page.getByRole('button', { name: 'Add a device' }).click();
   const dialog = page.getByRole('dialog');
@@ -217,6 +213,27 @@ test('@phone a device taken by someone else meanwhile, details changed, the list
   await expect(page.getByText('Nobody is being onboarded right now.')).toBeVisible();
 });
 
+// Paweł 28.12.2026: a started card goes away straight from the list.
+test('@phone a started onboarding is deleted from the list of new people', async ({ page }) => {
+  await startList(page);
+  await page.getByLabel('Set aside', { exact: true }).selectOption({ label: 'Laptop: TestBook Air · TB_001' });
+  await page.getByRole('button', { name: 'Reserve' }).click();
+  await expect(page.getByRole('button', { name: /^Release/ })).toBeVisible();
+  await page.goto('/onboarding');
+  const card = page.getByRole('listitem', { name: 'Nina Newcomer' });
+  await openMenu(page, 'Actions for Nina Newcomer');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(card).toBeVisible();
+  await fits(page);
+  await openMenu(page, 'Actions for Nina Newcomer');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button').last().click();
+  await expect(card).toHaveCount(0);
+  expect(backend.onboarding.lists).toEqual([]);
+  expect(backend.onboarding.equipment[0]).toMatchObject({ status: 'available', onboardingId: null });
+});
+
 test('@phone the task list: a new task is on the next list', async ({ page }) => {
   await page.goto('/onboarding/tasks');
   await page.getByRole('button', { name: 'Add a task' }).click();
@@ -247,7 +264,7 @@ test('without the permission there is no tile and no page', async ({ page }) => 
 test('@phone a device passes to another person in one step, and its new holder sees it on My profile', async ({ page }) => {
   await backend.as({ ...OFFICE, apps: [...OFFICE.apps, 'edit-users'] });
   const tia = backend.people.find((p) => p.email === TRADER.email)!;
-  await page.goto('/onboarding/equipment');
+  await page.goto('/equipment');
   await openMenu(page, 'Actions for Test Monitor 27');
   await page.getByRole('menuitem', { name: 'Change the person' }).click();
   const dialog = page.getByRole('dialog');
@@ -266,6 +283,52 @@ test('@phone a device passes to another person in one step, and its new holder s
   await expect(page.getByText('Tell administration.')).toBeVisible();
   await expect(page.getByText('Only for the register')).toHaveCount(0);
   await fits(page);
+});
+
+// Paweł 28.12.2026: a module of its own, with filters and groups.
+test('@phone the register filters, groups and sorts, and the address keeps the view', async ({ page }) => {
+  await backend.as({ email: 'eve.register@example.com', name: 'Eve Register', role: 'user', apps: ['equipment'] });
+  Object.assign(backend.onboarding.equipment[2], { status: 'assigned', holderId: userId(TRADER), holderName: TRADER.name, notes: 'Sticker worn off' });
+  await page.goto('/equipment');
+  const devices = page.getByRole('main').getByRole('listitem', { name: /Test/ });
+  const filters = page.getByRole('button', { name: /^Filters and groups/ });
+  if (await filters.isVisible()) await filters.click();
+  await expect(page.getByRole('region', { name: 'Laptop' }).getByRole('listitem')).toHaveCount(1);
+  await fits(page);
+
+  await page.getByLabel('Group by').selectOption('Person');
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([/Gone Person\s*\(1\)/, new RegExp(`${TRADER.name}\\s*\\(1\\)`), /Nobody\s*\(1\)/]);
+  await page.getByRole('button', { name: /^Gone Person/ }).click();
+  await expect(devices).toHaveCount(2);
+  await page.getByRole('button', { name: 'Close all groups' }).click();
+  await expect(devices).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open all groups' }).click();
+  await expect(devices).toHaveCount(3);
+
+  await page.getByLabel('To check').selectOption('With a note');
+  await expect(devices).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: '1 of 3 devices' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All (1)' })).toBeVisible();
+  await page.reload();
+  await expect(devices).toHaveCount(1);
+  await expect(devices.getByText('Sticker worn off')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(devices).toHaveCount(3);
+
+  await page.getByLabel('Search equipment').pressSequentially('test monitor');
+  await expect(devices).toHaveCount(1);
+  await expect(page).toHaveURL(/q=test\+monitor/);
+  await fits(page);
+
+  // Onboarding itself stays closed to someone with Equipment alone.
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL('/');
+});
+
+test('the address the register had in Onboarding leads to Equipment', async ({ page }) => {
+  await page.goto('/onboarding/equipment');
+  await expect(page).toHaveURL('/equipment');
+  await expect(page.getByRole('link', { name: 'Equipment', exact: true }).first()).toBeVisible();
 });
 
 // Paweł's tests on phones and tablets of 27.12.2026.

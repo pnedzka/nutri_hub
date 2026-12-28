@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, joinAccessories, manualStatuses, matchesEquipment, offsetLabel, progress, seesOnboarding, splitAccessories, startStage, taskApplies, type Equipment } from './onboarding.ts';
+import { cleanEquipment, cleanOnboarding, cleanTask, dueOn, filterEquipment, groupEquipment, manualStatuses, matchesEquipment, offsetLabel, progress, seesEquipment, seesOnboarding, sortEquipment, startStage, taskApplies, type Equipment } from './onboarding.ts';
 
 describe('who opens Onboarding', () => {
   it('administrators, its permission and people who create accounts', () => {
@@ -7,6 +7,10 @@ describe('who opens Onboarding', () => {
     expect(seesOnboarding({ role: 'user', apps: ['onboarding'] })).toBe(true);
     expect(seesOnboarding({ role: 'user', apps: ['create-users'] })).toBe(true);
     expect(seesOnboarding({ role: 'user', apps: ['contracts', 'edit-users'] })).toBe(false);
+  });
+  it('and the register also with "Equipment" alone', () => {
+    expect(seesOnboarding({ role: 'user', apps: ['equipment'] })).toBe(false);
+    expect(['equipment', 'onboarding', 'create-users', 'contracts'].map((app) => seesEquipment({ role: 'user', apps: [app] }))).toEqual([true, true, true, false]);
   });
 });
 
@@ -49,13 +53,6 @@ describe('what is saved', () => {
     expect(cleanTask(task)).toMatchObject({ offsetDays: -1, departments: ['Trade'], assigneeId: null });
     for (const offsetDays of ['', '1.5', 'x', 91]) expect(() => cleanTask({ ...task, offsetDays })).toThrow('whole number');
   });
-  it('accessories are one text: the ticked ones in order, then the rest', () => {
-    const saved = joinAccessories(['Mysz', 'Ładowarka'], ' torba, adapter ');
-    expect(saved).toBe('Ładowarka, Mysz, torba, adapter');
-    expect(splitAccessories(saved)).toEqual({ ticked: ['Ładowarka', 'Mysz'], other: 'torba, adapter' });
-    expect(splitAccessories('')).toEqual({ ticked: [], other: '' });
-    expect(joinAccessories([], ' ')).toBe('');
-  });
   it('a new person needs a name and a real date', () => {
     expect(cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '' })).toEqual({ fullName: 'New One', jobTitle: null, department: null, startDate: null, laptop: 'mac' });
     expect(() => cleanOnboarding({ fullName: 'New One', laptop: 'mac', startDate: '2027-02-31' })).toThrow('Start date');
@@ -94,4 +91,36 @@ it('the wizard opens where work waits, for a helper at their own task', () => {
   expect(startStage(items, 'someone')).toBe('phone');
   expect(startStage([item('phone', 'done'), item('handover', 'done')], null)).toBe('handover');
   expect(startStage([item('phone', 'done')], null)).toBe('phone');
+});
+
+describe('the register: filters, groups and order', () => {
+  const device = (id: string, rest: Partial<Equipment>): Equipment => ({ id, type: 'laptop', model: 'Book', code: null, serial: null, notes: null, status: 'available', holderId: null, holderName: null, holderLeft: false, onboardingId: null, ...rest });
+  const items = [
+    device('a', { code: 'L_10', status: 'assigned', holderId: 'u1', holderName: 'Żaneta Zet' }),
+    device('b', { code: 'L_9', serial: 'S1' }),
+    device('c', { type: 'phone', model: 'Phone', status: 'assigned', holderName: 'Adam Gone', holderLeft: true, notes: 'Where is it?' }),
+    device('d', { type: 'mouse', model: 'Mouse', code: 'M_1', status: 'assigned', holderId: 'u1', holderName: 'Żaneta Zet' }),
+  ];
+  const none = { query: '', status: null, type: null, person: null, check: null };
+  const ids = (list: Equipment[]) => list.map((e) => e.id).join('');
+
+  it('filters work together', () => {
+    expect(ids(filterEquipment(items, none))).toBe('abcd');
+    expect(ids(filterEquipment(items, { ...none, person: 'u1' }))).toBe('ad');
+    expect(ids(filterEquipment(items, { ...none, person: 'u1', type: 'mouse' }))).toBe('d');
+    expect(ids(filterEquipment(items, { ...none, person: 'nobody' }))).toBe('b');
+    expect(ids(filterEquipment(items, { ...none, status: 'left' }))).toBe('c');
+    expect(ids(filterEquipment(items, { ...none, status: 'assigned', query: 'zaneta' }))).toBe('ad');
+    expect((['note', 'no-code', 'no-serial'] as const).map((check) => ids(filterEquipment(items, { ...none, check })))).toEqual(['c', 'c', 'acd']);
+  });
+  it('groups have a fixed order, nobody last', () => {
+    expect(groupEquipment(items, 'type').map((g) => [g.title, ids(g.items)])).toEqual([['Laptop', 'ab'], ['Phone', 'c'], ['Mouse', 'd']]);
+    expect(groupEquipment(items, 'person').map((g) => [g.title, ids(g.items)])).toEqual([['Adam Gone', 'c'], ['Żaneta Zet', 'ad'], ['Nobody', 'b']]);
+    expect(groupEquipment(items, 'status').map((g) => g.title)).toEqual(['Available', 'In use']);
+    expect(groupEquipment([], 'none')).toEqual([]);
+  });
+  it('sorts codes as numbers and puts what is missing last', () => {
+    expect(ids(sortEquipment(items, 'code'))).toBe('badc');
+    expect(ids(sortEquipment(items, 'person'))).toBe('cadb');
+  });
 });

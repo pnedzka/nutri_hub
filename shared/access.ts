@@ -36,6 +36,7 @@ export const APP_IDS = [
   'recruitment-admin',
   'tool-invoices',
   'onboarding',
+  'equipment',
   'apex-chat',
 ] as const;
 export type AppId = (typeof APP_IDS)[number];
@@ -71,7 +72,8 @@ export const APP_NAMES: Record<AppId, string> = {
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
   'tool-invoices': 'Tool invoices',
-  onboarding: 'Onboarding and equipment',
+  onboarding: 'Onboarding',
+  equipment: 'Equipment',
   'apex-chat': 'AI Assistant',
 };
 
@@ -106,12 +108,13 @@ export const APP_NAMES: Record<AppId, string> = {
  * HubSpot account, like the administrators; ticked by hand. The account itself is made in HubSpot.
  * "Tool invoices" (Paweł, 22.12.2026: administration downloads the invoices of the company's online tools itself) is
  * ticked by hand.
- * "Onboarding and equipment" (Paweł, 27.12.2026: whoever prepares the phone, laptop and accounts of a new person, and the
- * register of equipment) is ticked by hand; people with "Create user accounts" open it too (seesOnboarding).
+ * "Onboarding" (Paweł, 27.12.2026: whoever prepares the phone, laptop and accounts of a new person) is ticked by hand;
+ * people with "Create user accounts" open it too (seesOnboarding). "Equipment" (Paweł, 28.12.2026: a module of its own)
+ * opens only the register of company equipment; everyone who opens Onboarding has it (seesEquipment).
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -149,8 +152,8 @@ export const seesRegulatory = (person: { role: Role; apps: readonly string[] }) 
 
 /** Whether an app is switched on; `enabledModules` is the value of VITE_HUB_MODULES (module ids, comma-separated). */
 export function isAvailable(app: ModuleId, enabledModules: string | undefined): boolean {
-  // The permissions of a module (Contract generator, Leave) are on wherever the module is.
-  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app === 'phone-calls' ? 'calls' : app === 'recruitment-admin' ? 'recruitment' : app;
+  // The permissions of a module (Contract generator, Leave) are on wherever the module is; Equipment comes with Onboarding.
+  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app === 'phone-calls' ? 'calls' : app === 'recruitment-admin' ? 'recruitment' : app === 'equipment' ? 'onboarding' : app;
   if (!DEV_MODULES.includes(module)) return true;
   return (enabledModules ?? '').split(',').map((id) => id.trim()).includes(module);
 }

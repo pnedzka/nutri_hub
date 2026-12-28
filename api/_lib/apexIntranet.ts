@@ -24,7 +24,7 @@ import { toolInvoicesBoard } from './toolInvoices.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
-import { seesOnboarding, TYPE_NAMES } from '../../shared/onboarding.js';
+import { seesEquipment, TYPE_NAMES } from '../../shared/onboarding.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
 import { aiCostsData } from './aiCosts.js';
 import { alertsNow, allTokens, areaName, budgetStates, dayView, firstMonth, modelName, monthView, type AiCostsData, type MonthView } from '../../shared/aiCosts.js';
@@ -171,7 +171,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'onboarding',
     description:
-      'Onboarding of new people and the register of company equipment (Intranet → Onboarding): each new person with the first day, how many tasks are done, which are open, late and whose they are; every phone, laptop, monitor and accessory with its sticker code, status (available, reserved, in use, in repair, retired) and who has it. Use it for "is there a free laptop", "who has the phone iphone_001", "what is left before Anna starts".',
+      'Onboarding of new people and the register of company equipment (Intranet → Onboarding and Equipment): each new person with the first day, how many tasks are done, which are open, late and whose they are; every phone, laptop, monitor and accessory with its sticker code, status (available, reserved, in use, in repair, retired) and who has it. Use it for "is there a free laptop", "who has the phone iphone_001", "what is left before Anna starts".',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -233,7 +233,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
-  if (name === 'onboarding') return isAvailable('onboarding', modules) && seesOnboarding(person);
+  if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
   if (name === 'my_equipment') return isAvailable('onboarding', modules);
   if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
   if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
@@ -280,7 +280,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       company_news: 'This person has no access to News in the Intranet.',
       sales_results: 'This person does not see contract results in the Intranet.',
       tool_invoices: 'This person has no access to Tool invoices in the Intranet.',
-      onboarding: 'This person has no access to Onboarding in the Intranet.',
+      onboarding: 'This person has no access to Onboarding or Equipment in the Intranet.',
       ai_costs: 'AI costs are for administrators only.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
@@ -298,7 +298,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
   if (name === 'ai_costs') return { text: JSON.stringify(await aiCostsOf(input)), isError: false };
-  if (name === 'onboarding') return { text: JSON.stringify(await onboardingForChat()), isError: false };
+  if (name === 'onboarding') return { text: JSON.stringify(await onboardingForChat(person!)), isError: false };
   if (name === 'my_equipment') return { text: JSON.stringify({ page: '/profile', equipment: (await heldBy(person!.id)).map(({ type, model, code, serial }) => ({ type: TYPE_NAMES[type], model, stickerCode: code, serial })) }), isError: false };
   if (name === 'tool_invoices') return { text: JSON.stringify(await toolInvoicesOf(input)), isError: false };
   if (name === 'product_card') return productCardOf(person!, input);

@@ -23,6 +23,7 @@ const TITLES: Record<string, string> = {
   'tool-invoices': 'Tool invoices',
   'ai-costs': 'AI costs',
   onboarding: 'Onboarding',
+  equipment: 'Equipment',
 };
 
 export function pageTitle(pathname: string): string {

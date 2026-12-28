@@ -2,7 +2,7 @@
 // Polish: it is printed and signed by both sides. The statement is a draft of 27.12.2026, waiting for Paweł's word.
 
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
-import { ACCESSORIES, splitAccessories, TYPE_NAMES_PL, type Equipment } from '../../../shared/onboarding.ts';
+import { TYPE_NAMES_PL, type Equipment } from '../../../shared/onboarding.ts';
 import { buildPdf, NUTRI_PARTNERS, saveBlob } from '../contracts/pdf';
 
 export interface HandoverCard {
@@ -11,6 +11,7 @@ export interface HandoverCard {
   /** The day of the handover; null = left blank, to be written by hand. */
   date: string | null;
   items: Pick<Equipment, 'type' | 'model' | 'serial' | 'code'>[];
+  /** What is handed over outside the register (cable, case); empty = a line to write on. */
   accessories: string;
   remarks: string;
 }
@@ -19,26 +20,6 @@ const GREY = '#6B7280';
 const RED = '#CC1F1F';
 const heading = (text: string): Content => ({ text, style: 'h2', margin: [0, 16, 0, 6] });
 const blank = (count: number): Content => ({ canvas: Array.from({ length: count }, (_, i) => ({ type: 'line' as const, x1: 0, y1: 18 * (i + 1), x2: 515, y2: 18 * (i + 1), lineWidth: 0.5, lineColor: '#D1D5DB' })) });
-
-/** Every accessory with a box, ticked or left to tick by hand; the rest below, or a line for it. */
-function accessories(saved: string): Content[] {
-  const { ticked, other } = splitAccessories(saved);
-  const box = ({ pl }: (typeof ACCESSORIES)[number]): Content => ({
-    columns: [
-      {
-        width: 14,
-        canvas: [
-          { type: 'rect', x: 0, y: 1.5, w: 9, h: 9, lineWidth: 0.7, lineColor: GREY },
-          ...(ticked.includes(pl) ? [{ type: 'polyline' as const, points: [{ x: 1.8, y: 6 }, { x: 3.9, y: 8.4 }, { x: 7.4, y: 3.4 }], lineWidth: 1.3, lineColor: RED }] : []),
-        ],
-      },
-      { width: '*', text: pl },
-    ],
-    margin: [0, 0, 0, 5],
-  });
-  const column = (n: number): Content => ({ stack: ACCESSORIES.filter((_, i) => i % 4 === n).map(box) });
-  return [{ columns: [0, 1, 2, 3].map(column) }, other ? { text: `Inne: ${other}` } : { text: 'Inne: ...............................................................................' }];
-}
 
 /** The document definition (exported for tests). */
 export function handoverDocument(card: HandoverCard, images: { logo?: string }): TDocumentDefinitions {
@@ -83,8 +64,8 @@ export function handoverDocument(card: HandoverCard, images: { logo?: string }):
         },
         layout: { hLineColor: () => '#E5E7EB', vLineColor: () => '#E5E7EB', paddingTop: () => 5, paddingBottom: () => 5 },
       } as Content,
-      heading('Akcesoria'),
-      ...accessories(card.accessories),
+      heading('Inne przekazane rzeczy (np. kabel, etui)'),
+      card.accessories ? { text: card.accessories } : blank(1),
       heading('Uwagi (stan sprzętu, uszkodzenia)'),
       card.remarks ? { text: card.remarks } : blank(3),
       heading('Oświadczenie pracownika'),

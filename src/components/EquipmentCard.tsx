@@ -1,6 +1,6 @@
 import { MonitorSmartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { seesOnboarding, TYPE_NAMES, type HeldDevice } from '../../shared/onboarding.ts';
+import { seesEquipment, TYPE_NAMES, type HeldDevice } from '../../shared/onboarding.ts';
 import { available } from '../apps';
 import { useAuth } from '../lib/auth';
 import { ONBOARDING_API } from '../pages/onboarding/common';
@@ -31,8 +31,8 @@ function Devices({ userId }: { userId?: string }) {
             ))}
           </ul>
         )}
-        {user && seesOnboarding(user)
-          ? <p className="text-sm text-gray-500">Change it in <Link to="/onboarding/equipment" className="link">Onboarding → Equipment</Link>.</p>
+        {user && seesEquipment(user)
+          ? <p className="text-sm text-gray-500">Change it in <Link to="/equipment" className="link">Equipment</Link>.</p>
           : data && <p className="text-sm text-gray-500">Something is missing or wrong? Tell administration.</p>}
       </CardBody>
     </Card>
@@ -45,6 +45,6 @@ function Devices({ userId }: { userId?: string }) {
  */
 export function EquipmentCard({ userId }: { userId?: string }) {
   const user = useAuth((s) => s.user);
-  if (!available('onboarding') || !user || (userId && !seesOnboarding(user))) return null;
+  if (!available('onboarding') || !user || (userId && !seesEquipment(user))) return null;
   return <Devices userId={userId} />;
 }
