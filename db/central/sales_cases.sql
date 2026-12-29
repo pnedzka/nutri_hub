@@ -241,7 +241,11 @@ begin
         case when category = 'customer_inquiry' and direction = 'in' then 'inquiry'
              when category = 'offer_to_customer' and direction = 'out' then 'offer'
              when category = 'customer_order' and direction = 'in' then 'order' else 'message' end as kind
-      from cases.mails order by coalesce(message_id, email_id::text), (category = 'customer_inquiry') desc, email_id),
+      from cases.mails cm
+      -- przekazanie zapytania koledze z zespołu nie jest odpowiedzią do klienta
+      where cm.direction = 'in' or exists (select 1 from raw.emails e, unnest(coalesce(e.to_addresses, '{}') || coalesce(e.cc_addresses, '{}')) t
+        where e.id = cm.email_id and core.first_email(t) is not null and not core.is_internal_address(core.first_email(t)))
+      order by coalesce(message_id, email_id::text), (category = 'customer_inquiry') desc, email_id),
     f as (
       select 'form:' || c.id || ':' || x.w as ref, null::bigint, x.at, x.at, 'in', null::text, false, lower(c.email::text),
         cases.client_company(c.email::text), null::text, '{}'::bigint[],
@@ -363,7 +367,7 @@ begin
       row_number() over (partition by contract_id order by score desc, last_before desc, case_id) as rn
     from scored where score is not null),
   best as (
-    select contract_id, case_id, n, case when score = 100 then 'certain'
+    select contract_id, case_id, n, case when score = 100 and same_score = 1 then 'certain'
         when score >= 50 and same_score = 1 then 'probable' else 'uncertain' end as confidence,
       case when mentioned then 'contract_number' when pm in ('exact','similar') then 'customer_and_product' else 'customer_only' end as method,
       concat_ws(', ', case when mentioned then 'numer kontraktu w mailach sprawy' end,
@@ -486,8 +490,9 @@ create or replace function cases.current_run() returns bigint language sql stabl
 create or replace view cases.v_cases as
 select s.case_id, coalesce(co.name, substr(s.customer_key, 3)) as customer, s.company_id, s.origin, s.opened_at, s.last_at, s.tokens as product_words, s.product_ids,
   e.first_handover_at, e.first_reply_at, e.first_offer_at, e.order_at, e.offer_uncertain,
-  round((extract(epoch from e.first_reply_at - s.opened_at) / 3600)::numeric, 1) as hours_to_reply,
-  round((extract(epoch from e.first_offer_at - s.opened_at) / 3600)::numeric, 1) as hours_to_offer,
+  -- czas liczymy tylko od zapytania klienta; sprawa z naszej oferty albo zamówienia nie ma czasu odpowiedzi
+  case when s.origin in ('form', 'email_inquiry') then round((extract(epoch from e.first_reply_at - s.opened_at) / 3600)::numeric, 1) end as hours_to_reply,
+  case when s.origin in ('form', 'email_inquiry') then round((extract(epoch from e.first_offer_at - s.opened_at) / 3600)::numeric, 1) end as hours_to_offer,
   k.contracts, k.first_contract_at, e.mailboxes
 from cases.sales_cases s left join core.companies co on co.id = s.company_id
 cross join lateral (select
