@@ -349,3 +349,27 @@ test('@phone without a text message the wizard says to pass the mailbox password
   await expect(page.getByText(/no text message was sent/)).toBeVisible();
   expect((posted()?.mailbox as { phone?: string }).phone).toBeUndefined();
 });
+
+// Paweł 29.12.2026: Logistics works without HubSpot, yet the people who make those accounts were asked for one.
+test('the HubSpot account follows the department until it is ticked by hand', async ({ page }) => {
+  await backend.as(BOARD);
+  await person(page, 'anna.nowak@example.com');
+  const box = page.getByRole('checkbox', { name: /^Needs a HubSpot account/ });
+  const department = async (name: string) => {
+    await page.getByLabel('Department').fill(name);
+    for (let i = 0; i < 2; i++) await next(page);
+    await expect(box).toBeVisible();
+  };
+  const back = async () => {
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Back', exact: true }).click();
+  };
+  await department('Logistics');
+  await expect(box).not.toBeChecked();
+  await back();
+  await department('Trade');
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await back();
+  await department('Administration');
+  await expect(box).not.toBeChecked();
+});
