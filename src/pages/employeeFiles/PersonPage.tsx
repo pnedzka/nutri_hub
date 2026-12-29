@@ -143,7 +143,7 @@ export function PersonPage() {
           </ul>
         )}
       </Card>
-      {open && <DocumentDialog userId={person.id} types={data.types} typeId={open.typeId} document={open.document} onClose={() => setOpen(null)} onSaved={() => { toast.success(open.document ? 'Saved' : 'Document added'); setOpen(null); reload(); }} />}
+      {open && <DocumentDialog userId={person.id} name={person.name} types={data.types} typeId={open.typeId} document={open.document} onClose={() => setOpen(null)} onSaved={() => { toast.success(open.document ? 'Saved' : 'Document added'); setOpen(null); reload(); }} />}
     </div>
   );
 }

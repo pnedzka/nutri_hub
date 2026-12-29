@@ -20,7 +20,7 @@ async function upload(file: File): Promise<{ path: string; fileName: string }> {
 }
 
 /** A new document of a person, or the details and (optionally) the file of one that is there. */
-export function DocumentDialog({ userId, types, typeId, document, onClose, onSaved }: { userId: string; types: DocumentType[]; typeId: string | null; document: EmployeeDocument | null; onClose: () => void; onSaved: () => void }) {
+export function DocumentDialog({ userId, name, types, typeId, document, onClose, onSaved }: { userId: string; name: string; types: DocumentType[]; typeId: string | null; document: EmployeeDocument | null; onClose: () => void; onSaved: () => void }) {
   const noEndFor = (id: string) => types.find((t) => t.id === id)?.expires === false;
   const [form, setForm] = useState(() => {
     const id = document?.typeId ?? typeId ?? '';
@@ -59,7 +59,7 @@ export function DocumentDialog({ userId, types, typeId, document, onClose, onSav
   const shown = chosen ? { name: chosen.name, size: chosen.size } : document ? { name: document.fileName, size: document.size } : null;
 
   return (
-    <Dialog title={document ? 'Edit the document' : 'Add a document'} onClose={() => !busy && onClose()} footer={
+    <Dialog title={`${document ? 'Edit the document' : 'Add a document'}: ${name}`} onClose={() => !busy && onClose()} footer={
       <>
         <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" form="document-form" isLoading={busy}>{document ? 'Save' : 'Add'}</Button>

@@ -130,7 +130,7 @@ test('is on the account in User management and closed to everyone without the pe
   await page.getByRole('tab', { name: 'Directory' }).click();
   await expect(page.getByText(TRADER.email)).toBeVisible();
   await expect(page.getByRole('button', { name: /^Files of/ })).toHaveCount(0);
-  await expect(page.getByRole('img', { name: /^Documents to complete/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Documents to complete/ })).toHaveCount(0);
 });
 
 test('the end of a contract is in the calendar under HR, only with the permission @phone', async ({ page }) => {
@@ -165,9 +165,9 @@ test('is a tab of Team for people with the permission @phone', async ({ page }) 
 
   // The orange triangle: who lacks a required document.
   const card = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: `Files of ${name}` }) });
-  await expect(card(TRADER.name).getByRole('img', { name: /^Documents to complete/ })).toHaveAccessibleName('Documents to complete. NDA: missing, Equipment handover protocol: missing');
+  await expect(card(TRADER.name).getByRole('button', { name: /^Documents to complete/ })).toHaveAccessibleName('Documents to complete. NDA: missing, Equipment handover protocol: missing');
   await expect(card(HR.name).getByRole('button', { name: `Files of ${HR.name}` })).toBeVisible();
-  await expect(card(HR.name).getByRole('img', { name: /^Documents to complete/ })).toHaveCount(0);
+  await expect(card(HR.name).getByRole('button', { name: /^Documents to complete/ })).toHaveCount(0);
 
   // "Files" on the card: a look at the documents without leaving Team.
   await page.getByRole('button', { name: `Files of ${TRADER.name}` }).click();
@@ -182,13 +182,55 @@ test('is a tab of Team for people with the permission @phone', async ({ page }) 
 
   // The same on the org chart, in the panel of the person.
   await page.goto(`/team?view=chart&person=${userId(TRADER)}`);
-  await expect(page.getByRole('complementary').getByRole('img', { name: /^Documents to complete/ })).toBeVisible();
+  await expect(page.getByRole('complementary').getByRole('button', { name: /^Documents to complete/ })).toBeVisible();
   await page.getByRole('button', { name: `Files of ${TRADER.name}` }).click();
   await expect(dialog.getByRole('listitem', { name: 'Contract' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: `Files of ${TRADER.name}` }).click();
-  await dialog.getByRole('button', { name: 'Add or edit' }).click();
+  await dialog.getByRole('link', { name: 'Open the full file' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(TRADER.name);
   await expect(page.getByRole('list', { name: 'History' }).getByRole('listitem').first()).toContainText('Viewed: Contract');
+});
+
+test('adds a missing document from the triangle without leaving Team, and the full file leads back to the card @phone', async ({ page }) => {
+  await backend.as(HR);
+  await page.goto('/team?view=chart');
+  // On the chart itself: the triangle is a button of its own beside the card.
+  const triangle = page.getByRole('button', { name: /^Documents to complete\. NDA: missing/ });
+  await triangle.click();
+  await expect(page.getByRole('complementary', { name: /^About/ })).toHaveCount(0);
+  const files = page.getByRole('dialog', { name: `Files: ${TRADER.name}` });
+  await noSideScroll(page);
+
+  // Escape in the form leads back to the documents, not out of them.
+  await files.getByRole('button', { name: 'Add NDA' }).click();
+  const form = page.getByRole('dialog', { name: `Add a document: ${TRADER.name}` });
+  await expect(form.getByLabel('Kind').locator('option:checked')).toHaveText('NDA');
+  await page.keyboard.press('Escape');
+  await files.getByRole('button', { name: 'Add NDA' }).click();
+  await form.getByLabel('File', { exact: true }).setInputFiles(pdf('NDA signed.pdf'));
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(files.getByRole('listitem', { name: 'NDA' })).toContainText('Valid');
+  await expect(files.getByRole('button', { name: 'Add NDA' })).toHaveCount(0);
+
+  // A wrong end date is corrected in place.
+  await files.getByRole('button', { name: 'Edit or replace Contract until end.pdf' }).click();
+  const edit = page.getByRole('dialog', { name: `Edit the document: ${TRADER.name}` });
+  await edit.getByLabel('Valid until').fill('2099-12-31');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(files.getByRole('listitem', { name: 'Contract' })).toContainText('Valid until 31 Dec 2099');
+
+  await files.getByRole('button', { name: 'Add Equipment handover protocol' }).click();
+  await form.getByLabel('File', { exact: true }).setInputFiles(pdf('Protocol.pdf'));
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(files.getByRole('button', { name: /^Add / })).toHaveCount(0);
+  await files.getByRole('button', { name: 'Close' }).click();
+  // Nothing is missing any more, so the triangle is gone without a refresh.
+  await expect(triangle).toHaveCount(0);
+
+  await page.goto(`/team/files/${userId(TRADER)}`);
+  await noSideScroll(page);
+  await page.getByRole('link', { name: 'Card in Team' }).click();
+  await expect(page.getByRole('complementary', { name: `About ${TRADER.name}` })).toBeVisible();
 });
