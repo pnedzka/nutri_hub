@@ -141,7 +141,8 @@ test('the board writes the month, corrects a report, approves it and downloads t
   expect(posts.map((p) => p.data.employeeId)).toEqual([1, 2, null]);
 
   await table.getByRole('link', { name: 'Alice Alpha' }).click();
-  await expect(page.getByText('Dobry miesiąc: Alice Alpha zamknął 3 kontrakty.')).toBeVisible();
+  // The rating is also in the list of reports (a table, on a phone a card); here the line at the top of the report.
+  await expect(page.locator('p.font-semibold', { hasText: 'Dobry miesiąc: Alice Alpha zamknął 3 kontrakty.' })).toBeVisible();
   await expect(page.getByText('45 000 EUR').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Correct' }).click();
@@ -178,5 +179,30 @@ test('@phone the Reports tab fits a phone', async ({ page, isMobile }) => {
   await backend.as(BOARD);
   await page.goto('/sales/reports?month=2026-11-01');
   await expect(page.getByRole('button', { name: 'Generate now' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+// Review on a phone (29.12.2026, Paweł: "tables into cards"): the list of reports and the tables inside a report
+// are cards on a phone, so nothing is cut off at the side.
+test('@phone the list of reports and a report are cards on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  await backend.as(BOARD);
+  const cutOff = () =>
+    page.evaluate(() => [...document.querySelectorAll('main .overflow-x-auto')].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1).length);
+  await page.goto('/sales/reports?month=2026-11-01');
+  await page.getByRole('button', { name: 'Generate now' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Write' }).click();
+  const alice = page.getByRole('listitem').filter({ hasText: 'Alice Alpha' });
+  await expect(alice.getByText('Draft')).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  expect(await cutOff()).toBe(0);
+  await alice.getByRole('link', { name: 'Alice Alpha' }).click();
+  await expect(page.getByRole('heading', { name: /Alice Alpha/ }).first()).toBeVisible();
+  await expect(page.getByText('Kontrakty i wyniki')).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  expect(await cutOff()).toBe(0);
+  // A row of a table is a card: the client, then the numbers under their labels.
+  const client = page.getByRole('listitem').filter({ hasText: 'Example Foods Ltd' }).first();
+  await expect(client.getByText('Wolumen')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });

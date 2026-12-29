@@ -15,3 +15,11 @@ export function niceMax(max: number): number {
   return 10 * step;
 }
 
+
+/** A tick of a money axis: "0", "500", "2.5k", "10k", "1.5M"; one decimal only when the tick needs it, so ticks never repeat. */
+export function axisEur(value: number): string {
+  const short = (v: number, unit: string) => `${Number(v.toFixed(v < 10 && !Number.isInteger(v) ? 2 : 1)).toString()}${unit}`;
+  if (value >= 1_000_000) return short(value / 1_000_000, 'M');
+  if (value >= 1000) return short(value / 1000, 'k');
+  return String(Number(value.toFixed(2)));
+}

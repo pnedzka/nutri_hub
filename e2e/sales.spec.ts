@@ -46,7 +46,7 @@ test('the board sees alerts, the ranking and opens a trader report', async ({ pa
   await ranking.getByRole('link', { name: 'Bob Beta' }).click();
   await expect(page).toHaveURL(/\/sales\/2$/);
   await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
-  await expect(page.getByText('1-S-BB-2026')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '1-S-BB-2026' })).toBeVisible();
   await expect(page.getByText('Sample Nutrition').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'LinkedIn' })).toBeVisible();
   await expect(page.getByText('500+ since 2 Nov 2026')).toBeVisible();
@@ -194,4 +194,73 @@ test('a person with the Sales performance permission reads the module without Se
   await page.goto('/sales');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: 'Sales performance' })).toHaveCount(0);
+});
+
+// Review on a phone and a tablet (29.12.2026): no table of the module is cut off at the side (a wide table becomes a
+// list of cards, like the ranking), and the axis of a chart never repeats or rounds away a tick ("2.5k", not "3k").
+test('@phone the tables of the board and of a trader report fit a phone, and the chart axis has exact ticks', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  await backend.as(BOARD);
+  const cutOff = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('main .overflow-x-auto')]
+        .filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1)
+        .map((e) => (e.closest('section, div.min-w-0')?.querySelector('h2')?.textContent ?? '?').trim()),
+    );
+  const axisTicks = (label: RegExp) =>
+    page.getByRole('img', { name: label }).evaluate((svg) => [...svg.querySelectorAll('text[text-anchor="end"]')].map((t) => t.textContent ?? ''));
+
+  await page.goto('/sales');
+  await expect(page.getByText('Example Foods Ltd')).toBeVisible();
+  expect(await cutOff()).toEqual([]);
+  // Customer inquiries: a card per person with the numbers under labels and the reasons.
+  const bob = page.getByRole('listitem').filter({ hasText: 'Bob Beta' }).filter({ hasText: 'Waiting for us' });
+  await expect(bob.getByText('55% · 30 h')).toBeVisible();
+  await expect(bob.getByText('We did not reply 9')).toBeVisible();
+  // The note of the ranking does not promise columns the phone does not show.
+  await expect(page.getByText('sort by any column')).toBeHidden();
+  const ticks = await axisTicks(/^Team margin by month/);
+  expect(new Set(ticks).size).toBe(ticks.length);
+
+  await page.goto('/sales/2');
+  await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
+  expect(await cutOff()).toEqual([]);
+  // The contract is a card: number and value on the first line.
+  const contract = page.getByRole('listitem').filter({ hasText: '1-S-BB-2026' });
+  await expect(contract.getByText('30 000 EUR')).toBeVisible();
+  // On the trader's own report the alerts do not repeat the name.
+  await expect(page.getByText(/Below break-even pace · Bob Beta/)).toHaveCount(0);
+  const traderTicks = await axisTicks(/margin by month/);
+  expect(traderTicks).toContain('2.5k');
+  expect(new Set(traderTicks).size).toBe(traderTicks.length);
+});
+
+// Review of Sales performance on a tablet (29.12.2026): the links of the breadcrumbs were 20 px high.
+test('@phone on a tablet every link of the breadcrumbs is at least 44 px high', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Touch screens only.');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await backend.as(BOARD);
+  await page.goto('/sales/2');
+  const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link');
+  await expect(crumbs.first()).toBeVisible();
+  for (const link of await crumbs.all()) if (await link.isVisible()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+// The round button of the AI Assistant lay on the numbers while reading a long page (29.12.2026): it moves away
+// when the page scrolls down and comes back when it scrolls up or reaches the end, where the page leaves room for it.
+test('@phone the AI Assistant button moves away while the page scrolls down and returns on the way up', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  await backend.as(BOARD);
+  await page.goto('/sales');
+  await expect(page.getByText('Example Foods Ltd')).toBeVisible();
+  const button = page.getByRole('button', { name: 'Ask AI Assistant' });
+  await expect(button).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect(button).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(button).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await expect(button).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(button).toBeInViewport();
 });

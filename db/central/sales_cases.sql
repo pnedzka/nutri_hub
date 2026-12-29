@@ -435,15 +435,16 @@ begin
   return v_n;
 end $$;
 
--- Faktury sprzedaży z NutriFlow nie mają numeru kontraktu: łączy klient, kwota i data.
+-- Faktury sprzedaży z NutriFlow nie mają numeru kontraktu: łączy klient, kwota i data. Pełna lista faktur (także bez
+-- dopiętego kosztu) jest w db/central/sales_invoices.sql, który trzeba uruchomić przed tym plikiem.
 create or replace function cases.link_invoices(p_run bigint)
 returns integer language plpgsql set search_path to 'public','extensions' as $$
 declare v_n int;
 begin
   with i as materialized (
-    select t.key, t.issue_date, t.revenue_eur_cents / 100.0 as eur, core.norm_company_name(t.client_name) as nname,
+    select t.invoice_id::text as key, t.issue_date, t.net_eur_cents / 100.0 as eur, core.norm_company_name(t.client_name) as nname,
       core.company_root(core.company_for_name(t.client_name)) as company_id
-    from reports.margin_transactions t where t.revenue_eur_cents > 0),
+    from reports.v_sales_invoices t where t.net_eur_cents > 0),
   p as (
     select k.contract_id, i.key, abs(i.eur - k.amount_eur) <= greatest(k.amount_eur * 0.02, 1) as full_amount, i.eur, k.amount_eur, i.issue_date, k.contract_at
     from cases.contract_cases k join i on (i.company_id = k.company_id or i.nname = core.norm_company_name(k.customer_name))
@@ -532,7 +533,7 @@ select k.contract_id, k.customer_name, k.company_id, em.full_name as trader, k.p
 from cases.contract_cases k left join core.employees em on em.id = k.employee_id left join cases.v_cases v on v.case_id = k.case_id
 left join lateral (select min(t.issue_date) as first_invoice_at, array_agg(t.invoice_number order by t.issue_date) as invoices,
     case when bool_or(x.confidence = 'uncertain') then 'uncertain' when bool_or(x.confidence = 'probable') then 'probable' else 'certain' end as invoice_confidence
-  from cases.contract_invoices x join reports.margin_transactions t on t.key = x.invoice_key
+  from cases.contract_invoices x join reports.sales_invoices t on t.invoice_id::text = x.invoice_key
   where x.run_id = k.run_id and x.contract_id = k.contract_id having count(*) > 0) i on true
 where k.run_id = cases.current_run();
 
@@ -546,4 +547,4 @@ from cases.contract_cases k where k.run_id = cases.current_run() and k.case_id i
 union all
 select k.case_id, t.issue_date::timestamptz, 'invoice', 'out', null, null, t.invoice_number, t.client_name, i.confidence, i.method, i.invoice_key
 from cases.contract_invoices i join cases.contract_cases k on k.run_id = i.run_id and k.contract_id = i.contract_id
-join reports.margin_transactions t on t.key = i.invoice_key where i.run_id = cases.current_run() and k.case_id is not null;
+join reports.sales_invoices t on t.invoice_id::text = i.invoice_key where i.run_id = cases.current_run() and k.case_id is not null;
