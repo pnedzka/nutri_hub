@@ -20,6 +20,7 @@ import {
   wizardSteps,
   type NewUserForm,
   type StepId,
+  worksInHubSpot,
 } from '../../shared/newUserWizard.ts';
 import { defaultLicense, microsoftLogin, type MicrosoftLicense, type MicrosoftLicensesAnswer, type MicrosoftResult } from '../../shared/microsoft365.ts';
 import { AppPicker } from '../components/AppPicker';
@@ -36,7 +37,7 @@ import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
 import { SignatureEditor } from '../components/SignatureEditor';
-import { isLaptop, LAPTOP_NAMES, LAPTOPS, type OnboardingDetail } from '../../shared/onboarding.ts';
+import { isLaptop, LAPTOP_NAMES, LAPTOPS, type Auto, type OnboardingDetail } from '../../shared/onboarding.ts';
 import { TEXT_FIELDS, type SignatureChoices, type SignaturePerson } from '../../shared/signatureProfile.ts';
 import { available } from '../apps';
 import { api } from '../lib/api';
@@ -178,6 +179,8 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const { people, offices, load: loadPeople } = usePeople();
   const suggested = templateForDepartment(list?.department ?? '');
   const defaultApps = DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[];
+  // Crossed out on the onboarding list ("Niepotrzebne dla tej osoby") = not offered by default in the form either.
+  const wanted = (auto: Auto) => !list?.items.some((i) => i.auto === auto && i.status === 'skipped');
   const givesPhone = Boolean(list && list.laptop !== 'none');
   const emptyForm = (): NewUserForm => ({
     email: '',
@@ -193,16 +196,16 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     ictLevel: '',
     role: 'user',
     apps: suggested ? applyTemplate(suggested, defaultApps, grantable.filter((id) => available(id))) : defaultApps,
-    mailbox: true,
+    mailbox: wanted('mailbox'),
     mailboxDescription: '',
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
     // In an onboarding the company phone is already working (its step comes first), so the password goes to it.
     sms: givesPhone,
     phone: '',
     knowledgeBase: true,
-    microsoft: true,
+    microsoft: wanted('microsoft'),
     microsoftLicense: '',
-    hubspot: true,
+    hubspot: wanted('hubspot') && worksInHubSpot(list?.department ?? ''),
     leaveDays: String(DEFAULT_ANNUAL_DAYS),
     leaveFirstDays: '',
     onboarding: available('onboarding') ? 'mac' : '',
@@ -231,10 +234,23 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const [discarding, setDiscarding] = useState(false);
   // The apps follow the department's template until they are changed by hand.
   const [appsTouched, setAppsTouched] = useState(false);
+  // So does the HubSpot account (Logistics works without one), unless the list says it is not needed.
+  const [hubspotTouched, setHubspotTouched] = useState(false);
   const setsDoorCodes = !!me && canManageDoorCodes(me);
   // The position in the sales team (Sales performance): administrators, where the module is on.
   const setsLevel = isAdmin && available('sales');
   const ctx = useMemo(() => ({ mailboxDomains, microsoftDomains, doorCodes: setsDoorCodes }), [mailboxDomains, microsoftDomains, setsDoorCodes]);
+  // The list is right below the form: a task crossed out (or needed after all) while the form is open changes it too.
+  const [listed, setListed] = useState({ mailbox: wanted('mailbox'), microsoft: wanted('microsoft'), hubspot: wanted('hubspot') });
+  const listNow = { mailbox: wanted('mailbox'), microsoft: wanted('microsoft'), hubspot: wanted('hubspot') };
+  if (listNow.mailbox !== listed.mailbox || listNow.microsoft !== listed.microsoft || listNow.hubspot !== listed.hubspot) {
+    setListed(listNow);
+    set({
+      ...(listNow.mailbox !== listed.mailbox && { mailbox: listNow.mailbox }),
+      ...(listNow.microsoft !== listed.microsoft && { microsoft: listNow.microsoft && !licensesError }),
+      ...(listNow.hubspot !== listed.hubspot && { hubspot: listNow.hubspot }),
+    });
+  }
   const steps = wizardSteps(form, ctx);
   // Days of leave (Paweł, 28.12.2026: set together with the account), for whoever gets Leave.
   const setsLeave = available('leave') && getsLeave(form);
@@ -322,6 +338,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const department = (value: string) => {
     const template = templateForDepartment(value);
     const patch: Partial<NewUserForm> = { department: value };
+    if (!hubspotTouched) patch.hubspot = wanted('hubspot') && worksInHubSpot(value);
     if (template && !appsTouched) patch.apps = applyTemplate(template, form.apps, grantable.filter((id) => available(id)));
     set(patch);
   };
@@ -365,25 +382,39 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     const microsoft = makesMicrosoft(form, ctx);
     const doorCount = doorCodesToSave(form.doorCodes).reduce((n, o) => n + o.codes.length, 0);
     const connected = knowledgeBaseOn && form.knowledgeBase;
-    const what = [
-      form.invite ? tr('An invitation goes to {email}.', { email }) : tr('The account {email} gets the start password you set.', { email }),
-      form.role === 'admin' ? tr('The person becomes an administrator (every app).') : tr('Apps: {apps}.', { apps: form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : tr('none') }),
-      setsLeave && `${tr('Leave')}: ${leaveLine}.`,
-      mailbox && tr(connected ? 'The mailbox {email} is created on dhosting ({size}) and connected to the knowledge base.' : 'The mailbox {email} is created on dhosting ({size}).', { email, size: sizeName }),
+    const point = (label: string, ...lines: (string | false)[]) => ({ label, lines: lines.filter((l): l is string => Boolean(l)) });
+    const points = [
+      form.invite
+        ? point(tr('Invitation'), tr('An invitation goes to {email}.', { email }))
+        : point(tr('Sign-in'), tr('The account {email} gets the start password you set.', { email })),
+      form.role === 'admin'
+        ? point(tr('Role'), tr('The person becomes an administrator (every app).'))
+        : point(tr('Apps'), form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : tr('none')),
+      setsLeave && point(tr('Leave'), leaveLine),
       mailbox &&
-        (form.sms
-          ? tr('Its password goes by text message to {phone}: make sure that phone is set up and receives messages.', { phone: form.phone.trim() })
-          : tr('Its password is shown once after saving: you give it to the person yourself.')),
+        point(
+          tr('Company mailbox'),
+          tr(connected ? 'The mailbox {email} is created on dhosting ({size}) and connected to the knowledge base.' : 'The mailbox {email} is created on dhosting ({size}).', { email, size: sizeName }),
+          form.sms
+            ? tr('Its password goes by text message to {phone}: make sure that phone is set up and receives messages.', { phone: form.phone.trim() })
+            : tr('Its password is shown once after saving: you give it to the person yourself.'),
+        ),
       microsoft &&
-        `${tr('The Microsoft 365 account {login} is created ({licence}).', { login: microsoftAddress, licence: licenseName ?? tr('no licence') })}${license && !license.free ? ` ${tr('The administrators are asked to buy the licence.')}` : ''}`,
-      form.hubspot && tr('The people who create HubSpot accounts are asked to make one.'),
-      doorCount && tr(doorCount === 1 ? '{n} door code is saved.' : '{n} door codes are saved.', { n: doorCount }),
-    ].filter(Boolean);
+        point(
+          tr('Microsoft 365'),
+          tr('The Microsoft 365 account {login} is created ({licence}).', { login: microsoftAddress, licence: licenseName ?? tr('no licence') }),
+          Boolean(license && !license.free) && tr('The administrators are asked to buy the licence.'),
+        ),
+      form.hubspot && point('HubSpot', tr('The people who create HubSpot accounts are asked to make one.')),
+      doorCount > 0 && point(tr('Door codes'), tr(doorCount === 1 ? '{n} door code is saved.' : '{n} door codes are saved.', { n: doorCount })),
+    ].filter((p) => p !== false);
     const lasting = [form.invite && tr('the invitation'), mailbox && tr('the mailbox'), microsoft && tr('the Microsoft 365 account')].filter((s): s is string => Boolean(s));
     const joined = lasting.length > 1 ? `${lasting.slice(0, -1).join(', ')}${tr(' and ')}${lasting.at(-1)}` : (lasting[0] ?? '');
     // The list of things opens the English sentence and closes the Polish one.
     const final = joined && tr('{things} cannot be taken back.', { things: polish ? joined : `${joined[0].toUpperCase()}${joined.slice(1)}` });
-    const ok = await askConfirm(`${tr('Create the account for {name}?', { name: form.fullName.trim() })}\n\n${[...what, final].filter(Boolean).join('\n')}`, {
+    const ok = await askConfirm(tr('Create the account for {name}?', { name: form.fullName.trim() }), {
+      points,
+      warning: final,
       confirmLabel: tr(form.invite ? 'Yes, send the invitation' : 'Yes, create the account'),
       cancelLabel: tr('Back to the summary'),
     });
@@ -435,6 +466,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
       setForm(emptyForm());
       setReached(0);
       setAppsTouched(false);
+      setHubspotTouched(false);
       openStep(null);
       onCreated?.();
     } catch (err) {
@@ -722,7 +754,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                       </fieldset>
                     )}
                     <div className="border-t border-gray-100 pt-4">
-                      <Check checked={form.hubspot} onChange={(hubspot) => set({ hubspot })} title={tr('Needs a HubSpot account')}>
+                      <Check checked={form.hubspot} onChange={(hubspot) => { setHubspotTouched(true); set({ hubspot }); }} title={tr('Needs a HubSpot account')}>
                         {tr('Administrators and people with “Create HubSpot accounts” get a to-do and an e-mail to make it in HubSpot and set the permissions. Untick it for people who do not work in HubSpot.')}
                       </Check>
                     </div>

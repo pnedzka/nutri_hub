@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, eur, isIctLevel, purchaseCommission, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, isIctLevel, purchaseCommission, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -199,5 +199,27 @@ describe('break-even', () => {
     const alert = { code: 'break_even_pace', label: '', employee_id: 1, full_name: 'A', subject: null, value: 25.2, threshold: 100, detail: null } as SalesAlert;
     expect(alertLine(alert)).toBe("At this quarter's pace the margin reaches 25% of the break-even (alert below 100%).");
     expect(sortAlerts([{ ...alert, code: 'client_share' }, alert]).map((a) => a.code)).toEqual(['break_even_pace', 'client_share']);
+  });
+});
+
+describe('customer inquiries', () => {
+  it('gives a share in whole percent, or null without inquiries', () => {
+    expect(sharePct(11, 20)).toBe(55);
+    expect(sharePct(1, 3)).toBe(33);
+    expect(sharePct(0, 0)).toBeNull();
+  });
+
+  it('lists the reasons of no contract from the most frequent, without those still in progress', () => {
+    expect(topReasons({ in_progress: 12, price: 1, we_did_not_reply: 9, customer_silent: 4, unclear: 0 }, 2)).toEqual([
+      { code: 'we_did_not_reply', count: 9 },
+      { code: 'customer_silent', count: 4 },
+    ]);
+    expect(topReasons({ in_progress: 3 })).toEqual([]);
+  });
+
+  it('names reasons and stages, and passes an unknown code through', () => {
+    expect(inquiryReason('customer_silent')).toBe('Client went silent');
+    expect(inquiryStage('offer_no_contract')).toBe('Offer, no contract');
+    expect(inquiryReason('new_code')).toBe('new_code');
   });
 });

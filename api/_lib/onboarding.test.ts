@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Equipment, OnboardingDetail } from '../../shared/onboarding';
+import { dropHubSpotRequest, requestHubSpotAccount } from './hubspotAccounts';
 import { logError } from './monitoring';
 import { notify, resolveTodos } from './notifications';
 import { accountCreated, hubspotReady, onboardingForChat, onboardingGet, onboardingPost, remindOnboarding } from './onboarding';
@@ -11,6 +12,7 @@ type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, columns: {} as Record<string, Set<string>>, me: {} as Record<string, unknown>, next: 1, fail: '' }));
 
 vi.mock('./monitoring.js', () => ({ logError: vi.fn(), flushErrors: vi.fn() }));
+vi.mock('./hubspotAccounts.js', () => ({ dropHubSpotRequest: vi.fn(), requestHubSpotAccount: vi.fn() }));
 vi.mock('./notifications.js', () => ({ notify: vi.fn(), resolveTodos: vi.fn() }));
 vi.mock('./auth.js', () => ({ requireUser: async () => state.me }));
 vi.mock('./leave.js', () => ({ todayInPoland: () => '2027-01-07' }));
@@ -213,6 +215,34 @@ describe('Add user', () => {
     await hubspotReady(NEW);
     expect(titles(await detail(id), 'done')).toContain('HubSpot');
     await expect(hubspotReady(ADMIN)).resolves.toBeUndefined();
+  });
+});
+
+describe('the HubSpot task crossed out on the list', () => {
+  const hubspot = async (id: string, status: string) => {
+    const item = (await detail(id)).items.find((i) => i.title === 'HubSpot')!;
+    return call({ action: 'item', id, task: { id: item.id }, status });
+  };
+
+  it('takes the request back once the account is there, and asks again when it is needed after all', async () => {
+    const id = await start();
+    await accountCreated(HUB, creator(), { id: NEW, name: 'Nina New' }, { ...outcome, onboardingId: id, hubspot: 'open' });
+    await hubspot(id, 'skipped');
+    expect(vi.mocked(dropHubSpotRequest).mock.calls).toEqual([[NEW, { name: 'Lea Lead' }]]);
+    expect(requestHubSpotAccount).not.toHaveBeenCalled();
+    await hubspot(id, 'open');
+    expect(requestHubSpotAccount).toHaveBeenCalledWith(HUB, expect.objectContaining({ id: NEW, name: 'Nina New', email: 'nina@example.com', department: 'Trade' }), { id: LEAD, name: 'Lea Lead' });
+  });
+
+  it('touches no request without an account or for another task', async () => {
+    const id = await start();
+    await hubspot(id, 'skipped');
+    await hubspot(id, 'open');
+    await accountCreated(HUB, creator(), { id: NEW, name: 'Nina New' }, { ...outcome, onboardingId: id, hubspot: 'open' });
+    const other = (await detail(id)).items.find((i) => i.title === 'Synology')!;
+    await call({ action: 'item', id, task: { id: other.id }, status: 'skipped' });
+    expect(dropHubSpotRequest).not.toHaveBeenCalled();
+    expect(requestHubSpotAccount).not.toHaveBeenCalled();
   });
 });
 
