@@ -78,6 +78,9 @@ export async function requestHubSpotAccount(baseUrl: string, person: NewPerson, 
   }
 }
 
+/** The account is not needed after all, or someone ticked it on the onboarding list: nobody has to make it any more. */
+export const dropHubSpotRequest = (userId: string, by: { name: string }): Promise<void> => resolveTodos(PREFIX + userId, by);
+
 /** Closes the to-dos of people who have their HubSpot account by now, or who left. Returns how many people. */
 export async function closeHubSpotTodos(): Promise<number> {
   const { data, error } = await db().from('notifications').select('subject').eq('kind', KIND).is('resolved_at', null);

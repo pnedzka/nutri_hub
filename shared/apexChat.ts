@@ -22,8 +22,8 @@ export interface ApexSuggestion {
 
 const s = (question: string): ApexSuggestion => ({ question });
 
-/** Suggested questions for a path of the Intranet (and the context a page set). Three at most. */
-export function suggestionsFor(path: string, context: ApexContext | null = null): ApexSuggestion[] {
+/** Suggested questions for a path of the Intranet (and the context a page set). Three at most; administrators get one about sales. */
+export function suggestionsFor(path: string, context: ApexContext | null = null, admin = false): ApexSuggestion[] {
   const client = context?.client?.trim();
   const product = context?.product?.trim();
   if (client && product) {
@@ -55,6 +55,9 @@ export function suggestionsFor(path: string, context: ApexContext | null = null)
     ];
   }
   const p = path.replace(/\/+$/, '') || '/';
+  if (admin && (p === '/' || p.startsWith('/apex'))) {
+    return [s('How long does it take from an inquiry to a contract, month by month?'), s('Which client inquiries from the last 2 weeks have no reply yet?'), s('What are the newest BID SELL offers from Apex?')];
+  }
   if (p.startsWith('/contracts/deliveries')) {
     return [s('Which of my clients have not bought anything for more than 90 days?'), s('Show my sales proposals and BID SELL alerts from the last 2 weeks.'), s('Which of my clients bought from us in the last 30 days?')];
   }
@@ -151,6 +154,10 @@ export const TOOL_LABELS: Record<string, string> = {
   bid_cards: 'BID board',
   bid_card: 'BID card',
   bid_board_stats: 'BID board in numbers',
+  sales_stats: 'Sales speed and results',
+  sales_cases: 'Sales history',
+  sales_case: 'One sale step by step',
+  sales_traders: 'Inquiries per trader',
 };
 
 export interface ApexMessage {

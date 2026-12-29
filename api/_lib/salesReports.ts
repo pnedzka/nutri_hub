@@ -19,6 +19,7 @@ import {
   type TeamFacts,
   type TraderFacts,
 } from '../../shared/salesReports.js';
+import type { InquiryLost, InquiryStats, InquiryWaiting, TraderInquiries } from '../../shared/salesApi.js';
 import { logAiCall } from './aiCosts.js';
 import { centralDb } from './central.js';
 import { HttpError } from './http.js';
@@ -73,6 +74,16 @@ Zasady:
 - Maile: "threads" to rozmowy z klientami ze skrzynki handlowca (zapytanie, oferta, zamówienie, ostatnia wiadomość,
   streszczenie AI ostatniego maila). "email" to statystyki miesiąca, "teamEmail" średnia zespołu. Dane z maili są
   od daty "emailDataSince"; jeśli skrzynka nie jest podłączona (mailboxes = 0), nie oceniaj maili.
+- Sprawy: "inquiries" to zapytania klientów z historii spraw (jedna sprawa = klient i jego potrzeba, ponad wątkami
+  i skrzynkami; te same liczby co na ekranie Sales performance). "traders[]" to osoby z liczbą zapytań miesiąca
+  (inquiries), odpowiedzi (replied), ofert (offers), kontraktów (contracts), medianą godzin do pierwszej odpowiedzi
+  i do oferty, liczbą spraw czekających na naszą odpowiedź (waitingOnUs) i powodami braku kontraktu ("reasons":
+  we_did_not_reply = nie odpisaliśmy mailem, customer_silent = klient zamilkł, we_declined = odmówiliśmy,
+  price = cena, not_available = brak towaru, customer_postponed = klient odłożył, customer_resigned = klient
+  zrezygnował, not_an_inquiry = to nie było zapytanie, in_progress = w toku, unclear = nie wiadomo). Powód ustala AI
+  ze streszczeń maili: podawaj go jako prawdopodobny. "we_did_not_reply" to górna granica (odpowiedź mogła paść
+  telefonicznie). "team" to wszystkie osoby razem, "unassigned" to zapytania bez odpowiedzi i bez opiekuna.
+  Historia maili zaczyna się w "dataSince". Gdy "inquiries" jest puste (null), pomiń ten temat.
 - Kontrakty miesiąca z wartością 0 lub "linesWithoutValue" > 0 to rzeczy do sprawdzenia, nie sukces ani porażka.
 - "owned" = klient przypisany temu handlowcowi; sprzedaż klientowi nieprzypisanemu warto zaznaczyć.
 - Jeżeli miesiąc się jeszcze nie skończył (period.complete = false), zaznacz, że raport jest częściowy.
@@ -86,9 +97,14 @@ Raport handlowca:
 - contractNotes: kontrakty do sprawdzenia (pusta lista, gdy nic).
 - emailNotes: co pokazują maile: tempo odpowiedzi na tle zespołu, liczba ofert do zapytań, follow-upy.
 - apexNotes: propozycje BID SELL z Apex i co z nich wyszło (gdy brak, napisz to jednym zdaniem).
-- pipeline: do 10 najważniejszych otwartych rozmów z "threads" (klient = company albo domena, kraj, temat = produkt i
-  ilość, etap: "Zapytanie", "Oferta wysłana", "Negocjacje", "Czeka na naszą odpowiedź" itp.). Bez zamkniętych.
-- lost: rozmowy wyraźnie stracone lub zamarłe (brak odpowiedzi klienta po ofercie), z powodem, jeśli widać.
+- emailNotes ma też zdanie o sprawach z "inquiries" (wiersz tego handlowca w "traders" na tle "team"): ile zapytań,
+  na ile odpowiedział, ile ofert i kontraktów, najczęstsze powody braku kontraktu.
+- pipeline: do 10 najważniejszych otwartych rozmów: najpierw sprawy z "inquiries.waiting" (czekają na naszą
+  odpowiedź; klient, produkt, etap "Czeka na naszą odpowiedź" z liczbą dni ciszy), potem z "threads" (klient =
+  company albo domena, kraj, temat = produkt i ilość, etap: "Zapytanie", "Oferta wysłana", "Negocjacje" itp.).
+  Tej samej rozmowy nie podawaj dwa razy. Bez zamkniętych.
+- lost: sprawy z "inquiries.lost" (zamknięte bez kontraktu w ostatnich "listDays" dniach; powód z "reason" po polsku,
+  bez "not_an_inquiry") i rozmowy z "threads" wyraźnie stracone lub zamarłe, z powodem, jeśli widać.
 - risks: 2–5 ryzyk. recommendations: 3–5 konkretnych kroków na następny miesiąc.`;
 
 const TEAM_SYSTEM = `${COMMON}
@@ -98,6 +114,8 @@ Raport zespołu:
 - intro: 2–4 zdania: wynik zespołu, zmiana do poprzedniego miesiąca, kto ciągnie wynik.
 - conclusions: 3–6 wniosków przekrojowych (koncentracja klientów, różnice w tempie odpowiedzi, wykorzystanie Apex,
   kontrakty do sprawdzenia). Oceny handlowców z ich raportów są w "traders[].rating".
+  Jeden wniosek ma dotyczyć zapytań z "inquiries": ile zapytań dostał zespół, na ile odpowiedzieliśmy, ile skończyło
+  się ofertą i kontraktem, najczęstsze powody braku kontraktu i kto ma najwięcej spraw czekających na odpowiedź.
 - opportunities: do 10 największych szans z "openOffers" (klient, handlowiec, temat, szacunkowa wartość tylko gdy
   wynika z danych, w przeciwnym razie "–", etap).
 - risks: 2–5 ryzyk zespołu. recommendations: 3–5 kroków dla zarządu.`;
@@ -140,17 +158,65 @@ async function write(system: string, schema: { [key: string]: unknown }, facts: 
   }
 }
 
+interface InquiryData {
+  dataSince: string;
+  team: InquiryStats | null;
+  unassigned: number;
+  traders: TraderInquiries[];
+  waiting: InquiryWaiting[] | null;
+  lost: InquiryLost[] | null;
+}
+
+/** How far back the lists of open and lost inquiries reach from the end of the month: a case lives longer than a month. */
+const CASE_LIST_DAYS = 90;
+
+const daysBefore = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Customer inquiries from the sales case history (db/central/sales_inquiries.sql), the same numbers as on the
+ * Sales performance screens: the month's inquiries with the reasons of no contract, and for a trader the cases
+ * waiting for our reply and those closed without a contract in the last 90 days. A report is still written without
+ * them (the database may not have the function yet).
+ */
+async function caseFacts(employeeId: number | null, period: { from: string; to: string }): Promise<TraderFacts['inquiries']> {
+  const ask = async (from: string) => {
+    const { data, error } = await centralDb().schema('dashboard_api').rpc('sales_inquiries', { p_employee_id: employeeId, p_from: from, p_to: period.to });
+    if (error) throw new Error(error.code ?? 'unknown');
+    return data as InquiryData | null;
+  };
+  if (!period?.from || !period.to) return null;
+  try {
+    const [month, recent] = await Promise.all([ask(period.from), employeeId == null ? null : ask(daysBefore(period.to, CASE_LIST_DAYS - 1))]);
+    if (!month) return null;
+    return {
+      dataSince: month.dataSince,
+      team: month.team,
+      unassigned: month.unassigned,
+      // A trader's report carries only that person's row (and the team's totals): it may go to the trader later.
+      traders: employeeId == null ? month.traders : month.traders.filter((t) => Number(t.employeeId) === employeeId),
+      listDays: CASE_LIST_DAYS,
+      waiting: recent?.waiting ?? [],
+      lost: recent?.lost ?? [],
+    };
+  } catch (error) {
+    logError('sales.sales_inquiries', new Error('dashboard_api.sales_inquiries failed'), { code: error instanceof Error ? error.message : 'unknown' });
+    return null;
+  }
+}
+
 /** Writes and saves the report of one trader (employeeId) or of the team (null) for a month (YYYY-MM-01). */
 export async function generateReport(month: string, employeeId: number | null, actor: string): Promise<SalesReport> {
   if (employeeId == null) {
     const facts = await rpc<TeamFacts | null>('sales_report_team_facts', { p_month: month });
     if (!facts) throw new HttpError(500, 'The central database returned no facts.');
+    facts.inquiries = await caseFacts(null, facts.period);
     const text = toTeamText(await write(TEAM_SYSTEM, TEAM_SCHEMA, facts, `Raport zespołu sprzedaży za ${monthNamePl(month)}.`));
     if (!text) throw new HttpError(502, 'Claude wrote an empty report. Try again.');
     return rpc<SalesReport>('sales_report_save', { p_month: month, p_employee_id: null, p_metrics: facts, p_report: text, p_model: model(), p_actor: actor });
   }
   const facts = await rpc<TraderFacts | null>('sales_report_facts', { p_month: month, p_employee_id: employeeId });
   if (!facts) throw new HttpError(404, 'This person is not in the sales reports.');
+  facts.inquiries = await caseFacts(employeeId, facts.period);
   const name = facts.trader?.fullName ?? 'handlowiec';
   const text = toTraderText(await write(TRADER_SYSTEM, TRADER_SCHEMA, facts, `Raport handlowca ${name} za ${monthNamePl(month)}.`));
   if (!text) throw new HttpError(502, 'Claude wrote an empty report. Try again.');

@@ -45,7 +45,7 @@ export function ApexAssistant() {
 
   if (!user || !available('apex-chat') || !canUse(user, 'apex-chat')) return null;
   if (NOT_HERE.some((re) => re.test(pathname))) return null;
-  const suggestions = suggestionsFor(pathname, context);
+  const suggestions = suggestionsFor(pathname, context, user.role === 'admin');
 
   if (open) {
     return (

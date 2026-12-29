@@ -4,6 +4,8 @@
 // sales_report_team_facts, db/central/sales_monthly_reports.sql); Claude writes the text in Polish (the reports are for
 // the board and the traders, like the e-mails); the tables of numbers are drawn from the facts, never from the text.
 
+import type { InquiryLost, InquiryStats, InquiryWaiting, TraderInquiries } from './salesApi.js';
+
 /** The text of a trader's report (Polish). */
 export interface TraderReportText {
   /** One line: the verdict on the month. */
@@ -85,8 +87,24 @@ export interface EmailFacts {
   within24h_pct: number | null;
 }
 
+/**
+ * Customer inquiries from the sales case history (db/central/sales_inquiries.sql), the same numbers as on the Sales
+ * performance screens: the month's inquiries per person with the reasons of no contract; in a trader's report also
+ * the cases waiting for our reply and those closed without a contract in the last listDays days.
+ */
+export interface CaseFacts {
+  dataSince: string;
+  team: InquiryStats | null;
+  unassigned: number;
+  traders: TraderInquiries[];
+  listDays: number;
+  waiting: InquiryWaiting[];
+  lost: InquiryLost[];
+}
+
 export interface TraderFacts {
   period: FactsPeriod;
+  inquiries?: CaseFacts | null;
   trader: { employeeId: number; fullName: string; level: string | null; ownedCustomers: number; emailDataSince: string | null; mailboxes: number } | null;
   month: { contracts: number; eur: number; kg: number; customers: number; ownCustomersEur: number; otherCustomersEur: number; linesWithoutValue: number; targetEur: number | null } | null;
   previousMonth: { contracts: number; eur: number; customers: number } | null;
@@ -118,6 +136,7 @@ export interface TeamTraderFacts {
 
 export interface TeamFacts {
   period: FactsPeriod;
+  inquiries?: CaseFacts | null;
   team: { contracts: number; eur: number; customers: number; previousEur: number; previousContracts: number; targetEur: number | null; traders: number } | null;
   monthly: MonthPoint[] | null;
   traders: TeamTraderFacts[];

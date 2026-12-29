@@ -84,6 +84,10 @@ export interface Scope {
 
 /** Permissions that show contracts with prices (sales and purchase) on the person's screens. */
 const CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others'];
+/** Sales history across portfolios (db/central/apex_chat_sales_cases.sql): administrators asking as themselves. */
+/** Why an inquiry has no contract (cases.outcomes, judged by Claude Haiku in n8n from the summaries of the e-mails; 29.12.2026). */
+const INQUIRY_OUTCOMES = ['in_progress', 'price', 'we_declined', 'not_available', 'customer_silent', 'customer_postponed', 'customer_resigned', 'we_did_not_reply', 'not_an_inquiry'];
+const SALES_TOOLS = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
 /** Permissions that show every contract (not only the person's own). */
 const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'];
 
@@ -102,6 +106,9 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
+ * - Sales history (sales_stats, sales_cases, sales_case, and sales_traders = inquiries per person; 29.12.2026): times from inquiry to reply, offer, contract and
+ *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too).
+ *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
  *   lists of new people only with seesOnboarding);
  *   one's own equipment (my_equipment): everyone, as on My profile.
@@ -121,6 +128,7 @@ export function knowledgeOf(person: { role: Role; apps: readonly string[] } | nu
   if (business || ownerLookup) tools.push('find_contacts');
   if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
+  if (admin) tools.push(...SALES_TOOLS);
   return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools, ownerLookup };
 }
 
@@ -216,9 +224,65 @@ export const TOOLS: Anthropic.Tool[] = [
     description: 'May a product be sold in Poland: EU novel food status with the substances checked (up to 10 products by name). For one product\'s full card (contracts, reasons, status history, tickets) use product_card.',
     input_schema: { type: 'object', properties: { query: str('Product name, in English.') }, required: ['query'] },
   },
+  {
+    name: 'sales_stats',
+    description:
+      'Administrators only. Sales speed and effectiveness in a period: median days from inquiry to contract, hours to the first reply and first offer, days from offer to contract and from contract to invoice; how many client inquiries got a reply, an offer and a contract; by month and (contracts) by trader. To compare two periods call it twice.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        from: str('First day, YYYY-MM-DD (default 2026-10-20, the start of the e-mail history).'),
+        to: str('Last day, YYYY-MM-DD (default today).'),
+        trader: str('Part of a trader\'s name (optional).'),
+        product: str('Part of the product name, in English (optional).'),
+      },
+    },
+  },
+  {
+    name: 'sales_traders',
+    description:
+      'Administrators only. Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the whole team and inquiries with no person.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        from: str('First day, YYYY-MM-DD (default 2026-10-20, the start of the e-mail history).'),
+        to: str('Last day, YYYY-MM-DD (default today).'),
+      },
+    },
+  },
+  {
+    name: 'sales_cases',
+    description:
+      'Administrators only. List of sales contracts with their inquiry, reply, offer and invoice dates, or of client inquiries (also those without a reply, an offer or a contract). Use sales_case for one of them step by step.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['contracts', 'inquiries'], description: 'What to list.' },
+        query: str('Client, trader, product or contract number (optional).'),
+        from: str('First day, YYYY-MM-DD (default 2026-10-20).'),
+        to: str('Last day, YYYY-MM-DD (default today).'),
+        state: {
+          type: 'string',
+          enum: ['linked', 'uncertain', 'not_linked', 'no_reply', 'no_offer', 'with_contract', 'open', 'closed', ...INQUIRY_OUTCOMES],
+          description:
+            'Contracts: linked / uncertain / not_linked to an inquiry case. Inquiries: no_reply, no_offer, with_contract, open (an e-mail in the last 30 days), closed (30 days of silence, no contract), or an outcome: in_progress, price (too expensive or bought cheaper elsewhere), we_declined, not_available, customer_silent, customer_postponed, customer_resigned, we_did_not_reply, not_an_inquiry.',
+        },
+        sort: { type: 'string', enum: ['newest', 'oldest', 'slowest'], description: 'slowest = longest from inquiry to contract (contracts) or to offer (inquiries).' },
+      },
+      required: ['kind'],
+    },
+  },
+  {
+    name: 'sales_case',
+    description: 'Administrators only. One sale step by step (inquiry, replies, offers, order, contract, invoice) by the sales contract number or by caseId from sales_cases, with how sure the link is.',
+    input_schema: { type: 'object', properties: { id: str('Contract number, e.g. 34-S-MK-2026, or caseId.') }, required: ['id'] },
+  },
 ];
 
 const s = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : null);
+/** A day as YYYY-MM-DD, or null (the database then uses its default). */
+const day = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value) ? value : null);
+const oneOf = (value: unknown, allowed: string[]) => (typeof value === 'string' && allowed.includes(value) ? value : null);
 const n = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null);
 
 /** The function in apex_chat_api and its arguments for a tool call; the scope always comes from the server. */
@@ -263,6 +327,27 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       return { fn: 'my_signals', args: { p_email: scope.email, p_days: n(input.days) ?? 30 } };
     case 'product_regulatory':
       return { fn: 'product_regulatory', args: { p_q: s(input.query) } };
+    case 'sales_stats':
+      return { fn: 'sales_stats', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to), p_trader: s(input.trader), p_product: s(input.product) } };
+    case 'sales_traders':
+      return { fn: 'sales_traders', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to) } };
+    case 'sales_cases':
+      return {
+        fn: 'sales_cases',
+        args: {
+          p_all: scope.all,
+          p_kind: input.kind === 'inquiries' ? 'inquiries' : 'contracts',
+          p_q: s(input.query),
+          p_from: day(input.from),
+          p_to: day(input.to),
+          p_state: oneOf(input.state, input.kind === 'inquiries' ? ['no_reply', 'no_offer', 'with_contract', 'open', 'closed', ...INQUIRY_OUTCOMES] : ['linked', 'uncertain', 'not_linked']),
+          p_sort: oneOf(input.sort, ['newest', 'oldest', 'slowest']) ?? 'newest',
+          p_limit: 20,
+        },
+      };
+    case 'sales_case':
+      if (!s(input.id)) return { error: 'id is required: a sales contract number or a caseId from sales_cases.' };
+      return { fn: 'sales_case', args: { p_all: scope.all, p_id: s(input.id) } };
     default:
       return { error: `Unknown tool ${name}.` };
   }
@@ -270,7 +355,7 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
 
 /** The source chip of a tool call: its name for people and what it was asked. */
 export function sourceOf(name: string, input: Record<string, unknown>, scope?: Scope): ApexSource {
-  const detail = s(input.query) ?? s(input.trader) ?? (n(input.companyId) !== null ? `client #${n(input.companyId)}` : null);
+  const detail = s(input.query) ?? s(input.trader) ?? s(input.product) ?? (name === 'sales_case' ? s(input.id) : null) ?? (n(input.companyId) !== null ? `client #${n(input.companyId)}` : null);
   // Owners of companies and contacts: "for more information" link to HubSpot owner lookup (Paweł 21.12.2026).
   if (scope?.ownerLookup && OWNER_TOOLS.includes(name) && detail) return { label: TOOL_LABELS[name] ?? name, detail, ownerLookup: detail };
   return { label: TOOL_LABELS[name] ?? name, detail };
@@ -357,6 +442,21 @@ How to answer:
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
+- Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists
+  (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders to compare people (inquiries,
+  replies, offers, contracts and reasons of no contract per person; the person of an inquiry is who first replied,
+  else the trader of the contract, else the owner of the client in HubSpot). Always say how many contracts or inquiries a
+  median comes from, and with fewer than 10 say it is a small sample. Give contracts with an uncertain or missing link
+  separately with the reason (mailbox_not_connected = the trader's mailbox is not in the database, before_mail_history
+  = the inquiry may be older than our e-mails); never count them as linked or guess their inquiry. A missing reply or
+  offer means none was found in the connected mailboxes (phone calls and unconnected mailboxes are not visible). Recent
+  inquiries may still become contracts, and invoices may arrive in the data late (latestInvoiceInData), so do not
+  present a drop in the last weeks as a trend. The e-mail history starts in mid-October 2026, so contracts of October and
+  November can only show short times: a median that grows month by month is partly an effect of that, say so. A difference between periods is not proof of what caused it. These tools
+  do not show the content of e-mails. Outcomes of inquiries without a contract (inquiryOutcomes in sales_stats, outcome in
+  sales_cases) are set by AI from the summaries of the e-mails: say so once, and that we_did_not_reply is an upper limit,
+  because a reply by phone, from a mailbox that is not connected or to a website form may not be linked to the case;
+  not_judged = not assessed yet.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - Onboarding of new people (what is left to do) and company equipment (free laptops and phones, who has a device): onboarding. The asker's own equipment: my_equipment.
 - Company files to download (letterhead, templates, logos, forms): company_files. Give the link it returns; you cannot send or change files.
@@ -441,7 +541,7 @@ export function scopeFor(user: AppUser, as: string | null, person: { role: Role;
   // "Ask as": the chosen person's permissions, never across portfolios, no mailbox.
   const knowledge = knowledgeOf(person);
   return as
-    ? { email: as, all: false, clients: knowledge.clients, mail: false, tools: knowledge.tools, ownerLookup: knowledge.ownerLookup }
+    ? { email: as, all: false, clients: knowledge.clients, mail: false, tools: knowledge.tools.filter((t) => !SALES_TOOLS.includes(t)), ownerLookup: knowledge.ownerLookup }
     : { email: user.email, ...knowledge, mail: true };
 }
 

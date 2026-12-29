@@ -69,7 +69,7 @@ describe('the chat sees only what the asker may see', () => {
   });
 
   it('every tool has a call, unknown ones and missing ids are errors', () => {
-    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1, ticket: 'BID-40722' }, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('fn');
+    for (const tool of TOOLS) expect(toolCall(tool.name, { query: 'whey', companyId: 1, ticket: 'BID-40722', id: '1-S-AA-2026' }, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('fn');
     expect(toolCall('drop_tables', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
     expect(toolCall('client_history', {}, scopeFor(admin, null, ADMIN_PERSON))).toHaveProperty('error');
   });
@@ -114,5 +114,36 @@ describe('the regulatory check of a BID BUY ticket in bid_card (17.12.2026)', ()
       askSupplier: [], checkedAt: '2026-12-17T06:00:00Z', by: 'm@example.com',
     });
     expect(ticketCheckForChat({ latinName: 'X y', plantPart: null, standardisation: null, status: null, summary: null, askSupplier: [], matches: [], checkedAt: null, updatedBy: 'm', updatedAt: 'x' }).status).toBe('not checked');
+  });
+});
+
+describe('sales history for administrators (Paweł 29.12.2026)', () => {
+  const TOOLS_OF_SALES = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
+  const boss = scopeFor(admin, null, ADMIN_PERSON);
+
+  it('only an administrator asking as themselves gets it', () => {
+    expect(boss.tools).toEqual(expect.arrayContaining(TOOLS_OF_SALES));
+    const everything = { role: 'user' as const, apps: ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-archive', 'purchase', 'owner-lookup'] };
+    for (const scope of [scopeFor(trader, null, everything), scopeFor(admin, 'tom@np.test', TRADER_PERSON), scopeFor(admin, 'kate@np.test', ADMIN_PERSON), scopeFor(trader, null, null)]) {
+      for (const tool of TOOLS_OF_SALES) {
+        expect(scope.tools).not.toContain(tool);
+        expect(toolCall(tool, { id: '1-S-AA-2026', p_all: true }, scope)).toHaveProperty('error');
+      }
+    }
+  });
+
+  it('passes only clean arguments to the database', () => {
+    expect(toolCall('sales_stats', { from: '2026-11-01', to: '2026-02-31', trader: 'Tom', p_all: false }, boss)).toEqual({
+      fn: 'sales_stats', args: { p_all: true, p_from: '2026-11-01', p_to: null, p_trader: 'Tom', p_product: null },
+    });
+    expect(toolCall('sales_cases', { kind: 'inquiries', state: 'no_reply', sort: 'oldest' }, boss)).toMatchObject({ args: { p_kind: 'inquiries', p_state: 'no_reply', p_sort: 'oldest', p_limit: 20 } });
+    // A state of the other list and an unknown order fall back to the whole list, newest first.
+    expect(toolCall('sales_cases', { kind: 'contracts', state: 'no_reply', sort: 'x' }, boss)).toMatchObject({ args: { p_kind: 'contracts', p_state: null, p_sort: 'newest' } });
+    // The outcome of an inquiry (why there is no contract) filters inquiries only.
+    expect(toolCall('sales_cases', { kind: 'inquiries', state: 'price' }, boss)).toMatchObject({ args: { p_state: 'price' } });
+    expect(toolCall('sales_cases', { kind: 'contracts', state: 'price' }, boss)).toMatchObject({ args: { p_state: null } });
+    expect(toolCall('sales_case', {}, boss)).toHaveProperty('error');
+    expect(toolCall('sales_traders', { from: '2026-12-01', to: 'soon', employee: 3 }, boss)).toEqual({ fn: 'sales_traders', args: { p_all: true, p_from: '2026-12-01', p_to: null } });
+    expect(sourceOf('sales_case', { id: '1-S-AA-2026' })).toEqual({ label: 'One sale step by step', detail: '1-S-AA-2026' });
   });
 });

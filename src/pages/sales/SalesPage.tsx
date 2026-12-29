@@ -6,12 +6,14 @@ import { ReportView, ReportsList } from './ReportsPage';
 import { PeriodPicker } from './PeriodPicker';
 import { usePeriod, withQuery } from './usePeriod';
 import { Link, Route, Routes, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Gauge, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Gauge, Inbox, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
 import {
   ALERT_TITLES,
   FORECAST_FROM_DAY,
   alertLine,
   eur,
+  inquiryReason,
+  inquiryStage,
   linkedinCount,
   linkedinLabel,
   monthLabel,
@@ -20,11 +22,14 @@ import {
   purchaseCommission,
   quarterForecast,
   quarterLabel,
+  sharePct,
   sortAlerts,
   sortTraders,
   targetPct,
+  topReasons,
   traderIdOf,
   type AlertCode,
+  type InquiryStats,
   type QuarterPace,
   type LinkedinLatest,
   type SalesAlert,
@@ -407,6 +412,170 @@ function Concentration({ board }: { board: SalesBoard }) {
   );
 }
 
+// ---------------------------------------------------------------- customer inquiries (sales case history)
+
+const hours = (v: number | null | undefined) => (v == null ? '–' : `${formatNumber(Number(v))} h`);
+const share = (part: number, whole: number) => {
+  const p = sharePct(part, whole);
+  return p == null ? '–' : `${p}%`;
+};
+const INQUIRY_NOTE =
+  'One row per need of a client, across threads and mailboxes (the sales case history). Inquiries count in the period they arrived in.';
+
+function InquiryKpis({ stats, label }: { stats: InquiryStats; label?: string }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <Kpi label={label ?? 'Inquiries'} value={num(stats.inquiries)} sub={`${num(stats.fromForms)} from the website form`} />
+      <Kpi label="Replied" value={share(stats.replied, stats.inquiries)} sub={`first reply after ${hours(stats.medianReplyH)} (median)`} />
+      <Kpi label="With an offer" value={share(stats.offers, stats.inquiries)} sub={`offer after ${hours(stats.medianOfferH)} (median)`} />
+      <Kpi label="Contracts" value={num(stats.contracts)} sub={`${share(stats.contracts, stats.inquiries)} of inquiries`} />
+      <Kpi label="Waiting for our reply" value={num(stats.waitingOnUs)} sub={`${num(stats.open)} open · ${num(stats.closed)} closed`} />
+    </div>
+  );
+}
+
+function ReasonPills({ reasons, limit }: { reasons: Record<string, number>; limit?: number }) {
+  const top = topReasons(reasons, limit ?? 99);
+  if (!top.length) return <span className="text-gray-400">–</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {top.map((r) => (
+        <Pill key={r.code} tone={r.code === 'we_did_not_reply' ? 'amber' : 'muted'}>
+          {inquiryReason(r.code)} {r.count}
+        </Pill>
+      ))}
+    </span>
+  );
+}
+
+function InquiriesBoard({ board, query }: { board: SalesBoard; query: string }) {
+  const inq = board.inquiries;
+  if (!inq) return <ErrorNote>The customer inquiries could not be read. Try again in a moment.</ErrorNote>;
+  if (!inq.team || !inq.traders.length) return <EmptyState>No customer inquiries in this period (the mail history starts {shortDate(inq.dataSince)}).</EmptyState>;
+  const inRanking = new Set(board.traders.map((t) => Number(t.employee_id)));
+  return (
+    <div className="space-y-4">
+      <InquiryKpis stats={inq.team} label="Inquiries (everyone)" />
+      <div className="-mx-6 overflow-x-auto">
+        <table className="min-w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
+              <th scope="col" className="px-3 py-2 pl-6 text-left font-semibold" title="Who answered first; without an answer: the owner of the client in HubSpot">Person</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Inquiries</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold" title="Share with any reply from us, and the median time to the first reply">Replied</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold" title="Share with an offer, and the median time from the inquiry to the first offer">Offer</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Contracts</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold" title="Open inquiries where the last e-mail is the client's">Waiting for us</th>
+              <th scope="col" className="px-3 py-2 pr-6 text-left font-semibold" title="Why there is no contract (assessed by AI from the e-mail summaries), most frequent first">No contract because</th>
+            </tr>
+          </thead>
+          <tbody>
+            {inq.traders.map((t) => (
+              <tr key={t.employeeId} className="border-b border-gray-50 last:border-0">
+                <td className="whitespace-nowrap px-3 py-2 pl-6">
+                  {inRanking.has(Number(t.employeeId)) ? (
+                    <Link to={withQuery(`/sales/${t.employeeId}`, query)} className="font-medium text-gray-900 hover:link">
+                      {t.fullName}
+                    </Link>
+                  ) : (
+                    <span className="text-gray-700">{t.fullName}</span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.inquiries}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                  {share(t.replied, t.inquiries)} <span className="text-gray-500">· {hours(t.medianReplyH)}</span>
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                  {share(t.offers, t.inquiries)} <span className="text-gray-500">· {hours(t.medianOfferH)}</span>
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.contracts}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.waitingOnUs}</td>
+                <td className="px-3 py-2 pr-6">
+                  <ReasonPills reasons={t.reasons} limit={3} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {inq.unassigned > 0 && (
+        <p className="text-xs text-gray-500">
+          {inq.unassigned} more {inq.unassigned === 1 ? 'inquiry has' : 'inquiries have'} no reply and no owner of the client in HubSpot.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TraderInquiriesCard({ data }: { data: NonNullable<SalesTrader['inquiries']> }) {
+  const own = data.own;
+  return (
+    <SectionCard title="Customer inquiries" icon={<Inbox size={18} className="text-gray-400" aria-hidden="true" />} note={INQUIRY_NOTE}>
+      {!own ? (
+        <EmptyState>No customer inquiries in this period (the mail history starts {shortDate(data.dataSince)}).</EmptyState>
+      ) : (
+        <div className="space-y-5">
+          <InquiryKpis stats={own} />
+          {data.team && (
+            <p className="text-xs text-gray-500">
+              Everyone: {share(data.team.replied, data.team.inquiries)} replied, first reply after {hours(data.team.medianReplyH)}, offer after{' '}
+              {hours(data.team.medianOfferH)} (medians).
+            </p>
+          )}
+          <div>
+            <h3 className="mb-2 text-sm font-semibold text-gray-900">No contract because</h3>
+            <ReasonPills reasons={own.reasons} />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="mb-2 text-sm font-semibold text-gray-900">Waiting for our reply</h3>
+              {data.waiting.length ? (
+                <ul className="divide-y divide-gray-50 text-sm">
+                  {data.waiting.map((w, i) => (
+                    <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-gray-900">{w.customer}</span>
+                        <span className="block truncate text-xs text-gray-500">
+                          {w.product || 'Product not named'} · {inquiryStage(w.stage)} · from {shortDate(w.openedAt)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-gray-700">{formatNumber(Math.round(Number(w.daysSinceLast)))} d</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState>Nothing is waiting for a reply.</EmptyState>
+              )}
+            </div>
+            <div className="min-w-0">
+              <h3 className="mb-2 text-sm font-semibold text-gray-900">Closed without a contract</h3>
+              {data.lost.length ? (
+                <ul className="divide-y divide-gray-50 text-sm">
+                  {data.lost.map((l, i) => (
+                    <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-gray-900">{l.customer}</span>
+                        <span className="block truncate text-xs text-gray-500">
+                          {l.product || 'Product not named'} · {inquiryStage(l.stage)} · {shortDate(l.openedAt)}
+                        </span>
+                      </span>
+                      <Pill tone={l.reason === 'we_did_not_reply' ? 'amber' : 'muted'} title={l.confidence ? `Confidence: ${l.confidence}` : undefined}>
+                        {inquiryReason(l.reason)}
+                      </Pill>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState>No closed inquiries in this period.</EmptyState>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
 function ApexTable({ board }: { board: SalesBoard }) {
   const inRanking = new Set(board.traders.map((t) => t.employee_id));
   const rows = board.apex.filter((a) => inRanking.has(a.employeeId));
@@ -651,6 +820,10 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
         <ActivityScatter board={data} />
       </SectionCard>
 
+      <SectionCard title="Customer inquiries" icon={<Inbox size={18} className="text-gray-400" aria-hidden="true" />} note={INQUIRY_NOTE}>
+        <InquiriesBoard board={data} query={query} />
+      </SectionCard>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Biggest clients" note="Share of all sales in the period">
           <Concentration board={data} />
@@ -814,6 +987,8 @@ function TraderReport() {
           <EmptyState>No e-mails in the last 12 weeks.</EmptyState>
         )}
       </SectionCard>
+
+      {data.inquiries && <TraderInquiriesCard data={data.inquiries} />}
 
       {data.linkedin && <LinkedinCard data={data.linkedin} name={s.full_name} />}
 

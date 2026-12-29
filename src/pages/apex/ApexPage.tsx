@@ -95,7 +95,7 @@ export function ApexPage() {
               empty={
                 <div className="space-y-2">
                   <p className="text-sm text-gray-500">For example:</p>
-                  {suggestionsFor('/apex').map((s) => (
+                  {suggestionsFor('/apex', null, isAdmin && !as).map((s) => (
                     <button key={s.question} type="button" onClick={() => setDraft(s.question)} className="block w-full rounded-lg border border-gray-200 px-3 py-2 text-left text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
                       {s.question}
                     </button>
