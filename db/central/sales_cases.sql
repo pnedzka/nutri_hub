@@ -185,7 +185,7 @@ create table if not exists cases.case_events (
   direction text not null, at timestamptz not null, mailbox text, forwarded boolean not null default false,
   forwarded_at timestamptz, address text, email_id bigint, thread text,
   confidence text not null,                         -- certain / probable / uncertain
-  method text not null,                             -- opened / thread / product / only_open_case
+  method text not null,                             -- opened / same_form / thread / product / only_open_case
   primary key (run_id, ref)
 );
 create index if not exists case_events_case_idx on cases.case_events(run_id, case_id, at);
@@ -232,7 +232,7 @@ end $$;
 
 create or replace function cases.build_cases(p_run bigint)
 returns integer language plpgsql set search_path to 'public','extensions' as $$
-declare r record; v_case text; v_conf text; v_meth text; v_n int := 0;
+declare r record; v_case text; v_conf text; v_meth text; v_n int := 0; v_open int;
 begin
   for r in
     with m as (
@@ -258,8 +258,15 @@ begin
     select u.*, cases.customer_key(u.company_id, u.address) as ckey from (select * from m union all select * from f) u order by at, ref
   loop
     v_case := null;
+    -- 0. to samo zgłoszenie z formularza widziane dwa razy: w kontakcie HubSpota i w mailu z powiadomieniem
+    if r.is_form then
+      select s.case_id into v_case from cases.sales_cases s
+      where s.run_id = p_run and s.customer_key = r.ckey and s.origin = 'form' and s.opened_at > r.at - interval '1 hour'
+      order by s.opened_at desc limit 1;
+      v_conf := 'certain'; v_meth := 'same_form';
+    end if;
     -- 1. ten sam wątek; nowe zapytanie o inny towar w starym wątku to nowa sprawa
-    if r.thread is not null then
+    if v_case is null and r.thread is not null then
       select s.case_id into v_case from cases.case_events ev join cases.sales_cases s on s.run_id = p_run and s.case_id = ev.case_id
       where ev.run_id = p_run and ev.thread = r.thread and s.customer_key = r.ckey
         and not (r.kind = 'inquiry' and r.tokens <> '{}' and s.tokens <> '{}' and not (r.tokens && s.tokens) and not (r.product_ids && s.product_ids))
@@ -278,8 +285,14 @@ begin
     end if;
     -- 3. bez nazwy towaru (albo sprawa jeszcze bez towaru): tylko gdy klient ma jedną otwartą sprawę
     if v_case is null and r.category in ('customer_inquiry','form','offer_to_customer','customer_order','customer_followup') then
-      select case when count(*) = 1 and bool_and(r.tokens = '{}' or s.tokens = '{}') then min(s.case_id) end into v_case from cases.sales_cases s
+      select case when count(*) = 1 and bool_and(r.tokens = '{}' or s.tokens = '{}') then min(s.case_id) end, count(*) into v_case, v_open
+      from cases.sales_cases s
       where s.run_id = p_run and s.customer_key = r.ckey and s.last_at > r.at - interval '14 days';
+      -- nasza odpowiedź bywa późniejsza: gdy przez 14 dni nic się nie działo, liczy się jedyna sprawa z 30 dni
+      if v_open = 0 and r.direction = 'out' then
+        select case when count(*) = 1 and bool_and(r.tokens = '{}' or s.tokens = '{}') then min(s.case_id) end into v_case from cases.sales_cases s
+        where s.run_id = p_run and s.customer_key = r.ckey and s.last_at > r.at - interval '30 days';
+      end if;
       v_conf := 'uncertain'; v_meth := 'only_open_case';
     end if;
     -- 4. nowa sprawa
