@@ -180,7 +180,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'employee_files',
     description:
-      'Which documents of employees are in Intranet → Employee files (contract, NDA, equipment handover protocol, certificates): for each person whether each one is there, missing, expired or ending soon, and until when it is valid. Only for people with the Employee files permission. It never gives the content of a document. Use it for "who has no NDA", "whose contract ends soon".',
+      'Which documents of employees are in Intranet → Team → Employee files (contract, NDA, equipment handover protocol, certificates): for each person whether each one is there, missing, expired or ending soon, and until when it is valid. Only for people with the Employee files permission. It never gives the content of a document. Use it for "who has no NDA", "whose contract ends soon".',
     input_schema: { type: 'object', properties: {} },
   },
   {

@@ -1,19 +1,19 @@
-// Employee files (/employee-files, 29.12.2026): documents of each person, what is missing and what ends. Served by
+// Employee files (Team → Employee files, /team/files, 29.12.2026): documents of each person, what is missing and what ends. Served by
 // api/people.ts with ?resource=employee-files (12-function limit). Shapes and rules: shared/employeeFiles.ts, tables
 // employee_* and the private bucket "employee-files". README "Kartoteka pracowników".
 //
-// Personal data: every request needs the permission, each download is written to the person's history before the link
+// Personal data: every request needs the permission, each look and download is written to the person's history before the link
 // is given, the link works for a minute, and nothing about a document goes to logs.
 //
 //   GET                          → { people: FilePerson[], types: DocumentType[] }
 //   GET ?view=person&id=         → PersonFile
-//   GET ?view=file&id=           → { url }
+//   GET ?view=file&id=           → { url } to download; with &show=1 to look at in the browser (PDF, photo)
 //   POST { action, … }           → upload { fileName, size } → { path, token }; save { id?, userId, document, upload? };
 //                                  delete { id }; needed { userId, typeId, needed }; typeSave { id?, type }; typeRemove { id }
 
 import { randomUUID } from 'node:crypto';
 import {
-  alertsOf, alertsToSend, alertSummary, cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, FILE_EXTENSIONS, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, FILE_EXTENSIONS, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type EmployeeDocument, type FileAlert, type FileEvent, type FilePerson, type Requirement,
 } from '../../shared/employeeFiles.js';
 import { toApps } from '../../shared/access.js';
@@ -229,7 +229,7 @@ export async function remindEmployeeFiles(baseUrl: string, today: string): Promi
   const details = send.slice(0, MAIL_ROWS).map((a): [string, string] => [a.person, `${a.status.name}: ${POLISH_STATE(a)}`]);
   if (send.length > MAIL_ROWS) details.push(['…', `i jeszcze ${send.length - MAIL_ROWS}, pełna lista w Intranecie`]);
   await notify(baseUrl, {
-    module: 'employee-files', kind: ATTENTION, to, actorId: null, subject: SUBJECT, link: '/employee-files',
+    module: 'employee-files', kind: ATTENTION, to, actorId: null, subject: SUBJECT, link: '/team/files',
     title: `Employee documents: ${alertSummary(send)}`,
     body: send.slice(0, 8).map((a) => `${a.person}, ${statusPhrase(a.status)}`).join('; ') + (send.length > 8 ? '…' : ''),
     email: {
@@ -245,8 +245,8 @@ export async function remindEmployeeFiles(baseUrl: string, today: string): Promi
 export async function employeeFilesForChat() {
   const { people } = await overview();
   return {
-    page: '/employee-files',
-    people: people.map((p) => ({ person: p.name, department: p.department, ...(p.left ? { formerEmployee: true } : {}), page: `/employee-files/${p.id}`, documents: p.statuses.filter((s) => s.state !== 'optional').map((s) => ({ document: s.name, state: s.state, validUntil: s.validUntil })) })),
+    page: '/team/files',
+    people: people.map((p) => ({ person: p.name, department: p.department, ...(p.left ? { formerEmployee: true } : {}), page: `/team/files/${p.id}`, documents: p.statuses.filter((s) => s.state !== 'optional').map((s) => ({ document: s.name, state: s.state, validUntil: s.validUntil })) })),
   };
 }
 
@@ -259,8 +259,10 @@ export function employeeFilesGet(request: Request): Promise<Response> {
     if (params.get('view') === 'person') return json(await personFile(idOf(params.get('id'), 'The person')));
     if (params.get('view') === 'file') {
       const file = await storedDocument(params.get('id'));
-      await log(file.userId, 'opened', file.label, me.id, true);
-      const { data, error } = await db().storage.from(BUCKET).createSignedUrl(file.path, LINK_SECONDS, { download: file.fileName });
+      const show = params.get('show') === '1';
+      if (show && !canPreview(file.fileName)) throw new HttpError(400, 'This file can only be downloaded.');
+      await log(file.userId, show ? 'viewed' : 'opened', file.label, me.id, true);
+      const { data, error } = await db().storage.from(BUCKET).createSignedUrl(file.path, LINK_SECONDS, show ? {} : { download: file.fileName });
       if (error) throw error;
       return json({ url: data.signedUrl });
     }

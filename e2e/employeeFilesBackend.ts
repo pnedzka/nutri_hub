@@ -55,8 +55,8 @@ export function employeeFilesAnswer(fake: EmployeeFilesFake, request: Request, u
     }
     if (url.searchParams.get('view') === 'file') {
       const found = fake.documents.find((d) => d.id === id)!;
-      log(found.userId, 'opened', nameOf(found.typeId));
-      return { body: { url: `http://supabase.test/storage/v1/object/sign/employee-files/${id}` } };
+      log(found.userId, url.searchParams.get('show') ? 'viewed' : 'opened', nameOf(found.typeId));
+      return { body: { url: `http://supabase.test/storage/v1/object/sign/employee-files/${id}${url.searchParams.get('show') ? '?show' : ''}` } };
     }
     return { body: { people, types: fake.types } };
   }

@@ -27,7 +27,7 @@ function Summary({ userId }: { userId: string }) {
             <ul aria-label="Documents" className="space-y-2">
               {shown.map((s) => <li key={s.typeId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-900"><span className="min-w-0 [overflow-wrap:anywhere]">{s.name}</span><StatusPill status={s} /></li>)}
             </ul>
-            <p className="text-sm text-gray-500"><Link to={`/employee-files/${userId}`} className="link">Open the file</Link> to see and add documents.</p>
+            <p className="text-sm text-gray-500"><Link to={`/team/files/${userId}`} className="link">Open the file</Link> to see and add documents.</p>
           </>
         )}
       </CardBody>

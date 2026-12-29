@@ -588,7 +588,9 @@ function PersonPanel({ person, office, tree, byId, me, onSelect, onClose }: Pane
   // The focus moves into the panel and comes back to the person's card; on phones the sheet covers the chart, so
   // Tab stays inside it.
   const panel = useRef<HTMLElement>(null);
-  useFocusTrap(panel, true, { onEscape: onClose, trap: () => !window.matchMedia('(min-width: 768px)').matches });
+  // While a window opened from the panel (Files) is over it, the keys belong to that window.
+  const covered = () => Boolean(document.querySelector('[aria-modal="true"]'));
+  useFocusTrap(panel, true, { onEscape: () => { if (!covered()) onClose(); }, trap: () => !covered() && !window.matchMedia('(min-width: 768px)').matches });
   return (
     <>
       <div className="org-fade fixed inset-0 z-40 bg-black/30 md:hidden" onClick={onClose} aria-hidden="true" />

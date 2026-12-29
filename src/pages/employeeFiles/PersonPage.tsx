@@ -9,13 +9,14 @@ import { ActionsMenu } from '../../components/ActionsMenu';
 import { Button } from '../../components/Button';
 import { Card, CardBody, CardHeader } from '../../components/Card';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
-import { usePageHead } from '../../lib/breadcrumbs';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
 import { downloadHandoverCard } from '../onboarding/handoverPdf';
+import { DocumentButtons } from './DocumentButtons';
 import { DocumentDialog } from './DocumentDialog';
-import { downloadDocument, FILES_API, post } from './common';
+import { FILES_API, FILES_CRUMB, post } from './common';
 import { StatusPill } from './StatusPill';
 
 interface PersonFile {
@@ -31,8 +32,8 @@ export function PersonPage() {
   const { id = '' } = useParams();
   const { data, error, reload } = useApi<PersonFile>(`${FILES_API}&view=person&id=${encodeURIComponent(id)}`);
   const [open, setOpen] = useState<{ typeId: string | null; document: EmployeeDocument | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
+  useExtraCrumbs([FILES_CRUMB]);
   const person = data?.person;
   const progress = person && completeness(person);
   usePageHead(person?.name, person && [person.jobTitle, person.department, person.left ? 'former employee' : progress!.total ? `${progress!.done} of ${progress!.total} documents valid` : null].filter(Boolean).join(' · '));
@@ -48,16 +49,6 @@ export function PersonPage() {
       toast.error('Not saved', (e as Error).message);
     }
     reload();
-  };
-  const download = async (document: EmployeeDocument) => {
-    setBusy(document.id);
-    try {
-      await downloadDocument(document);
-    } catch (e) {
-      toast.error('The file was not downloaded', (e as Error).message);
-    } finally {
-      setBusy(null);
-    }
   };
   const remove = async (document: EmployeeDocument, name: string) => {
     if (await askConfirm(`Delete ${name}?\n\nThe file ${document.fileName} is deleted for good.`, { confirmLabel: 'Delete', danger: true })) await run({ action: 'delete', id: document.id }, 'Document deleted');
@@ -103,9 +94,7 @@ export function PersonPage() {
                           </p>
                           <p className="text-xs text-gray-500">{[extensionOf(d.fileName).toUpperCase(), formatSize(d.size), `added ${formatDay(d.addedAt)}`, d.addedBy].filter(Boolean).join(' · ')}</p>
                         </div>
-                        <Button variant="secondary" aria-label={`Download ${d.fileName}`} isLoading={busy === d.id} onClick={() => void download(d)}>
-                          {busy !== d.id && <Download size={16} />}<span className="hidden sm:inline">Download</span>
-                        </Button>
+                        <DocumentButtons document={d} />
                         <ActionsMenu label={`Actions for ${d.fileName}`} actions={[
                           { label: 'Edit or replace', onSelect: () => setOpen({ typeId: d.typeId, document: d }) },
                           { label: 'Delete', danger: true, onSelect: () => void remove(d, type.name) },

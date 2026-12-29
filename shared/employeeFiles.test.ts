@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grantableApps } from './access.ts';
 import {
-  alertsOf, alertsToSend, alertSummary, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, filterPeople, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, filterPeople, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type FilePerson,
 } from './employeeFiles.ts';
 
@@ -85,6 +85,9 @@ describe('input', () => {
     expect(cleanEmployeeFile({ fileName: 'a/b.PDF', size: 10 })).toEqual({ fileName: 'a_b.PDF', size: 10, extension: 'pdf' });
     expect(() => cleanEmployeeFile({ fileName: 'a.html', size: 10 })).toThrow('type of file');
     expect(() => cleanEmployeeFile({ fileName: 'a.pdf', size: 26 * 1024 * 1024 })).toThrow('too big');
+  });
+  it('previews only what browsers show', () => {
+    expect(['a.pdf', 'b.JPG', 'c.png', 'd.docx', 'e.heic'].map(canPreview)).toEqual([true, true, true, false, false]);
   });
   it('checks a kind of document', () => {
     expect(cleanDocumentType({ name: ' BHP  1', required: 'everyone', expires: true, remindDays: '45' })).toEqual({ name: 'BHP 1', required: 'everyone', expires: true, remindDays: 45 });

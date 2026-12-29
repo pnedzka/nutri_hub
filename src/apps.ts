@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, Download, FileSignature, FileText, FolderLock, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarDays, CalendarRange, Download, FileSignature, FileText, Gauge, Laptop, MonitorSmartphone, Newspaper, PackageSearch, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, Sparkles, Trophy, UserRoundSearch, UserSearch, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { canUse, isAppId, isAvailable, seesRegulatory, type AppId, type ModuleId } from '../shared/access.ts';
 import { usesContracts } from '../shared/contractsApi.ts';
 import { seesEquipment, seesOnboarding } from '../shared/onboarding.ts';
@@ -205,15 +205,6 @@ export const APPS: AppTile[] = [
     audience: 'equipment',
   },
   {
-    // Employee files (29.12.2026): contracts, NDAs and protocols of each person, what is missing and what ends.
-    id: 'employee-files',
-    name: 'Employee files',
-    description: "Everyone's contracts, NDAs and equipment protocols: what is missing and what ends soon.",
-    url: '/employee-files',
-    icon: FolderLock,
-    audience: 'app',
-  },
-  {
     // Your personal Nutri APEX (14.12.2026): chat about the data the person may see in the Intranet; the assistant
     // button is on every screen, this tile opens the history of conversations.
     id: 'apex-chat',
@@ -336,7 +327,7 @@ export function navSectionsFor(
   enabledModules: string | undefined = env.VITE_HUB_MODULES,
 ): AppSection[] {
   const visible = sectionsFor(user, apps, enabledModules).flatMap((s) => s.apps);
-  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding' || a.id === 'equipment' || a.id === 'employee-files';
+  const isAdminTool = (a: AppTile) => a.audience === 'admin' || a.id === 'edit-users' || a.id === 'phone-calls' || a.id === 'onboarding' || a.id === 'equipment';
   const sections: AppSection[] = [
     { title: 'Work', apps: visible.filter((a) => !isAdminTool(a) && a.url.startsWith('/')) },
     { title: 'Tools', apps: visible.filter((a) => !isAdminTool(a) && !a.url.startsWith('/')) },

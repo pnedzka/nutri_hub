@@ -31,10 +31,11 @@ export function FilesTab() {
   return (
     <div className="space-y-4">
       <Input id="files-search" type="search" aria-label="Search people" placeholder="Name, position, department…" leftIcon={<Search size={16} />} value={query} onChange={(e) => { setQuery(e.target.value); set('q', e.target.value.trim() || null); }} />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show">
         {FILTERS.filter((f) => f !== 'left' || f === filter || people.some((p) => p.left)).map((f) => (
           <button key={f} type="button" className={chipClass(filter === f)} aria-pressed={filter === f} onClick={() => set('show', f === 'all' ? null : f)}>{FILTER_NAMES[f]} ({count(f)})</button>
         ))}
+        <Link to="/team/files/requirements" className="link inline-flex items-center text-sm pointer-coarse:min-h-11 sm:ml-auto">Required documents</Link>
       </div>
       {!shown.length ? <EmptyState card>Nobody here.</EmptyState> : (
         <Card>
@@ -43,7 +44,7 @@ export function FilesTab() {
               const { done, total } = completeness(p);
               return (
                 <li key={p.id} aria-label={p.name}>
-                  <Link to={`/employee-files/${p.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#CC1F1F] sm:px-5">
+                  <Link to={`/team/files/${p.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#CC1F1F] sm:px-5">
                     <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] sm:items-center sm:gap-4">
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{p.name}</p>

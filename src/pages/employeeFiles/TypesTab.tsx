@@ -8,10 +8,11 @@ import { Dialog } from '../../components/Dialog';
 import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { ErrorNote, Loading } from '../../components/States';
+import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
-import { FILES_API, post } from './common';
+import { FILES_API, FILES_CRUMB, post } from './common';
 
 function TypeDialog({ type, onClose, onSaved }: { type: DocumentType | null; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({ name: type?.name ?? '', required: type?.required ?? ('everyone' as Requirement), expires: type?.expires ?? false, remindDays: String(type?.remindDays ?? 30) });
@@ -54,6 +55,8 @@ function TypeDialog({ type, onClose, onSaved }: { type: DocumentType | null; onC
 
 /** What makes a file complete: the kinds of documents, who needs each and how early the alert comes. */
 export function TypesTab() {
+  useExtraCrumbs([FILES_CRUMB]);
+  usePageHead('Required documents', 'What makes an employee file complete.');
   const { data, error, reload } = useApi<{ types: DocumentType[] }>(FILES_API);
   const [open, setOpen] = useState<{ type: DocumentType | null } | null>(null);
   const toast = useToast();

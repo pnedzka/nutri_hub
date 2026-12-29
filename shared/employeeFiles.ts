@@ -1,4 +1,4 @@
-// Employee files (/employee-files, Paweł 29.12.2026: "taki moduł kadry"): each person's documents as attached files
+// Employee files (Team → Employee files, /team/files, Paweł 29.12.2026: "taki moduł kadry"): each person's documents as attached files
 // (contract, NDA, equipment handover protocol…), what is missing, until when they are valid and the alerts about both.
 // Rules shared by the pages, api/_lib/employeeFiles.ts and the tests. README "Kartoteka pracowników".
 
@@ -16,6 +16,9 @@ export const seesEmployeeFiles = (person: { role: Role; apps: readonly string[] 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** Scans, photos of a signed page and text documents; never programs, web pages or archives. */
 export const FILE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'tif', 'tiff', 'doc', 'docx', 'odt'] as const;
+
+/** What every browser shows by itself; the rest can only be downloaded. */
+export const canPreview = (fileName: string) => ['pdf', 'jpg', 'jpeg', 'png'].includes(extensionOf(fileName));
 
 /** Whom a kind of document is required from. 'equipment': people who have company equipment. */
 export const REQUIREMENTS = ['everyone', 'equipment', 'optional'] as const;
@@ -78,7 +81,7 @@ export interface FileEvent {
   createdAt: string;
 }
 export const EVENT_NAMES: Record<string, string> = {
-  added: 'Added', edited: 'Details changed', replaced: 'File replaced', opened: 'Downloaded', deleted: 'Deleted', 'not-needed': 'Marked as not needed', needed: 'Needed again',
+  added: 'Added', edited: 'Details changed', replaced: 'File replaced', opened: 'Downloaded', viewed: 'Viewed', deleted: 'Deleted', 'not-needed': 'Marked as not needed', needed: 'Needed again',
 };
 
 const addDays = (day: string, days: number) => {

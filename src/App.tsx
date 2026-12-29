@@ -142,6 +142,7 @@ export default function App() {
           {available('apex-chat') && <Route path="/apex/insights" element={<AppOnly app="apex-chat"><AdminOnly><ApexInsights /></AdminOnly></AppOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
+          <Route path="/team/files/*" element={<AppOnly app="employee-files"><EmployeeFilesPage /></AppOnly>} />
           <Route path="/downloads" element={<DownloadsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
@@ -154,7 +155,6 @@ export default function App() {
           {available('tool-invoices') && <Route path="/tool-invoices/*" element={<AppOnly app="tool-invoices"><ToolInvoicesPage /></AppOnly>} />}
           {available('onboarding') && <Route path="/onboarding/*" element={<OnboardingOnly><OnboardingPage /></OnboardingOnly>} />}
           {available('equipment') && <Route path="/equipment" element={<EquipmentOnly><EquipmentPage /></EquipmentOnly>} />}
-          <Route path="/employee-files/*" element={<AppOnly app="employee-files"><EmployeeFilesPage /></AppOnly>} />
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />

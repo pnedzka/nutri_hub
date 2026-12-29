@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, MapPin, Network, Search, UsersRound } from 'lucide-react';
+import { MapPin, Search, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ViewTabs } from '../../components/ModuleTabs';
 import type { Office, TeamMember } from '../../../shared/profile.ts';
 import { DownloadContacts } from '../../components/AddToContacts';
 import { Avatar } from '../../components/Avatar';
@@ -13,9 +12,8 @@ import { usePeople } from '../../lib/people';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
 import { ContactLinks } from './contacts';
 import { OrgChart } from './OrgChart';
+import { TeamTabs, type TeamView } from './TeamTabs';
 import { PageHeader } from '../../components/PageHeader';
-
-type View = 'chart' | 'list';
 
 /** Lower case without Polish diacritics, so "lodz" finds "Łódź". */
 const fold = (text: string) => text.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -68,10 +66,10 @@ export function TeamPage() {
   // The org chart first once anyone has a manager; the choice stays in the address (?view=).
   const hasManagers = (people ?? []).some((p) => p.managerId);
   const asked = params.get('view');
-  const view: View = asked === 'chart' || asked === 'list' ? asked : hasManagers ? 'chart' : 'list';
+  const view: TeamView = asked === 'chart' || asked === 'list' ? asked : hasManagers ? 'chart' : 'list';
   // ?person=<id> (the notification that someone joined) opens their card on the chart.
   const askedPerson = params.get('person');
-  const setView = (next: View) => setParams((p) => {
+  const setView = (next: TeamView) => setParams((p) => {
     p.set('view', next);
     return p;
   }, { replace: true });
@@ -81,15 +79,7 @@ export function TeamPage() {
       <PageHeader title="Team" icon={UsersRound} actions={<DownloadContacts />}>
         Who is who at Nutri Partners and who reports to whom. Your own details are in <Link to="/profile" className="link">My profile</Link>.
       </PageHeader>
-      <ViewTabs
-        label="Team view"
-        value={view}
-        onChange={setView}
-        tabs={[
-          { id: 'chart', label: (<><Network size={16} /> Org chart</>) },
-          { id: 'list', label: (<><LayoutGrid size={16} /> Directory</>) },
-        ]}
-      />
+      <TeamTabs value={view} onView={setView} />
       <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
         <Input
           id="team-search"

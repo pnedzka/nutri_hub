@@ -24,7 +24,6 @@ const TITLES: Record<string, string> = {
   'ai-costs': 'AI costs',
   onboarding: 'Onboarding',
   equipment: 'Equipment',
-  'employee-files': 'Employee files',
   downloads: 'Downloads',
 };
 
