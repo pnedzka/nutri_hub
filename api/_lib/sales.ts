@@ -1,4 +1,5 @@
-// Sales performance (/sales): the board's view of the sales team (phase 1: administrators only, i.e. the board).
+// Sales performance (/sales): the board's view of the sales team (administrators; people with the permission
+// "Sales performance", 'sales', read the team, the traders and the monthly reports, from 29.12.2026).
 // Served by api/admin/users.ts with ?resource=sales, because the Hobby plan allows 12 functions and all are used.
 //
 //   GET  ?resource=sales[&from=YYYY-MM-DD&to=YYYY-MM-DD]              → SalesBoard  (shared/salesApi.ts; default 90 days)
@@ -20,7 +21,7 @@
 // clients, contracts and salaries: they never leave the server for anyone but an administrator, and nothing of them
 // goes to the logs or Sentry.
 
-import { isAvailable } from '../../shared/access.js';
+import { canUse, isAvailable } from '../../shared/access.js';
 import {
   DEFAULT_PRESET,
   SETTINGS_SECTIONS,
@@ -44,7 +45,7 @@ import {
 import { isUuid } from '../../shared/profile.js';
 import { REPORT_SECTIONS, reportMonth, type ReportSection } from '../../shared/salesReports.js';
 import { approveReport, editReport, generateReport, getReport, listReports } from './salesReports.js';
-import { requireAdmin } from './auth.js';
+import { requireAdmin, requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
@@ -122,12 +123,22 @@ function requireSales(): void {
   if (!salesAvailable()) throw new HttpError(404, 'Sales performance is not available yet.');
 }
 
+/**
+ * Reading: administrators and people with "Sales performance" ('sales', 29.12.2026). Settings (pay, targets), the
+ * positions of accounts and every change stay with administrators.
+ */
+async function requireReader(request: Request, adminOnly: boolean) {
+  const person = await requireUser(request);
+  if (adminOnly ? person.role !== 'admin' : !canUse(person, 'sales')) throw new HttpError(403, "You don't have access to this part of Sales performance. Ask your administrator.");
+  return person;
+}
+
 export function salesGet(request: Request): Promise<Response> {
   return handle(async () => {
     requireSales();
-    await requireAdmin(request);
     const params = new URL(request.url).searchParams;
     const view = params.get('view');
+    await requireReader(request, view === 'settings' || view === 'levels');
     if (view === 'settings') return json(await call<SalesSettings>('sales_settings', {}));
     if (view === 'reports') {
       const month = params.get('month');
