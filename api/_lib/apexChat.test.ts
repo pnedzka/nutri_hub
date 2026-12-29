@@ -139,6 +139,9 @@ describe('sales history for administrators (Paweł 29.12.2026)', () => {
     expect(toolCall('sales_cases', { kind: 'inquiries', state: 'no_reply', sort: 'oldest' }, boss)).toMatchObject({ args: { p_kind: 'inquiries', p_state: 'no_reply', p_sort: 'oldest', p_limit: 20 } });
     // A state of the other list and an unknown order fall back to the whole list, newest first.
     expect(toolCall('sales_cases', { kind: 'contracts', state: 'no_reply', sort: 'x' }, boss)).toMatchObject({ args: { p_kind: 'contracts', p_state: null, p_sort: 'newest' } });
+    // The outcome of an inquiry (why there is no contract) filters inquiries only.
+    expect(toolCall('sales_cases', { kind: 'inquiries', state: 'price' }, boss)).toMatchObject({ args: { p_state: 'price' } });
+    expect(toolCall('sales_cases', { kind: 'contracts', state: 'price' }, boss)).toMatchObject({ args: { p_state: null } });
     expect(toolCall('sales_case', {}, boss)).toHaveProperty('error');
     expect(sourceOf('sales_case', { id: '1-S-AA-2026' })).toEqual({ label: 'One sale step by step', detail: '1-S-AA-2026' });
   });
