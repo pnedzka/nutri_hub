@@ -85,6 +85,8 @@ export interface Scope {
 /** Permissions that show contracts with prices (sales and purchase) on the person's screens. */
 const CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others'];
 /** Sales history across portfolios (db/central/apex_chat_sales_cases.sql): administrators asking as themselves. */
+/** Why an inquiry has no contract (cases.outcomes, judged by Claude Haiku in n8n from the summaries of the e-mails; 29.12.2026). */
+const INQUIRY_OUTCOMES = ['in_progress', 'price', 'we_declined', 'not_available', 'customer_silent', 'customer_postponed', 'customer_resigned', 'we_did_not_reply', 'not_an_inquiry'];
 const SALES_TOOLS = ['sales_stats', 'sales_cases', 'sales_case'];
 /** Permissions that show every contract (not only the person's own). */
 const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'];
@@ -249,8 +251,9 @@ export const TOOLS: Anthropic.Tool[] = [
         to: str('Last day, YYYY-MM-DD (default today).'),
         state: {
           type: 'string',
-          enum: ['linked', 'uncertain', 'not_linked', 'no_reply', 'no_offer', 'with_contract'],
-          description: 'Contracts: linked / uncertain / not_linked to an inquiry case. Inquiries: no_reply, no_offer, with_contract.',
+          enum: ['linked', 'uncertain', 'not_linked', 'no_reply', 'no_offer', 'with_contract', 'open', 'closed', ...INQUIRY_OUTCOMES],
+          description:
+            'Contracts: linked / uncertain / not_linked to an inquiry case. Inquiries: no_reply, no_offer, with_contract, open (an e-mail in the last 30 days), closed (30 days of silence, no contract), or an outcome: in_progress, price (too expensive or bought cheaper elsewhere), we_declined, not_available, customer_silent, customer_postponed, customer_resigned, we_did_not_reply, not_an_inquiry.',
         },
         sort: { type: 'string', enum: ['newest', 'oldest', 'slowest'], description: 'slowest = longest from inquiry to contract (contracts) or to offer (inquiries).' },
       },
@@ -323,7 +326,7 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
           p_q: s(input.query),
           p_from: day(input.from),
           p_to: day(input.to),
-          p_state: oneOf(input.state, input.kind === 'inquiries' ? ['no_reply', 'no_offer', 'with_contract'] : ['linked', 'uncertain', 'not_linked']),
+          p_state: oneOf(input.state, input.kind === 'inquiries' ? ['no_reply', 'no_offer', 'with_contract', 'open', 'closed', ...INQUIRY_OUTCOMES] : ['linked', 'uncertain', 'not_linked']),
           p_sort: oneOf(input.sort, ['newest', 'oldest', 'slowest']) ?? 'newest',
           p_limit: 20,
         },
@@ -434,7 +437,10 @@ How to answer:
   inquiries may still become contracts, and invoices may arrive in the data late (latestInvoiceInData), so do not
   present a drop in the last weeks as a trend. The e-mail history starts in mid-October 2026, so contracts of October and
   November can only show short times: a median that grows month by month is partly an effect of that, say so. A difference between periods is not proof of what caused it. These tools
-  do not show the content of e-mails.
+  do not show the content of e-mails. Outcomes of inquiries without a contract (inquiryOutcomes in sales_stats, outcome in
+  sales_cases) are set by AI from the summaries of the e-mails: say so once, and that we_did_not_reply is an upper limit,
+  because a reply by phone, from a mailbox that is not connected or to a website form may not be linked to the case;
+  not_judged = not assessed yet.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - Onboarding of new people (what is left to do) and company equipment (free laptops and phones, who has a device): onboarding. The asker's own equipment: my_equipment.
 - Company files to download (letterhead, templates, logos, forms): company_files. Give the link it returns; you cannot send or change files.

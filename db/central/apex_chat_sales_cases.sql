@@ -73,6 +73,10 @@ returns jsonb language sql stable security definer set search_path = '' as $$
           round((percentile_cont(0.5) within group (order by hours_to_reply))::numeric, 1) as "medianHoursToReply",
           round((percentile_cont(0.5) within group (order by hours_to_offer))::numeric, 1) as "medianHoursToOffer"
         from q group by 1) x),
+    -- wynik zapytania (db/central/sales_case_outcomes.sql): powód braku kontraktu ustalony przez AI ze streszczeń maili
+    'inquiryOutcomes', (select jsonb_object_agg(x.reason, x.n) from (
+        select case when q.contracts > 0 then 'contract' else coalesce(o.reason, case when q.first_reply_at is null then 'we_did_not_reply' else 'not_judged' end) end as reason, count(*) as n
+        from q left join cases.outcomes o on o.case_id = q.case_id group by 1) x),
     'latestInvoiceInData', (select max(first_invoice_at) from cases.v_contracts)) end
 $$;
 
@@ -89,12 +93,16 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       and case p_state when 'linked' then c.confidence in ('certain', 'probable', 'manual') when 'uncertain' then c.confidence = 'uncertain'
         when 'not_linked' then c.confidence = 'none' else true end),
   v as (
-    select c.*, (select array_agg(distinct e.full_name) from core.mailbox_owners o join core.employees e on e.id = o.employee_id where o.mailbox = any(c.mailboxes)) as people
-    from cases.v_cases c, span
+    select c.*, (select array_agg(distinct e.full_name) from core.mailbox_owners o join core.employees e on e.id = o.employee_id where o.mailbox = any(c.mailboxes)) as people,
+      r.reason, case when c.contracts > 0 then 'high' else coalesce(o.confidence, 'medium') end as reason_confidence,
+      case when c.contracts > 0 then 'won' when c.last_at >= now() - interval '30 days' then 'open' else 'closed' end as state
+    from cases.v_cases c cross join span left join cases.outcomes o on o.case_id = c.case_id
+    cross join lateral (select case when c.contracts > 0 then 'contract' else coalesce(o.reason, case when c.first_reply_at is null then 'we_did_not_reply' else 'not_judged' end) end as reason) r
     where p_all and p_kind = 'inquiries' and c.origin in ('form', 'email_inquiry')
       and (c.opened_at at time zone 'Europe/Warsaw')::date between greatest(span.d1, date '2026-10-20') and span.d2
       and case p_state when 'no_reply' then c.first_reply_at is null and c.contracts = 0 when 'no_offer' then c.first_offer_at is null and c.contracts = 0
-        when 'with_contract' then c.contracts > 0 else true end),
+        when 'with_contract' then c.contracts > 0 when 'open' then c.contracts = 0 and c.last_at >= now() - interval '30 days'
+        when 'closed' then c.contracts = 0 and c.last_at < now() - interval '30 days' else p_state is null or r.reason = p_state end),
   f as (
     select v.* from v, span where span.q is null or concat_ws(' ', v.customer, array_to_string(v.product_words, ' '), array_to_string(v.people, ' '),
       (select string_agg(p.canonical_name, ' ') from core.products p where p.id = any(v.product_ids))) ilike span.q)
@@ -103,7 +111,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       select row_number() over (order by case when p_sort = 'slowest' then f.hours_to_offer end desc nulls last, case when p_sort = 'oldest' then f.opened_at end, f.opened_at desc) as rn,
         jsonb_build_object('caseId', f.case_id, 'customer', apex_chat_api._case_customer(f.customer), 'inquiryAt', f.opened_at, 'from', f.origin, 'product', array_to_string(f.product_words, ', '),
           'people', f.people, 'firstReplyAt', f.first_reply_at, 'hoursToReply', f.hours_to_reply, 'firstOfferAt', f.first_offer_at, 'hoursToOffer', f.hours_to_offer,
-          'offerLinkUncertain', f.offer_uncertain, 'contracts', f.contracts) as j
+          'offerLinkUncertain', f.offer_uncertain, 'contracts', f.contracts, 'state', f.state, 'outcome', f.reason, 'outcomeConfidence', f.reason_confidence) as j
       from f order by rn limit (select lim from span)) x))
     else jsonb_build_object('total', (select count(*) from k), 'contracts', (select jsonb_agg(x.j order by x.rn) from (
       select row_number() over (order by case when p_sort = 'slowest' then k.days_inquiry_to_contract end desc nulls last, case when p_sort = 'oldest' then k.contract_at end, k.contract_at desc) as rn,
