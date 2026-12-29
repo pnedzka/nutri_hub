@@ -132,6 +132,16 @@ describe('sales history for administrators (Paweł 29.12.2026)', () => {
     }
   });
 
+  it('gives a reader of Sales performance the inquiries per person, as on /sales, and nothing more (29.12.2026)', () => {
+    const reader = scopeFor(trader, null, { role: 'user', apps: ['sales'] });
+    expect(reader.all).toBe(false);
+    expect(reader.tools).toContain('sales_traders');
+    for (const tool of ['sales_stats', 'sales_cases', 'sales_case']) expect(reader.tools).not.toContain(tool);
+    expect(toolCall('sales_traders', {}, reader)).toEqual({ fn: 'sales_traders', args: { p_all: true, p_from: null, p_to: null } });
+    // Never in "Ask as".
+    expect(scopeFor(admin, 'tom@np.test', { role: 'user', apps: ['sales'] }).tools).not.toContain('sales_traders');
+  });
+
   it('passes only clean arguments to the database', () => {
     expect(toolCall('sales_stats', { from: '2026-11-01', to: '2026-02-31', trader: 'Tom', p_all: false }, boss)).toEqual({
       fn: 'sales_stats', args: { p_all: true, p_from: '2026-11-01', p_to: null, p_trader: 'Tom', p_product: null },

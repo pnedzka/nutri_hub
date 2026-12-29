@@ -22,6 +22,7 @@ import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
@@ -68,6 +69,8 @@ export function ReportsList() {
   const month = params.get('month');
   const { data, error, reload } = useApi<SalesReports>(`${API}&view=reports${month ? `&month=${month}` : ''}`);
   const toast = useToast();
+  // People with "Sales performance" read the reports; writing, correcting and approving is for administrators.
+  const admin = useAuth((s) => s.user?.role === 'admin');
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
 
@@ -142,10 +145,12 @@ export function ReportsList() {
               </option>
             ))}
           </Select>
-          <Button onClick={all} isLoading={busy === 'all'} disabled={!!busy && busy !== 'all'}>
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            {written.length ? 'Write all again' : 'Generate now'}
-          </Button>
+          {admin && (
+            <Button onClick={all} isLoading={busy === 'all'} disabled={!!busy && busy !== 'all'}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              {written.length ? 'Write all again' : 'Generate now'}
+            </Button>
+          )}
           {written.length > 0 && (
             <Button variant="secondary" onClick={zip} isLoading={busy === 'zip'} disabled={!!busy && busy !== 'zip'}>
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -197,9 +202,11 @@ export function ReportsList() {
                   <td className="max-w-md py-2 pr-3 text-gray-700">{row.report?.rating ?? '–'}</td>
                   <td className="whitespace-nowrap py-2 pr-3 text-gray-500">{row.report ? when(row.report.updatedAt) : '–'}</td>
                   <td className="py-2 text-right">
-                    <Button size="sm" variant="secondary" onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
-                      {row.report ? 'Write again' : 'Generate'}
-                    </Button>
+                    {admin && (
+                      <Button size="sm" variant="secondary" onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
+                        {row.report ? 'Write again' : 'Generate'}
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -477,6 +484,7 @@ export function ReportView() {
   const navigate = useNavigate();
   const { data, error, reload } = useApi<SalesReport>(`${API}&view=report&id=${encodeURIComponent(reportId ?? '')}`);
   const toast = useToast();
+  const admin = useAuth((s) => s.user?.role === 'admin');
   const [draft, setDraft] = useState<SalesReport['report'] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState<SalesReport | null>(null);
@@ -565,7 +573,7 @@ export function ReportView() {
               </>
             ) : (
               <>
-                {report.status === 'draft' ? (
+                {!admin ? null : report.status === 'draft' ? (
                   <>
                     <Button onClick={() => approve(true)} isLoading={busy === 'approve'} disabled={!!busy}>
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Approve
@@ -582,9 +590,11 @@ export function ReportView() {
                 <Button variant="secondary" onClick={pdf} isLoading={busy === 'pdf'} disabled={!!busy}>
                   <Download className="h-4 w-4" aria-hidden="true" /> PDF
                 </Button>
-                <Button variant="ghost" onClick={again} isLoading={busy === 'again'} disabled={!!busy}>
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" /> Write again
-                </Button>
+                {admin && (
+                  <Button variant="ghost" onClick={again} isLoading={busy === 'again'} disabled={!!busy}>
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" /> Write again
+                  </Button>
+                )}
               </>
             )}
           </div>

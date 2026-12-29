@@ -32,6 +32,7 @@ export const APP_IDS = [
   'hubspot-accounts',
   'phone-calls',
   'contests',
+  'sales',
   'recruitment',
   'recruitment-admin',
   'tool-invoices',
@@ -71,6 +72,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'hubspot-accounts': 'Create HubSpot accounts',
   'phone-calls': 'Phone calls analyser',
   contests: 'Sales contests',
+  sales: 'Sales performance',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
   'tool-invoices': 'Tool invoices',
@@ -119,10 +121,13 @@ export const APP_NAMES: Record<AppId, string> = {
  * NDAs and handover protocols (personal data) and brings the alerts about them; only administrators give it.
  * "Manage downloads" (Paweł, 28.12.2026) adds, replaces and deletes the files on Downloads, which everyone downloads;
  * ticked by hand.
+ * "Sales performance" (`sales`, Paweł, 29.12.2026: Marcin Niećko) opens /sales to read: the team, each trader's report
+ * and the monthly reports. Settings (pay, targets) and writing, correcting and approving the monthly reports stay with
+ * administrators. Ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'employee-files', 'downloads-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'sales', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'employee-files', 'downloads-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -146,9 +151,9 @@ export const DEV_MODULES: readonly ModuleId[] = ['news', 'leave', 'calls', 'cont
 
 /**
  * An app, or a tool of the hub that is not an app in profiles.apps (administrators only): Phone calls analyser (its
- * permission for others is 'phone-calls', from 12.12.2026) and Sales performance (/sales, from 3.12.2026: the board's view of the sales team, phase 1 of the sales reports plan).
+ * permission for others is 'phone-calls', from 12.12.2026). Sales performance (/sales, from 3.12.2026: the board's view of the sales team) has the permission 'sales' from 29.12.2026.
  */
-export type ModuleId = AppId | 'calls' | 'sales' | 'regulatory' | 'ai-costs';
+export type ModuleId = AppId | 'calls' | 'regulatory' | 'ai-costs';
 
 /**
  * Regulatory status (/regulatory, 11.12.2026): may a product be sold in Poland (EU novel food). Not a permission of

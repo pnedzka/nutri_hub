@@ -107,7 +107,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
  * - Sales history (sales_stats, sales_cases, sales_case, and sales_traders = inquiries per person; 29.12.2026): times from inquiry to reply, offer, contract and
- *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too).
+ *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too);
+ *   sales_traders also for people with "Sales performance" ('sales'), who see the same numbers on /sales.
  *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
  *   lists of new people only with seesOnboarding);
@@ -131,6 +132,8 @@ export function knowledgeOf(person: { role: Role; apps: readonly string[] } | nu
   if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
   if (admin) tools.push(...SALES_TOOLS);
+  // Inquiries per person are on the Sales performance screens, so their readers may ask about them too (29.12.2026).
+  else if (person.apps.includes('sales')) tools.push('sales_traders');
   return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools, ownerLookup };
 }
 
@@ -332,7 +335,8 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
     case 'sales_stats':
       return { fn: 'sales_stats', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to), p_trader: s(input.trader), p_product: s(input.product) } };
     case 'sales_traders':
-      return { fn: 'sales_traders', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to) } };
+      // Allowed above only for administrators and readers of Sales performance, who see every trader on /sales.
+      return { fn: 'sales_traders', args: { p_all: true, p_from: day(input.from), p_to: day(input.to) } };
     case 'sales_cases':
       return {
         fn: 'sales_cases',
@@ -445,7 +449,8 @@ How to answer:
   gives other people only what the home page shows them: never invent values of other traders).
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists
-  (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders to compare people (inquiries,
+  (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders (also for people with Sales
+  performance) to compare people (inquiries,
   replies, offers, contracts and reasons of no contract per person; the person of an inquiry is who first replied,
   else the trader of the contract, else the owner of the client in HubSpot). Always say how many contracts or inquiries a
   median comes from, and with fewer than 10 say it is a small sample. Give contracts with an uncertain or missing link
