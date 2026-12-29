@@ -245,3 +245,7 @@ export function stepOfServerError(message: string): StepId {
   if (/password/i.test(message)) return 'signin';
   return 'summary';
 }
+
+/** Departments that work without HubSpot (Paweł, 29.12.2026): the form does not ask for an account there unless ticked. */
+const NO_HUBSPOT = ['logistics'];
+export const worksInHubSpot = (department: string): boolean => !NO_HUBSPOT.includes(department.trim().toLowerCase());
