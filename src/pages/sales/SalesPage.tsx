@@ -48,7 +48,7 @@ import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
 import { meetingsLabel } from '../../../shared/salesPay.ts';
 import { BarChart, GoalBar, GoalLegend, Legend, PercentLines, Scatter, ShareBar, Sparkline } from './charts';
-import { REFERENCE, SERIES_1, SERIES_2 } from './chartScale';
+import { REFERENCE, SERIES_1, SERIES_2, axisEur } from './chartScale';
 
 // Sales performance (/sales, administrators only, phase 1 of the sales reports plan): the board's view of the sales
 // team. Break-even and target first (what the owner watches, 5.12.2026), then the team's numbers, alerts, the ranking and
@@ -85,6 +85,45 @@ function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: Rea
   );
 }
 
+/** In a grid of two columns the last tile of an odd number fills the row (phones and tablets). */
+const TILES = 'grid grid-cols-2 gap-3 max-lg:[&>*:last-child:nth-child(odd)]:col-span-2';
+
+interface PhoneRow {
+  key: string | number;
+  title: ReactNode;
+  /** On the right of the title, e.g. the value of a contract. */
+  aside?: ReactNode;
+  facts?: [label: string, value: ReactNode][];
+  below?: ReactNode;
+}
+
+/** A wide table on a phone: a card per row with the numbers under their labels, like the ranking. Next to a table in "hidden md:block". */
+function PhoneRows({ rows, columns = 3 }: { rows: PhoneRow[]; columns?: 2 | 3 }) {
+  return (
+    <ul className="divide-y divide-gray-100 md:hidden">
+      {rows.map((r) => (
+        <li key={r.key} className="py-3 first:pt-0 last:pb-0">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <div className="min-w-0 font-medium text-gray-900">{r.title}</div>
+            {r.aside && <div className="shrink-0 font-medium tabular-nums text-gray-900">{r.aside}</div>}
+          </div>
+          {r.facts && (
+            <dl className={`mt-2 grid gap-x-3 gap-y-2 text-sm ${columns === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              {r.facts.map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-xs text-gray-500">{label}</dt>
+                  <dd className="tabular-nums text-gray-900">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {r.below && <div className="mt-2 text-sm text-gray-600">{r.below}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Change({ value }: { value: number | null }) {
   if (value == null) return <span className="text-gray-500">–</span>;
   const down = value < 0;
@@ -115,7 +154,7 @@ function AlertList({ alerts, linkTraders = true }: { alerts: SalesAlert[]; linkT
           <div className="min-w-0 flex-1">
             <p className="text-sm text-gray-900">
               <span className="font-medium">{ALERT_TITLES[a.code as AlertCode] ?? a.label}</span>
-              {a.full_name && (
+              {linkTraders && a.full_name && (
                 <>
                   {' · '}
                   {linkTraders && a.employee_id != null && a.code !== 'client_share' ? (
@@ -359,7 +398,7 @@ function TeamTrend({ board }: { board: SalesBoard }) {
       </>
     ),
   }));
-  return <BarChart points={points} format={(v) => eur(v, true).replace(' EUR', '')} ariaLabel="Team sales by month, EUR" />;
+  return <BarChart points={points} format={axisEur} ariaLabel="Team sales by month, EUR" />;
 }
 
 function ActivityScatter({ board }: { board: SalesBoard }) {
@@ -425,7 +464,7 @@ const INQUIRY_NOTE =
 
 function InquiryKpis({ stats, label }: { stats: InquiryStats; label?: string }) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div className={`${TILES} lg:grid-cols-5`}>
       <Kpi label={label ?? 'Inquiries'} value={num(stats.inquiries)} sub={`${num(stats.fromForms)} from the website form`} />
       <Kpi label="Replied" value={share(stats.replied, stats.inquiries)} sub={`first reply after ${hours(stats.medianReplyH)} (median)`} />
       <Kpi label="With an offer" value={share(stats.offers, stats.inquiries)} sub={`offer after ${hours(stats.medianOfferH)} (median)`} />
@@ -457,7 +496,32 @@ function InquiriesBoard({ board, query }: { board: SalesBoard; query: string }) 
   return (
     <div className="space-y-4">
       <InquiryKpis stats={inq.team} label="Inquiries (everyone)" />
-      <div className="-mx-6 overflow-x-auto">
+      <PhoneRows
+        rows={inq.traders.map((t) => ({
+          key: t.employeeId,
+          title: inRanking.has(Number(t.employeeId)) ? (
+            <Link to={withQuery(`/sales/${t.employeeId}`, query)} className="inline-flex min-h-11 items-center hover:link">
+              {t.fullName}
+            </Link>
+          ) : (
+            <span className="inline-flex min-h-11 items-center font-normal text-gray-700">{t.fullName}</span>
+          ),
+          facts: [
+            ['Inquiries', t.inquiries],
+            ['Replied', `${share(t.replied, t.inquiries)} · ${hours(t.medianReplyH)}`],
+            ['Offer', `${share(t.offers, t.inquiries)} · ${hours(t.medianOfferH)}`],
+            ['Contracts', t.contracts],
+            ['Waiting for us', t.waitingOnUs],
+          ],
+          below: Object.keys(t.reasons ?? {}).length ? (
+            <>
+              <p className="mb-1 text-xs text-gray-500">No contract because</p>
+              <ReasonPills reasons={t.reasons} limit={3} />
+            </>
+          ) : undefined,
+        }))}
+      />
+      <div className="-mx-6 hidden overflow-x-auto md:block">
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
@@ -582,7 +646,21 @@ function ApexTable({ board }: { board: SalesBoard }) {
   const rows = board.apex.filter((a) => inRanking.has(a.employeeId));
   if (!rows.length) return <EmptyState>No Apex proposals in this period.</EmptyState>;
   return (
-    <div className="-mx-6 overflow-x-auto">
+    <>
+    <PhoneRows
+      columns={2}
+      rows={rows.map((a) => ({
+        key: a.employeeId,
+        title: a.fullName,
+        facts: [
+          ['Proposals', a.proposals],
+          ['Reacted', `${a.withReaction} (${pct((100 * a.withReaction) / Math.max(a.proposals, 1))})`],
+          ['Client bought', a.boughtAny],
+          ['Same product', a.boughtSameProduct],
+        ],
+      }))}
+    />
+    <div className="-mx-6 hidden overflow-x-auto md:block">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
@@ -608,6 +686,7 @@ function ApexTable({ board }: { board: SalesBoard }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -615,7 +694,22 @@ function IctLevels({ board }: { board: SalesBoard }) {
   const set = (v: number | null | undefined) => (v == null ? <span className="text-gray-500">not set</span> : num(v));
   return (
     <>
-      <div className="-mx-6 overflow-x-auto">
+      <PhoneRows
+        rows={board.ictLevels.map((l) => ({
+          key: l.level,
+          title: l.level,
+          facts: [
+            ['Calls / day', set(l.calls_per_day)],
+            ['Meetings / month', meetingsLabel(l.meetings_in_person ?? null, l.meetings_video ?? null) ?? set(null)],
+            ['Customers / quarter', set(l.active_customers_q)],
+            ['Transactions / quarter', set(l.transactions_q)],
+            ['Break-even / quarter', l.break_even_eur_q == null ? set(null) : eur(l.break_even_eur_q)],
+            ['Target / quarter', l.target_eur_q == null ? set(null) : eur(l.target_eur_q)],
+          ],
+        }))}
+        columns={2}
+      />
+      <div className="-mx-6 hidden overflow-x-auto md:block">
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
@@ -687,7 +781,7 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
         <EmptyState>No margin data yet.</EmptyState>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={`${TILES} lg:grid-cols-4`}>
             <Kpi label="Margin" value={eur(m.eur, true)} sub={<>before {eur(m.prevEur, true)} · <Change value={m.prevEur > 0 ? (100 * (m.eur - m.prevEur)) / m.prevEur : null} /></>} />
             <Kpi
               label="Break-even"
@@ -707,7 +801,7 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
               const forecast = forecastLine(data.pace, r.employee_id);
               return (
                 <li key={r.employee_id} className="py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-baseline sm:justify-between">
                     <Link to={withQuery(`/sales/${r.employee_id}`, query)} className="font-medium text-gray-900 hover:link">
                       {r.full_name}
                     </Link>
@@ -758,7 +852,7 @@ function TeamMargin({ board }: { board: SalesBoard }) {
       </>
     ),
   }));
-  return <BarChart points={points} format={(v) => eur(v, true).replace(' EUR', '')} ariaLabel="Team margin by month against the team's monthly break-even, EUR" />;
+  return <BarChart points={points} format={axisEur} ariaLabel="Team margin by month against the team's monthly break-even, EUR" />;
 }
 
 /** Settings (pay, targets, thresholds) are for administrators; people with "Sales performance" only read. */
@@ -783,7 +877,7 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
     <>
       <BreakEven data={data} query={query} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className={`${TILES} lg:grid-cols-5`}>
         <Kpi label="Sales" value={eur(team?.eur, true)} sub={`${num(team?.contracts)} contracts`} />
         <Kpi
           label="vs the period before"
@@ -817,7 +911,11 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
         <TeamTrend board={data} />
       </SectionCard>
 
-      <SectionCard title="Ranking" note={`${data.traders.length} traders · sort by any column · click a name for the report`}>
+      <SectionCard title="Ranking" note={
+          <>
+            {data.traders.length} traders<span className="hidden md:inline"> · sort by any column</span> · click a name for the report
+          </>
+        }>
         <Ranking board={data} query={query} />
       </SectionCard>
 
@@ -922,7 +1020,7 @@ function TraderReport() {
         </>,
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+      <div className={`${TILES} lg:grid-cols-6`}>
         <Kpi label="Sales" value={eur(s.eur, true)} sub={`team median ${eur(data.teamMedianEur, true)}`} />
         <Kpi label="Contracts" value={num(s.contracts)} sub={`median ${eur(s.median_eur, true)}`} />
         <Kpi label="vs the period before" value={<Change value={periodChange(s)} />} sub={`${eur(s.prev_eur, true)} · ${num(s.prev_contracts)} contracts`} />
@@ -950,11 +1048,11 @@ function TraderReport() {
           />
         }
       >
-        <BarChart points={marginMonthly} format={(v) => eur(v, true).replace(' EUR', '')} ariaLabel={`${s.full_name}: margin by month against the monthly break-even, EUR`} />
+        <BarChart points={marginMonthly} format={axisEur} ariaLabel={`${s.full_name}: margin by month against the monthly break-even, EUR`} />
       </SectionCard>
 
       <SectionCard title="Sales by month" note={<Legend items={[{ label: s.full_name, color: SERIES_1 }, { label: 'Team average', color: REFERENCE, dashed: true }]} />}>
-        <BarChart points={monthly} format={(v) => eur(v, true).replace(' EUR', '')} ariaLabel={`${s.full_name}: sales by month against the team average, EUR`} />
+        <BarChart points={monthly} format={axisEur} ariaLabel={`${s.full_name}: sales by month against the team average, EUR`} />
       </SectionCard>
 
       <SectionCard
@@ -1056,7 +1154,30 @@ function TraderReport() {
         note={data.contractsTotal > data.contracts.length ? `The newest ${data.contracts.length} of ${data.contractsTotal}` : 'Newest first'}
       >
         {data.contracts.length ? (
-          <div className="-mx-6 overflow-x-auto">
+          <>
+          <PhoneRows
+            rows={data.contracts.map((c) => ({
+              key: c.contractId,
+              title: (
+                <>
+                  {c.contractId}
+                  {!c.newIntranet && <span className="ml-1 text-xs font-normal text-gray-500">old</span>}
+                </>
+              ),
+              aside: eur(c.eur),
+              below: (
+                <>
+                  <p className="text-gray-900">
+                    {c.customer ?? '–'} {c.country && <span className="text-xs text-gray-500">{c.country}</span>}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {[shortDate(c.closedOn), c.kg == null ? null : `${num(Math.round(Number(c.kg)))} kg`, c.products].filter(Boolean).join(' · ')}
+                  </p>
+                </>
+              ),
+            }))}
+          />
+          <div className="-mx-6 hidden overflow-x-auto md:block">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 text-xs uppercase tracking-wider text-gray-500">
@@ -1089,6 +1210,7 @@ function TraderReport() {
               </tbody>
             </table>
           </div>
+          </>
         ) : (
           <EmptyState>No sales contracts in this period.</EmptyState>
         )}
@@ -1108,7 +1230,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
   const commission = purchaseCommission(m.purchaseEur, data.purchaseCommissionPct);
   return (
     <SectionCard title="Break-even and target" icon={<Gauge size={18} className="text-[#CC1F1F]" aria-hidden="true" />} note={<GoalLegend />}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={`${TILES} lg:grid-cols-4`}>
         <Kpi label="Margin" value={eur(m.eur, true)} sub={<>before {eur(m.prevEur, true)} · <Change value={m.prevEur > 0 ? (100 * (m.eur - m.prevEur)) / m.prevEur : null} /></>} />
         <Kpi label="Break-even" value={pct(targetPct(m.eur, m.breakEvenEur))} sub={m.breakEvenEur == null ? 'Position not set' : `of ${eur(m.breakEvenEur, true)}`} />
         <Kpi label="Target" value={pct(targetPct(m.eur, m.targetEur))} sub={m.targetEur == null ? 'Position not set' : `of ${eur(m.targetEur, true)}`} />
