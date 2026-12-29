@@ -9,6 +9,15 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** What will happen, one topic per row, when there is too much of it for a paragraph. */
+  points?: ConfirmPoint[];
+  /** The last thing to know, set apart below everything else. */
+  warning?: string;
+}
+
+export interface ConfirmPoint {
+  label: string;
+  lines: string[];
 }
 
 export interface ConfirmRequest extends Required<ConfirmOptions> {
@@ -27,6 +36,8 @@ export function confirmRequest(text: string, options: ConfirmOptions, resolve: (
     confirmLabel: options.confirmLabel ?? (title.split(/\s+/)[0] || 'OK'),
     cancelLabel: options.cancelLabel ?? 'Cancel',
     danger: options.danger ?? DANGER.test(title),
+    points: options.points ?? [],
+    warning: options.warning ?? '',
     resolve,
   };
 }

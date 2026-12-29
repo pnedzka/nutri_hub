@@ -365,25 +365,39 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     const microsoft = makesMicrosoft(form, ctx);
     const doorCount = doorCodesToSave(form.doorCodes).reduce((n, o) => n + o.codes.length, 0);
     const connected = knowledgeBaseOn && form.knowledgeBase;
-    const what = [
-      form.invite ? tr('An invitation goes to {email}.', { email }) : tr('The account {email} gets the start password you set.', { email }),
-      form.role === 'admin' ? tr('The person becomes an administrator (every app).') : tr('Apps: {apps}.', { apps: form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : tr('none') }),
-      setsLeave && `${tr('Leave')}: ${leaveLine}.`,
-      mailbox && tr(connected ? 'The mailbox {email} is created on dhosting ({size}) and connected to the knowledge base.' : 'The mailbox {email} is created on dhosting ({size}).', { email, size: sizeName }),
+    const point = (label: string, ...lines: (string | false)[]) => ({ label, lines: lines.filter((l): l is string => Boolean(l)) });
+    const points = [
+      form.invite
+        ? point(tr('Invitation'), tr('An invitation goes to {email}.', { email }))
+        : point(tr('Sign-in'), tr('The account {email} gets the start password you set.', { email })),
+      form.role === 'admin'
+        ? point(tr('Role'), tr('The person becomes an administrator (every app).'))
+        : point(tr('Apps'), form.apps.length ? form.apps.map((id) => APP_NAMES[id]).join(', ') : tr('none')),
+      setsLeave && point(tr('Leave'), leaveLine),
       mailbox &&
-        (form.sms
-          ? tr('Its password goes by text message to {phone}: make sure that phone is set up and receives messages.', { phone: form.phone.trim() })
-          : tr('Its password is shown once after saving: you give it to the person yourself.')),
+        point(
+          tr('Company mailbox'),
+          tr(connected ? 'The mailbox {email} is created on dhosting ({size}) and connected to the knowledge base.' : 'The mailbox {email} is created on dhosting ({size}).', { email, size: sizeName }),
+          form.sms
+            ? tr('Its password goes by text message to {phone}: make sure that phone is set up and receives messages.', { phone: form.phone.trim() })
+            : tr('Its password is shown once after saving: you give it to the person yourself.'),
+        ),
       microsoft &&
-        `${tr('The Microsoft 365 account {login} is created ({licence}).', { login: microsoftAddress, licence: licenseName ?? tr('no licence') })}${license && !license.free ? ` ${tr('The administrators are asked to buy the licence.')}` : ''}`,
-      form.hubspot && tr('The people who create HubSpot accounts are asked to make one.'),
-      doorCount && tr(doorCount === 1 ? '{n} door code is saved.' : '{n} door codes are saved.', { n: doorCount }),
-    ].filter(Boolean);
+        point(
+          tr('Microsoft 365'),
+          tr('The Microsoft 365 account {login} is created ({licence}).', { login: microsoftAddress, licence: licenseName ?? tr('no licence') }),
+          Boolean(license && !license.free) && tr('The administrators are asked to buy the licence.'),
+        ),
+      form.hubspot && point('HubSpot', tr('The people who create HubSpot accounts are asked to make one.')),
+      doorCount > 0 && point(tr('Door codes'), tr(doorCount === 1 ? '{n} door code is saved.' : '{n} door codes are saved.', { n: doorCount })),
+    ].filter((p) => p !== false);
     const lasting = [form.invite && tr('the invitation'), mailbox && tr('the mailbox'), microsoft && tr('the Microsoft 365 account')].filter((s): s is string => Boolean(s));
     const joined = lasting.length > 1 ? `${lasting.slice(0, -1).join(', ')}${tr(' and ')}${lasting.at(-1)}` : (lasting[0] ?? '');
     // The list of things opens the English sentence and closes the Polish one.
     const final = joined && tr('{things} cannot be taken back.', { things: polish ? joined : `${joined[0].toUpperCase()}${joined.slice(1)}` });
-    const ok = await askConfirm(`${tr('Create the account for {name}?', { name: form.fullName.trim() })}\n\n${[...what, final].filter(Boolean).join('\n')}`, {
+    const ok = await askConfirm(tr('Create the account for {name}?', { name: form.fullName.trim() }), {
+      points,
+      warning: final,
       confirmLabel: tr(form.invite ? 'Yes, send the invitation' : 'Yes, create the account'),
       cancelLabel: tr('Back to the summary'),
     });
