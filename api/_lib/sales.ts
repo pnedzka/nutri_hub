@@ -31,6 +31,7 @@ import {
   presetRange,
   todayInPoland,
   traderIdOf,
+  type IctLevel,
   type LinkedinLatest,
   type InquiryLost,
   type InquiryWaiting,
@@ -133,12 +134,19 @@ async function requireReader(request: Request, adminOnly: boolean) {
   return person;
 }
 
+const PAY_FIELDS = ['salary_cost_eur_q', 'org_cost_eur_q', 'zero_level_eur_q', 'activity_bonus_eur', 'base_salary_pln', 'activity_bonus_pln', 'commission_pct', 'commission_pct_reduced'] as const;
+
+/** A position without what it is paid (the board's screen does not show it; Settings do, for administrators). */
+export function withoutPay(level: IctLevel): IctLevel {
+  return { ...level, ...Object.fromEntries(PAY_FIELDS.map((field) => [field, null])) };
+}
+
 export function salesGet(request: Request): Promise<Response> {
   return handle(async () => {
     requireSales();
     const params = new URL(request.url).searchParams;
     const view = params.get('view');
-    await requireReader(request, view === 'settings' || view === 'levels');
+    const reader = await requireReader(request, view === 'settings' || view === 'levels');
     if (view === 'settings') return json(await call<SalesSettings>('sales_settings', {}));
     if (view === 'reports') {
       const month = params.get('month');
@@ -187,6 +195,8 @@ export function salesGet(request: Request): Promise<Response> {
     const byId = new Map((li?.latest ?? []).map((l) => [Number(l.employeeId), l]));
     return json({
       ...board,
+      // Pay and commission of the positions are Settings: a reader gets the KPIs, the break-even and the target only.
+      ...(reader.role === 'admin' ? {} : { ictLevels: (board.ictLevels ?? []).map(withoutPay) }),
       ...(li ? { traders: board.traders.map((t) => ({ ...t, linkedin: byId.get(Number(t.employee_id)) ?? null })) } : {}),
       ...(inq ? { inquiries: { dataSince: inq.dataSince, team: inq.team, unassigned: inq.unassigned, traders: inq.traders } } : {}),
     });
