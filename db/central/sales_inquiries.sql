@@ -42,7 +42,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       select i.opened_at as at, jsonb_build_object('customer', case when i.customer like '%@%' then 'private address' else i.customer end,
         'product', array_to_string(i.product_words, ', '), 'openedAt', i.opened_at, 'stage', i.stage, 'reason', coalesce(i.reason, 'not_judged'),
         'confidence', i.reason_confidence) as j
-      from i where i.employee_id = p_employee_id and i.state = 'closed' order by i.opened_at desc limit 50) l), '[]'::jsonb) end)
+      from i where i.employee_id = p_employee_id and i.state = 'closed' and coalesce(i.reason, '') <> 'not_an_inquiry' order by i.opened_at desc limit 50) l), '[]'::jsonb) end)
 $$;
 
 revoke all on function dashboard_api.sales_inquiries(bigint, date, date) from public, anon, authenticated;
