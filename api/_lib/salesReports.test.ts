@@ -66,7 +66,7 @@ describe('generateReport', () => {
             dataSince: '2026-10-20',
             team: stats,
             unassigned: 2,
-            traders: [{ ...stats, employeeId: 1, fullName: 'Alice Alpha', reasons: { price: 1 } }],
+            traders: [{ ...stats, employeeId: 2, fullName: 'Bob Beta', reasons: {} }, { ...stats, employeeId: 1, fullName: 'Alice Alpha', reasons: { price: 1 } }],
             waiting: month ? [] : [{ customer: 'Sample Nutrition', product: 'whey', openedAt: '2026-10-01T08:00:00Z', stage: 'no_reply', daysSinceLast: 40 }],
             lost: [],
           },
@@ -85,6 +85,8 @@ describe('generateReport', () => {
     const saved = rpc.mock.calls.find((c) => c[0] === 'sales_report_save')![1].p_metrics.inquiries;
     expect(saved).toMatchObject({ unassigned: 2, listDays: 90, traders: [{ fullName: 'Alice Alpha', reasons: { price: 1 } }], waiting: [{ customer: 'Sample Nutrition' }] });
     expect(create.mock.calls[0][0].messages[0].content).toContain('"waitingOnUs":1');
+    // Only the trader's own row: the report may go to the trader later.
+    expect(saved.traders).toHaveLength(1);
   });
 
   it('still writes the report when the case history does not answer', async () => {

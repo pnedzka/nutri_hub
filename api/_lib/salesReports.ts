@@ -192,7 +192,8 @@ async function caseFacts(employeeId: number | null, period: { from: string; to: 
       dataSince: month.dataSince,
       team: month.team,
       unassigned: month.unassigned,
-      traders: month.traders,
+      // A trader's report carries only that person's row (and the team's totals): it may go to the trader later.
+      traders: employeeId == null ? month.traders : month.traders.filter((t) => Number(t.employeeId) === employeeId),
       listDays: CASE_LIST_DAYS,
       waiting: recent?.waiting ?? [],
       lost: recent?.lost ?? [],
