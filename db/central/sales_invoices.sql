@@ -3,6 +3,7 @@
 -- faktur się nie nadaje. Marże i break even dalej liczą się wyłącznie z margin_transactions.
 -- Źródło: edge function export-invoices w NutriFlow (nagłówek x-export-key, ten sam klucz co export-margins), n8n
 -- „Central DB - NutriFlow margins sync” (yGiGrhHlrVuN5rZr). Baza wspólna dla dev i produkcji.
+-- Korzysta z niej historia sprawy (db/central/sales_cases.sql). W bazie od 29.12.2026 (migracja reports_sales_invoices).
 
 create table if not exists reports.sales_invoices (
   invoice_id uuid primary key,          -- to samo id co reports.margin_transactions.invoice_id
@@ -68,63 +69,3 @@ cross join lateral (select i.net_amount_cents * core.eur_rate(i.currency, i.issu
 left join lateral (select sum(t.revenue_eur_cents) as revenue_eur_cents from reports.margin_transactions t
   where t.invoice_id = i.invoice_id) m on true;
 revoke all on reports.v_sales_invoices from anon, authenticated;
-
--- ---------------------------------------------------------------- historia sprawy
--- Zastępuje trzy definicje z db/central/sales_cases.sql: faktura do kontraktu pochodzi z pełnej listy, invoice_key to
--- invoice_id. Uruchomić po pierwszym zapisie faktur, a zaraz potem: select cases.refresh();
-create or replace function cases.link_invoices(p_run bigint)
-returns integer language plpgsql set search_path to 'public','extensions' as $$
-declare v_n int;
-begin
-  with i as materialized (
-    select t.invoice_id::text as key, t.issue_date, t.net_eur_cents / 100.0 as eur, core.norm_company_name(t.client_name) as nname,
-      core.company_root(core.company_for_name(t.client_name)) as company_id
-    from reports.v_sales_invoices t where t.net_eur_cents > 0),
-  p as (
-    select k.contract_id, i.key, abs(i.eur - k.amount_eur) <= greatest(k.amount_eur * 0.02, 1) as full_amount, i.eur, k.amount_eur, i.issue_date, k.contract_at
-    from cases.contract_cases k join i on (i.company_id = k.company_id or i.nname = core.norm_company_name(k.customer_name))
-      and i.issue_date between k.contract_at::date - 1 and k.contract_at::date + 120
-    where k.run_id = p_run and k.amount_eur > 0 and i.eur <= k.amount_eur * 1.02),
-  q as (
-    select p.*, count(*) over (partition by key) as contracts, count(*) filter (where full_amount) over (partition by key) as full_contracts,
-      count(*) filter (where full_amount) over (partition by contract_id) as full_invoices,
-      -- kilka takich samych kwot: faktura należy do ostatniego kontraktu przed nią, kontrakt do pierwszej faktury po nim
-      row_number() over (partition by contract_id, full_amount order by issue_date, key) as first_invoice,
-      row_number() over (partition by key, full_amount order by contract_at desc, contract_id) as last_contract from p)
-  insert into cases.contract_invoices (run_id, contract_id, invoice_key, confidence, method)
-  select p_run, contract_id, key,
-    case when full_amount and full_contracts = 1 and full_invoices = 1 then 'certain'
-         when full_amount and first_invoice = 1 and last_contract = 1 then 'probable' else 'uncertain' end,
-    case when full_amount then 'customer_and_amount' else 'partial_amount' end
-  from q where (full_amount and first_invoice = 1 and last_contract = 1) or (full_contracts = 0 and contracts = 1 and full_invoices = 0);
-  get diagnostics v_n = row_count;
-  return v_n;
-end $$;
-
-create or replace view cases.v_contracts as
-select k.contract_id, k.customer_name, k.company_id, em.full_name as trader, k.products, k.amount_eur, k.contract_at, k.signed_at,
-  k.confidence, k.method, k.evidence, k.candidates, k.repeat_order, k.bought_before, k.case_id, v.origin,
-  k.inquiry_at,
-  (select min(ev.at) from cases.case_events ev where ev.run_id = k.run_id and ev.case_id = k.case_id and ev.direction = 'out' and ev.at > k.inquiry_at) as first_reply_at,
-  k.offer_at as first_offer_at, v.order_at, i.first_invoice_at, i.invoices, i.invoice_confidence,
-  round((extract(epoch from k.contract_at - k.inquiry_at) / 86400)::numeric, 1) as days_inquiry_to_contract,
-  i.first_invoice_at - k.contract_at::date as days_contract_to_invoice,
-  k.inquiry_ref, k.inquiry_match, v.opened_at as case_opened_at
-from cases.contract_cases k left join core.employees em on em.id = k.employee_id left join cases.v_cases v on v.case_id = k.case_id
-left join lateral (select min(t.issue_date) as first_invoice_at, array_agg(t.invoice_number order by t.issue_date) as invoices,
-    case when bool_or(x.confidence = 'uncertain') then 'uncertain' when bool_or(x.confidence = 'probable') then 'probable' else 'certain' end as invoice_confidence
-  from cases.contract_invoices x join reports.sales_invoices t on t.invoice_id::text = x.invoice_key
-  where x.run_id = k.run_id and x.contract_id = k.contract_id having count(*) > 0) i on true
-where k.run_id = cases.current_run();
-
-create or replace view cases.v_timeline as
-select e.case_id, e.at, e.kind, e.direction, e.mailbox, e.address, r.subject, c.summary, e.confidence, e.method, e.ref
-from cases.case_events e left join raw.emails r on r.id = e.email_id left join raw.email_classifications c on c.email_id = e.email_id
-where e.run_id = cases.current_run()
-union all
-select k.case_id, k.contract_at, 'contract', 'out', null, null, k.contract_id, k.customer_name || ', ' || array_to_string(k.products, '; '), k.confidence, k.method, k.contract_id
-from cases.contract_cases k where k.run_id = cases.current_run() and k.case_id is not null
-union all
-select k.case_id, t.issue_date::timestamptz, 'invoice', 'out', null, null, t.invoice_number, t.client_name, i.confidence, i.method, i.invoice_key
-from cases.contract_invoices i join cases.contract_cases k on k.run_id = i.run_id and k.contract_id = i.contract_id
-join reports.sales_invoices t on t.invoice_id::text = i.invoice_key where i.run_id = cases.current_run() and k.case_id is not null;
