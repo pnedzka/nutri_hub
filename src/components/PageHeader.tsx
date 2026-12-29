@@ -26,8 +26,9 @@ export function Breadcrumbs({ trail }: { trail: Crumb[] }) {
         {trail.map((c, i) => (
           <li key={`${c.to}-${i}`} className="inline-flex min-w-0 items-center gap-1">
             {i > 0 && <ChevronRight size={14} className="shrink-0 text-gray-400" aria-hidden="true" />}
-            <Link to={c.to} className={`truncate ${link}`}>
-              {c.label}
+            {/* On a touch screen (tablets show the whole trail) every step is a 44 px target. */}
+            <Link to={c.to} className={`min-w-0 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center ${link}`}>
+              <span className="truncate">{c.label}</span>
             </Link>
           </li>
         ))}
