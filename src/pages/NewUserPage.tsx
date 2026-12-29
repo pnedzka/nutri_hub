@@ -20,6 +20,7 @@ import {
   wizardSteps,
   type NewUserForm,
   type StepId,
+  worksInHubSpot,
 } from '../../shared/newUserWizard.ts';
 import { defaultLicense, microsoftLogin, type MicrosoftLicense, type MicrosoftLicensesAnswer, type MicrosoftResult } from '../../shared/microsoft365.ts';
 import { AppPicker } from '../components/AppPicker';
@@ -36,7 +37,7 @@ import { PageHeader } from '../components/PageHeader';
 import { HOME } from '../lib/breadcrumbs';
 import { Stepper } from '../components/Stepper';
 import { SignatureEditor } from '../components/SignatureEditor';
-import { isLaptop, LAPTOP_NAMES, LAPTOPS, type OnboardingDetail } from '../../shared/onboarding.ts';
+import { isLaptop, LAPTOP_NAMES, LAPTOPS, type Auto, type OnboardingDetail } from '../../shared/onboarding.ts';
 import { TEXT_FIELDS, type SignatureChoices, type SignaturePerson } from '../../shared/signatureProfile.ts';
 import { available } from '../apps';
 import { api } from '../lib/api';
@@ -178,6 +179,8 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const { people, offices, load: loadPeople } = usePeople();
   const suggested = templateForDepartment(list?.department ?? '');
   const defaultApps = DEFAULT_APPS.filter((id) => grantable.includes(id)) as AppId[];
+  // Crossed out on the onboarding list ("Niepotrzebne dla tej osoby") = not offered by default in the form either.
+  const wanted = (auto: Auto) => !list?.items.some((i) => i.auto === auto && i.status === 'skipped');
   const givesPhone = Boolean(list && list.laptop !== 'none');
   const emptyForm = (): NewUserForm => ({
     email: '',
@@ -193,16 +196,16 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     ictLevel: '',
     role: 'user',
     apps: suggested ? applyTemplate(suggested, defaultApps, grantable.filter((id) => available(id))) : defaultApps,
-    mailbox: true,
+    mailbox: wanted('mailbox'),
     mailboxDescription: '',
     mailboxSize: DEFAULT_MAILBOX_SIZE as MailboxSize,
     // In an onboarding the company phone is already working (its step comes first), so the password goes to it.
     sms: givesPhone,
     phone: '',
     knowledgeBase: true,
-    microsoft: true,
+    microsoft: wanted('microsoft'),
     microsoftLicense: '',
-    hubspot: true,
+    hubspot: wanted('hubspot') && worksInHubSpot(list?.department ?? ''),
     leaveDays: String(DEFAULT_ANNUAL_DAYS),
     leaveFirstDays: '',
     onboarding: available('onboarding') ? 'mac' : '',
@@ -231,10 +234,23 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const [discarding, setDiscarding] = useState(false);
   // The apps follow the department's template until they are changed by hand.
   const [appsTouched, setAppsTouched] = useState(false);
+  // So does the HubSpot account (Logistics works without one), unless the list says it is not needed.
+  const [hubspotTouched, setHubspotTouched] = useState(false);
   const setsDoorCodes = !!me && canManageDoorCodes(me);
   // The position in the sales team (Sales performance): administrators, where the module is on.
   const setsLevel = isAdmin && available('sales');
   const ctx = useMemo(() => ({ mailboxDomains, microsoftDomains, doorCodes: setsDoorCodes }), [mailboxDomains, microsoftDomains, setsDoorCodes]);
+  // The list is right below the form: a task crossed out (or needed after all) while the form is open changes it too.
+  const [listed, setListed] = useState({ mailbox: wanted('mailbox'), microsoft: wanted('microsoft'), hubspot: wanted('hubspot') });
+  const listNow = { mailbox: wanted('mailbox'), microsoft: wanted('microsoft'), hubspot: wanted('hubspot') };
+  if (listNow.mailbox !== listed.mailbox || listNow.microsoft !== listed.microsoft || listNow.hubspot !== listed.hubspot) {
+    setListed(listNow);
+    set({
+      ...(listNow.mailbox !== listed.mailbox && { mailbox: listNow.mailbox }),
+      ...(listNow.microsoft !== listed.microsoft && { microsoft: listNow.microsoft && !licensesError }),
+      ...(listNow.hubspot !== listed.hubspot && { hubspot: listNow.hubspot }),
+    });
+  }
   const steps = wizardSteps(form, ctx);
   // Days of leave (Paweł, 28.12.2026: set together with the account), for whoever gets Leave.
   const setsLeave = available('leave') && getsLeave(form);
@@ -322,6 +338,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   const department = (value: string) => {
     const template = templateForDepartment(value);
     const patch: Partial<NewUserForm> = { department: value };
+    if (!hubspotTouched) patch.hubspot = wanted('hubspot') && worksInHubSpot(value);
     if (template && !appsTouched) patch.apps = applyTemplate(template, form.apps, grantable.filter((id) => available(id)));
     set(patch);
   };
@@ -449,6 +466,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
       setForm(emptyForm());
       setReached(0);
       setAppsTouched(false);
+      setHubspotTouched(false);
       openStep(null);
       onCreated?.();
     } catch (err) {
@@ -736,7 +754,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                       </fieldset>
                     )}
                     <div className="border-t border-gray-100 pt-4">
-                      <Check checked={form.hubspot} onChange={(hubspot) => set({ hubspot })} title={tr('Needs a HubSpot account')}>
+                      <Check checked={form.hubspot} onChange={(hubspot) => { setHubspotTouched(true); set({ hubspot }); }} title={tr('Needs a HubSpot account')}>
                         {tr('Administrators and people with “Create HubSpot accounts” get a to-do and an e-mail to make it in HubSpot and set the permissions. Untick it for people who do not work in HubSpot.')}
                       </Check>
                     </div>

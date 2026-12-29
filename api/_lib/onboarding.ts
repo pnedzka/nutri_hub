@@ -28,6 +28,7 @@ import {
 import { isUuid } from '../../shared/profile.js';
 import { requireUser, type Profile } from './auth.js';
 import { appUrl, handle, HttpError, json, readJson } from './http.js';
+import { dropHubSpotRequest, requestHubSpotAccount } from './hubspotAccounts.js';
 import { todayInPoland } from './leave.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
@@ -504,6 +505,8 @@ export function onboardingPost(request: Request): Promise<Response> {
         const itemId = idOf((body.task as Row | undefined)?.id, 'The task');
         if (!(ITEM_STATUSES as readonly unknown[]).includes(body.status)) throw new HttpError(400, 'Unknown status.');
         const open = body.status === 'open';
+        const { items, summary, people } = await one(listId());
+        const before = items.find((i) => i.id === itemId);
         const { data, error } = await db()
           .from('onboarding_items')
           .update({ status: body.status, done_at: open ? null : new Date().toISOString(), done_by: open ? null : me.id })
@@ -512,6 +515,11 @@ export function onboardingPost(request: Request): Promise<Response> {
           .select('id');
         if (error) throw error;
         if (!data?.length) throw new HttpError(404, 'This task no longer exists. Refresh the page.');
+        // With the account made, HubSpot has a to-do of its own with the people who create those accounts: it goes with
+        // the task, and comes back when the task crossed out is needed after all.
+        const person = before?.auto === 'hubspot' && summary.userId ? people.get(summary.userId) : undefined;
+        if (person && !open) await dropHubSpotRequest(person.id, by);
+        if (person && open && before?.status === 'skipped') await requestHubSpotAccount(appUrl(request), { ...person, jobTitle: summary.jobTitle, department: summary.department }, { id: me.id, name: by.name });
         await settle(listId(), by);
         return json(await detail(listId()));
       }

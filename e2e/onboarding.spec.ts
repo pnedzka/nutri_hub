@@ -255,6 +255,25 @@ test('@phone the last question before the account has a row for each thing', asy
   await fits(page);
 });
 
+// Paweł 29.12.2026: a task crossed out on the list still asked for the account, because the form had its own tick.
+test('@phone HubSpot crossed out on the list is unticked in the form too', async ({ page }) => {
+  backend.onboarding.tasks.push({ ...backend.onboarding.tasks[1], id: '00000000-0000-4000-8000-0000000000f1', title: 'Konto HubSpot', auto: 'hubspot' });
+  await backend.as({ ...OFFICE, apps: ['create-users', 'news'] });
+  await startList(page);
+  await next(page);
+  await page.getByRole('button', { name: 'Działania: Konto HubSpot' }).click();
+  await page.getByRole('menuitem', { name: 'Niepotrzebne dla tej osoby' }).click();
+  await expect(page.getByRole('listitem', { name: 'Konto HubSpot' })).toContainText('Niepotrzebne');
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.org');
+  await page.getByLabel('Powtórz e-mail').fill('nina@example.org');
+  for (let i = 0; i < 5 && !(await heading(page, 'Aplikacje i dostęp').isVisible()); i++) await next(page);
+  const box = page.getByRole('checkbox', { name: /^Potrzebuje konta HubSpot/ });
+  await expect(box).not.toBeChecked();
+  await page.getByRole('button', { name: 'Działania: Konto HubSpot' }).click();
+  await page.getByRole('menuitem', { name: 'Jednak potrzebne' }).click();
+  await expect(box).toBeChecked();
+});
+
 test('Add user without a list starts one, or none', async ({ page }) => {
   await page.goto('/users/new');
   await expect(page.getByText('Set it up first')).toBeVisible();
