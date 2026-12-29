@@ -156,7 +156,7 @@ export default function App() {
           {available('onboarding') && <Route path="/onboarding/*" element={<OnboardingOnly><OnboardingPage /></OnboardingOnly>} />}
           {available('equipment') && <Route path="/equipment" element={<EquipmentOnly><EquipmentPage /></EquipmentOnly>} />}
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
-          {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
+          {available('sales') && <Route path="/sales/*" element={<AppOnly app="sales"><SalesPage /></AppOnly>} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

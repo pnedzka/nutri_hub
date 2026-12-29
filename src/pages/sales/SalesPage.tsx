@@ -5,7 +5,8 @@ import { SettingsPage } from './SettingsPage';
 import { ReportView, ReportsList } from './ReportsPage';
 import { PeriodPicker } from './PeriodPicker';
 import { usePeriod, withQuery } from './usePeriod';
-import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { useAuth } from '../../lib/auth';
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart3, Gauge, Inbox, Info, Mail, ShieldAlert, TrendingDown, Users } from 'lucide-react';
 import {
   ALERT_TITLES,
@@ -760,6 +761,9 @@ function TeamMargin({ board }: { board: SalesBoard }) {
   return <BarChart points={points} format={(v) => eur(v, true).replace(' EUR', '')} ariaLabel="Team margin by month against the team's monthly break-even, EUR" />;
 }
 
+/** Settings (pay, targets, thresholds) are for administrators; people with "Sales performance" only read. */
+const useIsAdmin = () => useAuth((s) => s.user?.role === 'admin');
+
 function Board() {
   const { query, apiQuery } = usePeriod();
   const { data, error } = useApi<SalesBoard>(`${SALES_API}${apiQuery}`);
@@ -773,6 +777,7 @@ function Board() {
 }
 
 function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
+  const admin = useIsAdmin();
   const team = data.team;
   return (
     <>
@@ -836,9 +841,11 @@ function BoardBody({ data, query }: { data: SalesBoard; query: string }) {
       <SectionCard
         title="Positions and KPIs"
         note={
-          <Link to="/sales/settings" className="link">
-            Edit in Settings
-          </Link>
+          admin ? (
+            <Link to="/sales/settings" className="link">
+              Edit in Settings
+            </Link>
+          ) : undefined
         }
       >
         <IctLevels board={data} />
@@ -1220,19 +1227,21 @@ const TABS = [
 ];
 
 function WithTabs({ children }: { children: ReactNode }) {
+  const admin = useIsAdmin();
   const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/sales', label: 'Sales performance' }, TABS.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader title={title} icon={BarChart3} trail={trail} facts={!onTab}>
-        {onTab ? 'The sales team at a glance. Board only (pilot).' : facts}
+        {onTab ? 'The sales team at a glance. For the board and people with access.' : facts}
       </PageHeader>
-      <ModuleTabs label="Sales performance" tabs={TABS} />
+      <ModuleTabs label="Sales performance" tabs={admin ? TABS : TABS.filter((t) => t.to !== '/sales/settings')} />
       <CrumbsContext.Provider value={context}>{children}</CrumbsContext.Provider>
     </div>
   );
 }
 
 export function SalesPage() {
+  const admin = useIsAdmin();
   return (
     <Routes>
       <Route
@@ -1246,9 +1255,13 @@ export function SalesPage() {
       <Route
         path="settings"
         element={
-          <WithTabs>
-            <SettingsPage />
-          </WithTabs>
+          admin ? (
+            <WithTabs>
+              <SettingsPage />
+            </WithTabs>
+          ) : (
+            <Navigate to="/sales" replace />
+          )
         }
       />
       <Route

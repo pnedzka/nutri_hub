@@ -171,3 +171,27 @@ test('the board and the trader report show customer inquiries from the case hist
   await expect(page.getByText('creatine · Offer, no contract · 28 Oct 2026')).toBeVisible();
   await expect(page.getByText('Product not named · No reply from us · 25 Oct 2026')).toBeVisible();
 });
+
+// "Sales performance" as a permission (29.12.2026, Paweł: a sales manager who is not an administrator): reads the
+// team, the traders and the monthly reports; Settings and writing or approving reports stay with administrators.
+test('a person with the Sales performance permission reads the module without Settings', async ({ page }) => {
+  const reader = { ...TRADER, email: 'rita.reader@example.com', name: 'Rita Reader', apps: ['sales'] };
+  await backend.as(reader);
+  await page.goto('/sales');
+  await expect(page.getByRole('heading', { name: 'Sales performance' })).toBeVisible();
+  const tabs = page.getByRole('navigation', { name: 'Sales performance' });
+  await expect(tabs.getByRole('link', { name: 'Reports' })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Edit in Settings' })).toHaveCount(0);
+  await expect(page.getByRole('table').first().getByRole('row').nth(1)).toContainText('Alice Alpha');
+
+  // The address of Settings leads back to the overview.
+  await page.goto('/sales/settings');
+  await expect(page).toHaveURL(/\/sales$/);
+
+  // Without the permission the module does not open at all.
+  await backend.as(TRADER);
+  await page.goto('/sales');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Sales performance' })).toHaveCount(0);
+});
