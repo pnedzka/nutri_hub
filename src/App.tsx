@@ -19,6 +19,7 @@ import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { ToolInvoicesPage } from './pages/toolInvoices/ToolInvoicesPage';
 import { DownloadsPage } from './pages/downloads/DownloadsPage';
+import { EmployeeFilesPage } from './pages/employeeFiles/EmployeeFilesPage';
 import { EquipmentPage } from './pages/equipment/EquipmentPage';
 import { OnboardingPage } from './pages/onboarding/OnboardingPage';
 import { SalesPage } from './pages/sales/SalesPage';
@@ -141,6 +142,7 @@ export default function App() {
           {available('apex-chat') && <Route path="/apex/insights" element={<AppOnly app="apex-chat"><AdminOnly><ApexInsights /></AdminOnly></AppOnly>} />}
           <Route path="/calendar/*" element={<CalendarOnly><CalendarPage /></CalendarOnly>} />
           <Route path="/team" element={<TeamPage />} />
+          <Route path="/team/files/*" element={<AppOnly app="employee-files"><EmployeeFilesPage /></AppOnly>} />
           <Route path="/downloads" element={<DownloadsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />

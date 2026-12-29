@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, MapPin, Network, Search, UsersRound } from 'lucide-react';
+import { MapPin, Search, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ViewTabs } from '../../components/ModuleTabs';
 import type { Office, TeamMember } from '../../../shared/profile.ts';
 import { DownloadContacts } from '../../components/AddToContacts';
 import { Avatar } from '../../components/Avatar';
@@ -11,11 +10,11 @@ import { Input } from '../../components/Input';
 import { useAuth } from '../../lib/auth';
 import { usePeople } from '../../lib/people';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
+import { DocumentGaps, DocumentWarning } from '../employeeFiles/DocumentWarning';
 import { ContactLinks } from './contacts';
 import { OrgChart } from './OrgChart';
+import { TeamTabs, type TeamView } from './TeamTabs';
 import { PageHeader } from '../../components/PageHeader';
-
-type View = 'chart' | 'list';
 
 /** Lower case without Polish diacritics, so "lodz" finds "Łódź". */
 const fold = (text: string) => text.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -25,7 +24,7 @@ function PersonCard({ person, office }: { person: TeamMember; office: Office | u
     <Card className="p-4 sm:p-5 h-full">
       <div className="flex items-start gap-3">
         <Avatar name={person.name} email={person.email} url={person.avatarUrl} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="font-semibold text-gray-900 [overflow-wrap:anywhere]">{person.name || person.email}</p>
           {(person.jobTitle || person.department) && (
             <p className="text-sm text-gray-500">{[person.jobTitle, person.department].filter(Boolean).join(' · ')}</p>
@@ -36,6 +35,7 @@ function PersonCard({ person, office }: { person: TeamMember; office: Office | u
             </p>
           )}
         </div>
+        <DocumentWarning personId={person.id} />
       </div>
       <div className="mt-3">
         <ContactLinks person={person} />
@@ -68,10 +68,10 @@ export function TeamPage() {
   // The org chart first once anyone has a manager; the choice stays in the address (?view=).
   const hasManagers = (people ?? []).some((p) => p.managerId);
   const asked = params.get('view');
-  const view: View = asked === 'chart' || asked === 'list' ? asked : hasManagers ? 'chart' : 'list';
+  const view: TeamView = asked === 'chart' || asked === 'list' ? asked : hasManagers ? 'chart' : 'list';
   // ?person=<id> (the notification that someone joined) opens their card on the chart.
   const askedPerson = params.get('person');
-  const setView = (next: View) => setParams((p) => {
+  const setView = (next: TeamView) => setParams((p) => {
     p.set('view', next);
     return p;
   }, { replace: true });
@@ -81,15 +81,7 @@ export function TeamPage() {
       <PageHeader title="Team" icon={UsersRound} actions={<DownloadContacts />}>
         Who is who at Nutri Partners and who reports to whom. Your own details are in <Link to="/profile" className="link">My profile</Link>.
       </PageHeader>
-      <ViewTabs
-        label="Team view"
-        value={view}
-        onChange={setView}
-        tabs={[
-          { id: 'chart', label: (<><Network size={16} /> Org chart</>) },
-          { id: 'list', label: (<><LayoutGrid size={16} /> Directory</>) },
-        ]}
-      />
+      <TeamTabs value={view} onView={setView} />
       <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
         <Input
           id="team-search"
@@ -114,18 +106,20 @@ export function TeamPage() {
       {error && !people && <ErrorNote>{error}</ErrorNote>}
       {!people && !error && <Loading />}
       {people && shown.length === 0 && <Empty>Nobody matches your search.</Empty>}
-      {people && view === 'chart' && (shown.length > 0 || !filtered) && (
-        <OrgChart key={askedPerson ?? ''} openPerson={askedPerson} people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
-      )}
-      {view === 'list' && shown.length > 0 && (
-        <ul className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((p) => (
-            <li key={p.id} className="min-w-0">
-              <PersonCard person={p} office={officeById.get(p.officeId ?? '')} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <DocumentGaps>
+        {people && view === 'chart' && (shown.length > 0 || !filtered) && (
+          <OrgChart key={askedPerson ?? ''} openPerson={askedPerson} people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
+        )}
+        {view === 'list' && shown.length > 0 && (
+          <ul className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((p) => (
+              <li key={p.id} className="min-w-0">
+                <PersonCard person={p} office={officeById.get(p.officeId ?? '')} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </DocumentGaps>
     </div>
   );
 }

@@ -306,3 +306,11 @@ describe('AI Assistant: onboarding and equipment (27.12.2026)', () => {
     }
   });
 });
+
+describe('AI Assistant: employee files (29.12.2026)', () => {
+  it('answers only people with the permission and administrators', () => {
+    expect(intranetToolAllowed('employee_files', person('user', ['apex-chat', 'employee-files']))).toBe(true);
+    expect(intranetToolAllowed('employee_files', person('admin', []))).toBe(true);
+    expect(intranetToolAllowed('employee_files', person('user', ['apex-chat', 'onboarding', 'create-users', 'edit-users']))).toBe(false);
+  });
+});

@@ -50,8 +50,10 @@ import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType 
 import { requireUser } from './auth.js';
 import { homeContestsFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
+import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { answered, changeGuests, checkGuests, dropGuests, eventChanges, guestIds, guestNames, guestsOf, invitablePeople, notifyAuthor, notifyCancelled, notifyChanged, notifyDeclined, notifyInvited, notifyUninvited, respond, setGuests } from './calendarInvites.js';
 import { GoogleRefused, calendarConfig, calendarEvent, createEvent, deleteEvent, googleEventPatch, listEvents, patchEvent, updateEvent, type CalendarEventRow } from './googleCalendar.js';
+import { fileEnds } from './employeeFiles.js';
 import { contractsBetween } from './intranetContracts.js';
 import { allSettings, seesType, tripApprovers } from './leave.js';
 import { logError } from './monitoring.js';
@@ -336,10 +338,12 @@ export async function calendarWeek(viewer: Viewer & { id: string }, from: string
     guestsOf(google.rows.map(seriesOf)).catch((error) => (logError('dashboard.invites', error), new Map<string, CalendarGuest[]>())),
     canAdd ? invitablePeople().catch((error) => (logError('dashboard.people', error), [])) : Promise.resolve(undefined),
   ]);
+  // The ends of employees' contracts and other documents, only for "Employee files" (29.12.2026).
+  const ends = seesEmployeeFiles(viewer) ? await fileEnds(from, to, labels).catch((error) => (logError('dashboard.employeeFiles', error), [])) : [];
   // Invited people see the event even when it is not "Visible to everyone" (9.12.2026).
   const invited = (e: CalendarEventRow) => guests.get(seriesOf(e))?.some((g) => g.id === viewer.id) ?? false;
   const events = google.rows.filter((e) => full || e.everyone || invited(e)).map((e) => eventItem(e, viewer, guests.get(seriesOf(e))));
-  return { from, days, google: google.state, canAdd, ...(people ? { people } : {}), labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...events] };
+  return { from, days, google: google.state, canAdd, ...(people ? { people } : {}), labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...ends, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {

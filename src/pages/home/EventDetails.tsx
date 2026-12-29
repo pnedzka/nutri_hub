@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Calendar, CalendarDays, Check, Eye, MapPin, Pencil, Repeat, Tag, Trash2, UserRound, Users, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
@@ -82,7 +83,7 @@ export function EventDetails({ item, label, onClose, onEdit, onDelete, onRespond
         {item.kind === 'event' && (
           <div className="flex gap-2.5">
             <dt className="pt-0.5 text-gray-400"><Eye size={16} aria-label="Who sees it" /></dt>
-            <dd className="text-gray-800">{item.everyone ? 'Visible to everyone' : 'Full calendar only'}</dd>
+            <dd className="text-gray-800">{item.employeeFile ? 'Only people with Employee files' : item.everyone ? 'Visible to everyone' : 'Full calendar only'}</dd>
           </div>
         )}
         {item.guests && item.guests.length > 0 && (
@@ -141,6 +142,7 @@ export function EventDetails({ item, label, onClose, onEdit, onDelete, onRespond
       ) : (
         <p className="mt-4 border-t border-gray-100 pt-4 text-gray-500">No description.</p>
       )}
+      {item.employeeFile && <p className="mt-3"><Link to={`/team/files/${item.employeeFile}`} className="link">Open the employee file</Link></p>}
     </Dialog>
   );
 }

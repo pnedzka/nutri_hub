@@ -7,6 +7,8 @@ import { buildOrgTree, CARD_H, CARD_W, chainOf, layoutOrg, type OrgTree } from '
 import type { Office, TeamMember } from '../../../shared/profile.ts';
 import { Avatar } from '../../components/Avatar';
 import { Card } from '../../components/Card';
+import { DocumentWarning } from '../employeeFiles/DocumentWarning';
+import { useTeamFiles } from '../employeeFiles/teamFiles';
 import { ContactLinks } from './contacts';
 import { useFocusTrap } from '../../lib/focusTrap';
 
@@ -151,7 +153,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches, openPerson = n
               const p = byId.get(id)!;
               const dim = matches && !matches.has(id);
               return (
-                <li key={id}>
+                <li key={id} className="inline-flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => select(id)}
@@ -160,6 +162,7 @@ export function OrgChart({ people, offices, me, isAdmin, matches, openPerson = n
                     <Avatar name={p.name} email={p.email} url={p.avatarUrl} size="sm" />
                     {label(p)}
                   </button>
+                  <DocumentWarning personId={id} />
                 </li>
               );
             })}
@@ -447,6 +450,7 @@ interface CardProps {
 
 function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isSelected, onPath, dim, onSelect, onToggle }: CardProps) {
   const name = label(person);
+  const warned = useTeamFiles()?.gaps.has(person.id);
   return (
     <div
       data-card
@@ -458,7 +462,7 @@ function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isS
           type="button"
           aria-pressed={isSelected}
           onClick={() => onSelect(person.id)}
-          className={`relative flex h-full w-full items-center gap-3 overflow-hidden rounded-xl border bg-white pl-4 pr-3 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] ${
+          className={`relative flex h-full w-full items-center gap-3 overflow-hidden rounded-xl border bg-white pl-4 ${warned ? 'pr-10' : 'pr-3'} text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] ${
             isSelected ? 'border-[#CC1F1F] shadow-lg ring-4 ring-[#CC1F1F]/15' : onPath ? 'border-[#CC1F1F]/40' : 'border-gray-200'
           }`}
         >
@@ -470,6 +474,7 @@ function ChartCard({ person, x, y, depth, team, hasReports, collapsed, isMe, isS
           </span>
           {isMe && <span className="self-start mt-2.5 rounded-full bg-[#CC1F1F] px-1.5 py-0.5 text-xs font-semibold leading-none text-white">You</span>}
         </button>
+        <DocumentWarning personId={person.id} className="absolute! right-2 top-1/2 -translate-y-1/2" />
         {hasReports && (
           <button
             type="button"
@@ -549,6 +554,7 @@ function OutlineItem({ id, depth, ...props }: ViewProps & { id: string; depth: n
           </span>
           {reports.length > 0 && <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{tree.teamSize.get(id)}</span>}
         </button>
+        <DocumentWarning personId={id} className="mr-2" />
       </div>
       {reports.length > 0 && (
         // Closing slides the team up, then hides it (visibility changes at the end of the transition).
@@ -588,7 +594,9 @@ function PersonPanel({ person, office, tree, byId, me, onSelect, onClose }: Pane
   // The focus moves into the panel and comes back to the person's card; on phones the sheet covers the chart, so
   // Tab stays inside it.
   const panel = useRef<HTMLElement>(null);
-  useFocusTrap(panel, true, { onEscape: onClose, trap: () => !window.matchMedia('(min-width: 768px)').matches });
+  // While a window opened from the panel (Files) is over it, the keys belong to that window.
+  const covered = () => Boolean(document.querySelector('[aria-modal="true"]'));
+  useFocusTrap(panel, true, { onEscape: () => { if (!covered()) onClose(); }, trap: () => !covered() && !window.matchMedia('(min-width: 768px)').matches });
   return (
     <>
       <div className="org-fade fixed inset-0 z-40 bg-black/30 md:hidden" onClick={onClose} aria-hidden="true" />
@@ -615,6 +623,7 @@ function PersonPanel({ person, office, tree, byId, me, onSelect, onClose }: Pane
           <h2 className="mt-3 font-semibold text-gray-900 [overflow-wrap:anywhere]">
             {label(person)}
             {person.id === me && <span className="ml-1.5 rounded-full bg-[#CC1F1F] px-1.5 py-0.5 align-middle text-xs font-semibold text-white">You</span>}
+            <DocumentWarning personId={person.id} className="ml-1 align-middle" />
           </h2>
           {(person.jobTitle || person.department) && <p className="text-sm text-gray-500">{[person.jobTitle, person.department].filter(Boolean).join(' · ')}</p>}
           {office && (

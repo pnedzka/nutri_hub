@@ -8,6 +8,7 @@ import { formatRange, isWorkingDay, isWorkingType, parseDate, toIso, type LeaveT
 import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
 import { mailboxWarnings } from './companyMailbox.js';
 import { closeHubSpotTodos } from './hubspotAccounts.js';
+import { remindEmployeeFiles } from './employeeFiles.js';
 import { remindOnboarding } from './onboarding.js';
 import { finishContests } from './contestNotices.js';
 import { remindContracts } from './contracts.js';
@@ -216,6 +217,9 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
 
   // Late tasks in the onboarding of new people (onboarding.ts, 27.12.2026).
   reminders += await remindOnboarding(baseUrl, today).catch((error) => (logError('daily.onboarding', error), 0));
+
+  // Documents of employees that are missing or end (employeeFiles.ts, 29.12.2026).
+  reminders += await remindEmployeeFiles(baseUrl, today).catch((error) => (logError('daily.employeeFiles', error), 0));
 
   // L10: approved leave starting on the next working day, one notification per manager.
   const next = nextWorkingDay(today);

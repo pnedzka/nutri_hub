@@ -22,6 +22,8 @@ import { allSettings, balances, todayInPoland } from './leave.js';
 import { productCard, search as regulatorySearch } from './regulatory.js';
 import { toolInvoicesBoard } from './toolInvoices.js';
 import { listDownloads } from './downloads.js';
+import { employeeFilesForChat } from './employeeFiles.js';
+import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { db } from './supabase.js';
@@ -176,6 +178,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'employee_files',
+    description:
+      'Which documents of employees are in Intranet → Team → Employee files (contract, NDA, equipment handover protocol, certificates): for each person whether each one is there, missing, expired or ending soon, and until when it is valid. Only for people with the Employee files permission. It never gives the content of a document. Use it for "who has no NDA", "whose contract ends soon".',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'my_equipment',
     description: "The company equipment registered to the asker (laptop, phone, monitor, accessories) with sticker codes and serial numbers, as on My profile. Only the asker's own; corrections go to administration.",
     input_schema: { type: 'object', properties: {} },
@@ -240,6 +248,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
+  if (name === 'employee_files') return seesEmployeeFiles(person);
   if (name === 'my_equipment') return isAvailable('onboarding', modules);
   if (name === 'company_files') return true;
   if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
@@ -288,6 +297,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       sales_results: 'This person does not see contract results in the Intranet.',
       tool_invoices: 'This person has no access to Tool invoices in the Intranet.',
       onboarding: 'This person has no access to Onboarding or Equipment in the Intranet.',
+      employee_files: 'This person has no access to Employee files in the Intranet.',
       ai_costs: 'AI costs are for administrators only.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
@@ -306,6 +316,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
   if (name === 'ai_costs') return { text: JSON.stringify(await aiCostsOf(input)), isError: false };
   if (name === 'onboarding') return { text: JSON.stringify(await onboardingForChat(person!)), isError: false };
+  if (name === 'employee_files') return { text: JSON.stringify(await employeeFilesForChat()), isError: false };
   if (name === 'my_equipment') return { text: JSON.stringify({ page: '/profile', equipment: (await heldBy(person!.id)).map(({ type, model, code, serial }) => ({ type: TYPE_NAMES[type], model, stickerCode: code, serial })) }), isError: false };
   if (name === 'company_files') {
     const files = (await listDownloads()).map((f) => ({ name: f.title, category: f.category, description: f.description, fileName: f.fileName, addedOn: f.fileAt.slice(0, 10), link: `/downloads?${new URLSearchParams({ q: f.title })}` }));
