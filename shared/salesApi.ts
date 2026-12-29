@@ -224,6 +224,97 @@ export interface IctLevel {
   result_period: string;
 }
 
+// ---------------------------------------------------------------- customer inquiries (the sales case history)
+// From the schema `cases` of the central database (db/central/sales_inquiries.sql): one row per need of a client, across
+// threads and mailboxes, so a reply in a new thread or from a colleague's mailbox still counts. The e-mail numbers above
+// (replied_pct, median_reply_h) are per message in one thread of one mailbox; these are per inquiry.
+
+export interface InquiryStats {
+  inquiries: number;
+  fromForms: number;
+  /** We wrote back at all. */
+  replied: number;
+  offers: number;
+  contracts: number;
+  /** Hours from the inquiry to our first reply / first offer (median of those that got one). */
+  medianReplyH: number | null;
+  medianOfferH: number | null;
+  /** No contract yet, a mail in the last 30 days. */
+  open: number;
+  /** Open, and the last word was the client's. */
+  waitingOnUs: number;
+  /** No contract and 30 days of silence. */
+  closed: number;
+}
+
+/** Everyone with an inquiry in the period, also people outside the ranking (administration answers inquiries too). */
+export type TraderInquiries = InquiryStats & { employeeId: number; fullName: string; reasons: Record<string, number> };
+
+export interface InquiryWaiting {
+  customer: string;
+  product: string | null;
+  openedAt: string;
+  stage: string;
+  daysSinceLast: number;
+}
+
+export interface InquiryLost {
+  customer: string;
+  product: string | null;
+  openedAt: string;
+  stage: string;
+  reason: string;
+  confidence: string | null;
+}
+
+export interface SalesInquiries {
+  /** The mail history starts here, so earlier inquiries are not known. */
+  dataSince: string;
+  team: InquiryStats | null;
+  /** Inquiries of the period that nobody answered and no trader owns in HubSpot. */
+  unassigned: number;
+  traders: TraderInquiries[];
+}
+
+/** Why an inquiry has no contract (set by AI from the summaries of the e-mails, db/central/sales_case_outcomes.sql). */
+export const INQUIRY_REASONS: Record<string, string> = {
+  in_progress: 'Still in progress',
+  price: 'Price',
+  we_declined: 'We declined',
+  not_available: 'Product not available',
+  customer_silent: 'Client went silent',
+  customer_postponed: 'Client postponed',
+  customer_resigned: 'Client resigned',
+  we_did_not_reply: 'We did not reply',
+  not_an_inquiry: 'Not an inquiry',
+  unclear: 'Unclear',
+  not_judged: 'Not assessed yet',
+};
+
+export const INQUIRY_STAGES: Record<string, string> = {
+  no_reply: 'No reply from us',
+  reply_no_offer: 'Reply, no offer',
+  offer_no_contract: 'Offer, no contract',
+  contract: 'Contract',
+};
+
+export const inquiryReason = (code: string) => INQUIRY_REASONS[code] ?? code;
+export const inquiryStage = (code: string) => INQUIRY_STAGES[code] ?? code;
+
+/** Share in whole percent; null when there is nothing to divide by. */
+export function sharePct(part: number, whole: number): number | null {
+  return whole > 0 ? Math.round((100 * part) / whole) : null;
+}
+
+/** The reasons of a trader from the most frequent, without the inquiries still in progress. */
+export function topReasons(reasons: Record<string, number>, limit = 3): { code: string; count: number }[] {
+  return Object.entries(reasons)
+    .filter(([code, count]) => code !== 'in_progress' && count > 0)
+    .map(([code, count]) => ({ code, count }))
+    .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+    .slice(0, limit);
+}
+
 export interface SalesBoard {
   generatedAt: string;
   period: SalesPeriod;
@@ -236,6 +327,8 @@ export interface SalesBoard {
   concentration: ConcentrationRow[];
   apex: ApexRow[];
   ownership: { customers: number; auto: number; toReview: number };
+  /** Missing when the case history could not be read. */
+  inquiries?: SalesInquiries;
   thresholds: Partial<Record<AlertCode, number>>;
   /** Sales of the period against the targets of its months: only traders with a target; targetEur null = none set. */
   target: { fromMonth: string; toMonth: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
@@ -323,6 +416,8 @@ export interface SalesTrader {
   purchaseCommissionPct?: number | null;
   /** Missing when the LinkedIn data could not be read. */
   linkedin?: { latest: LinkedinLatest | null; history: LinkedinPoint[] };
+  /** Missing when the case history could not be read. own null = no inquiry of this trader in the period. */
+  inquiries?: { dataSince: string; own: TraderInquiries | null; team: InquiryStats | null; waiting: InquiryWaiting[]; lost: InquiryLost[] };
 }
 
 // ---- Formatting and small rules, shared by the page and the tests ----

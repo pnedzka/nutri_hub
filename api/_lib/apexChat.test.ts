@@ -118,7 +118,7 @@ describe('the regulatory check of a BID BUY ticket in bid_card (17.12.2026)', ()
 });
 
 describe('sales history for administrators (Paweł 29.12.2026)', () => {
-  const TOOLS_OF_SALES = ['sales_stats', 'sales_cases', 'sales_case'];
+  const TOOLS_OF_SALES = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
   const boss = scopeFor(admin, null, ADMIN_PERSON);
 
   it('only an administrator asking as themselves gets it', () => {
@@ -143,6 +143,7 @@ describe('sales history for administrators (Paweł 29.12.2026)', () => {
     expect(toolCall('sales_cases', { kind: 'inquiries', state: 'price' }, boss)).toMatchObject({ args: { p_state: 'price' } });
     expect(toolCall('sales_cases', { kind: 'contracts', state: 'price' }, boss)).toMatchObject({ args: { p_state: null } });
     expect(toolCall('sales_case', {}, boss)).toHaveProperty('error');
+    expect(toolCall('sales_traders', { from: '2026-12-01', to: 'soon', employee: 3 }, boss)).toEqual({ fn: 'sales_traders', args: { p_all: true, p_from: '2026-12-01', p_to: null } });
     expect(sourceOf('sales_case', { id: '1-S-AA-2026' })).toEqual({ label: 'One sale step by step', detail: '1-S-AA-2026' });
   });
 });

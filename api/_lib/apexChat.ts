@@ -87,7 +87,7 @@ const CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contra
 /** Sales history across portfolios (db/central/apex_chat_sales_cases.sql): administrators asking as themselves. */
 /** Why an inquiry has no contract (cases.outcomes, judged by Claude Haiku in n8n from the summaries of the e-mails; 29.12.2026). */
 const INQUIRY_OUTCOMES = ['in_progress', 'price', 'we_declined', 'not_available', 'customer_silent', 'customer_postponed', 'customer_resigned', 'we_did_not_reply', 'not_an_inquiry'];
-const SALES_TOOLS = ['sales_stats', 'sales_cases', 'sales_case'];
+const SALES_TOOLS = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
 /** Permissions that show every contract (not only the person's own). */
 const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'];
 
@@ -106,7 +106,7 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Regulatory status: as the Regulatory page (seesRegulatory); the product card (product_card in apexIntranet.ts) with
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
- * - Sales history (sales_stats, sales_cases, sales_case; 29.12.2026): times from inquiry to reply, offer, contract and
+ * - Sales history (sales_stats, sales_cases, sales_case, and sales_traders = inquiries per person; 29.12.2026): times from inquiry to reply, offer, contract and
  *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too).
  *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
@@ -241,6 +241,18 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'sales_traders',
+    description:
+      'Administrators only. Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the whole team and inquiries with no person.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        from: str('First day, YYYY-MM-DD (default 2026-10-20, the start of the e-mail history).'),
+        to: str('Last day, YYYY-MM-DD (default today).'),
+      },
+    },
+  },
+  {
     name: 'sales_cases',
     description:
       'Administrators only. List of sales contracts with their inquiry, reply, offer and invoice dates, or of client inquiries (also those without a reply, an offer or a contract). Use sales_case for one of them step by step.',
@@ -319,6 +331,8 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       return { fn: 'product_regulatory', args: { p_q: s(input.query) } };
     case 'sales_stats':
       return { fn: 'sales_stats', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to), p_trader: s(input.trader), p_product: s(input.product) } };
+    case 'sales_traders':
+      return { fn: 'sales_traders', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to) } };
     case 'sales_cases':
       return {
         fn: 'sales_cases',
@@ -431,7 +445,9 @@ How to answer:
   gives other people only what the home page shows them: never invent values of other traders).
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists
-  (e.g. inquiries without a reply), sales_case for one sale step by step. Always say how many contracts or inquiries a
+  (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders to compare people (inquiries,
+  replies, offers, contracts and reasons of no contract per person; the person of an inquiry is who first replied,
+  else the trader of the contract, else the owner of the client in HubSpot). Always say how many contracts or inquiries a
   median comes from, and with fewer than 10 say it is a small sample. Give contracts with an uncertain or missing link
   separately with the reason (mailbox_not_connected = the trader's mailbox is not in the database, before_mail_history
   = the inquiry may be older than our e-mails); never count them as linked or guess their inquiry. A missing reply or

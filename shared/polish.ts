@@ -235,7 +235,6 @@ export const PL = {
   'An invitation goes to {email}.': 'Zaproszenie pójdzie na {email}.',
   'The account {email} gets the start password you set.': 'Konto {email} dostanie ustawione przez Ciebie hasło startowe.',
   'The person becomes an administrator (every app).': 'Osoba zostanie administratorem (wszystkie aplikacje).',
-  'Apps: {apps}.': 'Aplikacje: {apps}.',
   'The mailbox {email} is created on dhosting ({size}).': 'Na dhostingu powstanie skrzynka {email} ({size}).',
   'The mailbox {email} is created on dhosting ({size}) and connected to the knowledge base.': 'Na dhostingu powstanie skrzynka {email} ({size}), podłączona do bazy wiedzy.',
   'Its password goes by text message to {phone}: make sure that phone is set up and receives messages.': 'Hasło do niej pójdzie SMS-em na {phone}. Upewnij się, że ten telefon już działa i odbiera SMS-y.',
