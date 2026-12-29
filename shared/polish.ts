@@ -139,7 +139,7 @@ export const PL = {
 
   // Templates (shared/accessGroups.ts)
   'Traders: contracts, complaints, leave, news, the neutralizer, HubSpot owner lookup and the AI Assistant.': 'Handlowcy: kontrakty, reklamacje, urlopy, newsy, neutralizator, HubSpot owner lookup i AI Assistant.',
-  'As Trade, plus accepting contracts, contracts for others, packing lists, leave administration, tool invoices, onboarding, equipment, downloads, calendar events and user accounts.': 'Jak Trade, a do tego: akceptacja kontraktów, kontrakty za innych, packing listy, administracja urlopami, faktury z narzędzi, onboarding, sprzęt, pliki do pobrania, wydarzenia w kalendarzu i konta użytkowników.',
+  'As Trade, plus accepting contracts, contracts for others, packing lists, leave administration, tool invoices, onboarding, equipment, employee files, downloads, calendar events and user accounts.': 'Jak Trade, a do tego: akceptacja kontraktów, kontrakty za innych, packing listy, administracja urlopami, faktury z narzędzi, onboarding, sprzęt, kartoteka pracowników, pliki do pobrania, wydarzenia w kalendarzu i konta użytkowników.',
   'Every contract without files, preparing packing lists, leave, news and the AI Assistant.': 'Wszystkie kontrakty bez plików, packing listy, urlopy, newsy i AI Assistant.',
   'Leave, news and the AI Assistant (e.g. Finances).': 'Urlopy, newsy i AI Assistant (np. finanse).',
 

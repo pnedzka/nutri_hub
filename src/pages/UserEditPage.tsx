@@ -11,6 +11,7 @@ import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { DOOR_CODES_URL, DoorCodesForm } from '../components/DoorCodesForm';
 import { CompanyMailboxCard } from '../components/CompanyMailboxCard';
+import { EmployeeFileCard } from '../components/EmployeeFileCard';
 import { EquipmentCard } from '../components/EquipmentCard';
 import { MailboxCard } from '../components/MailboxCard';
 import { SignatureCard } from '../components/SignatureCard';
@@ -544,6 +545,9 @@ export function UserEditPage() {
       </PageSection>
       <PageSection id="doors" label="Door codes">
       {user && managesDoors && <DoorCodesCard key={`doors-${user.id}`} user={user} />}
+      </PageSection>
+      <PageSection id="file" label="Employee file">
+      {user && <EmployeeFileCard key={`file-${user.id}`} userId={user.id} />}
       </PageSection>
       <PageSection id="equipment" label="Equipment">
       {user && <EquipmentCard key={`equipment-${user.id}`} userId={user.id} />}

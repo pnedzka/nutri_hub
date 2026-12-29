@@ -29,7 +29,7 @@ describe('sectionsFor', () => {
 
   it('hides News, Leave and Phone calls analyser where VITE_HUB_MODULES does not list them (production)', () => {
     expect(ids({ role: 'admin', apps: [] }, '')).toEqual([
-      ['Your apps', ['neutralizer', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads', 'employee-files']],
       ['Administration', ['users', 'contests']],
     ]);
     expect(ids({ role: 'user', apps: ['news', 'leave', 'purchase', 'neutralizer'] }, 'news')).toEqual([['Your apps', ['neutralizer', 'news', 'purchase', 'team', 'downloads']]]);
@@ -69,7 +69,7 @@ describe('sectionsFor', () => {
 
   it('shows an admin every app and the Administration section', () => {
     expect(ids({ role: 'admin', apps: [] })).toEqual([
-      ['Your apps', ['neutralizer', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads']],
+      ['Your apps', ['neutralizer', 'owner-lookup', 'news', 'leave', 'calendar', 'purchase', 'client-transfers', 'team', 'downloads', 'employee-files']],
       ['Administration', ['users', 'calls', 'contests']],
     ]);
   });
@@ -106,7 +106,7 @@ describe('navSectionsFor', () => {
   it('gives an admin every app, with User management and Phone calls analyser under Administration', () => {
     const sections = nav({ role: 'admin', apps: [] });
     expect(sections.map(([title]) => title)).toEqual(['Work', 'Tools', 'Administration']);
-    expect(sections[2][1]).toEqual(['users', 'calls', 'contests']);
+    expect(sections[2][1]).toEqual(['employee-files', 'users', 'calls', 'contests']);
   });
 
   it('puts Sales contests under Administration for a user with the permission', () => {

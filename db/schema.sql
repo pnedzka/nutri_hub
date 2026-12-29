@@ -1161,3 +1161,86 @@ revoke all on public.download_files from anon, authenticated;
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('downloads', 'downloads', false, 52428800)
 on conflict (id) do nothing;
+
+-- Employee files (29.12.2026, Paweł: a module for HR documents: attached files, completeness, validity, alerts).
+-- shared/employeeFiles.ts, api/_lib/employeeFiles.ts, README "Kartoteka pracowników". RLS on and no policies: only the
+-- hub's server reads and writes these tables. Migration hub_employee_files.
+create table if not exists public.employee_document_types (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 80),
+  required text not null default 'optional' check (required in ('everyone', 'equipment', 'optional')),
+  -- Usually has an end date.
+  expires boolean not null default false,
+  remind_days int not null default 30 check (remind_days between 1 and 365),
+  position int not null default 0
+);
+create unique index if not exists employee_document_types_name on public.employee_document_types (lower(name));
+
+create table if not exists public.employee_documents (
+  id uuid primary key default gen_random_uuid(),
+  -- No cascade: an account with documents is deactivated, not deleted.
+  user_id uuid not null references public.profiles (id),
+  type_id uuid not null references public.employee_document_types (id),
+  note text not null default '' check (char_length(note) <= 200),
+  signed_on date,
+  -- The last day it is valid; null: no end date.
+  valid_until date,
+  file_name text not null check (char_length(file_name) between 1 and 160),
+  size_bytes bigint not null check (size_bytes > 0),
+  path text not null unique,
+  added_at timestamptz not null default now(),
+  added_by uuid references public.profiles (id) on delete set null,
+  check (valid_until >= signed_on)
+);
+create index if not exists employee_documents_person on public.employee_documents (user_id);
+
+-- Kinds a person does not need (e.g. no medical certificate with a B2B contract).
+create table if not exists public.employee_documents_not_needed (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  type_id uuid not null references public.employee_document_types (id) on delete cascade,
+  primary key (user_id, type_id)
+);
+
+-- Who added, changed, downloaded or deleted what.
+create table if not exists public.employee_file_events (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  action text not null check (char_length(action) <= 40),
+  document text not null,
+  actor_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists employee_file_events_person on public.employee_file_events (user_id, id desc);
+
+-- Problems already told about, so an alert comes as new once (FileAlert.key).
+create table if not exists public.employee_file_alerts (
+  key text primary key,
+  created_at timestamptz not null default now()
+);
+
+alter table public.employee_document_types enable row level security;
+alter table public.employee_documents enable row level security;
+alter table public.employee_documents_not_needed enable row level security;
+alter table public.employee_file_events enable row level security;
+alter table public.employee_file_alerts enable row level security;
+revoke all on public.employee_document_types, public.employee_documents, public.employee_documents_not_needed, public.employee_file_events, public.employee_file_alerts from anon, authenticated;
+
+insert into public.employee_document_types (name, required, expires, remind_days, position)
+select * from (values
+  ('Contract', 'everyone', true, 60, 1),
+  ('NDA', 'everyone', false, 30, 2),
+  ('Equipment handover protocol', 'equipment', false, 30, 3),
+  ('Medical certificate', 'optional', true, 45, 4),
+  ('Health and safety training', 'optional', true, 45, 5),
+  ('Other', 'optional', false, 30, 6)
+) as v (name, required, expires, remind_days, position)
+where not exists (select 1 from public.employee_document_types);
+
+-- The private bucket (only the server, with one-time upload links and one-minute links to download).
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('employee-files', 'employee-files', false, 26214400)
+on conflict (id) do nothing;
+
+-- Paweł 29.12.2026: administration has it from the start (once; afterwards it is ticked in User management).
+update public.profiles set apps = array_append(apps, 'employee-files')
+where department = 'Administration' and role <> 'admin' and deactivated_at is null and not ('employee-files' = any (apps));

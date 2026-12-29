@@ -19,6 +19,7 @@ import { InterviewAnswerPage } from './pages/InterviewAnswerPage';
 import { CallsPage } from './pages/calls/CallsPage';
 import { ToolInvoicesPage } from './pages/toolInvoices/ToolInvoicesPage';
 import { DownloadsPage } from './pages/downloads/DownloadsPage';
+import { EmployeeFilesPage } from './pages/employeeFiles/EmployeeFilesPage';
 import { EquipmentPage } from './pages/equipment/EquipmentPage';
 import { OnboardingPage } from './pages/onboarding/OnboardingPage';
 import { SalesPage } from './pages/sales/SalesPage';
@@ -153,6 +154,7 @@ export default function App() {
           {available('tool-invoices') && <Route path="/tool-invoices/*" element={<AppOnly app="tool-invoices"><ToolInvoicesPage /></AppOnly>} />}
           {available('onboarding') && <Route path="/onboarding/*" element={<OnboardingOnly><OnboardingPage /></OnboardingOnly>} />}
           {available('equipment') && <Route path="/equipment" element={<EquipmentOnly><EquipmentPage /></EquipmentOnly>} />}
+          <Route path="/employee-files/*" element={<AppOnly app="employee-files"><EmployeeFilesPage /></AppOnly>} />
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AdminOnly><SalesPage /></AdminOnly>} />}
           <Route path="/sso" element={<SsoPage />} />

@@ -110,6 +110,8 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
  *   lists of new people only with seesOnboarding);
  *   one's own equipment (my_equipment): everyone, as on My profile.
+ * - Documents of employees (employee_files in apexIntranet.ts): people with `employee-files`; what is there and until
+ *   when, never the content.
  * - Company files (company_files in apexIntranet.ts): everyone, as on Downloads.
  * - Tool invoices (tool_invoices in apexIntranet.ts): as the page, for people with `tool-invoices`.
  * Permissions that only allow an action (Sign / Prepare packing lists, Create users…) give no knowledge.
@@ -437,6 +439,7 @@ How to answer:
   do not show the content of e-mails.
 - Invoices of the online tools the company pays for (is the HubSpot invoice there, which are missing): tool_invoices.
 - Onboarding of new people (what is left to do) and company equipment (free laptops and phones, who has a device): onboarding. The asker's own equipment: my_equipment.
+- Documents of employees (missing, expired or ending contracts, NDAs, protocols): employee_files. You cannot see what is in them.
 - Company files to download (letterhead, templates, logos, forms): company_files. Give the link it returns; you cannot send or change files.
 - BID BUY board (Purchase): every BID BUY is a card with a ticket (BID-40722). Columns: New, Sourcing, Offer sent
   (the tool says "offered"), Won, Lost. Name cards by their ticket and product; for one card use bid_card. You cannot

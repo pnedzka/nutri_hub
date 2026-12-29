@@ -22,6 +22,7 @@
 // `?resource=onboarding` is Onboarding: tasks of new people and the register of equipment (api/_lib/onboarding.ts, shared/onboarding.ts).
 // `?resource=contacts` is colleagues as a contact file for the phone (api/_lib/contacts.ts, shared/vcard.ts).
 // `?resource=downloads` is Downloads: company files for everyone (api/_lib/downloads.ts, shared/downloads.ts).
+// `?resource=employee-files` is Employee files: contracts, NDAs, protocols of each person (api/_lib/employeeFiles.ts, shared/employeeFiles.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -47,6 +48,7 @@ import { isMailboxRequest, mailboxDelete, mailboxGet, mailboxPost } from './_lib
 import { isToolInvoicesRequest, toolInvoicesGet, toolInvoicesPost } from './_lib/toolInvoices.js';
 import { isOnboardingRequest, onboardingGet, onboardingPost } from './_lib/onboarding.js';
 import { downloadsGet, downloadsPost, isDownloadsRequest } from './_lib/downloads.js';
+import { employeeFilesGet, employeeFilesPost, isEmployeeFilesRequest } from './_lib/employeeFiles.js';
 import { MEMBER_COLUMNS, saveProfile, signAvatars, toTeamMember } from './_lib/profiles.js';
 import { db } from './_lib/supabase.js';
 
@@ -81,6 +83,7 @@ export function GET(request: Request): Promise<Response> {
   if (isToolInvoicesRequest(request)) return toolInvoicesGet(request);
   if (isOnboardingRequest(request)) return onboardingGet(request);
   if (isDownloadsRequest(request)) return downloadsGet(request);
+  if (isEmployeeFilesRequest(request)) return employeeFilesGet(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
@@ -121,6 +124,7 @@ export function POST(request: Request): Promise<Response> {
   if (isToolInvoicesRequest(request)) return toolInvoicesPost(request);
   if (isOnboardingRequest(request)) return onboardingPost(request);
   if (isDownloadsRequest(request)) return downloadsPost(request);
+  if (isEmployeeFilesRequest(request)) return employeeFilesPost(request);
   if (isInterviewAnswerRequest(request)) return interviewAnswerPost(request);
   return handle(async () => {
     const viewer = await requireUser(request);

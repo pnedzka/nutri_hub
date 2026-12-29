@@ -47,6 +47,7 @@ import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesB
 import { aiCostsAnswer, aiCostsFake, type AiCostsFake } from './aiCostsBackend.ts';
 import { onboardingAccount, onboardingAnswer, onboardingFake, type OnboardingFake } from './onboardingBackend.ts';
 import { downloadsAnswer, downloadsFake, type DownloadsFake } from './downloadsBackend.ts';
+import { employeeFilesAnswer, employeeFilesFake, type EmployeeFilesFake } from './employeeFilesBackend.ts';
 import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -217,6 +218,8 @@ export interface Backend {
   onboarding: OnboardingFake;
   /** Downloads (e2e/downloadsBackend.ts). */
   downloads: DownloadsFake;
+  /** Employee files (e2e/employeeFilesBackend.ts): Ada's is complete, Tom's lacks the NDA. */
+  employeeFiles: EmployeeFilesFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
@@ -311,6 +314,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const recruitment = recruitmentFake();
   const onboarding = onboardingFake();
   const downloads = downloadsFake();
+  const employeeFiles = employeeFilesFake(userId(ADMINISTRATION), userId(TRADER));
   const toolInvoices = toolInvoicesFake();
   const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
@@ -550,6 +554,11 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'onboarding') {
       const answer = onboardingAnswer(onboarding, request, url, { ...me, id: userId(me) }, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
       return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'employee-files') {
+      const heldBy = (id: string) => onboarding.equipment.filter((e) => e.holderId === id && e.status === 'assigned').map(({ id: device, type, model, code, serial }) => ({ id: device, type, model, code, serial }));
+      const answer = employeeFilesAnswer(employeeFiles, request, url, me, backend.people, deactivated, heldBy);
+      return json(route, answer.body, answer.status);
     }
     if (url.searchParams.get('resource') === 'downloads') {
       const answer = downloadsAnswer(downloads, request, url, me);
@@ -1135,6 +1144,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     recruitment,
     onboarding,
     downloads,
+    employeeFiles,
     toolInvoices,
     aiCosts,
     clientOwners,
