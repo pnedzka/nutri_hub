@@ -110,7 +110,7 @@ Admini i osoby z uprawnieniem **Sales contests** (`contests`, od 22.12.2026, pro
 
 ## Moduły: News i Leave
 
-**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints,regulatory,recruitment,apex-chat,tool-invoices,ai-costs` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Regulatory status od 11.12.2026, Recruitment od 13.12.2026, AI Assistant od 14.12.2026, Tool invoices od 22.12.2026, AI costs od 24.12.2026; Sales performance ukryty na produkcji od 5.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
+**Na produkcji: News od 23.11.2026, Leave od 24.11.2026.** Moduły z `DEV_MODULES` (`shared/access.ts`) są włączone zmienną `VITE_HUB_MODULES`: w Preview i Development wszystkie z `DEV_MODULES` i `purchase` (od 22.12.2026 też `tool-invoices`), w Production `calls,news,contracts,leave,complaints,regulatory,recruitment,apex-chat,tool-invoices,ai-costs,onboarding,sales` (Phone calls analyser od 23.10.2026, News od 23.11.2026, Contracts i Leave od 24.11.2026, Complaints od 25.11.2026, Regulatory status od 11.12.2026, Recruitment od 13.12.2026, AI Assistant od 14.12.2026, Tool invoices od 22.12.2026, AI costs od 24.12.2026, Onboarding od 28.12.2026, Sales performance ponownie od 29.12.2026). Moduł spoza zmiennej ma ukryty kafelek, strony i wybór w User management, a jego API odpowiada 404. Wydanie modułu: dodać go do `VITE_HUB_MODULES` w Production (i wdrożyć ponownie) albo usunąć z `DEV_MODULES`.
 
 - **Leave (urlopy):**
   - **My leave:** saldo urlopu wypoczynkowego (przeniesione z poprzednich lat, przyznane na ten rok, wykorzystane, czekające), formularz wniosku z podglądem liczby dni roboczych i lista własnych wniosków (oczekujące można anulować).
@@ -185,7 +185,7 @@ Admin wgrywa miesięczną fakturę T-Mobile (PDF), a Intranet pokazuje, kto ile 
 - **Dane:** tabele `phone_invoices`, `phone_invoice_lines` (numery pracowników na fakturze), `phone_usage` (sumy na numer i kategorię), `phone_call_records` (pusta, na przyszłe bilingi), funkcja `import_phone_invoice` (import w jednej transakcji, tylko `service_role`) i widok `v_phone_monthly_kpi` (`db/schema.sql`). RLS bez polityk: tylko serwer Intranetu.
 - **Prywatność:** czas rozmów pracowników to dane osobowe z monitoringu pracy: dostęp tylko dla adminów, w logach i Sentry tylko kody błędów, bez numerów i danych o rozmowach. **Do repo (publicznego) nie trafiają faktury ani prawdziwe numery.** Pracownicy powinni być o tym poinformowani (regulamin, RODO).
 
-## Sales performance (moduł „Sales performance”, faza 1, tylko dev)
+## Sales performance (moduł „Sales performance”, faza 1, na produkcji od 29.12.2026)
 
 `/sales`, kafelek w Administration, **tylko admini** (faza 1 planu „Moduł „Wyniki handlowców””: widok zarządu dla Pawła i Kacpra Rudolfa). Moduł jest w `DEV_MODULES` (`sales`), więc działa tylko tam, gdzie `VITE_HUB_MODULES` go wymienia (Preview i Development); na produkcję trafi dopiero na polecenie właściciela.
 
