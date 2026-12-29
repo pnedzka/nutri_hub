@@ -3,6 +3,7 @@
 // Rules shared by the pages, api/_lib/employeeFiles.ts and the tests. README "Kartoteka pracowników".
 
 import { canUse, type Role } from './access.js';
+import type { CalendarItem, CalendarLabel } from './dashboard.js';
 import { extensionOf } from './downloads.js';
 import { formatDay } from './format.js';
 import { isWorkingDay, parseDate, toIso } from './leave.js';
@@ -200,6 +201,20 @@ export function alertRecipients<T extends { role: Role; apps: readonly string[];
 export function alertSummary(alerts: readonly FileAlert[]): string {
   const count = (state: DocumentState) => alerts.filter((a) => a.status.state === state).length;
   return ([['missing', 'missing'], ['expired', 'expired'], ['expiring', 'ending soon']] as const).flatMap(([state, name]) => (count(state) ? [`${count(state)} ${name}`] : [])).join(', ');
+}
+
+// ─── Calendar ─────────────────────────────────────────────────────────────
+
+/** The label of these entries in the Intranet's calendar; its colour is chosen in Calendar → Labels. */
+export const CALENDAR_LABEL = 'HR';
+
+/** The last day of each document that counts, between two days (Paweł 29.12.2026). They stay in the Intranet: the Google calendar is seen by more people. */
+export function endsInCalendar(people: readonly FilePerson[], from: string, to: string, labels: readonly CalendarLabel[]): CalendarItem[] {
+  const label = labels.find((l) => l.name.trim().toLowerCase() === CALENDAR_LABEL.toLowerCase())?.id ?? null;
+  return people.filter((p) => !p.left).flatMap((p) => p.statuses.flatMap((s) => (s.state === 'not-needed' || !s.validUntil || s.validUntil < from || s.validUntil > to ? [] : [{
+    id: `file-${p.id}-${s.typeId}`, kind: 'event' as const, title: `${s.name} ends: ${p.name}`, detail: null, start: s.validUntil, end: addDays(s.validUntil, 1), allDay: true, location: null,
+    description: 'From Employee files. It moves by itself when a new document or end date is added there.', label, employeeFile: p.id,
+  }])));
 }
 
 // ─── Input ────────────────────────────────────────────────────────────────

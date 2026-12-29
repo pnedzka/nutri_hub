@@ -1157,6 +1157,10 @@ create table if not exists public.download_files (
 alter table public.download_files enable row level security;
 revoke all on public.download_files from anon, authenticated;
 
+-- The ends of documents are in the Intranet's calendar under this label (Paweł 29.12.2026).
+insert into public.calendar_labels (name, color)
+select 'HR', '3' where not exists (select 1 from public.calendar_labels where lower(btrim(name)) = 'hr');
+
 -- The private bucket (only the server, with one-time upload links and short signed links to download).
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('downloads', 'downloads', false, 52428800)

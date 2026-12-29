@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { inDays } from './employeeFilesBackend';
 import { ADMINISTRATION, BOARD, startBackend, TRADER, userId, type Backend, type TestPerson } from './backend';
 
 // Employee files (Team → Employee files, /team/files, 29.12.2026): documents of each person, what is missing, what ends, who opens it.
@@ -130,6 +131,24 @@ test('is on the account in User management and closed to everyone without the pe
   await expect(page.getByText(TRADER.email)).toBeVisible();
   await expect(page.getByRole('button', { name: /^Files of/ })).toHaveCount(0);
   await expect(page.getByRole('img', { name: /^Documents to complete/ })).toHaveCount(0);
+});
+
+test('the end of a contract is in the calendar under HR, only with the permission @phone', async ({ page }) => {
+  await backend.as({ ...HR, apps: ['employee-files', 'leave'] });
+  await page.goto(`/calendar?day=${inDays(10)}`);
+  const entry = page.getByRole('button', { name: `Details of Contract ends: ${TRADER.name}` });
+  await entry.click();
+  const dialog = page.getByRole('dialog', { name: `Contract ends: ${TRADER.name}` });
+  await expect(dialog).toContainText('HR');
+  await expect(dialog).toContainText('Only people with Employee files');
+  await noSideScroll(page);
+  await dialog.getByRole('link', { name: 'Open the employee file' }).click();
+  await expect(page).toHaveURL(`/team/files/${userId(TRADER)}`);
+
+  await backend.as({ ...HR, apps: ['leave', 'calendar-all'] });
+  await page.goto(`/calendar?day=${inDays(10)}`);
+  await expect(page.getByText('Trade fair')).toBeVisible();
+  await expect(entry).toHaveCount(0);
 });
 
 test('is a tab of Team for people with the permission @phone', async ({ page }) => {

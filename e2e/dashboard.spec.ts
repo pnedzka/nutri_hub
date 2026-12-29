@@ -20,6 +20,8 @@ async function eventAction(page: import('@playwright/test').Page, title: string,
 }
 
 test('an administrator sees who is away and the company calendar, and can move by weeks', async ({ page }) => {
+  // No ends of contracts from Employee files (e2e/employeeFiles.spec.ts), so the next week is empty.
+  backend.employeeFiles.documents = [];
   await backend.as(BOARD);
   await page.goto('/');
   const widget = calendar(page);

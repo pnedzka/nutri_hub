@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grantableApps } from './access.ts';
 import {
-  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, filterPeople, gapsOf, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, endsInCalendar, filterPeople, gapsOf, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type FilePerson,
 } from './employeeFiles.ts';
 
@@ -89,6 +89,21 @@ describe('alerts', () => {
   it('come again when the document ends, and for a new end date', () => {
     expect(alertsOf([person([['contract', '2027-01-03']])])[0].key).not.toBe(alerts[0].key);
     expect(alertsOf([person([['contract', '2027-01-21']])])[0].key).not.toBe(alerts[0].key);
+  });
+});
+
+describe('calendar', () => {
+  const labels = [{ id: 'l1', name: 'hr', color: '3' as const }];
+  it('has the last day of the document that counts, once', () => {
+    const p = person([['contract', '2027-01-20'], ['contract', '2027-01-10']]);
+    expect(endsInCalendar([p], '2027-01-01', '2027-01-31', labels)).toEqual([expect.objectContaining({ title: 'Contract ends: Łucja Test', start: '2027-01-20', end: '2027-01-21', allDay: true, label: 'l1', employeeFile: 'p1' })]);
+    expect(endsInCalendar([p], '2027-01-20', '2027-01-20', [])[0].label).toBeNull();
+    expect(endsInCalendar([p], '2027-01-21', '2027-01-31', labels)).toEqual([]);
+  });
+  it('leaves out former employees, documents not needed and those without an end', () => {
+    const day = '2027-01-20';
+    const people = [person([['contract', day]], { left: true }), person([['contract', day]], { notNeeded: ['contract'] }), person([['contract', null], ['contract', day]])];
+    expect(endsInCalendar(people, '2027-01-01', '2027-01-31', labels)).toEqual([]);
   });
 });
 

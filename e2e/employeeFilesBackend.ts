@@ -1,5 +1,6 @@
 import type { Request } from '@playwright/test';
-import { cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, seesEmployeeFiles, statusesOf, type DocumentType, type EmployeeDocument, type FileEvent, type FilePerson } from '../shared/employeeFiles.ts';
+import { cleanDocument, cleanDocumentType, cleanEmployeeFile, endsInCalendar, EmployeeFileError, seesEmployeeFiles, statusesOf, type DocumentType, type EmployeeDocument, type FileEvent, type FilePerson } from '../shared/employeeFiles.ts';
+import type { CalendarItem, CalendarLabel } from '../shared/dashboard.ts';
 import type { Role } from '../shared/access.ts';
 import type { HeldDevice } from '../shared/onboarding.ts';
 import type { TeamMember } from '../shared/profile.ts';
@@ -32,9 +33,14 @@ export function employeeFilesFake(complete: string, ending: string): EmployeeFil
   };
 }
 
-export function employeeFilesAnswer(fake: EmployeeFilesFake, request: Request, url: URL, me: { name: string; role: Role; apps: string[] }, team: TeamMember[], deactivated: ReadonlySet<string>, heldBy: (id: string) => HeldDevice[]): { body: unknown; status?: number } {
-  if (!seesEmployeeFiles(me)) return { status: 403, body: { error: "You don't have access to Employee files. Ask your administrator." } };
-  const people = team
+type Account = { name: string; role: Role; apps: string[] };
+
+/** The calendar of someone with the permission. */
+export const employeeFileEnds = (fake: EmployeeFilesFake, me: Account, team: TeamMember[], from: string, to: string, labels: CalendarLabel[]): CalendarItem[] =>
+  (seesEmployeeFiles(me) ? endsInCalendar(filePeople(fake, team, new Set(), () => []), from, to, labels) : []);
+
+function filePeople(fake: EmployeeFilesFake, team: TeamMember[], deactivated: ReadonlySet<string>, heldBy: (id: string) => HeldDevice[]): FilePerson[] {
+  return team
     .map((p): FilePerson => {
       const documents = fake.documents.filter((d) => d.userId === p.id);
       return {
@@ -43,6 +49,11 @@ export function employeeFilesAnswer(fake: EmployeeFilesFake, request: Request, u
       };
     })
     .filter((p) => !p.left || p.documents > 0);
+}
+
+export function employeeFilesAnswer(fake: EmployeeFilesFake, request: Request, url: URL, me: Account, team: TeamMember[], deactivated: ReadonlySet<string>, heldBy: (id: string) => HeldDevice[]): { body: unknown; status?: number } {
+  if (!seesEmployeeFiles(me)) return { status: 403, body: { error: "You don't have access to Employee files. Ask your administrator." } };
+  const people = filePeople(fake, team, deactivated, heldBy);
   const nameOf = (typeId: string) => fake.types.find((t) => t.id === typeId)?.name ?? '';
   const log = (userId: string, action: string, document: string) => fake.events.unshift({ id: String(fake.events.length + 1), userId, action, document, actor: me.name, createdAt: new Date().toISOString() });
 

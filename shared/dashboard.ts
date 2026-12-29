@@ -305,6 +305,8 @@ export interface CalendarItem {
   label?: string | null;
   /** Events: the people invited in the Intranet (9.12.2026) and their answers. */
   guests?: CalendarGuest[];
+  /** The end of a document from Employee files (29.12.2026): whose file it is. Only people with "Employee files" get such entries. */
+  employeeFile?: string;
   /** Events this person is invited to: their own answer (they may change it in the details). */
   myResponse?: GuestResponse;
 }

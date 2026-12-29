@@ -13,10 +13,11 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, FILE_EXTENSIONS, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, endsInCalendar, EmployeeFileError, FILE_EXTENSIONS, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type EmployeeDocument, type FileAlert, type FileEvent, type FilePerson, type Requirement,
 } from '../../shared/employeeFiles.js';
 import { toApps } from '../../shared/access.js';
+import type { CalendarItem, CalendarLabel } from '../../shared/dashboard.js';
 import { extensionOf } from '../../shared/downloads.js';
 import type { HeldDevice } from '../../shared/onboarding.js';
 import { isUuid } from '../../shared/profile.js';
@@ -239,6 +240,9 @@ export async function remindEmployeeFiles(baseUrl: string, today: string): Promi
   });
   return to.length;
 }
+
+/** The calendar of someone with the permission (dashboard.ts): when documents end. */
+export const fileEnds = async (from: string, to: string, labels: readonly CalendarLabel[]): Promise<CalendarItem[]> => endsInCalendar((await overview()).people, from, to, labels);
 
 /** For the AI Assistant: which documents people have and until when; never the files or notes. */
 export async function employeeFilesForChat() {
