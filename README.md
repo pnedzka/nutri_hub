@@ -457,7 +457,7 @@ Prośba właściciela: na pytania typu „ile minęło od zapytania do kontraktu
 - **Kalendarz** (29.12.2026, prośba właściciela): ostatni dzień ważności umowy (i każdego innego dokumentu z terminem) jest w widgecie Calendar i w module Calendar z etykietą „HR”, liczony na bieżąco z kartotek (`endsInCalendar`), więc zmienia się razem z dokumentem. Widzą go tylko osoby z uprawnieniem; wpisy nie trafiają do kalendarza Google, bo ten widzi więcej osób. Etykietę zakłada migracja, kolor zmienia się w Calendar → Labels.
 - **Dane osobowe:** każde otwarcie i pobranie jest zapisane w historii osoby, zanim powstanie link (ważny 60 sekund). Konta z dokumentami nie da się usunąć, tylko dezaktywować. Plików i ich nazw nie ma w logach. Repo publiczne: żadnych prawdziwych dokumentów ani danych.
 - **AI Assistant:** narzędzie `employee_files` (tylko z tym uprawnieniem): rodzaje, stan i terminy, nigdy pliki ani notatki.
-- **Technicznie:** `shared/employeeFiles.ts`, `api/_lib/employeeFiles.ts` przez `api/people.ts?resource=employee-files`, `src/pages/employeeFiles/`, tabele `employee_*` i prywatny bucket `employee-files` (migracja `hub_employee_files`: dev 29.12.2026, produkcja przy wydaniu, przed scaleniem do `main`). Poza `DEV_MODULES`. Testy: `shared/employeeFiles.test.ts`, `e2e/employeeFiles.spec.ts`.
+- **Technicznie:** `shared/employeeFiles.ts`, `api/_lib/employeeFiles.ts` przez `api/people.ts?resource=employee-files`, `src/pages/employeeFiles/`, tabele `employee_*` i prywatny bucket `employee-files` (migracja `hub_employee_files`: dev 29.12.2026, produkcja 29.12.2026). Poza `DEV_MODULES`. Testy: `shared/employeeFiles.test.ts`, `e2e/employeeFiles.spec.ts`.
 
 ## Koszty AI (moduł „AI costs”, od 23.12.2026, na produkcji od 24.12.2026)
 
