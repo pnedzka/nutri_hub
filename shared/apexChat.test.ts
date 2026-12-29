@@ -9,6 +9,12 @@ describe('Your personal Nutri APEX', () => {
     for (const path of ['/', '/contracts', '/contracts/deliveries', '/purchase', '/regulatory', '/apex', '/team']) {
       expect(suggestionsFor(path)).toHaveLength(3);
     }
+    // Administrators get the sales history (29.12.2026); others never see a question they may not ask.
+    for (const path of ['/', '/apex']) {
+      expect(suggestionsFor(path, null, true)).toHaveLength(3);
+      expect(suggestionsFor(path, null, true)[0].question).toContain('inquiry to a contract');
+      expect(suggestionsFor(path).map((x) => x.question).join()).not.toContain('inquir');
+    }
     const contract = suggestionsFor('/contracts/S-1', { label: 'Sales contract S-1 · Acme', client: 'Acme', product: 'L-citrulline' });
     expect(contract[0].question).toContain('Acme');
     expect(contract[0].question).toContain('L-citrulline');
