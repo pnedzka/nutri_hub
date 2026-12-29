@@ -43,6 +43,23 @@ export function ApexAssistant() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, close]);
 
+  // The button does not lie on what is being read: it moves away while the page scrolls down and returns when the
+  // page scrolls up or reaches its end, where the page leaves room for it (review on a phone and a tablet, 29.12.2026).
+  // Kept with the screen it was scrolled on: another screen starts with the button in place.
+  const [awayAt, setAwayAt] = useState<string | null>(null);
+  const away = awayAt === pathname;
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const atEnd = y + window.innerHeight >= document.documentElement.scrollHeight - 80;
+      if (atEnd || y < last - 4 || y < 80) setAwayAt(null);
+      else if (y > last + 4) setAwayAt(window.location.pathname);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   if (!user || !available('apex-chat') || !canUse(user, 'apex-chat')) return null;
   if (NOT_HERE.some((re) => re.test(pathname))) return null;
   const suggestions = suggestionsFor(pathname, context, user.role === 'admin');
@@ -99,7 +116,11 @@ export function ApexAssistant() {
     {/* Room at the end of the page, so the last rows, buttons and the footer scroll out from under the button. */}
     <div className="h-16 shrink-0 bg-white" aria-hidden="true" />
     {/* .ask-apex hides under an open window, drawer or gallery (src/index.css). */}
-    <div className="ask-apex fixed bottom-3 right-3 sm:right-4 z-40 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)]">
+    <div
+      className={`ask-apex fixed bottom-3 right-3 sm:right-4 z-40 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 motion-reduce:transition-none focus-within:translate-y-0 ${
+        away && !menu ? 'translate-y-24' : ''
+      }`}
+    >
       {menu && (
         <div role="menu" aria-label="Ask AI Assistant about this screen" className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-gray-100 bg-white p-3 shadow-xl">
           <div className="mb-2 flex items-center justify-between">

@@ -169,7 +169,41 @@ export function ReportsList() {
             {progress}
           </p>
         )}
-        <div className="overflow-x-auto">
+        {/* On a phone a report is a card: the name and the status, the rating under them. */}
+        <ul className="divide-y divide-gray-100 md:hidden">
+          {rows.map((row) => (
+            <li key={row.key} className="space-y-1 py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 font-medium text-gray-900">
+                  {row.report ? (
+                    <Link className="link inline-flex min-h-11 items-center gap-1" to={`/sales/reports/${row.report.id}`}>
+                      {row.employeeId == null ? (
+                        <>
+                          <Users className="h-4 w-4" aria-hidden="true" /> Team
+                        </>
+                      ) : (
+                        row.name
+                      )}
+                    </Link>
+                  ) : (
+                    row.name
+                  )}
+                </span>
+                {row.report ? <StatusPill status={row.report.status} /> : <Pill tone="muted">Not written</Pill>}
+              </div>
+              {row.report?.rating && <p className="text-gray-700">{row.report.rating}</p>}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-gray-500">{row.report ? when(row.report.updatedAt) : ''}</span>
+                {admin && (
+                  <Button size="sm" variant="secondary" onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
+                    {row.report ? 'Write again' : 'Generate'}
+                  </Button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
@@ -243,8 +277,28 @@ function List({ items, ordered = false }: { items: string[]; ordered?: boolean }
 
 function Table({ head, rows, right = [] }: { head: string[]; rows: ReactNode[][]; right?: number[] }) {
   if (!rows.length) return <p className="text-sm text-gray-500">Brak danych.</p>;
+  // On a phone a row is a card: the first column is its title (unless it is a number: then every column is a fact),
+  // the other columns are numbers under their labels. A table of two columns stays a list of label and value.
+  const titled = !right.includes(0);
+  const facts = head.map((_, i) => i).filter((i) => !(titled && i === 0));
   return (
-    <div className="overflow-x-auto">
+    <>
+    <ul className="divide-y divide-gray-100 md:hidden">
+      {rows.map((r, i) => (
+        <li key={i} className="py-2 text-sm">
+          {titled && <div className="font-medium text-gray-900">{r[0]}</div>}
+          <dl className={`grid gap-x-3 gap-y-1.5 ${titled ? 'mt-1' : ''} ${facts.length > 2 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {facts.map((j) => (
+              <div key={j} className="min-w-0">
+                <dt className="text-xs text-gray-500">{head[j]}</dt>
+                <dd className="break-words tabular-nums text-gray-800">{r[j]}</dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+    <div className="hidden overflow-x-auto md:block">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wider text-gray-500">
@@ -268,6 +322,7 @@ function Table({ head, rows, right = [] }: { head: string[]; rows: ReactNode[][]
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

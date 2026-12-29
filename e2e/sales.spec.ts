@@ -234,3 +234,33 @@ test('@phone the tables of the board and of a trader report fit a phone, and the
   expect(traderTicks).toContain('2.5k');
   expect(new Set(traderTicks).size).toBe(traderTicks.length);
 });
+
+// Review of Sales performance on a tablet (29.12.2026): the links of the breadcrumbs were 20 px high.
+test('@phone on a tablet every link of the breadcrumbs is at least 44 px high', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Touch screens only.');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await backend.as(BOARD);
+  await page.goto('/sales/2');
+  const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link');
+  await expect(crumbs.first()).toBeVisible();
+  for (const link of await crumbs.all()) if (await link.isVisible()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+// The round button of the AI Assistant lay on the numbers while reading a long page (29.12.2026): it moves away
+// when the page scrolls down and comes back when it scrolls up or reaches the end, where the page leaves room for it.
+test('@phone the AI Assistant button moves away while the page scrolls down and returns on the way up', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout only.');
+  await backend.as(BOARD);
+  await page.goto('/sales');
+  await expect(page.getByText('Example Foods Ltd')).toBeVisible();
+  const button = page.getByRole('button', { name: 'Ask AI Assistant' });
+  await expect(button).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect(button).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(button).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await expect(button).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(button).toBeInViewport();
+});
