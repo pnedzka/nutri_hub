@@ -367,6 +367,17 @@ Pracownik sam podłącza swoją firmową skrzynkę do centralnej bazy (`nutri-ce
 - **Koszt n8n:** każdy pobrany mail to jedno wykonanie workflow w n8n Cloud. Skrzynka handlowca to kilkaset maili miesięcznie, więc przy kolejnych osobach warto pilnować limitu wykonań planu.
 - **Pracownicy:** analiza służbowej poczty to monitoring (art. 22³ Kodeksu pracy): obowiązek informacyjny i zapis w regulaminie są po stronie firmy; zgoda na karcie tego nie zastępuje.
 
+## Historia sprawy (schemat `cases` w `nutri-central-db`, od 28.12.2026)
+
+Prośba właściciela: na pytania typu „ile minęło od zapytania do kontraktu” baza ma odpowiadać od razu i zawsze tak samo. Zapytanie, odpowiedź, oferta, kontrakt i faktura są łączone w jedną sprawę, a **niepewne połączenia są oznaczone, nie zgadywane**. SQL: `db/central/sales_cases.sql`. Schemat jest tylko do pytań przez SQL (bez dostępu dla API, aplikacje go nie czytają) i nie zmienia żadnej istniejącej tabeli.
+
+- **Widoki:** `cases.v_contracts` (jeden wiersz na kontrakt sprzedaży od 1.01.2026: zapytanie, pierwsza odpowiedź, oferta, faktura, dni między nimi, pewność i dowód), `cases.v_cases` (jeden wiersz na sprawę, także bez kontraktu), `cases.v_timeline` (wszystkie zdarzenia sprawy po kolei).
+- **Pewność (`confidence`):** `certain` = numer kontraktu jest w mailach sprawy i zgadza się towar; `probable` = ten sam klient i towar w ciągu 60 dni (podobny towar: 30 dni) albo numer kontraktu przy nieznanym towarze; `uncertain` = sam klient, inny towar albo kilka równie dobrych spraw; `none` = brak sprawy, powód w `method` (`mailbox_not_connected`, `before_mail_history`, `no_matching_inquiry`, `no_mail_with_customer`); `manual` = decyzja człowieka z tabeli `cases.decisions`. Statystyki liczyć z `certain` i `probable`, a resztę podawać osobno.
+- **Pewność dotyczy połączenia z kontraktem.** Datę zapytania podaje `inquiry_at` (zapytanie o ten towar; `inquiry_match = 'case'` = zapytanie bez nazwy towaru). Przy sprawie, która zaczęła się od naszej oferty albo zamówienia, `inquiry_at` jest puste. `repeat_order` = kolejny zakup bez nowego zapytania.
+- **Faktury** (NutriFlow, `reports.margin_transactions`) nie mają numeru kontraktu: łączy je klient, kwota (±2%) i data (`invoice_confidence`).
+- **Pułapki:** maile są od połowy października 2026 (zależnie od skrzynki), więc wcześniejszych spraw nie ma, a w pierwszych tygodniach zapytanie mogło paść, zanim skrzynka została podłączona. Zapytanie rozpoznaje klasyfikacja maili (Claude), więc np. prośba o próbkę bywa zapytaniem.
+- **Odświeżanie:** `cases.refresh()` (ok. 35 s) woła n8n „Central DB - NutriFlow margins sync” (`yGiGrhHlrVuN5rZr`, node „Refresh sales cases”) po zapisie marż, najwyżej raz na godzinę. Każde przeliczenie to nowy `run_id`, widoki pokazują ostatnie ukończone, a zostają dwa ostatnie.
+
 ## Faktury z narzędzi online (moduł „Tool invoices”, na produkcji od 22.12.2026)
 
 `/tool-invoices`, uprawnienie `tool-invoices` (szablon Administration, poza `DEFAULT_APPS`), moduł w `DEV_MODULES`. Prośba właściciela: administracja sama pobiera faktury z narzędzi online, bez pytania go co miesiąc. Zakres: tylko narzędzia online, nie wszystkie koszty.
