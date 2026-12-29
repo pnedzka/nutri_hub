@@ -54,6 +54,51 @@ describe('generateReport', () => {
     expect(request.messages[0].content).toContain('listopad 2026');
   });
 
+  it('adds the customer inquiries of the case history to the facts: the month, and the lists of the last 90 days', async () => {
+    const stats = { inquiries: 4, fromForms: 1, replied: 3, offers: 2, contracts: 1, medianReplyH: 5, medianOfferH: 9, open: 1, waitingOnUs: 1, closed: 2 };
+    const facts = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'sales_report_facts') return { data: { period: { month: '2026-11-01', from: '2026-11-01', to: '2026-11-30', complete: true }, trader: { fullName: 'Alice Alpha' } }, error: null };
+      if (fn === 'sales_inquiries') {
+        const month = args.p_from === '2026-11-01';
+        return {
+          data: {
+            dataSince: '2026-10-20',
+            team: stats,
+            unassigned: 2,
+            traders: [{ ...stats, employeeId: 1, fullName: 'Alice Alpha', reasons: { price: 1 } }],
+            waiting: month ? [] : [{ customer: 'Sample Nutrition', product: 'whey', openedAt: '2026-10-01T08:00:00Z', stage: 'no_reply', daysSinceLast: 40 }],
+            lost: [],
+          },
+          error: null,
+        };
+      }
+      return facts(fn, args);
+    });
+    create.mockResolvedValue(answer(TRADER_TEXT));
+    await generateReport('2026-11-01', 1, 'board@example.com');
+    const asked = rpc.mock.calls.filter((c) => c[0] === 'sales_inquiries').map((c) => c[1]);
+    expect(asked).toEqual([
+      { p_employee_id: 1, p_from: '2026-11-01', p_to: '2026-11-30' },
+      { p_employee_id: 1, p_from: '2026-09-02', p_to: '2026-11-30' },
+    ]);
+    const saved = rpc.mock.calls.find((c) => c[0] === 'sales_report_save')![1].p_metrics.inquiries;
+    expect(saved).toMatchObject({ unassigned: 2, listDays: 90, traders: [{ fullName: 'Alice Alpha', reasons: { price: 1 } }], waiting: [{ customer: 'Sample Nutrition' }] });
+    expect(create.mock.calls[0][0].messages[0].content).toContain('"waitingOnUs":1');
+  });
+
+  it('still writes the report when the case history does not answer', async () => {
+    const facts = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'sales_report_facts') return { data: { period: { month: '2026-11-01', from: '2026-11-01', to: '2026-11-30', complete: true }, trader: { fullName: 'Alice Alpha' } }, error: null };
+      if (fn === 'sales_inquiries') return { data: null, error: { code: 'PGRST202' } };
+      return facts(fn, args);
+    });
+    create.mockResolvedValue(answer(TRADER_TEXT));
+    await generateReport('2026-11-01', 1, 'board@example.com');
+    expect(rpc.mock.calls.find((c) => c[0] === 'sales_report_save')![1].p_metrics.inquiries).toBeNull();
+  });
+
   it('saves nothing when Claude stops early or answers in a wrong format', async () => {
     create.mockResolvedValueOnce(answer(TRADER_TEXT, 'max_tokens'));
     await expect(generateReport('2026-11-01', 1, 'x')).rejects.toThrow('could not write');
