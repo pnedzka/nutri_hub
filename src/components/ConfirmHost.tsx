@@ -20,6 +20,17 @@ export function ConfirmHost() {
       }
     >
       {request.message && <p className="whitespace-pre-line">{request.message}</p>}
+      {request.points.length > 0 && (
+        <dl className="divide-y divide-gray-100">
+          {request.points.map((point) => (
+            <div key={point.label} className="py-2.5 first:pt-0">
+              <dt className="font-semibold text-gray-900">{point.label}</dt>
+              {point.lines.map((line) => <dd key={line} className="mt-0.5 [overflow-wrap:anywhere]">{line}</dd>)}
+            </div>
+          ))}
+        </dl>
+      )}
+      {request.warning && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{request.warning}</p>}
     </Dialog>
   );
 }

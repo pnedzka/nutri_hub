@@ -233,6 +233,28 @@ test('@phone the account step sets the days of leave, in Polish', async ({ page 
   expect(backend.accountChanges.find((c) => c.body.onboardingId)?.body.leave).toEqual({ annualDays: 20, firstYearDays: 10 });
 });
 
+// Paweł 29.12.2026: the last question before the account was one block of text; now one topic per row.
+test('@phone the last question before the account has a row for each thing', async ({ page }) => {
+  backend.mailboxDomains.push('example.org');
+  backend.microsoftDomains.push('example.org');
+  backend.microsoftLicenses.push({ id: 'sku-standard', name: 'Microsoft 365 Business Standard', total: 16, free: 1 });
+  await backend.as({ ...OFFICE, apps: ['create-users', 'news', 'leave', 'contracts', 'apex-chat'] });
+  await startList(page);
+  await next(page);
+  await page.getByRole('textbox', { name: 'E-mail', exact: true }).fill('nina@example.org');
+  await page.getByLabel('Powtórz e-mail').fill('nina@example.org');
+  await next(page);
+  await page.getByLabel('Telefon komórkowy').fill('+48 600 100 200');
+  for (let i = 0; i < 8 && !(await heading(page, 'Sprawdź i utwórz').isVisible()); i++) await next(page);
+  await page.getByRole('button', { name: 'Wyślij zaproszenie' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('term')).toHaveText(['Zaproszenie', 'Aplikacje', 'Urlop', 'Skrzynka firmowa', 'Microsoft 365', 'HubSpot']);
+  await expect(dialog.getByRole('definition').filter({ hasText: 'Hasło do niej pójdzie SMS-em na +48 600 100 200' })).toBeVisible();
+  await expect(dialog.getByText('Nie da się cofnąć: zaproszenia, skrzynki i konta Microsoft 365.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Tak, wyślij zaproszenie' })).toBeInViewport();
+  await fits(page);
+});
+
 test('Add user without a list starts one, or none', async ({ page }) => {
   await page.goto('/users/new');
   await expect(page.getByText('Set it up first')).toBeVisible();
