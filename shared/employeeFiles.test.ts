@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grantableApps } from './access.ts';
 import {
-  alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, filterPeople, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, completeness, currentDocument, filterPeople, gapsOf, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type FilePerson,
 } from './employeeFiles.ts';
 
@@ -59,12 +59,32 @@ describe('filters', () => {
 
 describe('alerts', () => {
   const alerts = alertsOf([person([['contract', '2027-01-20']], { hasEquipment: true })]);
-  it('are told as new once, and all again on Mondays', () => {
+  it('missing documents come once a week, an end date at once', () => {
     expect(alertSummary(alerts)).toBe('1 missing, 1 ending soon');
     const told = new Set([alerts[0].key]);
-    expect(alertsToSend(alerts, told, '2027-01-05')).toEqual([alerts[1]]);
+    expect(alertsToSend(alerts, new Set(), '2027-01-05')).toEqual([alerts[0]]);
+    expect(alertsToSend(alerts, told, '2027-01-05')).toEqual([]);
     expect(alertsToSend(alerts, new Set(alerts.map((a) => a.key)), '2027-01-05')).toEqual([]);
     expect(alertsToSend(alerts, told, TODAY)).toHaveLength(2);
+  });
+  it('come on the first working day of the week', () => {
+    expect(['2027-01-04', '2027-01-05', '2027-01-08', '2027-01-09', '2027-01-10'].filter(isWeeklyReminderDay)).toEqual(['2027-01-04']);
+    // Easter Monday: the reminder comes on Tuesday.
+    expect(['2027-03-29', '2027-03-30', '2027-03-31'].filter(isWeeklyReminderDay)).toEqual(['2027-03-30']);
+  });
+  it('go to Administration, always to people who can open the files', () => {
+    const p = (id: string, department: string, apps: string[], role: 'admin' | 'user' = 'user') => ({ id, department, apps, role });
+    const ids = (people: ReturnType<typeof p>[]) => alertRecipients(people).map((x) => x.id);
+    const [office, closed, other, admin] = [p('office', 'Administration', ['employee-files']), p('closed', 'Administration', []), p('other', 'Trade', ['employee-files']), p('admin', 'Board', [], 'admin')];
+    expect(ids([office, closed, other, admin])).toEqual(['office']);
+    expect(ids([closed, other, admin])).toEqual(['other']);
+    expect(ids([closed, admin])).toEqual(['admin']);
+  });
+  it('put a mark on the card for what is missing or expired, not for what only ends soon', () => {
+    expect(gapsOf(person([['contract', TODAY]]))).toEqual([]);
+    expect(gapsOf(person([['contract', '2027-01-03']])).map((s) => s.state)).toEqual(['expired']);
+    expect(gapsOf(person([])).map((s) => s.state)).toEqual(['missing']);
+    expect(gapsOf(person([], { left: true }))).toEqual([]);
   });
   it('come again when the document ends, and for a new end date', () => {
     expect(alertsOf([person([['contract', '2027-01-03']])])[0].key).not.toBe(alerts[0].key);

@@ -10,6 +10,7 @@ import { Input } from '../../components/Input';
 import { useAuth } from '../../lib/auth';
 import { usePeople } from '../../lib/people';
 import { EmptyState as Empty, ErrorNote, Loading } from '../../components/States';
+import { DocumentGaps, DocumentWarning } from '../employeeFiles/DocumentWarning';
 import { ContactLinks } from './contacts';
 import { OrgChart } from './OrgChart';
 import { TeamTabs, type TeamView } from './TeamTabs';
@@ -23,7 +24,7 @@ function PersonCard({ person, office }: { person: TeamMember; office: Office | u
     <Card className="p-4 sm:p-5 h-full">
       <div className="flex items-start gap-3">
         <Avatar name={person.name} email={person.email} url={person.avatarUrl} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="font-semibold text-gray-900 [overflow-wrap:anywhere]">{person.name || person.email}</p>
           {(person.jobTitle || person.department) && (
             <p className="text-sm text-gray-500">{[person.jobTitle, person.department].filter(Boolean).join(' · ')}</p>
@@ -34,6 +35,7 @@ function PersonCard({ person, office }: { person: TeamMember; office: Office | u
             </p>
           )}
         </div>
+        <DocumentWarning personId={person.id} />
       </div>
       <div className="mt-3">
         <ContactLinks person={person} />
@@ -104,18 +106,20 @@ export function TeamPage() {
       {error && !people && <ErrorNote>{error}</ErrorNote>}
       {!people && !error && <Loading />}
       {people && shown.length === 0 && <Empty>Nobody matches your search.</Empty>}
-      {people && view === 'chart' && (shown.length > 0 || !filtered) && (
-        <OrgChart key={askedPerson ?? ''} openPerson={askedPerson} people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
-      )}
-      {view === 'list' && shown.length > 0 && (
-        <ul className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((p) => (
-            <li key={p.id} className="min-w-0">
-              <PersonCard person={p} office={officeById.get(p.officeId ?? '')} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <DocumentGaps>
+        {people && view === 'chart' && (shown.length > 0 || !filtered) && (
+          <OrgChart key={askedPerson ?? ''} openPerson={askedPerson} people={people} offices={offices} me={me} isAdmin={isAdmin} matches={matches} />
+        )}
+        {view === 'list' && shown.length > 0 && (
+          <ul className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((p) => (
+              <li key={p.id} className="min-w-0">
+                <PersonCard person={p} office={officeById.get(p.officeId ?? '')} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </DocumentGaps>
     </div>
   );
 }

@@ -1229,7 +1229,7 @@ insert into public.employee_document_types (name, required, expires, remind_days
 select * from (values
   ('Contract', 'everyone', true, 60, 1),
   ('NDA', 'everyone', false, 30, 2),
-  ('Equipment handover protocol', 'equipment', false, 30, 3),
+  ('Equipment handover protocol', 'everyone', false, 30, 3),
   ('Medical certificate', 'optional', true, 45, 4),
   ('Health and safety training', 'optional', true, 45, 5),
   ('Other', 'optional', false, 30, 6)

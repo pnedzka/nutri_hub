@@ -5,7 +5,7 @@
 import { canUse, type Role } from './access.js';
 import { extensionOf } from './downloads.js';
 import { formatDay } from './format.js';
-import { parseDate, toIso } from './leave.js';
+import { isWorkingDay, parseDate, toIso } from './leave.js';
 
 /** Input that cannot be saved, with a message for the person. */
 export class EmployeeFileError extends Error {}
@@ -118,6 +118,9 @@ export function statusesOf(
 const PROBLEMS: readonly DocumentState[] = ['missing', 'expired', 'expiring'];
 export const problemsOf = (person: Pick<FilePerson, 'left' | 'statuses'>): TypeStatus[] => (person.left ? [] : person.statuses.filter((s) => PROBLEMS.includes(s.state)));
 
+/** What a card in Team warns about: a document that is missing or no longer valid (one that only ends soon is still there). */
+export const gapsOf = (person: Pick<FilePerson, 'left' | 'statuses'>): TypeStatus[] => problemsOf(person).filter((s) => s.state !== 'expiring');
+
 /** How many of the required documents are there and valid: "2 of 3". */
 export function completeness(person: Pick<FilePerson, 'statuses'>): { done: number; total: number } {
   const counted = person.statuses.filter((s) => s.state !== 'optional' && s.state !== 'not-needed');
@@ -169,9 +172,28 @@ export interface FileAlert {
 export const alertsOf = (people: readonly FilePerson[]): FileAlert[] =>
   people.flatMap((p) => problemsOf(p).map((status) => ({ key: [p.id, status.typeId, status.state, status.validUntil ?? ''].join(':'), person: p.name, status })));
 
-/** What the morning run sends: on Mondays everything still open, on other days only what is new. */
+/** The first working day of its week: Monday, or the next day when Monday is a public holiday. */
+export function isWeeklyReminderDay(today: string): boolean {
+  const date = parseDate(today)!;
+  if (!isWorkingDay(date)) return false;
+  for (let back = date.getUTCDay() - 1; back > 0; back--) if (isWorkingDay(parseDate(addDays(today, -back))!)) return false;
+  return true;
+}
+
+/**
+ * What the morning run sends. Once a week everything still open; missing documents only then (Paweł 29.12.2026). On other
+ * days only a document that has just started to end or has expired.
+ */
 export function alertsToSend(alerts: readonly FileAlert[], told: ReadonlySet<string>, today: string): FileAlert[] {
-  return parseDate(today)!.getUTCDay() === 1 ? [...alerts] : alerts.filter((a) => !told.has(a.key));
+  return isWeeklyReminderDay(today) ? [...alerts] : alerts.filter((a) => a.status.state !== 'missing' && !told.has(a.key));
+}
+
+/** Who gets the alerts: Administration (Paweł 29.12.2026), else whoever has the permission ticked, else administrators. Always people who can open the files. */
+export function alertRecipients<T extends { role: Role; apps: readonly string[]; department: string | null }>(people: readonly T[]): T[] {
+  const able = people.filter(seesEmployeeFiles);
+  const administration = able.filter((p) => p.department === 'Administration');
+  const ticked = able.filter((p) => p.apps.includes('employee-files'));
+  return administration.length ? administration : ticked.length ? ticked : able;
 }
 
 /** "2 missing, 1 expired, 1 ending soon" */

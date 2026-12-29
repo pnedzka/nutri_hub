@@ -25,8 +25,8 @@ export function employeeFilesFake(complete: string, ending: string): EmployeeFil
     id: uuid('e2', n), userId, typeId, fileName, note: '', signedOn: '2026-01-02', validUntil, size: 240 * 1024, addedAt: '2026-12-28T10:00:00Z', addedBy: 'Ada Admin',
   });
   return {
-    types: [type(1, 'Contract', 'everyone', true, 60), type(2, 'NDA', 'everyone', false, 30), type(3, 'Equipment handover protocol', 'equipment', false, 30), type(4, 'Medical certificate', 'optional', true, 45)],
-    documents: [document(1, complete, uuid('e1', 1), 'Contract.pdf', null), document(2, complete, uuid('e1', 2), 'NDA.pdf', null), document(3, ending, uuid('e1', 1), 'Contract until end.pdf', inDays(10))],
+    types: [type(1, 'Contract', 'everyone', true, 60), type(2, 'NDA', 'everyone', false, 30), type(3, 'Equipment handover protocol', 'everyone', false, 30), type(4, 'Medical certificate', 'optional', true, 45)],
+    documents: [document(1, complete, uuid('e1', 1), 'Contract.pdf', null), document(2, complete, uuid('e1', 2), 'NDA.pdf', null), document(4, complete, uuid('e1', 3), 'Protocol.pdf', null), document(3, ending, uuid('e1', 1), 'Contract until end.pdf', inDays(10))],
     notNeeded: [],
     events: [],
   };

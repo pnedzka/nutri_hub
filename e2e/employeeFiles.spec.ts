@@ -129,6 +129,7 @@ test('is on the account in User management and closed to everyone without the pe
   await page.getByRole('tab', { name: 'Directory' }).click();
   await expect(page.getByText(TRADER.email)).toBeVisible();
   await expect(page.getByRole('button', { name: /^Files of/ })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /^Documents to complete/ })).toHaveCount(0);
 });
 
 test('is a tab of Team for people with the permission @phone', async ({ page }) => {
@@ -143,6 +144,12 @@ test('is a tab of Team for people with the permission @phone', async ({ page }) 
   await expect(page).toHaveURL('/team?view=list');
   await noSideScroll(page);
 
+  // The orange triangle: who lacks a required document.
+  const card = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: `Files of ${name}` }) });
+  await expect(card(TRADER.name).getByRole('img', { name: /^Documents to complete/ })).toHaveAccessibleName('Documents to complete. NDA: missing, Equipment handover protocol: missing');
+  await expect(card(HR.name).getByRole('button', { name: `Files of ${HR.name}` })).toBeVisible();
+  await expect(card(HR.name).getByRole('img', { name: /^Documents to complete/ })).toHaveCount(0);
+
   // "Files" on the card: a look at the documents without leaving Team.
   await page.getByRole('button', { name: `Files of ${TRADER.name}` }).click();
   const dialog = page.getByRole('dialog', { name: `Files: ${TRADER.name}` });
@@ -156,6 +163,7 @@ test('is a tab of Team for people with the permission @phone', async ({ page }) 
 
   // The same on the org chart, in the panel of the person.
   await page.goto(`/team?view=chart&person=${userId(TRADER)}`);
+  await expect(page.getByRole('complementary').getByRole('img', { name: /^Documents to complete/ })).toBeVisible();
   await page.getByRole('button', { name: `Files of ${TRADER.name}` }).click();
   await expect(dialog.getByRole('listitem', { name: 'Contract' })).toBeVisible();
   await page.keyboard.press('Escape');

@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, FILE_EXTENSIONS, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
+  alertRecipients, alertsOf, alertsToSend, alertSummary, canPreview, cleanDocument, cleanDocumentType, cleanEmployeeFile, EmployeeFileError, FILE_EXTENSIONS, isWeeklyReminderDay, problemsOf, seesEmployeeFiles, statusesOf, statusPhrase,
   type DocumentType, type EmployeeDocument, type FileAlert, type FileEvent, type FilePerson, type Requirement,
 } from '../../shared/employeeFiles.js';
 import { toApps } from '../../shared/access.js';
@@ -197,14 +197,13 @@ const POLISH_STATE = (a: FileAlert): string => {
 };
 const MAIL_ROWS = 40;
 
-/** The people with the permission ticked; administrators only when nobody has it. */
 function recipients(profiles: readonly Row[]): Recipient[] {
   const active = profiles.filter((p) => !p.deactivated_at);
-  const ticked = active.filter((p) => toApps(p.apps).includes('employee-files'));
-  return (ticked.length ? ticked : active.filter((p) => p.role === 'admin')).map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: nameOf(p) }));
+  return alertRecipients(active.map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: nameOf(p), role: p.role === 'admin' ? 'admin' as const : 'user' as const, apps: toApps(p.apps), department: str(p.department) })))
+    .map(({ id, email, name }) => ({ id, email, name }));
 }
 
-/** Working days, every morning: new problems at once, everything still open again on Mondays; one to-do for all of it. */
+/** Working days, every morning: documents that end or expired at once; once a week everything open, also what is missing; one to-do for all of it. */
 export async function remindEmployeeFiles(baseUrl: string, today: string): Promise<number> {
   const [{ people, profiles }, known] = await Promise.all([overview(), rows(db().from('employee_file_alerts').select('key').limit(10_000))]);
   const alerts = alertsOf(people);
@@ -233,7 +232,7 @@ export async function remindEmployeeFiles(baseUrl: string, today: string): Promi
     title: `Employee documents: ${alertSummary(send)}`,
     body: send.slice(0, 8).map((a) => `${a.person}, ${statusPhrase(a.status)}`).join('; ') + (send.length > 8 ? '…' : ''),
     email: {
-      module: 'Kartoteka pracowników', title: 'Dokumenty pracowników do uzupełnienia', lead: `Brakujące, wygasłe lub kończące się dokumenty: ${send.length}.`,
+      module: 'Kartoteka pracowników', title: 'Dokumenty pracowników do uzupełnienia', lead: `${isWeeklyReminderDay(today) ? 'Cotygodniowe przypomnienie. Brakujące, wygasłe' : 'Wygasłe'} lub kończące się dokumenty: ${send.length}.`,
       todo: 'Dodaj brakujący albo nowy dokument w kartotece osoby lub oznacz go jako niepotrzebny. Zadanie zamknie się samo, gdy wszystko będzie kompletne.',
       details, button: 'Otwórz kartotekę',
     },
