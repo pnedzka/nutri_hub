@@ -37,6 +37,7 @@ export const APP_IDS = [
   'tool-invoices',
   'onboarding',
   'equipment',
+  'employee-files',
   'downloads-admin',
   'apex-chat',
 ] as const;
@@ -75,6 +76,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'tool-invoices': 'Tool invoices',
   onboarding: 'Onboarding',
   equipment: 'Equipment',
+  'employee-files': 'Employee files',
   'downloads-admin': 'Manage downloads',
   'apex-chat': 'AI Assistant',
 };
@@ -113,12 +115,14 @@ export const APP_NAMES: Record<AppId, string> = {
  * "Onboarding" (Paweł, 27.12.2026: whoever prepares the phone, laptop and accounts of a new person) is ticked by hand;
  * people with "Create user accounts" open it too (seesOnboarding). "Equipment" (Paweł, 28.12.2026: a module of its own)
  * opens only the register of company equipment; everyone who opens Onboarding has it (seesEquipment).
+ * "Employee files" (Paweł, 29.12.2026: administration, i.e. Jadwiga Woźny and Klaudia Adamek) opens everyone's contracts,
+ * NDAs and handover protocols (personal data) and brings the alerts about them; only administrators give it.
  * "Manage downloads" (Paweł, 28.12.2026) adds, replaces and deletes the files on Downloads, which everyone downloads;
  * ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'downloads-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'employee-files', 'downloads-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -175,10 +179,10 @@ export function canUse(person: { role: Role; apps: readonly string[] }, app: App
 
 /**
  * The apps a person may give a new account: administrators any, others only the ones ticked for them, except
- * "Edit user profiles", which only administrators give.
+ * "Edit user profiles" and "Employee files" (personal data), which only administrators give.
  */
 export function grantableApps(person: { role: Role; apps: readonly string[] }): AppId[] {
-  return APP_IDS.filter((id) => person.role === 'admin' || (person.apps.includes(id) && id !== 'edit-users'));
+  return APP_IDS.filter((id) => person.role === 'admin' || (person.apps.includes(id) && id !== 'edit-users' && id !== 'employee-files'));
 }
 
 /**

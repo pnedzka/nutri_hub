@@ -39,6 +39,7 @@ export function Breadcrumbs({ trail }: { trail: Crumb[] }) {
 export function PageHeader({
   title,
   icon: Icon,
+  photo,
   trail = [HOME],
   actions,
   facts = false,
@@ -46,6 +47,8 @@ export function PageHeader({
 }: {
   title: ReactNode;
   icon?: ComponentType<{ size?: number; className?: string }>;
+  /** A person's photo beside the title, on a page about them. */
+  photo?: ReactNode;
   /** The pages above this one, from Home down. Empty: no breadcrumbs (the home page). */
   trail?: Crumb[];
   actions?: ReactNode;
@@ -58,11 +61,16 @@ export function PageHeader({
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
         <Breadcrumbs trail={trail} />
-        <h1 className={`${trail.length > 0 ? 'mt-1' : ''} flex items-center gap-2 text-xl sm:text-2xl font-semibold text-gray-900 [overflow-wrap:anywhere]`}>
-          {Icon && <Icon size={24} className="shrink-0 text-[#CC1F1F]" />}
-          <span className="min-w-0">{title}</span>
-        </h1>
-        {children && <div className={`mt-1 text-sm text-gray-500 ${facts ? '' : 'hidden sm:block'}`}>{children}</div>}
+        <div className={`${trail.length > 0 ? 'mt-1' : ''} ${photo ? 'flex items-center gap-3' : ''}`}>
+          {photo}
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-semibold text-gray-900 [overflow-wrap:anywhere]">
+              {Icon && <Icon size={24} className="shrink-0 text-[#CC1F1F]" />}
+              <span className="min-w-0">{title}</span>
+            </h1>
+            {children && <div className={`mt-1 text-sm text-gray-500 ${facts ? '' : 'hidden sm:block'}`}>{children}</div>}
+          </div>
+        </div>
       </div>
       {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
     </div>

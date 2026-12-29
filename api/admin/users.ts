@@ -465,6 +465,9 @@ export function DELETE(request: Request): Promise<Response> {
       if (error) throw error;
       return n ?? 0;
     };
+    const { count: files, error: filesError } = await db().from('employee_documents').select('id', { count: 'exact', head: true }).eq('user_id', body.id);
+    if (filesError) throw filesError;
+    if (files) throw new HttpError(409, `This account cannot be deleted: it has ${files} document(s) in Employee files. Deactivate it instead, the documents stay.`);
     const [documents, finalized, events] = await Promise.all([
       count('documents', 'owner_id'),
       count('documents', 'finalized_by'),

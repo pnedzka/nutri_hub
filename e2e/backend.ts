@@ -47,6 +47,7 @@ import { doorCodesAnswer, doorCodesFake, type DoorCodesFake } from './doorCodesB
 import { aiCostsAnswer, aiCostsFake, type AiCostsFake } from './aiCostsBackend.ts';
 import { onboardingAccount, onboardingAnswer, onboardingFake, type OnboardingFake } from './onboardingBackend.ts';
 import { downloadsAnswer, downloadsFake, type DownloadsFake } from './downloadsBackend.ts';
+import { employeeFileEnds, employeeFilesAnswer, employeeFilesFake, type EmployeeFilesFake } from './employeeFilesBackend.ts';
 import { toolInvoicesAnswer, toolInvoicesFake, type ToolInvoicesFake } from './toolInvoicesBackend.ts';
 import { interviewAnswer, recruitmentAnswer, recruitmentFake, type RecruitmentFake } from './recruitmentBackend.ts';
 
@@ -217,6 +218,8 @@ export interface Backend {
   onboarding: OnboardingFake;
   /** Downloads (e2e/downloadsBackend.ts). */
   downloads: DownloadsFake;
+  /** Employee files (e2e/employeeFilesBackend.ts): Ada's is complete, Tom's lacks the NDA. */
+  employeeFiles: EmployeeFilesFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
@@ -311,6 +314,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const recruitment = recruitmentFake();
   const onboarding = onboardingFake();
   const downloads = downloadsFake();
+  const employeeFiles = employeeFilesFake(userId(ADMINISTRATION), userId(TRADER));
   const toolInvoices = toolInvoicesFake();
   const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
@@ -533,7 +537,14 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
-      return json(route, dashboard(url, me, added, labels, google));
+      const answer = dashboard(url, me, added, labels, google);
+      if (url.searchParams.get('widget') === 'calendar') {
+        // The ends of documents from Employee files, with their label "HR".
+        const week = answer as CalendarWeek;
+        const ends = employeeFileEnds(employeeFiles, me, backend.people, week.from, shiftDay(week.from, (week.days ?? 7) - 1), [HR_LABEL]);
+        if (ends.length) return json(route, { ...week, labels: [...(week.labels ?? []), HR_LABEL], items: [...week.items, ...ends] });
+      }
+      return json(route, answer);
     }
     if (url.searchParams.get('resource') === 'door-codes') {
       const answer = await doorCodesAnswer(doorCodes, request, url, { ...me, id: userId(me) }, challenges, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
@@ -550,6 +561,11 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'onboarding') {
       const answer = onboardingAnswer(onboarding, request, url, { ...me, id: userId(me) }, backend.people.map((p) => ({ id: p.id, name: p.name ?? p.email })));
       return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'employee-files') {
+      const heldBy = (id: string) => onboarding.equipment.filter((e) => e.holderId === id && e.status === 'assigned').map(({ id: device, type, model, code, serial }) => ({ id: device, type, model, code, serial }));
+      const answer = employeeFilesAnswer(employeeFiles, request, url, me, backend.people, deactivated, heldBy);
+      return json(route, answer.body, answer.status);
     }
     if (url.searchParams.get('resource') === 'downloads') {
       const answer = downloadsAnswer(downloads, request, url, me);
@@ -1135,6 +1151,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     recruitment,
     onboarding,
     downloads,
+    employeeFiles,
     toolInvoices,
     aiCosts,
     clientOwners,
@@ -1194,6 +1211,7 @@ function googleEvent(id: string, today: string): CalendarItem {
     ? { id: 'event-1', kind: 'event', title: 'Meeting Board', detail: null, start: atHour(today, 9), end: atHour(today, 10), allDay: false, location: 'Rzeszów', description: 'Agenda:\n1. Budget\n2. Hiring' }
     : { id: 'event-2', kind: 'event', title: 'Christmas party', detail: null, start: atHour(today, 18), end: atHour(today, 22), allDay: false, location: null, description: null, everyone: true };
 }
+const HR_LABEL: CalendarLabel = { id: 'a1b2c3d4-0000-4000-8000-0000000000aa', name: 'HR', color: '3' };
 const isGoogleEvent = (id: unknown) => id === 'event-1' || id === 'event-2';
 
 function dashboard(url: URL, me: TestPerson, added: CalendarItem[] = [], labels: CalendarLabel[] = [], google: GoogleEdits = { edits: new Map(), deleted: new Set() }): unknown {

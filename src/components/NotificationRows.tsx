@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Bell, Bot, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, DoorOpen, FileSignature, Gauge, Inbox, Laptop, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, UserRoundSearch, type LucideIcon } from 'lucide-react';
+import { Bell, Bot, BriefcaseBusiness, CalendarClock, CalendarDays, Check, ChevronDown, DoorOpen, FileSignature, FolderLock, Gauge, Inbox, Laptop, Newspaper, ShieldAlert, ShoppingCart, Trophy, UserRound, UserRoundSearch, type LucideIcon } from 'lucide-react';
 import { newColleague, timeAgo, waiting, type NotificationItem, type NotificationModule, type UpdateGroup } from '../../shared/notifications.ts';
 import { AddToContacts } from './AddToContacts';
 import { api } from '../lib/api';
@@ -23,6 +23,7 @@ const MODULE_ICONS: Record<NotificationModule, LucideIcon> = {
   offices: DoorOpen,
   recruitment: UserRoundSearch,
   onboarding: Laptop,
+  'employee-files': FolderLock,
   apex: Bot,
   'ai-costs': Gauge,
 };
