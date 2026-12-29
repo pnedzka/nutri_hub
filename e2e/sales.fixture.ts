@@ -104,6 +104,16 @@ export const BOARD_DATA: SalesBoard = {
   margin: { eur: 35_000, prevEur: 17_500, purchaseEur: 4_000, eurWithPosition: 35_000, breakEvenEur: 40_000, targetEur: 72_000, tradersWithPosition: 2, syncedAt: '2026-12-05T18:17:00Z' },
   pace: PACE,
   purchaseCommissionPct: 5,
+  inquiries: {
+    dataSince: '2026-10-20',
+    team: { inquiries: 50, fromForms: 10, replied: 35, offers: 25, contracts: 4, medianReplyH: 16.5, medianOfferH: 23, open: 20, waitingOnUs: 9, closed: 26 },
+    unassigned: 3,
+    traders: [
+      { employeeId: 2, fullName: 'Bob Beta', inquiries: 20, fromForms: 4, replied: 11, offers: 8, contracts: 1, medianReplyH: 30, medianOfferH: 41, open: 9, waitingOnUs: 6, closed: 10, reasons: { we_did_not_reply: 9, customer_silent: 4, in_progress: 5, price: 1 } },
+      { employeeId: 1, fullName: 'Alice Alpha', inquiries: 18, fromForms: 2, replied: 17, offers: 14, contracts: 3, medianReplyH: 4, medianOfferH: 9, open: 7, waitingOnUs: 1, closed: 8, reasons: { customer_silent: 6, price: 2 } },
+      { employeeId: 9, fullName: 'Carol Office', inquiries: 9, fromForms: 4, replied: 7, offers: 3, contracts: 0, medianReplyH: 12, medianOfferH: 20, open: 4, waitingOnUs: 2, closed: 5, reasons: { we_declined: 3 } },
+    ],
+  },
 };
 
 export const TRADER_DATA: SalesTrader = {
@@ -130,6 +140,16 @@ export const TRADER_DATA: SalesTrader = {
     history: [
       { checkedOn: '2026-11-30', connections: 636, connections500: true, followers: 209 },
       { checkedOn: '2026-12-07', connections: 640, connections500: true, followers: 210 },
+    ],
+  },
+  inquiries: {
+    dataSince: '2026-10-20',
+    own: BOARD_DATA.inquiries!.traders[0],
+    team: BOARD_DATA.inquiries!.team,
+    waiting: [{ customer: 'Sample Nutrition', product: 'whey, isolate', openedAt: '2026-11-20T09:00:00Z', stage: 'reply_no_offer', daysSinceLast: 12.4 }],
+    lost: [
+      { customer: 'Example Foods Ltd', product: 'creatine', openedAt: '2026-10-28T09:00:00Z', stage: 'offer_no_contract', reason: 'price', confidence: 'high' },
+      { customer: 'private address', product: null, openedAt: '2026-10-25T09:00:00Z', stage: 'no_reply', reason: 'we_did_not_reply', confidence: 'medium' },
     ],
   },
 };

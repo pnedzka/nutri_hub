@@ -157,6 +157,7 @@ export const TOOL_LABELS: Record<string, string> = {
   sales_stats: 'Sales speed and results',
   sales_cases: 'Sales history',
   sales_case: 'One sale step by step',
+  sales_traders: 'Inquiries per trader',
 };
 
 export interface ApexMessage {

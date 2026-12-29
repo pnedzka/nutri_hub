@@ -14,7 +14,8 @@
 //   POST ?resource=sales { section: 'report-approve', data: { id, approved } } → SalesReport
 //
 // The numbers and settings live in the central database (schema reports) and are read and written only through the
-// dashboard_api functions of db/central/sales_board_period.sql and db/central/sales_settings_api.sql. The central
+// dashboard_api functions of db/central/sales_board_period.sql, db/central/sales_settings_api.sql and
+// db/central/sales_inquiries.sql (customer inquiries from the sales case history). The central
 // database is shared by dev and production, so a setting saved in dev is the production setting too. The answers name
 // clients, contracts and salaries: they never leave the server for anyone but an administrator, and nothing of them
 // goes to the logs or Sentry.
@@ -30,8 +31,11 @@ import {
   todayInPoland,
   traderIdOf,
   type LinkedinLatest,
+  type InquiryLost,
+  type InquiryWaiting,
   type LinkedinPoint,
   type SalesBoard,
+  type SalesInquiries,
   type SalesSettings,
   type SalesTrader,
   type SettingsSection,
@@ -63,7 +67,8 @@ type Fn =
   | 'sales_settings_save'
   | 'trader_levels'
   | 'set_trader_level'
-  | 'sales_linkedin';
+  | 'sales_linkedin'
+  | 'sales_inquiries';
 
 type LinkedinData = { latest: LinkedinLatest[]; history: LinkedinPoint[] };
 
@@ -71,6 +76,20 @@ type LinkedinData = { latest: LinkedinLatest[]; history: LinkedinPoint[] };
 async function linkedin(employeeId: number | null): Promise<LinkedinData | null> {
   try {
     return await call<LinkedinData>('sales_linkedin', { p_employee_id: employeeId }, true);
+  } catch {
+    return null;
+  }
+}
+
+type InquiryData = SalesInquiries & { waiting: InquiryWaiting[] | null; lost: InquiryLost[] | null };
+
+/**
+ * Customer inquiries from the sales case history (db/central/sales_inquiries.sql): the same cases the AI Assistant
+ * reads, so both say the same. Extra information: without it the report still opens.
+ */
+async function inquiries(employeeId: number | null, period: { p_from: string; p_to: string }): Promise<InquiryData | null> {
+  try {
+    return await call<InquiryData>('sales_inquiries', { p_employee_id: employeeId, ...period }, true);
   } catch {
     return null;
   }
@@ -124,18 +143,42 @@ export function salesGet(request: Request): Promise<Response> {
     if (params.has('trader')) {
       const id = traderIdOf(params.get('trader'));
       if (id == null) throw new HttpError(400, 'Unknown trader.');
-      const [trader, li] = await Promise.all([
-        call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...periodArgs(params) }, true),
+      const period = periodArgs(params);
+      const [trader, li, inq] = await Promise.all([
+        call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...period }, true),
         linkedin(id),
+        inquiries(id, period),
       ]);
       if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
-      return json(li ? { ...trader, linkedin: { latest: li.latest[0] ?? null, history: li.history } } : trader);
+      return json({
+        ...trader,
+        ...(li ? { linkedin: { latest: li.latest[0] ?? null, history: li.history } } : {}),
+        ...(inq
+          ? {
+              inquiries: {
+                dataSince: inq.dataSince,
+                own: inq.traders.find((t) => Number(t.employeeId) === id) ?? null,
+                team: inq.team,
+                waiting: inq.waiting ?? [],
+                lost: inq.lost ?? [],
+              },
+            }
+          : {}),
+      });
     }
-    const [board, li] = await Promise.all([call<SalesBoard | null>('sales_board_period', periodArgs(params), true), linkedin(null)]);
+    const period = periodArgs(params);
+    const [board, li, inq] = await Promise.all([
+      call<SalesBoard | null>('sales_board_period', period, true),
+      linkedin(null),
+      inquiries(null, period),
+    ]);
     if (!board) throw new HttpError(500, 'The central database returned no report.');
-    if (!li) return json(board);
-    const byId = new Map(li.latest.map((l) => [Number(l.employeeId), l]));
-    return json({ ...board, traders: board.traders.map((t) => ({ ...t, linkedin: byId.get(Number(t.employee_id)) ?? null })) });
+    const byId = new Map((li?.latest ?? []).map((l) => [Number(l.employeeId), l]));
+    return json({
+      ...board,
+      ...(li ? { traders: board.traders.map((t) => ({ ...t, linkedin: byId.get(Number(t.employee_id)) ?? null })) } : {}),
+      ...(inq ? { inquiries: { dataSince: inq.dataSince, team: inq.team, unassigned: inq.unassigned, traders: inq.traders } } : {}),
+    });
   });
 }
 
