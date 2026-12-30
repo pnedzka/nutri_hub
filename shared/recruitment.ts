@@ -118,7 +118,7 @@ export interface Candidate extends CandidateListItem {
   events: CandidateEvent[];
   /** E-mails sent to the candidate from join@ and their replies to join@ (stage 4), the newest first. */
   messages: SentMessage[];
-  /** Other cards that may be the same person (the same name, another e-mail): a person decides to merge them. */
+  /** Other cards that may be the same person (the same name or phone, another e-mail): a person decides to merge them. */
   duplicates: { id: string; fullName: string | null; email: string | null; receivedAt: string }[];
   /** Interviews (stage 3), the newest first. */
   interviews: Interview[];
@@ -718,9 +718,16 @@ export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles:
   if (!kept.appliedFor && source.appliedFor) patch.applied_for = source.appliedFor;
   if (!kept.positionId && source.positionId) patch.position_id = source.positionId;
   if (source.rating && (!kept.rating || source.rating > kept.rating)) patch.rating = source.rating;
-  if (kept.status === 'rejected' && kept.closedAt && Date.parse(lastApplied(source)) > Date.parse(kept.closedAt)) {
+  // The card that stays is the older one, but the team may have worked on the other (30.12.2026: an older application
+  // from Pracuj.pl and a later e-mail to join@): its status stays.
+  const [worked, other] = kept.status === 'new' && source.status !== 'new' ? [source, kept] : [kept, source];
+  const again = worked.status === 'rejected' && worked.closedAt && Date.parse(lastApplied(other)) > Date.parse(worked.closedAt);
+  if (again && worked === kept) {
     patch.status = 'new';
     patch.closed_at = null;
+  } else if (!again && worked === source) {
+    patch.status = source.status;
+    patch.closed_at = source.closedAt;
   }
   // The newest CV is read again, so the summary is of the person as they are now.
   if (sourceHasFiles) patch.summary_state = 'pending';
@@ -750,6 +757,12 @@ export const personKey = (email: string | null | undefined) => (email && email.t
 export const sameName = (a: string | null, b: string | null) => {
   const norm = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase().replace(/\s+/g, ' ').trim();
   return Boolean(a && b && norm(a) && norm(a) === norm(b));
+};
+
+/** The same phone number (the last 9 digits, so with or without +48): also only a hint. */
+export const samePhone = (a: string | null, b: string | null) => {
+  const [x, y] = [a, b].map((p) => (p ?? '').replace(/\D/g, '').slice(-9));
+  return x.length === 9 && x === y;
 };
 
 // --- answers from templates ------------------------------------------------------------------------------------------
