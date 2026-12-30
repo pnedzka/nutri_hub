@@ -69,6 +69,7 @@ import { contractMails, planContractMails, type ContractStep, type FlowPeople } 
 import { archiveViewerName, downloadsArchivePdf, withoutFiles, type ArchiveContract } from '../../shared/contractsArchive.js';
 import { notify as notifyBell, resolveTodos } from './notifications.js';
 import { logisticsNotice } from './logisticsNotices.js';
+import { LOGISTICS_PLAN_SUBJECT, logisticsPlan, logisticsPlanNotice } from './logisticsPlan.js';
 import { contractReminder, FIRST_AFTER, workingDaysSince } from './contractReminders.js';
 import {
   blocksSaving,
@@ -1183,4 +1184,22 @@ export async function remindContracts(baseUrl: string, today: string): Promise<n
     sent++;
   }
   return sent;
+}
+
+/**
+ * K11 (30.12.2026): the morning plan of the Logistics department (logisticsPlan.ts), one bell and one e-mail a day.
+ * Only people of that department who see every delivery (View contracts); returns how many got it.
+ */
+export async function remindLogistics(baseUrl: string, today: string): Promise<number> {
+  const to = (await members())
+    .filter((p) => p.department.toLowerCase() === 'logistics' && holds(p, 'contracts-view'))
+    .map(({ id, email, name }) => ({ id, email, name }));
+  if (!to.length) return 0;
+  const plan = logisticsPlan(await call<DeliveryItem[]>('deliveries', {}), today);
+  const notice = logisticsPlanNotice(plan, to, today, baseUrl);
+  // Yesterday's to-do is replaced by today's; it stays open while only older overdue deliveries are left.
+  if (notice || !plan.oldOverdue.length) await resolveTodos(LOGISTICS_PLAN_SUBJECT, null);
+  if (!notice) return 0;
+  await notifyBell(baseUrl, notice);
+  return to.length;
 }
