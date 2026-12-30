@@ -485,3 +485,27 @@ test('a reply of the candidate to join@ shows on the card and can be answered (s
   await expect(mail.getByLabel('Subject')).toHaveValue('Re: Your application to Nutri Partners');
   await expect(mail.getByLabel('E-mail')).toBeFocused();
 });
+
+test('a note asks a colleague for an opinion with @, also on a phone @phone', async ({ page }) => {
+  await backend.as(RECRUITER);
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
+  const note = page.getByLabel('New note');
+  await note.click();
+  await note.pressSequentially('Dobry kandydat, @le');
+  const pick = page.getByRole('group', { name: 'Mention' }).getByRole('button', { name: 'Lena Lublin' });
+  await expect(pick).toBeVisible();
+  await pick.click();
+  await expect(note).toHaveValue('Dobry kandydat, @Lena Lublin ');
+  await expect(note).toBeFocused();
+  await note.pressSequentially('co sadzisz?');
+  await expect(section(page, /^Notes/)).toContainText('Lena Lublin will get a notification and an e-mail.');
+  await expect(page.getByRole('group', { name: 'Mention' })).toHaveCount(0);
+  // Someone without Recruitment cannot open the card, so is not suggested.
+  await note.pressSequentially(' @mar');
+  await expect(page.getByRole('group', { name: 'Mention' })).toHaveCount(0);
+  await note.fill('Dobry kandydat, @Lena Lublin co sadzisz?');
+  if (process.env.SHOT) await section(page, /^Notes/).screenshot({ path: `/tmp/note-${page.viewportSize()!.width}.png` });
+  await page.getByRole('button', { name: 'Add note' }).click();
+  await expect(section(page, /^Notes/)).toContainText('@Lena Lublin co sadzisz?');
+  await expect(note).toHaveValue('');
+});

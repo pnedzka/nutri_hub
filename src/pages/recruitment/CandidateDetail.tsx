@@ -18,7 +18,7 @@ import {
   type CandidateEvent,
 } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
-import { Select, Textarea } from '../../components/Field';
+import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
@@ -30,6 +30,7 @@ import { post, uploadFiles, useSetup, type ListState } from './common';
 import { CvPreview } from './CvPreview';
 import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
+import { NoteForm } from './NoteForm';
 import { MarkButtons, StatusPill } from './ui';
 import { FileButton } from '../../components/FileButton';
 
@@ -101,7 +102,6 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
   const [c, setC] = useState<Candidate | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
   useExtraCrumbs(c?.kind === 'other' ? [{ to: `/recruitment/other${search}`, label: 'Other e-mails' }] : [{ to: `/recruitment${search}`, label: 'Candidates' }]);
@@ -459,20 +459,7 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
               </p>
             </div>
           ))}
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (note.trim()) act('note', { action: 'note', body: note }, () => setNote(''));
-            }}
-          >
-            <Textarea id="candidate-note" aria-label="New note" rows={2} placeholder="e.g. after the interview: …" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
-            <div className="flex justify-end">
-              <Button type="submit" size="sm" isLoading={busy === 'note'} disabled={!note.trim()} className="min-h-11 sm:min-h-0">
-                Add note
-              </Button>
-            </div>
-          </form>
+          <NoteForm key={id} busy={busy === 'note'} onAdd={(body, done) => act('note', { action: 'note', body }, done)} />
         </div>
       </Section>
       </div>

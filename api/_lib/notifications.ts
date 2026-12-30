@@ -73,14 +73,18 @@ export async function notify(baseUrl: string, notice: Notice): Promise<void> {
     logError('notifications', error, { kind: notice.kind });
   }
 
-  if (notice.email) {
-    const { button, ...mail } = notice.email;
-    const url = notice.link.startsWith('/') ? `${baseUrl}${notice.link}` : notice.link;
-    await sendEach(
-      to.filter((r) => r.email && (!notice.emailTo || notice.emailTo.includes(r.id))).map((r) => ({ to: r.email, ...renderApexMail({ ...mail, name: r.name, button: { label: button, url } }) })),
-      notice.module,
-    );
-  }
+  await mailNotice(baseUrl, notice);
+}
+
+/** Only the e-mail of a notice, e.g. one e-mail about several things that each have their own line in the bell. */
+export async function mailNotice(baseUrl: string, notice: Pick<Notice, 'module' | 'to' | 'actorId' | 'link' | 'email' | 'emailTo'>): Promise<void> {
+  if (!notice.email) return;
+  const { button, ...mail } = notice.email;
+  const url = notice.link.startsWith('/') ? `${baseUrl}${notice.link}` : notice.link;
+  await sendEach(
+    recipientsOf(notice).filter((r) => r.email && (!notice.emailTo || notice.emailTo.includes(r.id))).map((r) => ({ to: r.email, ...renderApexMail({ ...mail, name: r.name, button: { label: button, url } }) })),
+    notice.module,
+  );
 }
 
 /**
@@ -112,7 +116,7 @@ async function sendEach(mails: { to: string; subject: string; html: string; text
   if (!mails.length) return;
   const key = process.env.RESEND_API_KEY;
   if (!key) {
-    logError('mail', new Error('RESEND_API_KEY is missing; e-mail not sent'), { subject: mails[0].subject });
+    logError('mail', new Error('RESEND_API_KEY is missing; e-mail not sent'), { module: tag });
     return;
   }
   for (let i = 0; i < mails.length; i += 100) {
