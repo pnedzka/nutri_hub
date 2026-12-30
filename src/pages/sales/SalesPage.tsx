@@ -19,6 +19,8 @@ import {
   pct,
   periodChange,
   purchaseLine,
+  resultRule,
+  weightedSalesLine,
   quarterForecast,
   quarterLabel,
   sortTraders,
@@ -655,6 +657,38 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
               );
             })}
           </ul>
+          {data.purchaseManagers && data.purchaseManagers.length > 0 && (
+            <div className="mt-2 border-t border-gray-100 pt-4">
+              <h3 className="text-sm font-semibold text-gray-900">Purchasing</h3>
+              <ul className="divide-y divide-gray-100">
+                {data.purchaseManagers.map(({ employeeId, fullName, position, margin: g }) => (
+                  <li key={employeeId} className="py-3">
+                    <div className="flex flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-baseline sm:justify-between">
+                      <Link to={withQuery(`/sales/${employeeId}`, query)} className="font-medium text-gray-900 hover:link">
+                        {fullName}
+                      </Link>
+                      <span className="text-sm tabular-nums text-gray-900">
+                        <span className="font-semibold">{pct(targetPct(g.eur, g.breakEvenEur))}</span> of break-even
+                        <span className="text-gray-500"> · {pct(targetPct(g.eur, g.targetEur))} of target</span>
+                      </span>
+                    </div>
+                    <div className="mt-1.5">
+                      <GoalBar
+                        value={Number(g.eur)}
+                        breakEven={g.breakEvenEur == null ? null : Number(g.breakEvenEur)}
+                        target={g.targetEur == null ? null : Number(g.targetEur)}
+                        label={`${fullName}: result ${eur(g.eur)}, break-even ${eur(g.breakEvenEur)}, target ${eur(g.targetEur)}`}
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {eur(g.eur)} of {eur(g.breakEvenEur)} break-even · {eur(g.targetEur)} target · {position}
+                    </p>
+                    <p className="mt-1 text-xs text-gray-500">Result: {resultRule(g)}. Not in the ranking or the team's margin.</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="mt-3 text-xs text-gray-500">
             A trader's result: the margin of their sales + {pct(m.purchaseWeightPct ?? 0)} of the margin of what they bought for another trader, by the date of the
             sales invoice. The team's margin counts every transaction once, so without purchases. Break-even and target per position and quarter
@@ -1068,9 +1102,9 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
         <Kpi label="Break-even" value={pct(targetPct(m.eur, m.breakEvenEur))} sub={m.breakEvenEur == null ? 'Position not set' : `of ${eur(m.breakEvenEur, true)}`} />
         <Kpi label="Target" value={pct(targetPct(m.eur, m.targetEur))} sub={m.targetEur == null ? 'Position not set' : `of ${eur(m.targetEur, true)}`} />
         <Kpi
-          label="Purchases"
-          value={eur(m.purchaseEur, true)}
-          sub={purchaseLine(m)}
+          label={m.salesWeightPct != null ? 'Sales' : 'Purchases'}
+          value={eur(m.salesWeightPct != null ? m.weightedSalesEur : m.purchaseEur, true)}
+          sub={m.salesWeightPct != null ? weightedSalesLine(m) : purchaseLine(m)}
         />
       </div>
       <MissingCostsNote text={missingCostsText(data.activity?.missingCosts ?? 0, 'their')} />
@@ -1081,7 +1115,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
           target={m.targetEur == null ? null : Number(m.targetEur)}
           label={`${name}: result ${eur(m.eur)} in the period, break-even ${eur(m.breakEvenEur)}, target ${eur(m.targetEur)}`}
         />
-        <p className="mt-1 text-xs text-gray-500">The chosen period: {num(m.transactions)} sales transactions. Break-even and target prorated to the period.</p>
+        <p className="mt-1 text-xs text-gray-500">The chosen period: {num(m.transactions)} {m.salesWeightPct != null ? 'purchase' : 'sales'} transactions. Break-even and target prorated to the period.</p>
       </div>
       {pace && p && (
         <div className="mt-4 border-t border-gray-100 pt-4">
@@ -1112,7 +1146,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
         </div>
       )}
       <p className="mt-3 text-xs text-gray-500">
-        Result: the margin of the sales + {pct(m.purchaseWeightPct ?? 0)} of the margin of what they bought for another trader (NutriFlow), by the date of the sales invoice. {syncedNote(m.syncedAt)}.
+        Result: {resultRule(m)} (NutriFlow), by the date of the sales invoice. {syncedNote(m.syncedAt)}.
       </p>
     </SectionCard>
   );

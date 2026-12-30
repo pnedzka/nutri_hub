@@ -44,7 +44,11 @@ export function QuarterMargin({ data }: { data: MyResults }) {
         {forecast != null && m.breakEvenEur != null && ` · at this pace ${eur(forecast)} by ${formatDay(q.to)}`}
         {running && forecast == null && m.breakEvenEur != null && ` · forecast from day ${FORECAST_FROM_DAY}`}
       </p>
-      {m.purchaseCountedEur !== 0 && (
+      {m.salesWeightPct != null ? (
+        <p className="mt-1 text-xs text-gray-500">
+          Purchases count in full, sales at {pct(m.salesWeightPct)} of their margin ({eur(m.salesCountedEur ?? 0)}).
+        </p>
+      ) : m.purchaseCountedEur !== 0 && (
         <p className="mt-1 text-xs text-gray-500">
           Including {eur(m.purchaseCountedEur)} from purchases ({pct(m.purchaseWeightPct)} of their margin).
         </p>

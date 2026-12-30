@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, purchaseLine, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, purchaseLine, resultRule, weightedSalesLine, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -177,6 +177,9 @@ describe('break-even', () => {
   });
 
   it('says how much of the purchases is in the result', () => {
+    expect(resultRule({ purchaseWeightPct: 20 })).toMatch(/^the margin of the sales \+ 20% of/);
+    expect(resultRule({ purchaseWeightPct: 100, salesWeightPct: 20 })).toMatch(/^the margin of the purchases \+ 20% of the margin of the sales/);
+    expect(weightedSalesLine({ salesCountedEur: 400, salesWeightPct: 20 })).toBe(`20% in the result = ${eur(400, true)}`);
     expect(purchaseLine({ purchaseCountedEur: 20_000, purchaseWeightPct: 20 })).toBe(`20% in the result = ${eur(20_000, true)}`);
     expect(purchaseLine({})).toBe('margin');
   });

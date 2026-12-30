@@ -106,6 +106,8 @@ export const BOARD_DATA: SalesBoard = {
   ],
   margin: { eur: 35_000, prevEur: 17_500, purchaseEur: 4_000, purchaseCountedEur: 800, purchaseWeightPct: 20, eurWithPosition: 35_000, breakEvenEur: 40_000, targetEur: 72_000, tradersWithPosition: 2, syncedAt: '2026-12-05T18:17:00Z' },
   pace: PACE,
+  // Purchases in full + 20% of the margin of sales someone else bought for.
+  purchaseManagers: [{ employeeId: 3, fullName: 'Pat Purchase', position: 'Purchase Manager', margin: margin(17_400, { purchaseEur: 17_000, purchaseCountedEur: 17_000, purchaseWeightPct: 100, weightedSalesEur: 2_000, salesCountedEur: 400, salesWeightPct: 20 }) }],
   inquiries: {
     dataSince: '2026-10-20',
     team: { inquiries: 50, fromForms: 10, replied: 35, offers: 25, contracts: 4, medianReplyH: 16.5, medianOfferH: 23, open: 20, waitingOnUs: 9, closed: 26 },

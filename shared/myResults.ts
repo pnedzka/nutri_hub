@@ -13,6 +13,9 @@ export interface MyMargin {
   /** The part (purchaseWeightPct, 20%) of the margin of purchases for another trader that is in the result. */
   purchaseCountedEur: number;
   purchaseWeightPct: number;
+  /** Only a Purchase Manager: the part (salesWeightPct, 20%) of the margin of sales that is in the result. */
+  salesCountedEur?: number;
+  salesWeightPct?: number;
   transactions: number;
   /** For the whole quarter; null without a position. */
   breakEvenEur: number | null;
@@ -58,7 +61,7 @@ export interface QuarterResult {
 }
 
 export interface MyResults {
-  /** The person is in the sales ranking; without it the widget is not shown. */
+  /** The person is in the sales ranking or a Purchase Manager; without it the widget is not shown. */
   inRanking: boolean;
   /** The central database did not answer: the meetings still show. */
   unavailable?: boolean;
