@@ -42,7 +42,7 @@
 //
 // `?resource=calls` is Phone calls analyser (api/_lib/calls.ts) and `?resource=purchase` Purchase Manager
 // (api/_lib/purchase.ts, not only administrators) and `?resource=contests` sales contests (api/_lib/contests.ts) and `?resource=sales` Sales performance
-// (api/_lib/sales.ts, administrators only), here because the Hobby plan's 12 functions are used.
+// (api/_lib/sales.ts, administrators only), `?resource=commissions` quarterly commissions (api/_lib/commissions.ts), here because the Hobby plan's 12 functions are used.
 
 import type { User } from '@supabase/supabase-js';
 import { canUse, newAccountProblem, toApps } from '../../shared/access.js';
@@ -69,6 +69,7 @@ import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
 import { aiCostsGet, aiCostsPost, isAiCostsRequest } from '../_lib/aiCosts.js';
+import { commissionsGet, commissionsPost, isCommissionsRequest } from '../_lib/commissions.js';
 import { isSalesRequest, salesGet, salesPost, savePosition } from '../_lib/sales.js';
 import { connectNewMailbox, type KnowledgeBaseResult } from '../_lib/mailbox.js';
 import { saveProfile } from '../_lib/profiles.js';
@@ -122,6 +123,7 @@ export function GET(request: Request): Promise<Response> {
   if (isCallsRequest(request)) return callsGet(request);
   if (isPurchaseRequest(request)) return purchaseGet(request);
   if (isContestsRequest(request)) return contestsGet(request);
+  if (isCommissionsRequest(request)) return commissionsGet(request);
   if (isSalesRequest(request)) return salesGet(request);
   if (isAiCostsRequest(request)) return aiCostsGet(request);
   return handle(async () => {
@@ -206,6 +208,7 @@ export function POST(request: Request): Promise<Response> {
   if (isCallsRequest(request)) return callsPost(request);
   if (isPurchaseRequest(request)) return purchasePost(request);
   if (isContestsRequest(request)) return contestsPost(request);
+  if (isCommissionsRequest(request)) return commissionsPost(request);
   if (isSalesRequest(request)) return salesPost(request);
   if (isAiCostsRequest(request)) return aiCostsPost(request);
   return handle(async () => {

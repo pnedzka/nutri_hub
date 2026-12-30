@@ -294,7 +294,7 @@ export function sectionsFor(
           (a.audience === 'onboarding' && available('onboarding', enabledModules) && seesOnboarding(user)) ||
           (a.audience === 'equipment' && available('equipment', enabledModules) && seesEquipment(user)) ||
           // An administrators' tool given to someone else (Sales contests, 22.12.2026).
-          (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && canUse(user, a.id)) ||
+          (a.audience === 'admin' && user.role !== 'admin' && isAppId(a.id) && available(a.id, enabledModules) && (canUse(user, a.id) || (a.id === 'sales' && canUse(user, 'commissions')))) ||
           // Administrators create accounts in User management (Administration).
           (a.audience === 'app' && isAppId(a.id) && available(a.id, enabledModules) && (a.id === 'contracts' ? usesContracts(user) : canUse(user, a.id)) &&
             !(a.id === 'edit-users' && user.role === 'admin') &&

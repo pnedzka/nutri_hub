@@ -226,6 +226,17 @@ Admin wgrywa miesięczną fakturę T-Mobile (PDF), a Intranet pokazuje, kto ile 
 - **Uwaga:** `nutri-central-db` jest jedna dla dev i produkcji, więc ustawienia i stanowiska zapisane w dev obowiązują też na produkcji.
 - Odpowiedzi API zawierają nazwy klientów i kontrakty: tylko dla adminów, nic z nich w logach ani w Sentry. Repo jest publiczne: w testach (`e2e/sales.spec.ts`) wyłącznie zmyślone dane.
 
+## Prowizje kwartalne (Sales performance → Commissions, od Q1 2027)
+
+Decyzje właściciela z 30.12.2026: trader widzi własny szacunek, a zamknięty kwartał sprawdza i zatwierdza admin w Intranecie. Kwartały 2026 zostają w starym module NutriFlow.
+
+- **Obieg:** kwartał jest szacunkiem (`estimate`) → administracja zamyka go w NutriFlow („Prowizje 2027”) → n8n kopiuje zamknięcie, stan `review`, dzwonek + e-mail do adminów z porannego `/api/daily` → admin otwiera każdą osobę, przegląda transakcje i zatwierdza („Approve”); zatwierdzenie ostatniej osoby zatwierdza kwartał (`approved`, bez odwrotu) i wraca do NutriFlow. „Return for correction” z notatką (`returned`) otwiera kwartał w NutriFlow; po ponownym zamknięciu zatwierdzenie zachowują osoby, u których nic się nie zmieniło.
+- **Pytania:** admin pyta o transakcję albo o cały kwartał osoby, odpowiada administracja, „Mark as resolved” zamyka. Otwarte pytanie blokuje zatwierdzenie, a nowe pytanie je cofa. Trader pytań nie widzi. Powiadomienia: moduł `sales`, `commission-question:<id>`, `commission:<kwartał>`.
+- **Kto widzi:** wszystkich admini i uprawnienie `commissions` „Commission settlements” (administracja; bez `sales` widzi tylko tę zakładkę; nadaje je tylko admin). Samo `sales` prowizji nie pokazuje. Trader widzi swoją kwotę w **My results** i w AI Assistant (`my_results`), zawsze ze stanem.
+- **Zasada liczenia:** (wynik − break-even stanowiska) × stawka; żadnych innych kosztów firmowych. Kwoty są netto (właściciel 30.12.2026). Kwoty zamkniętego kwartału pochodzą z NutriFlow i nie są tu przeliczane. Admin dostaje ostrzeżenie, gdy suma transakcji nie daje wyniku, gdy dane w NutriFlow zmieniły się po zamknięciu i gdy faktury nie mają kosztów. Zarząd nie ma tu planu.
+- **Kod:** `shared/commissions.ts`, `api/_lib/commissions.ts` (`api/admin/users.ts?resource=commissions`), `src/pages/sales/CommissionsPage.tsx`. SQL `db/central/sales_commissions.sql` (tabele `reports.commission_*`; w bazie od 30.12.2026) i koszty transakcji w `reports.margin_transactions.costs` (`nutriflow_margins.sql`). n8n `yGiGrhHlrVuN5rZr` woła `reports.sync_commission_closures`, `commission_decisions_pending`, `_sent` i `_failed`.
+- **Dev:** baza jest wspólna, więc poza produkcją moduł jest tylko do odczytu, a kwartały od Q3 2026 są pokazane próbnie według zasad 2027.
+
 ## My results i spotkania z klientami (od 30.12.2026)
 
 Decyzje właściciela z 30.12.2026: cały dział Trade od razu, bez pilotażu; telefony z Phone calls analyser; spotkania dodaje handlowiec w kalendarzu i odhacza „odbyło się”; wynik bez wszystkich kosztów ma być oznaczony; konflikty wydarzeń sprawdzamy w całym kalendarzu.

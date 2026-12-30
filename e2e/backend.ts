@@ -28,6 +28,7 @@ import {
 import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { cleanLayout, DEVICES, type Device, type HomeLayouts } from '../shared/homeLayout.ts';
 import { addsClientMeetings } from '../shared/clientMeetings.ts';
+import { commissionsAnswer, commissionsFake, myCommissionOf, type CommissionsFake } from './commissionsBackend.ts';
 import { TEAM_RESULTS } from './sales.fixture.ts';
 import { eventCheck, meetingItemsOf, meetingsAnswer, resultsAnswer, type MeetingsFake } from './meetingsBackend.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
@@ -230,6 +231,8 @@ export interface Backend {
   employeeFiles: EmployeeFilesFake;
   /** Tool invoices (e2e/toolInvoicesBackend.ts). */
   toolInvoices: ToolInvoicesFake;
+  /** Quarterly commissions (e2e/commissionsBackend.ts). */
+  commissions: CommissionsFake;
   /** The signed-in person's notifications (public.notifications through Supabase's REST API, RLS: only their own). */
   notifications: NotificationItem[];
   /** Every PATCH the browser sent to public.notifications: the filter and the new values. */
@@ -324,6 +327,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const downloads = downloadsFake();
   const employeeFiles = employeeFilesFake(userId(ADMINISTRATION), userId(TRADER));
   const toolInvoices = toolInvoicesFake();
+  const commissions = commissionsFake();
   const aiCosts = aiCostsFake();
   const challenges = new Map<string, string>();
     // As the server: the new owner's manager decides too (Team: managerId).
@@ -448,7 +452,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     const url = new URL(request.url());
     if (url.searchParams.get('resource') === 'interview-answer') {
       const answer = interviewAnswer(recruitment, request, url);
-      return json(route, answer.body, answer.status);
+      return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'dashboard') {
       if (url.searchParams.get('widget') === 'meetings') {
@@ -555,7 +559,7 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
-      if (url.searchParams.get('widget') === 'results') return json(route, resultsAnswer(clientMeetings, url, meetingViewer()));
+      if (url.searchParams.get('widget') === 'results') return json(route, { ...resultsAnswer(clientMeetings, url, meetingViewer()), ...(url.searchParams.get('view') === 'page' ? { commission: myCommissionOf(commissions) } : {}) });
       if (url.searchParams.get('widget') === 'team') return json(route, TEAM_RESULTS);
       const answer = dashboard(url, me, added, labels, google);
       if (url.searchParams.get('widget') === 'calendar') {
@@ -590,10 +594,14 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'employee-files') {
       const heldBy = (id: string) => onboarding.equipment.filter((e) => e.holderId === id && e.status === 'assigned').map(({ id: device, type, model, code, serial }) => ({ id: device, type, model, code, serial }));
       const answer = employeeFilesAnswer(employeeFiles, request, url, me, backend.people, deactivated, heldBy);
-      return json(route, answer.body, answer.status);
+      return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'downloads') {
       const answer = downloadsAnswer(downloads, request, url, me);
+      return json(route, answer.body, answer.status ?? 200);
+    }
+    if (url.searchParams.get('resource') === 'commissions') {
+      const answer = commissionsAnswer(commissions, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
     }
     if (url.searchParams.get('resource') === 'tool-invoices') {
@@ -1191,6 +1199,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     downloads,
     employeeFiles,
     toolInvoices,
+    commissions,
     aiCosts,
     clientOwners,
     regulatory,
