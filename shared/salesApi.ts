@@ -18,7 +18,9 @@
 // target and is paid purchaseCommissionPct (5%) of its margin. The break-even and the target are per position and
 // quarter, prorated to the period by days of each month. 100% break-even = the trader earns their own cost.
 
+import type { ClientMeeting } from './clientMeetings.js';
 import { formatNumber, formatWholeMoney } from './format.js';
+import type { CallsOfPeriod, ResultGoals } from './myResults.js';
 
 /** The chosen period (both ends included) and the period of the same length before it. */
 export interface SalesPeriod {
@@ -316,6 +318,23 @@ export function topReasons(reasons: Record<string, number>, limit = 3): { code: 
     .slice(0, limit);
 }
 
+/** Sales invoices of the period without costs in NutriFlow yet (Paweł 30.12.2026): their margin is not in the results. */
+export interface MissingCosts {
+  /** All of them, also those not matched to a trader. */
+  invoices: number;
+  unlinked: number;
+  traders: { employeeId: number; invoices: number }[];
+}
+
+/** Calls and meetings of a trader, from the Intranet (30.12.2026). */
+export interface TraderActivity {
+  goals: ResultGoals;
+  calls: CallsOfPeriod[];
+  /** Of the period, the newest first. */
+  meetings: ClientMeeting[];
+  missingCosts: number;
+}
+
 export interface SalesBoard {
   generatedAt: string;
   period: SalesPeriod;
@@ -330,6 +349,8 @@ export interface SalesBoard {
   ownership: { customers: number; auto: number; toReview: number };
   /** Missing when the case history could not be read. */
   inquiries?: SalesInquiries;
+  /** Missing when it could not be read. */
+  missingCosts?: MissingCosts;
   thresholds: Partial<Record<AlertCode, number>>;
   /** Sales of the period against the targets of its months: only traders with a target; targetEur null = none set. */
   target: { fromMonth: string; toMonth: string; targetEur: number | null; eurWithTarget: number; tradersWithTarget: number } | null;
@@ -415,6 +436,8 @@ export interface SalesTrader {
   margin?: TraderMargin | null;
   pace?: QuarterPace | null;
   purchaseCommissionPct?: number | null;
+  /** Missing when it could not be read. */
+  activity?: TraderActivity;
   /** Missing when the LinkedIn data could not be read. */
   linkedin?: { latest: LinkedinLatest | null; history: LinkedinPoint[] };
   /** Missing when the case history could not be read. own null = no inquiry of this trader in the period. */

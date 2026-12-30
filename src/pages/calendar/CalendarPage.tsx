@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes, useSearchParams } from 'react-router-dom';
-import { CalendarDays, CalendarPlus, Repeat } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, Handshake, Repeat } from 'lucide-react';
 import { LABEL_COLORS, calendarDays, dayOf, isDay, monthGrid, monthOf, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { Button } from '../../components/Button';
 import { MonthSwitch } from '../../components/MonthSwitch';
@@ -48,15 +48,18 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   absence: 'bg-amber-50 text-amber-900',
   remote: 'bg-sky-50 text-sky-900',
   event: 'bg-[#F5F5F5] text-gray-800 hover:bg-gray-200/60',
+  meeting: 'bg-violet-50 text-violet-900 border-l-4 border-violet-500 hover:bg-violet-100/70',
 };
 
 type Peek = ReturnType<typeof useEventPeek>['bind'];
 
 function Chip({ item, label, day, onOpen, peek }: { item: CalendarItem; label?: CalendarLabel; day: string; onOpen: (item: CalendarItem) => void; peek: Peek }) {
+  const opens = item.kind === 'event' || item.kind === 'meeting';
   const text = (
     <>
-      {item.kind === 'event' && !item.allDay && <span className="text-gray-500">{when(item, day).split('–')[0]} </span>}
+      {opens && !item.allDay && <span className="text-gray-500">{when(item, day).split('–')[0]} </span>}
       <span className="font-medium">{item.title}</span>
+      {item.meeting?.heldAt && <Check size={10} className="ml-1 inline align-[-1px] text-green-700" aria-label="It took place" />}
       {item.recurring && <Repeat size={10} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
       {item.detail && <span className="opacity-80"> · {item.detail}</span>}
     </>
@@ -65,7 +68,7 @@ function Chip({ item, label, day, onOpen, peek }: { item: CalendarItem; label?: 
   const style = label ? { borderLeftColor: LABEL_COLORS[label.color].hex } : undefined;
   return (
     <li data-kind={item.kind}>
-      {item.kind === 'event' ? (
+      {opens ? (
         // The title attribute is gone: the card on hover shows the whole event (10.12.2026).
         <button
           type="button"
@@ -150,7 +153,7 @@ export function CalendarPage() {
   const { data, error, reload } = useMonth(month);
   const labels = data?.labels ?? [];
   // A new event starts on today's date in this month, else on the 1st of the month shown.
-  const { add, open, labelOf, peek, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, people: data?.people, reload });
+  const { add, addMeeting, open, labelOf, peek, dialogs } = useEventDialogs({ day: month === current ? today : `${month}-01`, labels, people: data?.people, reload });
   useEffect(() => {
     if (!linked || !data) return;
     // A repeating event: its occurrence on that day (Google's ids: <series>_<time>).
@@ -164,15 +167,24 @@ export function CalendarPage() {
     { to: '/calendar/labels', label: 'Labels', show: Boolean(data?.canManageLabels) },
   ].filter((t) => t.show);
 
+  const showsMeetings = Boolean(data?.canAddMeeting || data?.items.some((i) => i.kind === 'meeting'));
+
   const month_view = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <MonthSwitch month={month} onChange={setMonth} today={current} align="left" heading />
-        {data?.canAdd && (
-          <Button onClick={add}>
-            <CalendarPlus size={16} /> Add event
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {data?.canAddMeeting && (
+            <Button variant={data.canAdd ? 'secondary' : 'primary'} onClick={addMeeting}>
+              <Handshake size={16} /> Add client meeting
+            </Button>
+          )}
+          {data?.canAdd && (
+            <Button onClick={add}>
+              <CalendarPlus size={16} /> Add event
+            </Button>
+          )}
+        </div>
       </div>
       {error ? (
         <ErrorNote>{error}</ErrorNote>
@@ -181,8 +193,13 @@ export function CalendarPage() {
       ) : (
         <>
           <MonthView data={data} month={month} today={today} onOpen={open} labelOf={labelOf} peek={peek} />
-          {labels.length > 0 && (
+          {(labels.length > 0 || showsMeetings) && (
             <ul className="flex flex-wrap gap-3 text-xs text-gray-600" aria-label="Labels">
+              {showsMeetings && (
+                <li className="inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded-sm bg-violet-500" /> Client meeting
+                </li>
+              )}
               {labels.map((l) => (
                 <li key={l.id} className="inline-flex items-center gap-1.5">
                   <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: LABEL_COLORS[l.color].hex }} /> {l.name}

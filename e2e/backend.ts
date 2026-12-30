@@ -26,6 +26,8 @@ import {
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { addsClientMeetings } from '../shared/clientMeetings.ts';
+import { eventCheck, meetingItemsOf, meetingsAnswer, resultsAnswer, type MeetingsFake } from './meetingsBackend.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
 import type { TeamMember } from '../shared/profile.ts';
@@ -210,6 +212,8 @@ export interface Backend {
   hubspotOwners: string[];
   /** Office door codes on the home page, passkeys and activity (e2e/doorCodesBackend.ts). */
   doorCodes: DoorCodesFake;
+  /** Meetings with clients and My results (e2e/meetingsBackend.ts). */
+  clientMeetings: MeetingsFake;
   /** Recruitment: positions and candidates (e2e/recruitmentBackend.ts). */
   recruitment: RecruitmentFake;
   /** AI costs (e2e/aiCostsBackend.ts). */
@@ -330,6 +334,8 @@ export async function startBackend(page: Page): Promise<Backend> {
   };
   const files: Backend['files'] = { terms: null, signature: null, scan: null };
   const added: CalendarItem[] = [];
+  const clientMeetings: MeetingsFake = { meetings: [], traders: [TRADER, TRADER_TWO].map((p) => ({ id: userId(p), name: p.name })) };
+  const meetingViewer = () => ({ id: userId(me), name: me.name, role: me.role, full: seesFullCalendar(me) });
   const labels: CalendarLabel[] = [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', name: 'Trade fair', color: '7' }];
   const saved = new Map<string, ReturnType<typeof cleanEvent>>();
   // Events made in Google (the fixed ones in dashboard()): administrators change and delete them (9.12.2026).
@@ -414,7 +420,7 @@ export async function startBackend(page: Page): Promise<Backend> {
       }
     }
     if (url.pathname.startsWith('/rest/v1/profiles')) {
-      const row = { id: userId(me), full_name: me.name, role: me.role, apps: me.apps, avatar_path: null, department: '' };
+      const row = { id: userId(me), full_name: me.name, role: me.role, apps: me.apps, avatar_path: null, department: me.department ?? '' };
       const single = (route.request().headers().accept ?? '').includes('vnd.pgrst.object');
       return json(route, single ? row : [row]);
     }
@@ -441,6 +447,10 @@ export async function startBackend(page: Page): Promise<Backend> {
       return json(route, answer.body, answer.status);
     }
     if (url.searchParams.get('resource') === 'dashboard') {
+      if (url.searchParams.get('widget') === 'meetings') {
+        const answer = meetingsAnswer(clientMeetings, request, meetingViewer());
+        return json(route, answer.body, answer.status ?? 200);
+      }
       // Labels of events (9.12.2026), as the server: only with "Manage calendar labels" (administrators too).
       if (url.searchParams.get('widget') === 'labels') {
         if (!managesCalendarLabels(me)) return json(route, { error: 'You are not allowed to manage the labels of calendar events.' }, 403);
@@ -478,6 +488,10 @@ export async function startBackend(page: Page): Promise<Backend> {
         if (!editor || !form) return json(route, { error: 'Only events added here can be changed here.' }, editor ? 404 : 403);
         const guests = added.find((e) => e.id === wanted)?.guests?.map((g) => g.id) ?? [];
         return json(route, { id: wanted, form: eventForm({ ...form, guests }) });
+      }
+      // The clashes of an event or of leave before saving (30.12.2026): the meetings with clients of the people.
+      if (request.method() === 'POST' && (request.postDataJSON() as { action?: string }).action === 'check') {
+        return json(route, eventCheck(clientMeetings, request.postDataJSON() as Record<string, unknown>, meetingViewer()));
       }
       // An invited person's answer (9.12.2026), as the server: anyone invited, also without "Add calendar events".
       if (request.method() === 'POST' && (request.postDataJSON() as { action?: string }).action === 'respond') {
@@ -537,7 +551,13 @@ export async function startBackend(page: Page): Promise<Backend> {
           return json(route, { error: (error as Error).message }, 400);
         }
       }
+      if (url.searchParams.get('widget') === 'results') return json(route, resultsAnswer(clientMeetings, url, meetingViewer()));
       const answer = dashboard(url, me, added, labels, google);
+      if (url.searchParams.get('widget') === 'calendar') {
+        const week = answer as CalendarWeek;
+        week.canAddMeeting = addsClientMeetings({ role: me.role, department: me.department ?? null });
+        week.items = [...week.items, ...meetingItemsOf(clientMeetings, meetingViewer(), week.from, week.days ?? 7)];
+      }
       if (url.searchParams.get('widget') === 'calendar') {
         // The ends of documents from Employee files, with their label "HR".
         const week = answer as CalendarWeek;
@@ -1148,6 +1168,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     },
     contracts,
     doorCodes,
+    clientMeetings,
     recruitment,
     onboarding,
     downloads,

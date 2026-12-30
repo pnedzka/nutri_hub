@@ -1248,3 +1248,70 @@ on conflict (id) do nothing;
 -- Paweł 29.12.2026: administration has it from the start (once; afterwards it is ticked in User management).
 update public.profiles set apps = array_append(apps, 'employee-files')
 where department = 'Administration' and role <> 'admin' and deactivated_at is null and not ('employee-files' = any (apps));
+
+-- Meetings with clients (Paweł 30.12.2026, README "Dashboard" and "My results"): added by the traders of Trade in the
+-- Intranet's calendar, ticked "It took place" on the widget "My results", counted towards the monthly threshold of their
+-- position. One meeting = one row, also when two traders go together (client_meeting_traders): it counts for each of
+-- them. The database itself refuses overlaps, so two people saving at once cannot both succeed:
+--  - a trader cannot have two meetings at the same time (client_meeting_traders_no_overlap);
+--  - the same client (client_key, shared/clientMeetings.ts) cannot be in two meetings at the same time
+--    (client_meetings_no_double): the second trader is told to be added to the first one's meeting instead.
+-- Not copied to Google. RLS on and no policies: only the hub's server reads and writes.
+-- Migration hub_client_meetings: nutri-dev 30.12.2026, production with the release (before merging to main).
+create extension if not exists btree_gist with schema extensions;
+
+create table if not exists public.client_meetings (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid not null references public.profiles (id) on delete cascade,
+  client text not null check (char_length(btrim(client)) between 1 and 200),
+  client_key text not null check (char_length(client_key) between 1 and 200),
+  client_people text not null check (char_length(btrim(client_people)) between 1 and 500),
+  mode text not null check (mode in ('in_person', 'video')),
+  place text not null check (char_length(btrim(place)) between 1 and 200),
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  note text check (char_length(note) <= 2000),
+  held_at timestamptz,
+  held_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (ends_at > starts_at),
+  constraint client_meetings_no_double exclude using gist (client_key extensions.gist_text_ops with =, tstzrange(starts_at, ends_at) with &&)
+);
+create index if not exists client_meetings_starts on public.client_meetings (starts_at);
+
+create table if not exists public.client_meeting_traders (
+  meeting_id uuid not null references public.client_meetings (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  during tstzrange not null,
+  primary key (meeting_id, user_id),
+  constraint client_meeting_traders_no_overlap exclude using gist (user_id extensions.gist_uuid_ops with =, during with &&)
+);
+alter table public.client_meetings enable row level security;
+alter table public.client_meeting_traders enable row level security;
+revoke all on public.client_meetings, public.client_meeting_traders from anon, authenticated;
+
+-- Saves a meeting with its traders in one transaction (p_id null = a new one). p_traders always has the author.
+create or replace function public.save_client_meeting(
+  p_id uuid, p_actor uuid, p_client text, p_client_key text, p_client_people text, p_mode text, p_place text,
+  p_starts timestamptz, p_ends timestamptz, p_note text, p_traders uuid[])
+returns uuid language plpgsql security invoker set search_path = '' as $$
+declare v_id uuid;
+begin
+  if p_id is null then
+    insert into public.client_meetings (created_by, client, client_key, client_people, mode, place, starts_at, ends_at, note)
+    values (p_actor, p_client, p_client_key, p_client_people, p_mode, p_place, p_starts, p_ends, p_note) returning id into v_id;
+  else
+    update public.client_meetings set client = p_client, client_key = p_client_key, client_people = p_client_people, mode = p_mode,
+      place = p_place, starts_at = p_starts, ends_at = p_ends, note = p_note, updated_at = now()
+    where id = p_id and created_by = p_actor and held_at is null returning id into v_id;
+    if v_id is null then return null; end if;
+    delete from public.client_meeting_traders where meeting_id = v_id;
+  end if;
+  insert into public.client_meeting_traders (meeting_id, user_id, during)
+  select v_id, u, tstzrange(p_starts, p_ends) from (select distinct unnest(p_traders) u) x;
+  return v_id;
+end
+$$;
+revoke all on function public.save_client_meeting(uuid, uuid, text, text, text, text, text, timestamptz, timestamptz, text, uuid[]) from public, anon, authenticated;
+grant execute on function public.save_client_meeting(uuid, uuid, text, text, text, text, text, timestamptz, timestamptz, text, uuid[]) to service_role;

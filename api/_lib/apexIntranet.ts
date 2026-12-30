@@ -26,6 +26,8 @@ import { employeeFilesForChat } from './employeeFiles.js';
 import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
+import { myResults } from './myResults.js';
+import type { MyResults } from '../../shared/myResults.js';
 import { db } from './supabase.js';
 import { seesEquipment, TYPE_NAMES } from '../../shared/onboarding.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
@@ -200,6 +202,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: { month: str('The month, YYYY-MM (default this month; the last six months are available).'), day: str('One day, YYYY-MM-DD, for its details; leave out for a month.') } },
   },
   {
+    name: 'my_results',
+    description:
+      "The asker's own results as a trader (Intranet → My results, only the Trade department): the margin of a quarter against the break-even and the target, how many of their invoices still have no costs added (then the margin is not complete), the place among the traders, calls a day from the phone invoices, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. Only the asker's own numbers; pay, bonus and commission are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
+    input_schema: { type: 'object', properties: { quarter: str('The first day of a quarter, YYYY-MM-DD (e.g. 2026-10-01); default the current quarter.') } },
+  },
+  {
     name: 'sales_results',
     description:
       'Contract results in a month, as on the Intranet home page: the asker\'s own number of sales (S) and purchase (P) contracts with the value in EUR; the sales leaderboard (number of contracts per person, for people who see it); the company totals (only for people who see the Contracts widget). Cancelled contracts do not count.',
@@ -251,6 +259,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'employee_files') return seesEmployeeFiles(person);
   if (name === 'my_equipment') return isAvailable('onboarding', modules);
   if (name === 'company_files') return true;
+  if (name === 'my_results') return isAvailable('sales', modules) && canSeeWidget(person, 'results');
   if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
   if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
@@ -277,7 +286,28 @@ export function compactItem(item: CalendarItem) {
     ...(item.allDay ? { firstDay: item.start, lastDay: dayBefore(item.end) } : { start: item.start, end: item.end }),
     ...(item.location ? { location: item.location } : {}),
     ...(item.description ? { description: item.description.slice(0, 500) } : {}),
+    ...(item.meeting ? { clientPeople: item.meeting.clientPeople, tookPlace: Boolean(item.meeting.heldAt) } : {}),
     ...(item.myResponse ? { myInvitation: item.myResponse } : {}),
+  };
+}
+
+/** my_results as the model needs it: the person's own numbers, with what makes them incomplete. */
+export function compactResults(r: MyResults) {
+  if (!r.inRanking) return { page: '/results', note: 'This person is not in the sales ranking, so there are no results.' };
+  const m = r.result?.margin;
+  return {
+    page: '/results',
+    position: r.position,
+    quarter: r.quarter,
+    ...(r.unavailable ? { note: 'The margin cannot be read right now.' } : {}),
+    ...(r.result && !r.result.inNutriflow ? { note: 'This person is not in NutriFlow yet, so there is no margin.' } : {}),
+    margin: m ? { marginEur: m.eur, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, transactions: m.transactions, syncedAt: m.syncedAt } : null,
+    invoicesWithoutCosts: r.result?.missingCosts ?? null,
+    place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
+    thresholds: r.goals,
+    callsByPhoneInvoice: r.calls,
+    meetingsHeldThisMonth: { month: r.meetings.month, inPerson: r.meetings.inPerson, video: r.meetings.video },
+    meetings: r.meetings.list.slice(0, 40).map((x) => ({ client: x.client, clientPeople: x.clientPeople, mode: x.mode, place: x.place, start: x.startsAt, end: x.endsAt, traders: x.traders.map((t) => t.name), tookPlace: Boolean(x.heldAt) })),
   };
 }
 
@@ -294,6 +324,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       complaints: 'This person has no access to Complaints in the Intranet.',
       client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
+      my_results: 'My results are for the Trade department.',
       sales_results: 'This person does not see contract results in the Intranet.',
       tool_invoices: 'This person has no access to Tool invoices in the Intranet.',
       onboarding: 'This person has no access to Onboarding or Equipment in the Intranet.',
@@ -314,6 +345,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'company_news') return { text: JSON.stringify(await newsOf(input)), isError: false };
   if (name === 'sales_results') return { text: JSON.stringify(await resultsOf(person!, input)), isError: false };
+  if (name === 'my_results') return { text: JSON.stringify(compactResults(await myResults(person!, { quarter: typeof input.quarter === 'string' ? input.quarter : null }))), isError: false };
   if (name === 'ai_costs') return { text: JSON.stringify(await aiCostsOf(input)), isError: false };
   if (name === 'onboarding') return { text: JSON.stringify(await onboardingForChat(person!)), isError: false };
   if (name === 'employee_files') return { text: JSON.stringify(await employeeFilesForChat()), isError: false };

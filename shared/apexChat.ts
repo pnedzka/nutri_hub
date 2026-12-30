@@ -144,6 +144,7 @@ export const TOOL_LABELS: Record<string, string> = {
   client_transfers: 'Client transfers',
   company_news: 'News',
   sales_results: 'Contract results',
+  my_results: 'My results',
   product_regulatory: 'Regulatory status',
   product_card: 'Product card',
   tool_invoices: 'Tool invoices',

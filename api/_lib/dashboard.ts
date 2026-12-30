@@ -8,6 +8,9 @@
 //   POST   /api/people?resource=dashboard&widget=calendar  { NewCalendarEvent } → { event: CalendarItem }  (Add event)
 //   DELETE /api/people?resource=dashboard&widget=calendar  { id }                → { ok: true }  (an event added in the hub)
 //   POST   /api/people?resource=dashboard&widget=calendar  { action: 'respond', id, response } → { ok, response, guests }  (an invited person's answer)
+//   POST   /api/people?resource=dashboard&widget=calendar  { action: 'check', … } → ConflictCheck (clashes of an event before it is saved)
+//   GET/POST/PATCH/DELETE …&widget=meetings  → meetings with clients (api/_lib/clientMeetings.ts)
+//   GET    …&widget=results[&view=page&quarter=…&trader=…]  → MyResults (api/_lib/myResults.ts)
 //   POST/PATCH/DELETE …&widget=labels  → labels of events (api/_lib/calendarLabels.ts)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
@@ -46,8 +49,13 @@ import {
   type LeaderboardPerson,
   type WidgetId,
 } from '../../shared/dashboard.js';
+import { daysRange } from '../../shared/calendarConflicts.js';
 import { eachDate, holidayName, isWorkingType, LEAVE_TYPE_NAMES, type LeaveType } from '../../shared/leave.js';
+import { addsClientMeetings } from '../../shared/clientMeetings.js';
 import { requireUser } from './auth.js';
+import { findConflicts } from './calendarConflicts.js';
+import { isMeetingsRequest, meetingItems, meetingsHandler } from './clientMeetings.js';
+import { isResultsRequest, resultsGet } from './myResults.js';
 import { homeContestsFor } from './contests.js';
 import { isLabelsRequest, labelColor, labelsHandler, listLabels } from './calendarLabels.js';
 import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
@@ -173,9 +181,11 @@ async function calendarEditor(request: Request) {
 /** "Add event" in the calendar widget (decision of 30.11.2026): straight into the company's Google Calendar. */
 export function dashboardPost(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
+  if (isMeetingsRequest(request)) return meetingsHandler(request);
   return handle(async () => {
     const body = await readJson<Record<string, unknown>>(request);
     if (body?.action === 'respond') return answer(request, body);
+    if (body?.action === 'check') return json(await eventConflicts(request, body));
     const viewer = await calendarEditor(request);
     let event;
     try {
@@ -191,6 +201,42 @@ export function dashboardPost(request: Request): Promise<Response> {
     const invited = await setGuests(row.id, guests, viewer.id);
     await notifyInvited(appUrl(request), `event-${row.id}`, event, invited, { id: viewer.id, name });
     return json({ event: eventItem(row, viewer, (await guestsOf([row.id])).get(row.id)) }, 201);
+  });
+}
+
+/**
+ * The clashes of an event before it is saved (Paweł 30.12.2026): what its author and the invited people already have
+ * then. A repeating event: its first date only. A request for leave asks the same about the person themselves
+ * (`leave: { start, end }`), so nobody forgets a meeting on a day off.
+ */
+async function eventConflicts(request: Request, body: Record<string, unknown>) {
+  const leave = body.leave as { start?: unknown; end?: unknown } | undefined;
+  if (leave) {
+    const user = await requireUser(request);
+    if (!isDay(leave.start) || !isDay(leave.end) || leave.end < leave.start || leave.end > shiftDay(leave.start, 366)) throw new HttpError(400, 'The days are invalid.');
+    const range = daysRange(leave.start, leave.end);
+    return findConflicts({ startsAt: range.start, endsAt: range.end, people: [user.id], onsite: false, viewer: { id: user.id, full: false }, withoutLeave: true, withoutCompany: true });
+  }
+  const viewer = await calendarEditor(request);
+  let event;
+  try {
+    event = cleanEvent(body);
+  } catch (error) {
+    if (error instanceof CalendarEventError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  const guests = (await guestsFrom(body)) ?? [];
+  const own = body.id ? await editableEvent(eventIdOf(body.id), viewer) : null;
+  const author = own ? own.author : viewer.id;
+  const range = event.allDay ? daysRange(event.start, shiftDay(event.end, -1)) : { start: event.start, end: event.end };
+  return findConflicts({
+    startsAt: range.start,
+    endsAt: range.end,
+    people: [...new Set([...(author ? [author] : []), ...guests])],
+    onsite: Boolean(event.location),
+    exclude: { event: own?.target },
+    viewer: { id: viewer.id, full: seesFullCalendar(viewer) },
+    withoutCompany: event.allDay,
   });
 }
 
@@ -258,6 +304,7 @@ async function eventToEdit(request: Request, id: string): Promise<Response> {
  */
 export function dashboardPatch(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
+  if (isMeetingsRequest(request)) return meetingsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<Record<string, unknown>>(request);
@@ -297,6 +344,7 @@ export function dashboardPatch(request: Request): Promise<Response> {
 /** Deletes an event (the whole series): one added in the hub by its author or an administrator, one made in Google by an administrator. */
 export function dashboardDelete(request: Request): Promise<Response> {
   if (isLabelsRequest(request)) return labelsHandler(request);
+  if (isMeetingsRequest(request)) return meetingsHandler(request);
   return handle(async () => {
     const viewer = await calendarEditor(request);
     const body = await readJson<{ id?: unknown }>(request);
@@ -321,7 +369,7 @@ export async function calendarWeek(viewer: Viewer & { id: string }, from: string
     return name ? [{ id: `holiday-${day}`, kind: 'holiday' as const, title: name, detail: null, start: day, end: shiftDay(day, 1), allDay: true, location: null }] : [];
   });
   const seesLeave = leaveOn() && canUse(viewer, 'leave');
-  const [away, google, labels] = await Promise.all([
+  const [away, google, labels, meetings] = await Promise.all([
     seesLeave ? absences({ id: viewer.id, isAdmin: viewer.role === 'admin', apps: toApps(viewer.apps), allTypes: seesFullCalendar(viewer) }, from, to) : Promise.resolve([]),
     listEvents(dayStart(from), dayStart(shiftDay(to, 1))).then(
       (rows) => ({ state: rows ? ('on' as const) : ('off' as const), rows: rows ?? [] }),
@@ -331,6 +379,7 @@ export async function calendarWeek(viewer: Viewer & { id: string }, from: string
       },
     ),
     listLabels().catch((error) => (logError('dashboard.labels', error), [])),
+    meetingItems(viewer, from, to).catch((error) => (logError('dashboard.meetings', error), [] as CalendarItem[])),
   ]);
   const full = seesFullCalendar(viewer);
   const canAdd = addsCalendarEvents(viewer) && google.state === 'on';
@@ -343,10 +392,12 @@ export async function calendarWeek(viewer: Viewer & { id: string }, from: string
   // Invited people see the event even when it is not "Visible to everyone" (9.12.2026).
   const invited = (e: CalendarEventRow) => guests.get(seriesOf(e))?.some((g) => g.id === viewer.id) ?? false;
   const events = google.rows.filter((e) => full || e.everyone || invited(e)).map((e) => eventItem(e, viewer, guests.get(seriesOf(e))));
-  return { from, days, google: google.state, canAdd, ...(people ? { people } : {}), labels, canManageLabels: managesCalendarLabels(viewer), items: [...holidays, ...away, ...ends, ...events] };
+  return { from, days, google: google.state, canAdd, ...(people ? { people } : {}), labels, canManageLabels: managesCalendarLabels(viewer), canAddMeeting: addsClientMeetings(viewer), items: [...holidays, ...away, ...ends, ...meetings, ...events] };
 }
 
 export function dashboardGet(request: Request): Promise<Response> {
+  if (isMeetingsRequest(request)) return meetingsHandler(request);
+  if (isResultsRequest(request)) return resultsGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const params = new URL(request.url).searchParams;

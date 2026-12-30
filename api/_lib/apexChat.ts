@@ -110,6 +110,7 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too);
  *   sales_traders also for people with "Sales performance" ('sales'), who see the same numbers on /sales.
  *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
+ * - One's own results (my_results in apexIntranet.ts, 30.12.2026): Trade, as the widget "My results"; nobody else's numbers.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
  *   lists of new people only with seesOnboarding);
  *   one's own equipment (my_equipment): everyone, as on My profile.
@@ -447,6 +448,9 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
+- The asker's own margin, break-even, calls and meetings with clients (Trade): my_results. When invoicesWithoutCosts is
+  above 0, always say that these invoices have no costs added yet, so the margin will still change. Meetings are added and
+  marked "It took place" in the Intranet (calendar or My results), not here.
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists
   (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders (also for people with Sales

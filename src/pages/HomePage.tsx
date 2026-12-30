@@ -11,6 +11,7 @@ import { ContractsWidget } from './home/ContractsWidget';
 import { DeliveriesWidget } from './home/DeliveriesWidget';
 import { DoorCodesWidget } from './home/DoorCodesWidget';
 import { LeaderboardWidget } from './home/LeaderboardWidget';
+import { ResultsWidget } from './home/ResultsWidget';
 import { WelcomeCard } from './home/WelcomeCard';
 
 /**
@@ -29,7 +30,8 @@ export function HomePage() {
   const news = canSeeWidget(viewer, 'news', available('news'));
   const calendar = canSeeWidget(viewer, 'calendar', available('leave'));
   const deliveries = canSeeWidget(viewer, 'deliveries', available('contracts'));
-  const anyWidget = contracts || leaderboard || news || calendar || deliveries;
+  const results = canSeeWidget(viewer, 'results', available('sales'));
+  const anyWidget = contracts || leaderboard || news || calendar || deliveries || results;
   return (
     <div className="space-y-6 sm:space-y-8">
       <WelcomeCard name={name} email={user.email} avatarUrl={profile?.avatarUrl ?? null} />
@@ -38,6 +40,8 @@ export function HomePage() {
       <DoorCodesWidget />
       {/* Then Latest news, so new posts are seen as soon as the hub opens (owner's request, 26.11.2026). */}
       {news && <LatestNews />}
+      {/* A trader's own quarter, calls and meetings with clients (Paweł 30.12.2026). */}
+      {results && <ResultsWidget />}
       <ContestWidget />
       {/* Deliveries (logistics, 9.12.2026): overdue and this week's deliveries of Contracts → Deliveries. Beside the
           leaderboard it goes under Contracts (below), so the tall leaderboard leaves no empty space (Paweł 10.12.2026). */}
