@@ -47,7 +47,7 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByRole('heading', { name: 'Team and role' })).toBeVisible();
   await expect(steps(page).getByRole('button', { name: /1\. Person, done/ })).toBeVisible();
   await page.getByLabel('Department').fill('Trade');
-  await page.getByLabel('Job title').fill('International Commodity Trader');
+  await page.getByLabel('Job title').selectOption({ label: 'International Commodity Trader' });
   await page.getByLabel('Office').selectOption({ label: 'Rzeszów' });
   await page.getByLabel('Mobile', { exact: true }).fill('600 abc');
   await next(page);
@@ -109,7 +109,7 @@ test('an administrator goes through every step and creates the account with its 
   await expect(page.getByText('Trade · International Commodity Trader')).toBeVisible();
   await expect(page.getByText(`Starts: 4 Jan 2027 · Buddy: ${TRADER.name}`)).toBeVisible();
   await page.getByRole('button', { name: 'Edit Team and role' }).click();
-  await expect(page.getByLabel('Job title')).toHaveValue('International Commodity Trader');
+  await expect(page.getByLabel('Job title')).toHaveValue('ICT');
   await expect(page.getByLabel('Start date')).toHaveValue('2027-01-04');
   await steps(page).getByRole('button', { name: /8\. Summary/ }).click();
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, isIctLevel, purchaseLine, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, purchaseLine, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -153,9 +153,6 @@ describe('settings', () => {
     expect(zeroLevel(15000, null)).toBeNull();
     expect(targetPct(75000, 150000)).toBe(50);
     expect(targetPct(75000, null)).toBeNull();
-    expect(isIctLevel('Senior ICT')).toBe(true);
-    expect(isIctLevel('Business Development Manager')).toBe(true);
-    expect(isIctLevel('Manager')).toBe(false);
   });
 });
 

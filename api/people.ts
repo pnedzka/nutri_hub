@@ -29,7 +29,8 @@
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
 
 import { randomUUID } from 'node:crypto';
-import { avatarPath, cleanOffice, isUuid, ProfileError, type Office, type ProfileInput } from '../shared/profile.js';
+import { avatarPath, cleanOffice, isUuid, profileChanges, ProfileError, type Office, type ProfileInput } from '../shared/profile.js';
+import { titleChangeProblem } from '../shared/jobTitles.js';
 import { canEditProfiles } from '../shared/access.js';
 import { requireAdmin, requireUser, type Profile } from './_lib/auth.js';
 import { apexGet, apexPost, isApexRequest } from './_lib/apexChat.js';
@@ -52,6 +53,7 @@ import { isOnboardingRequest, onboardingGet, onboardingPost } from './_lib/onboa
 import { downloadsGet, downloadsPost, isDownloadsRequest } from './_lib/downloads.js';
 import { employeeFilesGet, employeeFilesPost, isEmployeeFilesRequest } from './_lib/employeeFiles.js';
 import { MEMBER_COLUMNS, saveProfile, signAvatars, toTeamMember } from './_lib/profiles.js';
+import { savePosition } from './_lib/sales.js';
 import { db } from './_lib/supabase.js';
 
 async function offices(): Promise<Office[]> {
@@ -66,6 +68,27 @@ function target(viewer: Profile, id: unknown): string {
   if (!isUuid(id)) throw new HttpError(400, 'User ID is invalid.');
   if (!canEditProfiles(viewer)) throw new HttpError(403, 'You can change only your own profile.');
   return id;
+}
+
+/**
+ * A new job title: who may give it, and the position in Sales performance that follows it. The position is saved
+ * first, so when the central database does not answer nothing is saved and "Save" can be pressed again.
+ */
+async function changeTitle(viewer: Profile, id: string, input: ProfileInput) {
+  let next: string | null;
+  try {
+    // Every field is checked here, so a wrong phone number does not leave the position changed alone.
+    next = profileChanges(input).job_title;
+  } catch (error) {
+    if (error instanceof ProfileError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  const { data: person, error } = await db().from('profiles').select('id, email, full_name, job_title').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!person) throw new HttpError(404, 'User not found.');
+  const problem = titleChangeProblem(viewer, { id, jobTitle: person.job_title }, next);
+  if (problem) throw new HttpError(403, problem);
+  await savePosition({ id, email: person.email, name: person.full_name }, person.job_title, next, viewer);
 }
 
 export function GET(request: Request): Promise<Response> {
@@ -110,6 +133,7 @@ export function PATCH(request: Request): Promise<Response> {
     const viewer = await requireUser(request);
     const body = await readJson<ProfileInput & { id?: unknown }>(request);
     const id = target(viewer, body.id);
+    if (body.jobTitle !== undefined) await changeTitle(viewer, id, body);
     return json({ person: await saveProfile(id, body, viewer.id) });
   });
 }

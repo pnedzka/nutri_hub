@@ -29,7 +29,7 @@ import { Card, CardBody } from '../components/Card';
 import { DOOR_CODES_URL } from '../components/DoorCodesForm';
 import { Select } from '../components/Field';
 import { Input } from '../components/Input';
-import { IctLevelSelect } from '../components/IctLevelSelect';
+import { JobTitleSelect } from '../components/JobTitleSelect';
 import { DEFAULT_ANNUAL_DAYS, firstLeaveDays, firstLeaveYear } from '../../shared/leave.ts';
 import { START_DATE_PROBLEM } from '../../shared/profile.ts';
 import { BuddySelect, ManagerSelect } from '../components/ManagerSelect';
@@ -193,7 +193,6 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     managerId: '',
     startDate: list?.startDate ?? '',
     buddyId: '',
-    ictLevel: '',
     role: 'user',
     apps: suggested ? applyTemplate(suggested, defaultApps, grantable.filter((id) => available(id))) : defaultApps,
     mailbox: wanted('mailbox'),
@@ -237,8 +236,6 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
   // So does the HubSpot account (Logistics works without one), unless the list says it is not needed.
   const [hubspotTouched, setHubspotTouched] = useState(false);
   const setsDoorCodes = !!me && canManageDoorCodes(me);
-  // The position in the sales team (Sales performance): administrators, where the module is on.
-  const setsLevel = isAdmin && available('sales');
   const ctx = useMemo(() => ({ mailboxDomains, microsoftDomains, doorCodes: setsDoorCodes }), [mailboxDomains, microsoftDomains, setsDoorCodes]);
   // The list is right below the form: a task crossed out (or needed after all) while the form is open changes it too.
   const [listed, setListed] = useState({ mailbox: wanted('mailbox'), microsoft: wanted('microsoft'), hubspot: wanted('hubspot') });
@@ -421,7 +418,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
     if (!ok) return;
     setBusy(true);
     try {
-      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer; microsoft?: MicrosoftResult | null; hubspot?: HubSpotAnswer; onboarding?: string | null; leave?: boolean | null }>('/api/admin/users', {
+      const answer = await api<{ user?: { id?: string }; mailbox?: MailboxAnswer; knowledgeBase?: KnowledgeBaseAnswer; microsoft?: MicrosoftResult | null; hubspot?: HubSpotAnswer; onboarding?: string | null; leave?: boolean | null; position?: boolean }>('/api/admin/users', {
         method: 'POST',
         body: {
           email: form.email.trim(),
@@ -448,12 +445,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
       const id = answer?.user?.id ?? null;
       const later: string[] = [];
       if (answer?.leave === false) later.push(tr('The days of leave were not saved. Set them in Leave → Employees.'));
-      // The position lives in the sales reports (central database), saved right after the account exists.
-      if (setsLevel && form.ictLevel && id) {
-        await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: id, level: form.ictLevel } } }).catch((e: Error) =>
-          later.push(tr('The position was not saved ({error}). Set it under Edit.', { error: trAny(e.message) })),
-        );
-      }
+      if (answer?.position === false) later.push(tr('The position was not saved in Sales performance. An administrator can set it under Edit.'));
       if (setsDoorCodes && id) {
         for (const { officeId, codes } of doorCodesToSave(form.doorCodes)) {
           await api(DOOR_CODES_URL, { method: 'PUT', body: { officeId, userId: id, codes } }).catch((e: Error) =>
@@ -683,8 +675,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                         </datalist>
                       </div>
                       <ManagerSelect id="new-manager" value={form.managerId} onChange={(managerId) => set({ managerId })} people={(people ?? []).map((p) => ({ id: p.id, email: p.email, full_name: p.name }))} />
-                      <Input label={tr('Job title')} autoComplete="off" value={form.jobTitle} error={error(problems.jobTitle)} aria-invalid={!!problems.jobTitle} onChange={(e) => set({ jobTitle: e.target.value })} />
-                      {setsLevel && <IctLevelSelect id="new-ict-level" value={form.ictLevel} onChange={(ictLevel) => set({ ictLevel })} />}
+                      <JobTitleSelect id="new-job-title" value={form.jobTitle} error={error(problems.jobTitle)} onChange={(jobTitle) => set({ jobTitle })} />
                       <Select id="new-office" label={tr('Office')} value={form.officeId} onChange={(e) => set({ officeId: e.target.value })}>
                         <option value="">{tr('No office')}</option>
                         {offices.map((o) => (
@@ -934,7 +925,7 @@ export function NewUserWizard({ list, onBack, onCreated }: { list?: OnboardingDe
                           )}
                           {s.id === 'team' && (
                             <>
-                              {[form.department, form.jobTitle, form.ictLevel].filter(Boolean).join(' · ') || tr('No department')}
+                              {[form.department, form.jobTitle].filter(Boolean).join(' · ') || tr('No department')}
                               <br />
                               {[tr('Manager: {name}', { name: form.managerId ? colleagueName(form.managerId) : tr('none') }), form.officeId && tr('Office: {name}', { name: officeName(form.officeId) }), form.mobile, tr('Role: {name}', { name: tr(form.role === 'admin' ? 'Administrator' : 'User') })]
                                 .filter(Boolean)
