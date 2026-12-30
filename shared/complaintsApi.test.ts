@@ -7,6 +7,7 @@ import {
   cleanDetails,
   cleanStatusChange,
   complaintNumber,
+  complaintPath,
   contractPath,
   contractTypeOf,
   isStale,
@@ -16,6 +17,8 @@ import {
   nextStatuses,
   normalizeContractId,
   type Complaint,
+  type ComplaintEvent,
+  type ComplaintStatus,
   type Viewer,
 } from './complaintsApi';
 
@@ -166,5 +169,48 @@ describe('contractPath', () => {
     expect(contractPath(old, user(['contracts']))).toBe('/contracts/archive/64-S-TT-2026');
     expect(contractPath({ ...old, ownerName: out.name }, user(['contracts']))).toBeNull();
     expect(contractPath({ ...old, ownerName: out.name }, user(['contracts', 'contracts-archive']))).toBe('/contracts/archive/64-S-TT-2026');
+  });
+});
+
+describe('the path of a complaint', () => {
+  const moved = (day: number, from: ComplaintStatus, to: ComplaintStatus): ComplaintEvent =>
+    ({ at: `2026-12-${String(day).padStart(2, '0')}T09:00:00Z`, actorEmail: ada.email, actorName: ada.name, action: 'status', fromStatus: from, toStatus: to, comment: null });
+  const path = (status: ComplaintStatus, events: ComplaintEvent[] = [], patch: Partial<Complaint> = {}) =>
+    complaintPath(complaint({ status, createdAt: '2026-12-01T08:00:00Z', handler: ada, supplierName: 'Supplier Ltd', resolvedAt: null, events, ...patch }));
+  const states = (steps: ReturnType<typeof path>) => steps.map((s) => s.state).join(' ');
+
+  it('a new complaint waits for its handler since it was registered', () => {
+    const steps = path('open');
+    expect(states(steps)).toBe('current next next next next');
+    expect(steps[0]).toMatchObject({ who: ada.name, at: '2026-12-01T08:00:00Z' });
+    expect(steps[2].who).toBe('Supplier Ltd');
+  });
+
+  it('names who took each step, whom it waits for, and what was skipped', () => {
+    const steps = path('with_supplier', [moved(3, 'open', 'with_supplier')]);
+    expect(states(steps)).toBe('done skipped current next next');
+    expect(steps[0]).toMatchObject({ who: tom.name, at: '2026-12-01T08:00:00Z' });
+    expect(steps[2]).toMatchObject({ who: 'Supplier Ltd', at: '2026-12-03T09:00:00Z' });
+    expect(path('with_supplier', [], { supplierName: '' })[2].who).toBe('Supplier');
+  });
+
+  it('back from the supplier: that step stays done and investigating counts from the return', () => {
+    const steps = path('investigating', [moved(2, 'open', 'investigating'), moved(3, 'investigating', 'with_supplier'), moved(9, 'with_supplier', 'investigating')]);
+    expect(states(steps)).toBe('done current done next next');
+    expect(steps[1].at).toBe('2026-12-09T09:00:00Z');
+  });
+
+  it('reopened: the later steps are ahead again; closed: everything is done', () => {
+    const closed = [moved(2, 'open', 'with_supplier'), moved(3, 'with_supplier', 'resolved'), moved(4, 'resolved', 'closed')];
+    expect(states(path('closed', closed))).toBe('done skipped done done done');
+    expect(states(path('investigating', [...closed, moved(8, 'closed', 'investigating')]))).toBe('done current next next next');
+    expect(path('cancelled')).toEqual([]);
+  });
+
+  it('a complaint imported as closed does not claim steps or dates the old intranet did not record', () => {
+    const imported = { ...moved(1, 'open', 'closed'), action: 'imported', fromStatus: null };
+    const steps = path('closed', [imported], { resolvedAt: '2026-12-20T10:00:00Z' });
+    expect(states(steps)).toBe('done unknown unknown unknown done');
+    expect(steps[4]).toMatchObject({ who: '', at: '2026-12-20T10:00:00Z' });
   });
 });

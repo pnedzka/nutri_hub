@@ -50,6 +50,7 @@ export const INTRANET_FEATURES = {
   'ai-assistant': 'AI Assistant',
   'assistant-insights': 'AI Assistant: Insights',
   regulatory: 'Regulatory check',
+  'complaint-mails': 'Complaints: reading e-mails',
   recruitment: 'Recruitment: reading CVs',
   'sales-reports': 'Sales reports',
 } as const;

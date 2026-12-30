@@ -13,6 +13,7 @@ import {
   type ComplaintEvent,
   type Viewer,
 } from '../shared/complaintsApi.ts';
+import type { ComplaintMail } from '../shared/complaintMails.ts';
 import { startBackend, type Backend, type TestPerson } from './backend';
 
 // Complaints: the screens typed and clicked in a real browser. The complaints API is an in-memory stand-in that checks
@@ -31,6 +32,7 @@ const CONTRACTS: Record<string, { companyName: string; products: string; owner: 
 interface Stub {
   complaints: Map<string, Complaint>;
   posts: Record<string, unknown>[];
+  mails: Map<string, ComplaintMail[]>;
   seed(patch: Partial<Complaint>): Complaint;
 }
 
@@ -40,6 +42,7 @@ const person = (p: TestPerson) => ({ email: p.email, name: p.name });
 async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
   const complaints = new Map<string, Complaint>();
   const posts: Record<string, unknown>[] = [];
+  const mails = new Map<string, ComplaintMail[]>();
   let seq = 1;
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const viewer = (): Viewer => ({ email: who().email, isComplaintAdmin: who().apps.includes('complaints-admin') });
@@ -75,7 +78,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
         case 'one': {
           const c = complaints.get(url.searchParams.get('id') ?? '');
           if (!c || !maySee(c, viewer())) return json(route, { error: 'This complaint does not concern you.' }, 403);
-          return json(route, { complaint: c, can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()), links: { sales: contractPath(contractInfo(c.salesContractId), who()), purchase: contractPath(contractInfo(c.purchaseContractId), who()) } });
+          return json(route, { complaint: c, mails: mails.get(c.id) ?? [], can: allowedActions(c, viewer()), next: nextStatuses(c, viewer()), links: { sales: contractPath(contractInfo(c.salesContractId), who()), purchase: contractPath(contractInfo(c.purchaseContractId), who()) } });
         }
         default: return json(route, { error: 'Unknown view' }, 400);
       }
@@ -140,7 +143,7 @@ async function complaintsApi(page: Page, who: () => TestPerson): Promise<Stub> {
     }
   });
 
-  return { complaints, posts, seed: (patch) => { const c = make(patch); complaints.set(c.id, c); return c; } };
+  return { complaints, posts, mails, seed: (patch) => { const c = make(patch); complaints.set(c.id, c); return c; } };
 }
 
 let backend: Backend;
@@ -181,7 +184,7 @@ test('a trader registers a complaint from the sales contract number', async ({ p
   await page.getByRole('button', { name: 'Register complaint' }).click();
 
   await expect(page.getByRole('heading', { name: 'C-2026-001' })).toBeVisible();
-  await expect(page.getByText('Supplier Ltd')).toBeVisible();
+  await expect(page.locator('dd').filter({ hasText: 'Supplier Ltd' })).toBeVisible();
   await expect(page.getByText('1 250.5 kg')).toBeVisible();
   await expect(page.getByText('Registered the complaint')).toBeVisible();
   const created = stub.complaints.get('C-2026-001');
@@ -276,4 +279,69 @@ test('the contract numbers of a complaint open the contracts this person may see
   await page.goto(`/complaints/${c.id}`);
   await expect(page.locator('dd').filter({ hasText: '64-S-TT-2026' })).toBeVisible();
   await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveCount(0);
+});
+
+// 30.12.2026 (Paweł): the path of a complaint in tiles, like the approval path of a contract.
+test('the complaint path shows whom it waits for, since when, a missed answer to the client, and moves with the status', async ({ page }) => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const c = stub.seed({
+    status: 'with_supplier', supplierName: 'Supplier Ltd', handler: person(HANDLER), createdAt: day(-9), clientResponseDue: day(-2).slice(0, 10),
+    events: [
+      { at: day(-9), actorEmail: TRADER.email, actorName: TRADER.name, action: 'created', fromStatus: null, toStatus: 'open', comment: null },
+      { at: day(-4), actorEmail: HANDLER.email, actorName: HANDLER.name, action: 'status', fromStatus: 'open', toStatus: 'with_supplier', comment: null },
+    ],
+  });
+  await signInAs(HANDLER);
+  await page.goto(`/complaints/${c.id}`);
+  const steps = page.getByRole('list', { name: 'Complaint path' }).getByRole('listitem');
+  await expect(steps).toHaveCount(5);
+  await expect(steps.nth(0)).toContainText('Done');
+  await expect(steps.nth(0)).toContainText(TRADER.name);
+  await expect(steps.nth(0)).toContainText('Registered');
+  await expect(steps.nth(1)).toContainText('Skipped');
+  const current = page.getByRole('list', { name: 'Complaint path' }).locator('[aria-current="step"]');
+  await expect(current).toContainText('Supplier Ltd');
+  await expect(current).toContainText('(4 days)');
+  await expect(current).toContainText('(overdue)');
+
+  await page.getByRole('group', { name: 'Move to' }).getByRole('button', { name: 'Investigating' }).click();
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(current).toContainText('Investigating');
+  await expect(current).toContainText(HANDLER.name);
+  await expect(steps.nth(2)).toContainText('Done');
+});
+
+// 30.12.2026 (Paweł): e-mails with the number of the complaint go to its card.
+test('the card shows the e-mails about it, what they filled in, and takes a differing value or status only on a click', async ({ page }) => {
+  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const c = stub.seed({
+    handler: person(HANDLER), createdAt: at(-72), quantityKg: 500, batchNumber: 'LOT-1',
+    events: [
+      { at: at(-72), actorEmail: TRADER.email, actorName: TRADER.name, action: 'created', fromStatus: null, toStatus: 'open', comment: null },
+      { at: at(-2), actorEmail: '', actorName: 'AI', action: 'mail', fromStatus: null, toStatus: null, comment: 'batchNumber' },
+    ],
+  });
+  stub.mails.set(c.id, [
+    { id: 2, party: 'client', matchedBy: 'number', fromName: '', subject: `Re: ${c.id}`, sentAt: at(-2), attachments: ['photo.jpeg'], summary: 'The client accepts the replacement of 400 kg.', found: { quantityKg: 400, batchNumber: 'LOT-1' }, filled: ['batchNumber'], suggestedStatus: 'resolved' },
+    { id: 1, party: 'us', matchedBy: 'number', fromName: TRADER.name, subject: c.id, sentAt: at(-20), attachments: [], summary: 'We offered to replace the goods.', found: {}, filled: [], suggestedStatus: null },
+  ]);
+
+  // Who only follows the complaint reads the e-mails, without the button.
+  await signInAs(TRADER);
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.getByText('The client accepts the replacement of 400 kg.')).toBeVisible();
+  await expect(page.getByText('Filled in: Batch number')).toBeVisible();
+  await expect(page.getByText('Filled in from an e-mail: Batch number')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Use 400 kg/ })).toHaveCount(0);
+
+  await signInAs(HANDLER);
+  await page.goto(`/complaints/${c.id}`);
+  await expect(page.getByText(/suggests Resolved/)).toBeVisible();
+  await expect(page.getByText(/the e-mail says 400 kg, the card has 500 kg/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}.png`, fullPage: true });
+  expect(stub.posts).toHaveLength(0);
+  await page.getByRole('button', { name: /^Use 400 kg/ }).click();
+  await expect(page.locator('dd').filter({ hasText: '400 kg' })).toBeVisible();
+  await expect(page.getByText(/the e-mail says 400 kg/)).toHaveCount(0);
+  expect(stub.complaints.get(c.id)).toMatchObject({ quantityKg: 400, batchNumber: 'LOT-1', status: 'open' });
 });

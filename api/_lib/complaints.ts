@@ -35,6 +35,7 @@ import {
   type Person,
   type Viewer,
 } from '../../shared/complaintsApi.js';
+import type { ComplaintMail } from '../../shared/complaintMails.js';
 import { requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { planComplaintNotice, toNotice, type ComplaintStep } from './complaintNotices.js';
@@ -56,7 +57,7 @@ interface Member {
   apps: AppId[];
 }
 
-async function members(): Promise<Member[]> {
+export async function members(): Promise<Member[]> {
   const { data, error } = await db().from('profiles').select('id, email, full_name, role, apps').is('deactivated_at', null);
   if (error) throw error;
   return (data ?? []).map((row) => ({
@@ -68,11 +69,11 @@ async function members(): Promise<Member[]> {
   }));
 }
 
-const uses = (m: Member, app: AppId) => canUse({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps }, app);
-const viewerOf = (m: Member): Viewer => ({ email: m.email, isComplaintAdmin: uses(m, 'complaints-admin') });
+export const uses = (m: Member, app: AppId) => canUse({ role: m.isAdmin ? 'admin' : 'user', apps: m.apps }, app);
+export const viewerOf = (m: Member): Viewer => ({ email: m.email, isComplaintAdmin: uses(m, 'complaints-admin') });
 
 /** The module's administration for notifications: people holding complaints-admin, else the hub's administrators. */
-function adminEmails(people: Member[]): string[] {
+export function adminEmails(people: Member[]): string[] {
   const holders = people.filter((p) => p.apps.includes('complaints-admin'));
   return (holders.length ? holders : people.filter((p) => p.isAdmin)).map((p) => p.email);
 }
@@ -86,7 +87,7 @@ async function requireComplaints(request: Request): Promise<{ me: Member; people
   return { me, people };
 }
 
-async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+export async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await centralDb().schema('complaints_api').rpc(fn, args);
   if (!error) return data as T;
   if (error.code === 'P0001') throw new HttpError(409, error.message);
@@ -99,7 +100,7 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   );
 }
 
-async function getComplaint(id: string): Promise<Complaint> {
+export async function getComplaint(id: string): Promise<Complaint> {
   const complaint = id ? await call<Complaint | null>('get', { p_id: id }) : null;
   if (!complaint) throw new HttpError(404, `Complaint ${id} does not exist.`);
   return complaint;
@@ -128,6 +129,20 @@ async function contractLinks(c: Complaint, me: Member): Promise<ContractLinks> {
     [c.salesContractId, c.purchaseContractId].map((id) => lookup(id).then((info) => contractPath(info, person)).catch(() => null)),
   );
   return { sales, purchase };
+}
+
+/** The e-mails of a complaint, newest first. The writer only when it is one of us: no contact details of customers. */
+export async function complaintMails(id: string, people: Pick<Member, 'email' | 'name'>[]): Promise<ComplaintMail[]> {
+  const { data, error } = await centralDb().schema('complaints_api').rpc('mails', { p_id: id });
+  if (error) {
+    // The card opens without them; a database without complaint_mails.sql yet (PGRST202) is not worth an alert.
+    if (error.code !== 'PGRST202') logError('complaints.mails', new Error(`complaints_api.mails failed (${error.code ?? 'unknown'})`), { code: error.code });
+    return [];
+  }
+  return ((data ?? []) as (Omit<ComplaintMail, 'fromName'> & { from: string })[]).map(({ from, ...mail }) => ({
+    ...mail,
+    fromName: mail.party === 'us' ? people.find((p) => p.email === from.toLowerCase())?.name ?? '' : '',
+  }));
 }
 
 async function notifyStep(request: Request, c: Complaint, step: ComplaintStep, me: Member, people: Member[], extra?: { comment?: string | null; fileName?: string }) {
@@ -177,11 +192,12 @@ export function complaintsGet(request: Request): Promise<Response> {
       case 'one': {
         const complaint = await getComplaint(params.get('id') ?? '');
         if (!maySee(complaint, viewer)) throw new HttpError(403, 'This complaint does not concern you.');
-        const [links, files] = await Promise.all([
+        const [links, mails, files] = await Promise.all([
           contractLinks(complaint, me),
+          complaintMails(complaint.id, people),
           Promise.all(complaint.files.map(async (f) => ({ ...f, url: await signedUrl(f.path) }))),
         ]);
-        return json({ links, complaint: { ...complaint, files }, can: allowedActions(complaint, viewer), next: nextStatuses(complaint, viewer) });
+        return json({ links, mails, complaint: { ...complaint, files }, can: allowedActions(complaint, viewer), next: nextStatuses(complaint, viewer) });
       }
       case 'contract': {
         const id = normalizeContractId(params.get('id'));
