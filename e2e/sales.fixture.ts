@@ -8,6 +8,8 @@ const margin = (eur: number, extra: Partial<TraderMargin> = {}): TraderMargin =>
   eur,
   prevEur: eur / 2,
   purchaseEur: 2_000,
+  purchaseCountedEur: 400,
+  purchaseWeightPct: 20,
   transactions: 4,
   breakEvenEur: 20_000,
   targetEur: 36_000,
@@ -102,9 +104,8 @@ export const BOARD_DATA: SalesBoard = {
   ictLevels: [
     { level: 'Junior ICT', sort: 1, calls_target: null, meetings_target: null, salary_cost_eur_q: null, org_cost_eur_q: null, zero_level_eur_q: null, activity_bonus_eur: null, calls_per_day: 11, meetings_in_person: 1, meetings_video: 7, active_customers_q: 4, transactions_q: 9, base_salary_pln: null, activity_bonus_pln: null, break_even_eur_q: 20000, target_eur_q: null, commission_pct: null, commission_pct_reduced: null, activity_period: 'month', result_period: 'quarter' },
   ],
-  margin: { eur: 35_000, prevEur: 17_500, purchaseEur: 4_000, eurWithPosition: 35_000, breakEvenEur: 40_000, targetEur: 72_000, tradersWithPosition: 2, syncedAt: '2026-12-05T18:17:00Z' },
+  margin: { eur: 35_000, prevEur: 17_500, purchaseEur: 4_000, purchaseCountedEur: 800, purchaseWeightPct: 20, eurWithPosition: 35_000, breakEvenEur: 40_000, targetEur: 72_000, tradersWithPosition: 2, syncedAt: '2026-12-05T18:17:00Z' },
   pace: PACE,
-  purchaseCommissionPct: 5,
   inquiries: {
     dataSince: '2026-10-20',
     team: { inquiries: 50, fromForms: 10, replied: 35, offers: 25, contracts: 4, medianReplyH: 16.5, medianOfferH: 23, open: 20, waitingOnUs: 9, closed: 26 },
@@ -134,7 +135,6 @@ export const TRADER_DATA: SalesTrader = {
   ownedCustomers: 6,
   margin: { ...margin(5_000), syncedAt: '2026-12-05T18:17:00Z' },
   pace: { ...PACE, traders: [PACE.traders[1]] },
-  purchaseCommissionPct: 5,
   linkedin: {
     latest: LINKEDIN_2,
     history: [

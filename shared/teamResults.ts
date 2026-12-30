@@ -28,8 +28,10 @@ export type PaceState = 'on_target' | 'below_target' | 'below_break_even' | 'ear
 export interface TeamTrader {
   employeeId: number;
   fullName: string;
-  /** Margin of the quarter so far; null when the trader's margin is not connected yet (never zero then). */
+  /** The result of the quarter so far; null when the trader's margin is not connected yet (never zero then). */
   eur: number | null;
+  /** Of it the sales side: the team counts every transaction once. */
+  salesEur: number | null;
   breakEvenEur: number | null;
   targetEur: number | null;
   pace: PaceState;
@@ -82,6 +84,7 @@ export function teamResultsOf(
       employeeId: id,
       fullName: p.fullName,
       eur: notConnected.has(id) ? null : Number(p.eur),
+      salesEur: notConnected.has(id) ? null : Number(p.salesEur ?? p.eur),
       breakEvenEur: numberOf(p.breakEvenEur),
       targetEur: numberOf(p.targetEur),
     };
@@ -95,12 +98,12 @@ export function teamResultsOf(
   const share = (t: TeamTrader) => (t.eur == null ? -Infinity : (targetPct(t.eur, t.targetEur) ?? -Infinity));
   traders.sort((a, b) => (share(a) === share(b) ? a.fullName.localeCompare(b.fullName, 'pl') : share(b) - share(a)));
   const withGoals = traders.filter((t) => t.eur != null && t.breakEvenEur != null && t.targetEur != null);
-  const sum = (rows: TeamTrader[], key: 'eur' | 'breakEvenEur' | 'targetEur') => rows.reduce((total, t) => total + (t[key] ?? 0), 0);
-  const eurWithGoals = sum(withGoals, 'eur');
+  const sum = (rows: TeamTrader[], key: 'salesEur' | 'breakEvenEur' | 'targetEur') => rows.reduce((total, t) => total + (t[key] ?? 0), 0);
+  const eurWithGoals = sum(withGoals, 'salesEur');
   const running = pace.dayOfQuarter < pace.daysInQuarter;
   return {
     quarter: { from: pace.quarterFrom, to: pace.quarterTo, day: pace.dayOfQuarter, days: pace.daysInQuarter },
-    eur: sum(traders, 'eur'),
+    eur: sum(traders, 'salesEur'),
     eurWithGoals,
     breakEvenEur: withGoals.length ? sum(withGoals, 'breakEvenEur') : null,
     targetEur: withGoals.length ? sum(withGoals, 'targetEur') : null,

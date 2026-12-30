@@ -18,7 +18,7 @@ import {
   monthLabel,
   pct,
   periodChange,
-  purchaseCommission,
+  purchaseLine,
   quarterForecast,
   quarterLabel,
   sortTraders,
@@ -57,9 +57,9 @@ const SALES_API = '/api/admin/users?resource=sales';
 
 const COLUMNS: { key: SortKey; label: string; title?: string; align?: 'right' }[] = [
   { key: 'full_name', label: 'Trader' },
-  { key: 'margin', label: 'Margin', title: 'Margin of the sales transactions in the period (NutriFlow); purchases do not count', align: 'right' },
-  { key: 'break_even_pct', label: 'Break-even', title: "Margin against the position's break-even for the period", align: 'right' },
-  { key: 'margin_target_pct', label: 'Target', title: "Margin against the position's target for the period", align: 'right' },
+  { key: 'margin', label: 'Result', title: 'Margin of the sales transactions in the period + the counted part (20%) of the margin of purchases for another trader', align: 'right' },
+  { key: 'break_even_pct', label: 'Break-even', title: "Result against the position's break-even for the period", align: 'right' },
+  { key: 'margin_target_pct', label: 'Target', title: "Result against the position's target for the period", align: 'right' },
   { key: 'eur', label: 'Sales', title: 'Value of the sales contracts in the period', align: 'right' },
   { key: 'contracts', label: 'Contracts', title: 'Sales contracts in the period', align: 'right' },
   { key: 'prev_eur', label: 'Before', title: 'Sales in the period of the same length before', align: 'right' },
@@ -226,7 +226,7 @@ function RankingCards({
               <Sparkline values={r.monthly.map(Number)} label={`${r.full_name}: sales by month, ${months[0]} – ${months[months.length - 1]}`} />
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
-              {fact('Margin', eur(r.margin?.eur, true))}
+              {fact('Result', eur(r.margin?.eur, true))}
               {fact('Break-even', pct(targetPct(r.margin?.eur, r.margin?.breakEvenEur)))}
               {fact('Target', pct(targetPct(r.margin?.eur, r.margin?.targetEur)))}
               {fact('Sales', eur(r.eur, true))}
@@ -598,7 +598,6 @@ function forecastLine(pace: QuarterPace | null | undefined, employeeId: number):
 function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
   const m = data.margin;
   const rows = [...data.traders].sort((a, b) => (targetPct(b.margin?.eur, b.margin?.breakEvenEur) ?? -1) - (targetPct(a.margin?.eur, a.margin?.breakEvenEur) ?? -1));
-  const commissionPct = data.purchaseCommissionPct ?? null;
   return (
     <SectionCard title="Break-even and target" icon={<Gauge size={18} className="text-[#CC1F1F]" aria-hidden="true" />} note={<GoalLegend />}>
       {!m ? (
@@ -614,9 +613,9 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
             />
             <Kpi label="Target" value={pct(targetPct(m.eurWithPosition, m.targetEur))} sub={m.targetEur ? `of ${eur(m.targetEur, true)}` : 'Set the positions'} />
             <Kpi
-              label="Purchases (outside target)"
+              label="Purchases"
               value={eur(m.purchaseEur, true)}
-              sub={commissionPct == null ? 'margin' : `margin · ${pct(commissionPct)} = ${eur(purchaseCommission(m.purchaseEur, commissionPct), true)}`}
+              sub={purchaseLine(m, 'the traders’ results')}
             />
           </div>
           <MissingCostsNote text={missingCostsText(data.missingCosts?.invoices ?? 0, 'the team’s')}>
@@ -643,7 +642,7 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
                       value={Number(g?.eur ?? 0)}
                       breakEven={g?.breakEvenEur == null ? null : Number(g.breakEvenEur)}
                       target={g?.targetEur == null ? null : Number(g.targetEur)}
-                      label={`${r.full_name}: margin ${eur(g?.eur)}, break-even ${eur(g?.breakEvenEur)}, target ${eur(g?.targetEur)}`}
+                      label={`${r.full_name}: result ${eur(g?.eur)}, break-even ${eur(g?.breakEvenEur)}, target ${eur(g?.targetEur)}`}
                     />
                   </div>
                   <p className="mt-1 text-xs text-gray-500">
@@ -657,7 +656,8 @@ function BreakEven({ data, query }: { data: SalesBoard; query: string }) {
             })}
           </ul>
           <p className="mt-3 text-xs text-gray-500">
-            Margin of the sales transactions by the date of the sales invoice; purchases do not count. Break-even and target per position and quarter
+            A trader's result: the margin of their sales + {pct(m.purchaseWeightPct ?? 0)} of the margin of what they bought for another trader, by the date of the
+            sales invoice. The team's margin counts every transaction once, so without purchases. Break-even and target per position and quarter
             (Settings), prorated to the period: a month is a third of the quarter. {syncedNote(m.syncedAt)}, every hour.
           </p>
         </>
@@ -834,7 +834,7 @@ function TraderReport() {
     tooltip: (
       <>
         <p className="font-medium">{monthLabel(m.month, true)}</p>
-        <p>Margin {eur(m.marginEur ?? 0)}</p>
+        <p>Result {eur(m.marginEur ?? 0)}</p>
         {m.breakEvenEur != null && <p className="text-gray-500">Break-even: {eur(m.breakEvenEur)}</p>}
       </>
     ),
@@ -870,7 +870,7 @@ function TraderReport() {
       <TraderBreakEven data={data} name={s.full_name} />
 
       <SectionCard
-        title="Margin by month"
+        title="Result by month"
         note={
           <Legend
             items={[
@@ -880,7 +880,7 @@ function TraderReport() {
           />
         }
       >
-        <BarChart points={marginMonthly} format={axisEur} ariaLabel={`${s.full_name}: margin by month against the monthly break-even, EUR`} />
+        <BarChart points={marginMonthly} format={axisEur} ariaLabel={`${s.full_name}: result by month against the monthly break-even, EUR`} />
       </SectionCard>
 
       <SectionCard title="Sales by month" note={<Legend items={[{ label: s.full_name, color: SERIES_1 }, { label: 'Team average', color: REFERENCE, dashed: true }]} />}>
@@ -1061,17 +1061,16 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
   const p = pace?.traders[0];
   const forecast = pace && p ? quarterForecast(p.eur, pace.dayOfQuarter, pace.daysInQuarter) : null;
   const early = pace ? pace.dayOfQuarter < FORECAST_FROM_DAY : true;
-  const commission = purchaseCommission(m.purchaseEur, data.purchaseCommissionPct);
   return (
     <SectionCard title="Break-even and target" icon={<Gauge size={18} className="text-[#CC1F1F]" aria-hidden="true" />} note={<GoalLegend />}>
       <div className={`${TILES} lg:grid-cols-4`}>
-        <Kpi label="Margin" value={eur(m.eur, true)} sub={<>before {eur(m.prevEur, true)} · <Change value={m.prevEur > 0 ? (100 * (m.eur - m.prevEur)) / m.prevEur : null} /></>} />
+        <Kpi label="Result" value={eur(m.eur, true)} sub={<>before {eur(m.prevEur, true)} · <Change value={m.prevEur > 0 ? (100 * (m.eur - m.prevEur)) / m.prevEur : null} /></>} />
         <Kpi label="Break-even" value={pct(targetPct(m.eur, m.breakEvenEur))} sub={m.breakEvenEur == null ? 'Position not set' : `of ${eur(m.breakEvenEur, true)}`} />
         <Kpi label="Target" value={pct(targetPct(m.eur, m.targetEur))} sub={m.targetEur == null ? 'Position not set' : `of ${eur(m.targetEur, true)}`} />
         <Kpi
-          label="Purchases (outside target)"
+          label="Purchases"
           value={eur(m.purchaseEur, true)}
-          sub={commission == null ? 'margin' : `margin · ${pct(data.purchaseCommissionPct)} = ${eur(commission, true)}`}
+          sub={purchaseLine(m)}
         />
       </div>
       <MissingCostsNote text={missingCostsText(data.activity?.missingCosts ?? 0, 'their')} />
@@ -1080,7 +1079,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
           value={Number(m.eur)}
           breakEven={m.breakEvenEur == null ? null : Number(m.breakEvenEur)}
           target={m.targetEur == null ? null : Number(m.targetEur)}
-          label={`${name}: margin ${eur(m.eur)} in the period, break-even ${eur(m.breakEvenEur)}, target ${eur(m.targetEur)}`}
+          label={`${name}: result ${eur(m.eur)} in the period, break-even ${eur(m.breakEvenEur)}, target ${eur(m.targetEur)}`}
         />
         <p className="mt-1 text-xs text-gray-500">The chosen period: {num(m.transactions)} sales transactions. Break-even and target prorated to the period.</p>
       </div>
@@ -1100,7 +1099,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
               value={Number(p.eur)}
               breakEven={p.breakEvenEur == null ? null : Number(p.breakEvenEur)}
               target={p.targetEur == null ? null : Number(p.targetEur)}
-              label={`${name}: margin ${eur(p.eur)} in ${quarterLabel(pace.quarterFrom)} so far, break-even ${eur(p.breakEvenEur)}, target ${eur(p.targetEur)}`}
+              label={`${name}: result ${eur(p.eur)} in ${quarterLabel(pace.quarterFrom)} so far, break-even ${eur(p.breakEvenEur)}, target ${eur(p.targetEur)}`}
             />
           </div>
           <p className="mt-1 text-xs text-gray-500">
@@ -1113,7 +1112,7 @@ function TraderBreakEven({ data, name }: { data: SalesTrader; name: string }) {
         </div>
       )}
       <p className="mt-3 text-xs text-gray-500">
-        Margin of the sales transactions (NutriFlow) by the date of the sales invoice; purchases do not count towards the target. {syncedNote(m.syncedAt)}.
+        Result: the margin of the sales + {pct(m.purchaseWeightPct ?? 0)} of the margin of what they bought for another trader (NutriFlow), by the date of the sales invoice. {syncedNote(m.syncedAt)}.
       </p>
     </SectionCard>
   );

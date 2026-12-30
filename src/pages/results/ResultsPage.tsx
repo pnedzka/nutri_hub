@@ -46,7 +46,7 @@ function Trend({ details, field }: { details: ResultDetails; field: 'margin' | '
       ),
     };
   });
-  return <BarChart points={points} format={axisEur} ariaLabel={margin ? 'My margin by month against the monthly break-even, EUR' : 'My sales by month against the average of Trade, EUR'} />;
+  return <BarChart points={points} format={axisEur} ariaLabel={margin ? 'My result by month against the monthly break-even, EUR' : 'My sales by month against the average of Trade, EUR'} />;
 }
 
 function Inquiries({ data }: { data: NonNullable<ResultDetails['inquiries']> }) {
@@ -147,7 +147,7 @@ function Body({ data, reload }: { data: MyResults; reload: () => void }) {
 
       {d && (
         <>
-          <SectionCard title="Margin by month" note={<Legend items={[{ label: 'My margin', color: SERIES_1 }, { label: 'Break-even', color: REFERENCE, dashed: true }]} />}>
+          <SectionCard title="Result by month" note={<Legend items={[{ label: 'My result', color: SERIES_1 }, { label: 'Break-even', color: REFERENCE, dashed: true }]} />}>
             <Trend details={d} field="margin" />
           </SectionCard>
           <SectionCard title="Sales by month" note={<Legend items={[{ label: 'My contracts', color: SERIES_1 }, { label: 'Trade average', color: REFERENCE, dashed: true }]} />}>

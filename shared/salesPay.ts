@@ -1,7 +1,7 @@
 // Pay of a sales position (owner's position standards for 2027, 3.12.2026). The values live only in the database.
 //
-// The quarterly result (the sum of margins on sales contracts; only sales count towards the target, owner's decision
-// of 3.12.2026), the target and the break-even are in EUR; everything about pay is in PLN (owner's decision
+// The quarterly result (the margins of sales + 20% of the margins of purchases for another trader, owner's decision of
+// 30.12.2026), the target and the break-even are in EUR; everything about pay is in PLN (owner's decision
 // of 3.12.2026). The commission is a share of the result above the break-even: the full rate when the result reaches
 // the target, the reduced rate otherwise, for any result (below 80% and above 120% too, the same formula). The
 // commission in EUR is paid in PLN at the rate from Settings → General. A quarter = commission + three months of

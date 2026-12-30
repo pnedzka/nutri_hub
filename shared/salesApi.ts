@@ -14,8 +14,8 @@
 // Field names follow the database (snake_case in the views, camelCase in what the functions build).
 //
 // Margin, break-even and target (owner's decisions of 4–5.12.2026, db/central/sales_break_even.sql): a trader's result is
-// the margin of their sales transactions (NutriFlow, roles sales and linked). Purchase does not count towards the
-// target and is paid purchaseCommissionPct (5%) of its margin. The break-even and the target are per position and
+// the margin of their sales transactions (NutriFlow, roles sales and linked) + 20% (purchase_weight_pct) of the margin
+// of what they bought for another trader (30.12.2026). The team's margin counts every transaction once: sales only. The break-even and the target are per position and
 // quarter, prorated to the period by days of each month. 100% break-even = the trader earns their own cost.
 
 import type { ClientMeeting } from './clientMeetings.js';
@@ -55,10 +55,14 @@ export interface MonthTotal {
 
 /** A trader's margin in the period; breakEvenEur and targetEur prorated to the period, null without a position. */
 export interface TraderMargin {
+  /** The result: the sales side + purchaseCountedEur. */
   eur: number;
   prevEur: number;
-  /** Margin of the transactions where the trader bought (does not count towards the target). */
+  /** The whole margin of the transactions where the trader bought for another trader. */
   purchaseEur: number;
+  /** The part of it in the result, and the share in % (20). */
+  purchaseCountedEur?: number;
+  purchaseWeightPct?: number;
   transactions: number;
   breakEvenEur: number | null;
   targetEur: number | null;
@@ -71,6 +75,8 @@ export interface TeamMargin {
   eur: number;
   prevEur: number;
   purchaseEur: number;
+  purchaseCountedEur?: number;
+  purchaseWeightPct?: number | null;
   eurWithPosition: number;
   breakEvenEur: number | null;
   targetEur: number | null;
@@ -81,8 +87,10 @@ export interface TeamMargin {
 export interface PaceTrader {
   employeeId: number;
   fullName: string;
-  /** Margin from the quarter's first day to `day`. */
+  /** The result from the quarter's first day to `day`. */
   eur: number;
+  /** Of it the sales side: what the team's margin is summed from. */
+  salesEur?: number;
   /** The whole quarter's break-even and target of the position. */
   breakEvenEur: number | null;
   targetEur: number | null;
@@ -357,7 +365,6 @@ export interface SalesBoard {
   ictLevels: IctLevel[];
   margin?: TeamMargin | null;
   pace?: QuarterPace | null;
-  purchaseCommissionPct?: number | null;
 }
 
 export interface TraderMonth {
@@ -435,7 +442,6 @@ export interface SalesTrader {
   ownedCustomers: number;
   margin?: TraderMargin | null;
   pace?: QuarterPace | null;
-  purchaseCommissionPct?: number | null;
   /** Missing when it could not be read. */
   activity?: TraderActivity;
   /** Missing when the LinkedIn data could not be read. */
@@ -500,7 +506,7 @@ export function alertLine(alert: SalesAlert): string {
     case 'client_share':
       return `${alert.subject ?? 'A client'} is ${pct(v, 1)} of the team's value in 90 days (alert from ${t ?? 25}%).`;
     case 'break_even_pace':
-      return `At this quarter's pace the margin reaches ${pct(v, 0)} of the break-even (alert below ${t ?? 100}%).`;
+      return `At this quarter's pace the result reaches ${pct(v, 0)} of the break-even (alert below ${t ?? 100}%).`;
     case 'complaints':
       return `${v ?? 0} e-mail${v === 1 ? '' : 's'} about a complaint or dispute with ${alert.subject ?? 'a client'} in 14 days.`;
     default:
@@ -738,7 +744,7 @@ export interface SalesSettings {
   months: string[];
   targets: { employee_id: number; month: string; target_eur: number }[];
   alerts: { code: AlertCode | string; threshold: number; unit: string | null; is_active: boolean }[];
-  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number; purchase_commission_pct?: number };
+  general: { auto_publish_trader_comment?: boolean; min_call_seconds?: number; meetings_individual_only?: boolean; eur_pln_rate?: number; purchase_weight_pct?: number };
 }
 
 export type SettingsSection = 'levels' | 'traders' | 'targets' | 'alerts' | 'general';
@@ -804,8 +810,7 @@ export function quarterLabel(quarterFrom: string): string {
   return `Q${Math.floor((m - 1) / 3) + 1} ${y}`;
 }
 
-/** Commission on the purchase side (does not count towards the target), in EUR. */
-export function purchaseCommission(purchaseMarginEur: number | null | undefined, pctValue: number | null | undefined): number | null {
-  if (purchaseMarginEur == null || pctValue == null || !Number.isFinite(Number(pctValue))) return null;
-  return Math.round(Number(purchaseMarginEur) * Number(pctValue)) / 100;
+/** Under the purchase margin: "20% in the result = 20 000 EUR"; `whose` says in whose. */
+export function purchaseLine(m: Pick<TraderMargin, 'purchaseCountedEur'> & { purchaseWeightPct?: number | null }, whose = 'the result'): string {
+  return m.purchaseWeightPct == null || m.purchaseCountedEur == null ? 'margin' : `${pct(m.purchaseWeightPct)} in ${whose} = ${eur(m.purchaseCountedEur, true)}`;
 }

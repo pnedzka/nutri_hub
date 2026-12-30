@@ -190,6 +190,13 @@ begin
       insert into reports.settings (key, value, updated_at, updated_by) values ('purchase_commission_pct', to_jsonb(v_pct), now(), p_actor)
       on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = p_actor;
     end if;
+    -- The part of the purchase margin that counts towards the buyer's result (db/central/sales_break_even.sql, 30.12.2026).
+    if p_data ? 'purchase_weight_pct' then
+      v_pct := dashboard_api.settings_amount(p_data->'purchase_weight_pct', 'Counted purchase margin');
+      if v_pct is null or v_pct > 100 then raise exception using errcode = 'P0001', message = 'Counted purchase margin must be 0–100%.'; end if;
+      insert into reports.settings (key, value, updated_at, updated_by) values ('purchase_weight_pct', to_jsonb(v_pct), now(), p_actor)
+      on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = p_actor;
+    end if;
 
   else
     raise exception using errcode = 'P0001', message = 'Unknown settings section.';

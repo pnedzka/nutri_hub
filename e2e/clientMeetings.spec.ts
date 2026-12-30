@@ -45,6 +45,7 @@ test('@phone a trader sees the result, adds a meeting with a colleague and finds
   await expect(widget.getByText('2 Nov 2026 – 1 Dec 2026')).toBeVisible();
   await expect(widget.getByText('Calls are counted after the month is closed.')).toBeVisible();
   await expect(widget.getByText('25% of break-even')).toBeVisible();
+  await expect(widget.getByText('Including 400 EUR from purchases (20% of their margin).')).toBeVisible();
   await expect(widget.getByText('threshold 11, met')).toBeVisible();
 
   await widget.getByRole('button', { name: 'Add client meeting' }).click();
@@ -147,7 +148,7 @@ test('@phone the page My results has the whole quarter; the calendar has the col
   await page.goto('/');
   await results(page).getByRole('link', { name: 'All my results' }).click();
   await expect(page.getByRole('heading', { name: 'My results' })).toBeVisible();
-  for (const name of ['Result of the quarter', 'Needs your attention', 'Meetings with clients', 'Calls', 'Margin by month', 'Sales by month', 'Customer inquiries', 'Clients']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  for (const name of ['Result of the quarter', 'Needs your attention', 'Meetings with clients', 'Calls', 'Result by month', 'Sales by month', 'Customer inquiries', 'Clients']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await expect(page.getByText('2 of 3')).toBeVisible();
   await expect(page.getByText('Counted after the month is closed', { exact: true })).toBeVisible();
   // Nothing about colleagues.
