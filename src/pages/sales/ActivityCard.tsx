@@ -1,6 +1,7 @@
 import { Phone } from 'lucide-react';
 import { formatDay, formatNumber } from '../../../shared/format.ts';
-import { heldInMonth, MEETING_MODE_LABELS, type ClientMeeting } from '../../../shared/clientMeetings.ts';
+import { dayOf } from '../../../shared/dashboard.ts';
+import { heldInMonth, MEETING_MODE_LABELS, monthGoal, type ClientMeeting } from '../../../shared/clientMeetings.ts';
 import type { CallsOfPeriod, ResultGoals } from '../../../shared/myResults.ts';
 import { monthLabel, type SalesPeriod, type TraderActivity } from '../../../shared/salesApi.ts';
 import { meetingsLabel, meetingsMet } from '../../../shared/salesPay.ts';
@@ -12,9 +13,13 @@ const Goal = ({ met }: { met: boolean | null }) => (met == null ? null : <Pill t
 
 /** Calls per working day on the phone invoices, against the position's threshold. */
 export function CallsList({ calls, goals }: { calls: CallsOfPeriod[]; goals: ResultGoals }) {
-  if (!calls.length) return <EmptyState>No calls yet: the phone is on none of the imported invoices.</EmptyState>;
+  if (!calls.length) return <EmptyState>No settled period yet: calls show after the T-Mobile invoice.</EmptyState>;
   return (
     <ul className="divide-y divide-gray-100 text-sm">
+      <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-gray-500">
+        <span>After {formatDay(calls[0].to)}</span>
+        <span>Not settled yet, waiting for the T-Mobile invoice</span>
+      </li>
       {calls.map((c) => (
         <li key={`${c.from}-${c.to}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
           <span className="text-gray-600">
@@ -57,7 +62,7 @@ export function MeetingMonths({ meetings, goals, period }: { meetings: ClientMee
             <span className="text-gray-600">{monthLabel(`${month}-01`, true)}</span>
             <span className="flex items-center gap-2 tabular-nums text-gray-900">
               {held.inPerson} in person · {held.video} video
-              <Goal met={meetingsMet(level, held.inPerson, held.video)} />
+              <Goal met={monthGoal(meetingsMet(level, held.inPerson, held.video), month, dayOf(new Date()))} />
             </span>
           </li>
         );

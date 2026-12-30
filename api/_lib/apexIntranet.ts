@@ -27,7 +27,7 @@ import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { myResults } from './myResults.js';
-import { costsPendingText, type MyResults } from '../../shared/myResults.js';
+import { CALLS_AFTER_INVOICE, costsPendingText, type MyResults } from '../../shared/myResults.js';
 import { db } from './supabase.js';
 import { seesEquipment, TYPE_NAMES } from '../../shared/onboarding.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
@@ -306,6 +306,7 @@ export function compactResults(r: MyResults) {
     place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
     thresholds: r.goals,
     callsByPhoneInvoice: r.calls,
+    callsNote: `Only settled T-Mobile billing periods. ${CALLS_AFTER_INVOICE} Never say that the current month has no calls or misses the threshold.`,
     meetingsHeldThisMonth: { month: r.meetings.month, inPerson: r.meetings.inPerson, video: r.meetings.video },
     meetings: r.meetings.list.slice(0, 40).map((x) => ({ client: x.client, clientPeople: x.clientPeople, mode: x.mode, place: x.place, start: x.startsAt, end: x.endsAt, traders: x.traders.map((t) => t.name), tookPlace: Boolean(x.heldAt) })),
   };

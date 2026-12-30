@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatDay, formatNumber } from '../../../shared/format.ts';
-import { costsPendingText, type MyResults } from '../../../shared/myResults.ts';
+import { CALLS_AFTER_INVOICE, costsPendingText, type MyResults } from '../../../shared/myResults.ts';
 import { FORECAST_FROM_DAY, eur, monthLabel, pct, quarterForecast, quarterLabel, targetPct } from '../../../shared/salesApi.ts';
 import { meetingsLabel, meetingsMet } from '../../../shared/salesPay.ts';
 import { MissingCostsNote } from '../../components/MissingCostsNote';
@@ -72,7 +72,8 @@ export function CallsTile({ data }: { data: MyResults }) {
       goal={
         <>
           {goal != null && `threshold ${goal}${met == null ? '' : met ? ', met' : ', not met'}`}
-          <span className="block text-gray-500">{c ? `phone invoice ${formatDay(c.from)} – ${formatDay(c.to)}` : 'your phone is on no imported invoice yet'}</span>
+          <span className="block text-gray-500">{c ? `last settled period: ${formatDay(c.from)} – ${formatDay(c.to)}` : 'No settled period yet.'}</span>
+          <span className="block text-gray-500">{c ? CALLS_AFTER_INVOICE : 'Calls show after the T-Mobile invoice.'}</span>
         </>
       }
     />
@@ -82,7 +83,8 @@ export function CallsTile({ data }: { data: MyResults }) {
 export function MeetingsTile({ data }: { data: MyResults }) {
   const { inPerson, video, month } = data.meetings;
   const goal = meetingsLabel(data.goals.meetingsInPerson, data.goals.meetingsVideo);
-  const met = meetingsMet({ meetings_in_person: data.goals.meetingsInPerson, meetings_video: data.goals.meetingsVideo }, inPerson, video);
+  // The month is still running: a threshold not met yet is not a miss.
+  const met = meetingsMet({ meetings_in_person: data.goals.meetingsInPerson, meetings_video: data.goals.meetingsVideo }, inPerson, video) || null;
   return (
     <Tile
       label={`Meetings in ${monthLabel(`${month}-01`)}`}

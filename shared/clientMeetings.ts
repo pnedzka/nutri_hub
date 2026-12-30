@@ -172,6 +172,13 @@ export function meetingRights(m: Pick<ClientMeeting, 'createdBy' | 'traders' | '
   };
 }
 
+/** Meetings are kept from the end of December 2026, so January 2027 is the first month that can miss the threshold. */
+const MEETINGS_FIRST_MONTH = '2027-01';
+
+/** What to say about a month ("2026-12") and its threshold: "missed" only once the month has ended. */
+export const monthGoal = (met: boolean | null, month: string, today: string): boolean | null =>
+  met === false && (month < MEETINGS_FIRST_MONTH || month >= today.slice(0, 7)) ? null : met;
+
 /** The meetings of a month that took place, by kind (meetingsMet needs both). */
 export function heldInMonth(meetings: Pick<ClientMeeting, 'heldAt' | 'mode' | 'startsAt'>[], month: string): { inPerson: number; video: number } {
   const held = meetings.filter((m) => m.heldAt && dayOf(new Date(m.startsAt)).startsWith(month));

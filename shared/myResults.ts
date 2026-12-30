@@ -24,7 +24,13 @@ export interface ResultGoals {
   transactionsQ: number | null;
 }
 
-/** Calls of one phone invoice (Phone calls analyser). */
+/**
+ * Calls are known only after T-Mobile settles a billing period and its invoice is imported (Paweł 30.12.2026), so the
+ * running month is "not settled yet", never zero or a missed threshold.
+ */
+export const CALLS_AFTER_INVOICE = 'Newer calls show after the next T-Mobile invoice.';
+
+/** Calls of one phone invoice (Phone calls analyser), the newest first in a list. */
 export interface CallsOfPeriod {
   from: string;
   to: string;
