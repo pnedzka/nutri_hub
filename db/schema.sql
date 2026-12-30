@@ -889,7 +889,7 @@ update public.recruitment_templates
 set body = left(body, length(body) - length(E'\n{sender}\nNutri Partners')), updated_at = now()
 where right(body, length(E'\n{sender}\nNutri Partners')) = E'\n{sender}\nNutri Partners';
 
--- Recruitment: applications from Strefa Pracuj.pl (30.12.2026, owner's decision: n8n signs in and sends the new ones).
+-- Recruitment: applications from Strefa Pracuj.pl (30.12.2026, owner's decision: imported from the package a person downloads there).
 -- recruitment_pracuj keeps only the numbers of the applications taken, so a person deleted under the GDPR or merged into
 -- another card does not come back; `announced`: the bell about it was sent. Migration hub_recruitment_pracuj.
 alter table public.recruitment_candidates drop constraint if exists recruitment_candidates_source_check;

@@ -52,9 +52,10 @@ vi.mock('./notifications.js', () => ({ notify: (...a: unknown[]) => notify(...a)
 vi.mock('./monitoring.js', () => ({ logError: vi.fn() }));
 
 const { pracujImport } = await import('./recruitment');
+const PERSON = '00000000-0000-4000-8000-000000000001';
 
-const application = { pracujId: 7, firstName: 'Anna', lastName: 'Testowa', email: 'anna@example.com', offer: 'Junior Trader', appliedAt: '2026-12-01T08:00:00Z', files: [{ fileName: 'cv.pdf', size: 1000 }] };
-const call = (body: Row) => pracujImport(body, 'https://hub') as Promise<never>;
+const application = { pracujId: 7, firstName: 'Anna', lastName: 'Testowa', email: 'anna@example.com', offer: 'Junior Trader', appliedAt: '2026-12-01T08:00:00Z', text: 'Zgody: tak', location: 'Lublin', files: [{ fileName: 'cv.pdf', size: 1000 }] };
+const call = (body: Row) => pracujImport(body, PERSON, 'https://hub') as Promise<never>;
 const upload = (r: { uploads: { signedUrl: string }[] }) => r.uploads.forEach((u) => storage.set(u.signedUrl.replace('https://files/', ''), 1000));
 
 beforeEach(() => {
@@ -68,42 +69,37 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('pracujImport', () => {
   it('takes an application once, with its file', async () => {
-    expect(await call({ action: 'new', ids: [7, 8] })).toEqual({ ids: [7, 8] });
-    upload(await call({ action: 'candidate', application }));
-    expect(await call({ action: 'saved', application })).toEqual({ files: 1 });
+    expect(await call({ step: 'new', ids: [7, 8] })).toEqual({ ids: [7, 8] });
+    upload(await call({ step: 'candidate', application }));
+    expect(await call({ step: 'saved', application })).toEqual({ files: 1 });
     expect(tables.recruitment_candidates).toHaveLength(1);
-    expect(tables.recruitment_candidates[0]).toMatchObject({ source: 'pracuj', full_name: 'Anna Testowa', applied_for: 'Junior Trader', summary_state: 'pending' });
+    expect(tables.recruitment_candidates[0]).toMatchObject({ source: 'pracuj', full_name: 'Anna Testowa', applied_for: 'Junior Trader', summary_state: 'pending', created_by: PERSON, message: 'Location: Lublin\n\nZgody: tak' });
     expect(tables.recruitment_files).toHaveLength(1);
-    expect(await call({ action: 'new', ids: [7, 8] })).toEqual({ ids: [8] });
+    expect(await call({ step: 'new', ids: [7, 8] })).toEqual({ ids: [8] });
   });
 
   it('a deleted person does not come back', async () => {
     tables.recruitment_pracuj = [{ pracuj_id: 7, announced: true }];
-    await expect(call({ action: 'candidate', application })).rejects.toThrow('taken before');
+    await expect(call({ step: 'candidate', application })).rejects.toThrow('taken before');
     expect(tables.recruitment_candidates ?? []).toHaveLength(0);
   });
 
-  it('a run that broke off is finished by the next one, on the same card', async () => {
-    await call({ action: 'candidate', application });
-    await expect(call({ action: 'saved', application })).rejects.toThrow('not uploaded');
-    expect(await call({ action: 'new', ids: [7] })).toEqual({ ids: [7] });
-    upload(await call({ action: 'candidate', application }));
-    await call({ action: 'saved', application });
+  it('an import that broke off is finished by the next one, on the same card', async () => {
+    await call({ step: 'candidate', application });
+    await expect(call({ step: 'saved', application })).rejects.toThrow('not uploaded');
+    expect(await call({ step: 'new', ids: [7] })).toEqual({ ids: [7] });
+    upload(await call({ step: 'candidate', application }));
+    await call({ step: 'saved', application });
     expect(tables.recruitment_candidates).toHaveLength(1);
     expect(tables.recruitment_files).toHaveLength(1);
     expect(storage.size).toBe(1);
   });
 
   it('rings the bell once', async () => {
-    upload(await call({ action: 'candidate', application }));
-    await call({ action: 'saved', application });
-    expect(await call({ action: 'finish' })).toMatchObject({ imported: 1 });
-    expect(await call({ action: 'finish' })).toMatchObject({ imported: 0 });
+    upload(await call({ step: 'candidate', application }));
+    await call({ step: 'saved', application });
+    expect(await call({ step: 'finish' })).toMatchObject({ imported: 1 });
+    expect(await call({ step: 'finish' })).toMatchObject({ imported: 0 });
     expect(notify).toHaveBeenCalledTimes(1);
-  });
-
-  it('is off where the module is off', async () => {
-    vi.stubEnv('VITE_HUB_MODULES', 'news');
-    await expect(call({ action: 'new', ids: [1] })).rejects.toThrow('not available');
   });
 });

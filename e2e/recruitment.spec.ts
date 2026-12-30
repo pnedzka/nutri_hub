@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { strToU8, zipSync } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 import { BOARD, TRADER, startBackend, type Backend, type TestPerson } from './backend';
 
@@ -61,6 +62,36 @@ test('an application from Pracuj.pl says where it comes from', async ({ page }) 
   await row.click();
   await expect(section(page, 'Application on Pracuj.pl')).toContainText('Location: Lublin');
   await expect(section(page, 'History')).toContainText('Application from Pracuj.pl');
+});
+
+test('a recruiter imports the package from Pracuj.pl; the second time nobody is new', async ({ page }) => {
+  const form = (name: string) => strToU8(`Imię: ${name}\nNazwisko: Paczkowa\nEmail: ${name.toLowerCase()}@example.com\nNumer telefonu: 500000000\nLokalizacja w ogłoszeniu: Lublin\nData złożenia aplikacji (UTC): 01.12.2026 08:00:00\n\nWiadomość od kandydata\nTreść: Dzień dobry\n\nZgody:\nTak\n`);
+  const file = {
+    name: 'junior_trader_8000001.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(zipSync({
+      '01_12_2026/iga_paczkowa_100000001/2026_12_01_iga_paczkowa.txt': form('Iga'),
+      '01_12_2026/iga_paczkowa_100000001/cv.pdf': strToU8('%PDF-1.4'),
+      '01_12_2026/ola_paczkowa_100000002/2026_12_01_ola_paczkowa.txt': form('Ola'),
+    })),
+  };
+  await backend.as(RECRUITER);
+  await page.goto('/recruitment');
+  await page.getByRole('button', { name: 'Import from Pracuj.pl' }).click();
+  await page.getByLabel('ZIP file from Pracuj.pl').setInputFiles(file);
+  await expect(page.getByText('2 applications in the file, 2 new, 1 without a CV that can be opened.')).toBeVisible();
+  await expect(page.getByLabel('Applies for')).toHaveValue('Junior trader');
+  await page.getByLabel('Position').selectOption({ label: 'Junior Trader' });
+  await page.getByRole('button', { name: 'Import 2 applications' }).click();
+  await expect(page).toHaveURL(/\/recruitment$/);
+  await expect(page.getByText('Iga Paczkowa')).toBeVisible();
+  await expect(page.getByText('Ola Paczkowa')).toBeVisible();
+  const sent = backend.recruitment.posts.filter((p) => p.step === 'candidate');
+  expect(sent.map((p) => p.positionId)).toEqual(Array(2).fill('00000000-0000-4000-8000-00000000f001'));
+
+  await page.goto('/recruitment/import');
+  await page.getByLabel('ZIP file from Pracuj.pl').setInputFiles(file);
+  await expect(page.getByText('2 applications in the file, 0 new.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
 });
 
 test('the candidate list searches while typing and sorts; both stay after a reload', async ({ page }) => {

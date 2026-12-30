@@ -18,10 +18,6 @@
       "destination": "/api/sso?job=recruitment"
     },
     {
-      "source": "/api/recruitment-pracuj",
-      "destination": "/api/sso?job=recruitment-pracuj"
-    },
-    {
       "source": "/api/bid-notices",
       "destination": "/api/sso?job=bid-notices"
     },

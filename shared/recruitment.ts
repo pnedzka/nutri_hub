@@ -27,7 +27,7 @@ export const isClosedStatus = (status: CandidateStatus) => status === 'hired' ||
 
 /** An e-mail to join@ that is an application, or something else (an offer of a service, a newsletter). */
 export type CandidateKind = 'application' | 'other';
-/** join@, added by hand, or the Strefa Pracuj.pl panel (30.12.2026). */
+/** join@, added by hand, or the package from Strefa Pracuj.pl (30.12.2026). */
 export type CandidateSource = 'join' | 'manual' | 'pracuj';
 /** The summary by Claude: waiting, written, failed (can be run again), or not possible (no CV nor text). */
 export type SummaryState = 'pending' | 'done' | 'failed' | 'none';
@@ -200,7 +200,7 @@ export interface FetchResult {
   more: boolean;
 }
 
-/** What n8n sends about one application from Strefa Pracuj.pl (the files go to storage with one-time links). */
+/** One application from the Pracuj.pl package (shared/pracujPackage.ts); the files go to storage with one-time links. */
 export interface PracujApplication {
   /** The candidate's number in Pracuj.pl: an application is taken only once. */
   pracujId: number;
@@ -210,6 +210,8 @@ export interface PracujApplication {
   /** The title of the job advert. */
   offer: string | null;
   location: string | null;
+  /** Answers, message and consents from the form. */
+  text: string | null;
   appliedAt: string;
   files: { name: string; mime: string; size: number }[];
 }
@@ -218,6 +220,8 @@ export interface PracujResult {
   imported: number;
   merged: number;
   summarised: number;
+  /** Summaries still to write: the step can be called again. */
+  waiting: number;
 }
 
 export const RECRUITMENT_API = '/api/people?resource=recruitment';
@@ -344,6 +348,7 @@ export function cleanPracujApplication(body: unknown, now = new Date()): PracujA
     phone: phone && /^[+()\d][\d\s()./-]{4,}$/.test(phone) ? phone : null,
     offer: cut(b.offer, 200),
     location: cut(b.location, 200),
+    text: cut(b.text, 19_000),
     // A date from the future would keep the data longer than the GDPR settings allow.
     appliedAt: new Date(Number.isFinite(at) ? Math.min(at, now.getTime()) : now.getTime()).toISOString(),
     files: files.slice(0, MAX_FILES),

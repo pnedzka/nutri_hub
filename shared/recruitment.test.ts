@@ -327,7 +327,7 @@ describe('applications from Pracuj.pl (30.12.2026)', () => {
 
   it('reads the fields', () => {
     expect(cleanPracujApplication(application, now)).toEqual({
-      pracujId: 123, fullName: 'Anna Testowa', email: 'anna.testowa@example.com', phone: '+48 500 000 000', offer: 'Junior Trader', location: 'Lublin',
+      pracujId: 123, fullName: 'Anna Testowa', email: 'anna.testowa@example.com', phone: '+48 500 000 000', offer: 'Junior Trader', location: 'Lublin', text: null,
       appliedAt: '2026-12-01T08:00:00.000Z', files: [{ name: 'cv.pdf', mime: 'application/pdf', size: 1000 }],
     });
   });

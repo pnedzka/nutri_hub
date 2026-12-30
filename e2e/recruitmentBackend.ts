@@ -8,6 +8,7 @@ import {
   cleanMail,
   cleanTemplate,
   cleanNote,
+  cleanPracujApplication,
   cleanRating,
   cleanSettings,
   cleanUpload,
@@ -34,6 +35,8 @@ export interface RecruitmentFake {
   /** Every POST body, in order. */
   posts: Record<string, unknown>[];
   deletions: { reason: string }[];
+  /** Numbers of the applications taken from Pracuj.pl. */
+  pracuj: number[];
   templates: MailTemplate[];
   /** E-mails "sent" to candidates: to, subject, body. */
   sent: { to: string; subject: string; body: string }[];
@@ -108,7 +111,7 @@ export function recruitmentFake(): RecruitmentFake {
     { id: '00000000-0000-4000-8000-00000000b001', name: 'Lublin', address: 'Example Street 1, Lublin, Poland' },
     { id: '00000000-0000-4000-8000-00000000b002', name: 'Rzeszów', address: 'Sample Street 2, Rzeszów, Poland' },
   ];
-  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], templates, sent: [], team, offices };
+  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], pracuj: [], templates, sent: [], team, offices };
 }
 
 interface Me {
@@ -189,6 +192,17 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         event(created, 'created', { source: 'manual' });
         fake.candidates.unshift(created);
         return { body: { id: created.id }, status: 201 };
+      }
+      case 'pracuj': {
+        const application = body.application as Record<string, unknown> | undefined;
+        if (body.step === 'new') return { body: { ids: (body.ids as number[]).filter((id) => !fake.pracuj.includes(id)) } };
+        if (body.step === 'finish') return { body: { imported: fake.pracuj.length, merged: 0, summarised: 0, waiting: 0 } };
+        const a = cleanPracujApplication(application);
+        if (body.step === 'candidate') return { body: { uploads: a.files.map((f) => ({ fileName: f.name, mime: f.mime, signedUrl: `http://files.test/upload/${f.name}` })) } };
+        fake.pracuj.push(a.pracujId);
+        const template = fake.candidates[0];
+        fake.candidates.unshift({ ...template, id: `00000000-0000-4000-8000-0000000c${String(fake.candidates.length + 1).padStart(4, '0')}`, source: 'pracuj', fullName: a.fullName, email: a.email, appliedFor: a.offer, positionId: null, positionTitle: null, receivedAt: a.appliedAt, message: a.text });
+        return { body: { files: a.files.length } };
       }
       case 'uploadUrl': {
         cleanUpload(body);

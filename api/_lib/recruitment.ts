@@ -17,8 +17,8 @@
 // (default 465), the same password; a copy is put in join@'s Sent folder. Applications of one e-mail address are merged
 // into one card after every reading of join@ (`mergeDuplicates`).
 //
-// Pracuj.pl (30.12.2026): POST /api/recruitment-pracuj (rewritten to /api/sso?job=recruitment-pracuj), called by n8n with
-// the same secret; see `pracujImport`. The Pracuj.pl login lives only in n8n.
+// Pracuj.pl (30.12.2026): the browser reads the package downloaded from Strefa Pracuj.pl (shared/pracujPackage.ts) and
+// sends the applications one by one; see `pracujImport`.
 //
 // Candidates' data is personal: errors are logged by code only, never with names, e-mails or text.
 
@@ -899,22 +899,22 @@ async function pracujCard(pracujId: number): Promise<string | null> {
 const pracujPath = (id: string, index: number, name: string) => `candidates/${id}/pracuj-${index + 1}-${safeFileName(name)}`;
 
 /**
- * Applications from Strefa Pracuj.pl, sent by n8n one candidate at a time (the files go straight to storage: a request
- * to Vercel can have 4.5 MB):
+ * Applications from the Pracuj.pl package, sent by the browser one at a time (the files go straight to storage: a
+ * request to Vercel can have 4.5 MB). `step`:
  *   new { ids }                    → { ids }       the numbers not taken yet
- *   candidate { application }      → { uploads: [{ fileName, signedUrl }] }   the card, and a link (PUT) for each file
+ *   candidate { application, positionId? } → { uploads: [{ fileName, signedUrl }] }   the card, and a link (PUT) for each file
  *   saved { application }          → { files }     the files are in storage: the application counts as taken
  *   finish                         → PracujResult  one card per person, the bell, the summaries
- * An application that broke off halfway is sent again by the next run.
+ * An application that broke off halfway is taken when the same package is imported again.
  */
-export async function pracujImport(body: Record<string, unknown>, baseUrl: string): Promise<unknown> {
-  if (!available()) throw new HttpError(404, 'Recruitment is not available yet.');
-  switch (body.action) {
+export async function pracujImport(body: Record<string, unknown>, personId: string, baseUrl: string): Promise<unknown> {
+  switch (body.step) {
     case 'new':
       return { ids: await newPracujIds(input(() => cleanPracujIds(body.ids))) };
     case 'candidate': {
       const a = input(() => cleanPracujApplication(body.application));
       if (!(await newPracujIds([a.pracujId])).length) throw new HttpError(409, 'This application was taken before.');
+      const positionId = await positionOrNull(body.positionId);
       let id = await pracujCard(a.pracujId);
       if (!id) {
         id = randomUUID();
@@ -929,13 +929,15 @@ export async function pracujImport(body: Record<string, unknown>, baseUrl: strin
             phone: a.phone,
             applied_for: a.offer,
             mail_subject: a.offer,
-            message: a.location ? `Location: ${a.location}` : null,
+            position_id: positionId,
+            created_by: personId,
+            message: [a.location ? `Location: ${a.location}` : null, a.text].filter(Boolean).join('\n\n') || null,
             received_at: a.appliedAt,
             // Waits for the files: the summary is asked for in the step "saved".
             summary_state: 'none',
           }),
         );
-        await logEvent(id, null, 'created', { source: 'pracuj' });
+        await logEvent(id, personId, 'created', { source: 'pracuj' });
       }
       const uploads = [];
       for (const [i, f] of a.files.entries()) {
@@ -964,13 +966,13 @@ export async function pracujImport(body: Record<string, unknown>, baseUrl: strin
     case 'finish':
       return finishPracuj(baseUrl);
     default:
-      throw new HttpError(400, 'Unknown action.');
+      throw new HttpError(400, 'Unknown step.');
   }
 }
 
 async function finishPracuj(baseUrl: string): Promise<PracujResult> {
   const started = Date.now();
-  const result: PracujResult = { imported: 0, merged: 0, summarised: 0 };
+  const result: PracujResult = { imported: 0, merged: 0, summarised: 0, waiting: 0 };
   // Taken since the last bell, also by a run that broke off before this step.
   const fresh = (await run('recruitment.pracuj.fresh', db().from('recruitment_pracuj').update({ announced: true }).eq('announced', false).select('pracuj_id'))) as Row[];
   result.imported = fresh.length;
@@ -995,6 +997,8 @@ async function finishPracuj(baseUrl: string): Promise<PracujResult> {
     if (!(error instanceof HttpError && error.status === 503)) throw error;
     logError('recruitment.summary.unavailable', new Error(error.message));
   }
+  const waiting = (await run('recruitment.pracuj.waiting', db().from('recruitment_candidates').select('id').eq('summary_state', 'pending').limit(1000))) as Row[];
+  result.waiting = waiting.length;
   return result;
 }
 
@@ -1312,6 +1316,7 @@ export function recruitmentGet(request: Request): Promise<Response> {
 /**
  * POST actions:
  *   create { fullName, email?, phone?, positionId?, note? }        → { id }   (then uploadUrl/addFile, then summarise)
+ *   pracuj { step, … }  (the package from Pracuj.pl, see pracujImport)
  *   uploadUrl { id, fileName, size } → { path, signedUrl };  addFile { id, path, fileName, size }
  *   summarise { id } → { state };  status { id, status };  position { id, positionId };  rating { id, rating }
  *   consent { id, value };  edit { id, fullName, email?, phone? };  kind { id, kind };  note { id, body }
@@ -1343,6 +1348,8 @@ export function recruitmentPost(request: Request): Promise<Response> {
         await logEvent(id, person.id, 'created', { source: 'manual' });
         return json({ id }, 201);
       }
+      case 'pracuj':
+        return json(await pracujImport(body, person.id, appUrl(request)));
       case 'uploadUrl':
         return json(await uploadUrl(candidateId(body.id), body));
       case 'addFile': {
