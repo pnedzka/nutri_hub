@@ -24,6 +24,7 @@ import { requestWaiting, teamAwayNext, type LeaveFacts } from './leaveNotices.js
 import { notify } from './notifications.js';
 import { appPeople } from './people.js';
 import { db } from './supabase.js';
+import { commissionNotices } from './commissions.js';
 import { salesAvailable } from './sales.js';
 import { recruitmentRetention } from './recruitment.js';
 import { apexRetention } from './apexChat.js';
@@ -182,6 +183,8 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
   const recruitmentDeleted = await recruitmentRetention(baseUrl)
     .then((r) => r.deleted)
     .catch((error) => (logError('daily.recruitment', error), 0));
+  // Commissions of a quarter closed in NutriFlow wait for an administrator (commissions.ts, 30.12.2026).
+  await commissionNotices(baseUrl).catch((error) => logError('daily.commissions', error));
   // "Create a HubSpot account": done once the person is in HubSpot (n8n copied its people an hour or two ago).
   await closeHubSpotTodos().catch((error) => logError('daily.hubspotAccounts', error));
   // Your personal Nutri APEX: conversations not used for 90 days are deleted.

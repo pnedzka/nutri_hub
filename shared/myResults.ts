@@ -1,8 +1,9 @@
 // "My results" (Paweł 30.12.2026, "Moje wyniki" for the whole of Trade): a trader's own results on the home page (the
-// widget) and on /results. Only the person's own numbers; of the team only the place and averages, never names. Pay and
-// commission stay in Sales performance → Settings. Served by api/people.ts?resource=dashboard&widget=results.
+// widget) and on /results. Only the person's own numbers; of the team only the place and averages, never names. Pay stays
+// in Sales performance → Settings; of commission only the person's own (30.12.2026). Served by api/people.ts?resource=dashboard&widget=results.
 
 import { dayOf, isDay, shiftDay } from './dashboard.js';
+import type { MyCommission } from './commissions.js';
 import type { ClientMeeting } from './clientMeetings.js';
 import type { InquiryStats, SalesAlert, TraderCustomer, TraderInquiries, TraderMonth, InquiryWaiting } from './salesApi.js';
 
@@ -81,6 +82,8 @@ export interface MyResults {
   };
   /** Someone with Sales performance looks at a trader's results: nothing can be ticked or added. */
   preview?: boolean;
+  /** The person's own commission of the quarter, from Q1 2027 (30.12.2026); never of someone else, except for administrators. */
+  commission?: MyCommission;
   /** Only on the page /results. */
   details?: ResultDetails;
 }
