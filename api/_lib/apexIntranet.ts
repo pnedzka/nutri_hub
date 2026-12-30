@@ -7,10 +7,12 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { canUse, isAvailable, seesRegulatory, toApps, type Role } from '../../shared/access.js';
 import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type Contract, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
 import { centralDb } from './central.js';
+import { complaintMails } from './complaints.js';
 import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
-import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
+import { MAIL_FIELDS, PARTY_LABELS, fieldNames, mailValue, type ComplaintMail } from '../../shared/complaintMails.js';
+import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, maySee, type Complaint, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
 import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, customerPickup, deliverySearch, deliveryWindow, packedShare, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
@@ -145,6 +147,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'complaint_details',
+    description:
+      "One complaint by its number (C-2026-001): status, client, supplier, goods, batch, quantity, amounts, the date to answer the client, outcome, history with comments, and summaries of the e-mails about it (what the client or the supplier wrote and when; read automatically from connected mailboxes only). For 'what is happening in complaint X' and 'did the client answer'. Only complaints that concern the asker; the complaint administration sees every one.",
+    input_schema: { type: 'object', properties: { number: str('The number of the complaint, e.g. C-2026-001.') }, required: ['number'] },
+  },
+  {
     name: 'client_transfers',
     description:
       'Moving clients (a company with its contacts and open tasks) to another trader in HubSpot, from Intranet → Client transfers: requests asked in contracts or in HubSpot owner lookup, approvals, and clients handed over by their owner. Shows the requests this person sees, which wait for their decision, and whether they may hand over their own clients (with how many they own). Read only: handing over and approving happen on the page.',
@@ -252,7 +260,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'my_contracts' || name === 'contract_archive') return isAvailable('contracts', modules) && usesContracts(person);
   if (name === 'deliveries' || name === 'delivery_details') return isAvailable('contracts', modules) && seesDeliveries(person);
   if (name === 'client_transfers') return usesContracts(person) || canUse(person, 'owner-lookup') || canUse(person, 'client-handover');
-  if (name === 'complaints') return isAvailable('complaints', modules) && canUse(person, 'complaints');
+  if (name === 'complaints' || name === 'complaint_details') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
@@ -323,6 +331,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       deliveries: 'This person does not see Deliveries in the Intranet.',
       delivery_details: 'This person does not see Deliveries in the Intranet.',
       complaints: 'This person has no access to Complaints in the Intranet.',
+      complaint_details: 'This person has no access to Complaints in the Intranet.',
       client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       my_results: 'My results are for the Trade department.',
@@ -340,6 +349,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'contract_archive') return { text: JSON.stringify(await archiveOf(person!, input)), isError: false };
   if (name === 'delivery_details') return { text: JSON.stringify(await deliveryDetailsOf(person!, input)), isError: false };
   if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
+  if (name === 'complaint_details') return { text: JSON.stringify(await complaintDetailsOf(person!, input)), isError: false };
   if (name === 'client_transfers') {
     const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.round(input.limit) : 20;
     return { text: JSON.stringify(await transfersFor(person!.email, limit)), isError: false };
@@ -758,6 +768,51 @@ async function complaintsOf(person: IntranetPerson, input: Record<string, unknow
       opened: c.createdAt,
       lastChange: c.updatedAt,
     })),
+  };
+}
+
+/** complaint_details: the card of one complaint, for people who may open it (maySee, as on the page). */
+async function complaintDetailsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const id = String(input.number ?? '').trim().toUpperCase().slice(0, 20);
+  const { data, error } = await centralDb().schema('complaints_api').rpc('get', { p_id: id });
+  if (error) throw new Error(`complaints_api.get failed (${error.code ?? 'unknown'})`);
+  const c = data as Complaint | null;
+  if (!c || !maySee(c, { email: person.email, isComplaintAdmin: canUse(person, 'complaints-admin') })) {
+    return { found: false, note: 'There is no such complaint among the ones this person may see.' };
+  }
+  return complaintCard(c, await complaintMails(c.id, []));
+}
+
+/** What the assistant tells about a complaint: the card, the last steps and the e-mails. */
+export function complaintCard(c: Complaint, mails: readonly ComplaintMail[]) {
+  return {
+    found: true,
+    number: c.id,
+    link: `/complaints/${encodeURIComponent(c.id)}`,
+    status: COMPLAINT_STATUS_LABELS[c.status],
+    type: COMPLAINT_TYPE_LABELS[c.type],
+    client: c.clientName,
+    supplier: c.supplierName,
+    product: c.productName,
+    salesContract: c.salesContractId,
+    purchaseContract: c.purchaseContractId || null,
+    handler: c.handler.name,
+    trader: c.trader?.name ?? null,
+    opened: c.createdAt,
+    description: c.description.slice(0, 2000),
+    ...Object.fromEntries(MAIL_FIELDS.map((f) => [f, mailValue(f, c)]).filter(([, v]) => v)),
+    outcome: c.outcome,
+    settlement: c.settlement,
+    resolutionNotes: c.resolutionNotes.slice(0, 1000) || null,
+    history: c.events.slice(-15).map((e) => ({
+      at: e.at,
+      by: e.actorName,
+      what: e.action,
+      status: e.toStatus ? COMPLAINT_STATUS_LABELS[e.toStatus] : undefined,
+      comment: e.action === 'mail' ? fieldNames((e.comment ?? '').split(',')) : e.comment?.slice(0, 500) || undefined,
+    })),
+    emails: mails.slice(0, 15).map((m) => ({ sent: m.sentAt, writtenBy: PARTY_LABELS[m.party], subject: m.subject, summary: m.summary })),
+    emailsNote: 'E-mails come only from mailboxes connected to the knowledge base, so some may be missing. The status is changed by people.',
   };
 }
 

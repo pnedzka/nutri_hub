@@ -82,9 +82,9 @@ describe('AI Assistant: deliveries, complaints, news and results', () => {
     process.env.VITE_HUB_MODULES = 'contracts,complaints,news';
     try {
       const trader = person('user', ['apex-chat', 'contracts', 'complaints', 'news']);
-      for (const tool of ['deliveries', 'complaints', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, trader)).toBe(true);
+      for (const tool of ['deliveries', 'complaints', 'complaint_details', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, trader)).toBe(true);
       const basic = person('user', ['apex-chat', 'leave'], 'Finances');
-      for (const tool of ['deliveries', 'complaints', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, basic)).toBe(false);
+      for (const tool of ['deliveries', 'complaints', 'complaint_details', 'company_news', 'sales_results']) expect(intranetToolAllowed(tool, basic)).toBe(false);
       expect(intranetToolAllowed('company_news', person('user', ['news'], 'Finances'))).toBe(true);
       expect(intranetToolAllowed('deliveries', person('user', ['contracts-view'], 'Logistics'))).toBe(true);
       process.env.VITE_HUB_MODULES = 'leave';

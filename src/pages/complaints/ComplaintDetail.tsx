@@ -28,6 +28,7 @@ import {
   type Outcome,
   type Settlement,
 } from '../../../shared/complaintsApi.ts';
+import { fieldNames, mailStatus, type ComplaintMail, type MailSuggestion } from '../../../shared/complaintMails.ts';
 import { Button } from '../../components/Button';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
@@ -37,6 +38,7 @@ import { dateTime, shortDate, uploadTo } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { COMPLAINTS_API, useSetup } from './common';
 import { Pill } from '../../components/Pill';
+import { ComplaintMails } from './ComplaintMails';
 import { StatusPill } from './StatusPill';
 import { StepTiles } from '../../components/StepTiles';
 import { Loading } from '../../components/States';
@@ -49,6 +51,8 @@ interface Detail {
   next: ComplaintStatus[];
   /** Where the contracts open, for people who may see them. */
   links?: ContractLinks;
+  /** E-mails about it, newest first. */
+  mails?: ComplaintMail[];
 }
 
 /** A contract number, as a link when this person may open the contract. */
@@ -122,6 +126,7 @@ function StatusPanel({ detail, onDone }: { detail: Detail; onDone: () => void })
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!next.length && !can.includes('cancel')) return null;
+  const suggested = mailStatus(c, detail.mails ?? [], next);
 
   async function run(body: Record<string, unknown>, done: string) {
     setBusy(true);
@@ -145,6 +150,11 @@ function StatusPanel({ detail, onDone }: { detail: Detail; onDone: () => void })
         <div className="space-y-3">
           {next.length > 0 && (
             <>
+              {suggested && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  The e-mail of {dateTime(suggested.mail.sentAt)} suggests <span className="font-medium">{STATUS_LABELS[suggested.status]}</span>. Check it and choose the status yourself.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2" role="group" aria-label="Move to">
                 {next.map((s) => (
                   <Button key={s} type="button" variant={to === s ? 'primary' : 'secondary'} className="min-h-11 sm:min-h-0" onClick={() => setTo(s)}>
@@ -380,6 +390,7 @@ function eventText(e: ComplaintEvent): string {
     case 'status': return `Status: ${e.fromStatus ? STATUS_LABELS[e.fromStatus] : ''} → ${e.toStatus ? STATUS_LABELS[e.toStatus] : ''}`;
     case 'cancelled': return 'Cancelled the complaint';
     case 'details': return 'Updated the client and supplier details';
+    case 'mail': return `Filled in from an e-mail: ${fieldNames((e.comment ?? '').split(','))}`;
     case 'assigned': return `Assigned to ${e.comment ?? ''}`;
     case 'comment': return 'Commented';
     case 'file_added': return `Added a file: ${e.comment ?? ''}`;
@@ -456,6 +467,7 @@ export function ComplaintDetail() {
   const { id = '' } = useParams();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const toast = useToast();
 
   const load = useCallback(() => {
     api<Detail>(`${COMPLAINTS_API}&view=one&id=${encodeURIComponent(id)}`)
@@ -476,6 +488,16 @@ export function ComplaintDetail() {
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!detail) return <Loading />;
   const c = detail.complaint;
+
+  async function useFromMail(s: MailSuggestion) {
+    try {
+      await post({ action: 'details', id: c.id, details: s.details });
+      toast.success('Saved');
+      load();
+    } catch (e) {
+      toast.error('Not saved', (e as Error).message);
+    }
+  }
   const active = c.status !== 'closed' && c.status !== 'cancelled' && c.status !== 'resolved';
 
   return (
@@ -515,6 +537,7 @@ export function ComplaintDetail() {
 
       <StatusPanel detail={detail} onDone={load} />
       <Handling key={c.updatedAt} detail={detail} onDone={load} />
+      <ComplaintMails complaint={c} mails={detail.mails ?? []} editable={detail.can.includes('edit')} onUse={useFromMail} />
       <Files detail={detail} onDone={load} />
       <History detail={detail} onDone={load} />
     </div>

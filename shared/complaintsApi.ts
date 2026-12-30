@@ -139,7 +139,7 @@ export interface ComplaintEvent {
   at: string;
   actorEmail: string;
   actorName: string;
-  /** created | status | details | assigned | comment | file_added | file_removed | imported */
+  /** created | status | details | assigned | comment | file_added | file_removed | imported | mail (fields filled in from an e-mail) */
   action: string;
   fromStatus: ComplaintStatus | null;
   toStatus: ComplaintStatus | null;

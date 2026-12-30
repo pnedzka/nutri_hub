@@ -3,6 +3,8 @@
 //   GET  /api/daily (rewritten to GET /api/sso?job=daily) → { reminders, teamAway }: Vercel Cron, api/_lib/daily.ts
 //   GET  /api/news-publish (rewritten to GET /api/sso?job=news-publish) → { published }: Vercel Cron, scheduled News posts
 //   GET  /api/microsoft-licenses (rewritten to GET /api/sso?job=microsoft-licenses) → { licenses }: Vercel Cron, bought Microsoft 365 licences, every hour 9:00-17:00
+//   GET  /api/complaint-mails (rewritten to GET /api/sso?job=complaint-mails) → ComplaintMailsResult: Vercel Cron,
+//        e-mails about complaints go to their cards, every 15 minutes (api/_lib/complaintMails.ts)
 //   POST /api/recruitment-fetch (rewritten to POST /api/sso?job=recruitment) → FetchResult: n8n every 2 hours on
 //        working days reads join@ into Recruitment (api/_lib/recruitment.ts)
 //   POST /api/bid-notices (rewritten to POST /api/sso?job=bid-notices) → BidNoticesResult: n8n after every Apex Bid
@@ -18,6 +20,7 @@ import { appUrl, HttpError, handle, json, readJson } from './_lib/http.js';
 import { checkCron, runDaily } from './_lib/daily.js';
 import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
 import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
+import { readComplaintMails } from './_lib/complaintMails.js';
 import { runAiCosts } from './_lib/aiCosts.js';
 import { publishDue } from './_lib/news.js';
 import { giveBoughtLicenses, isLicenseTime } from './_lib/microsoftLicenseRequests.js';
@@ -77,6 +80,11 @@ export function GET(request: Request): Promise<Response> {
     if (new URL(request.url).searchParams.get('job') === 'ai-costs') {
       checkCron(request);
       return json(await runAiCosts(appUrl(request)));
+    }
+    // GET /api/complaint-mails (rewritten here): e-mails with the number of a complaint go to its card, every 15 minutes.
+    if (new URL(request.url).searchParams.get('job') === 'complaint-mails') {
+      checkCron(request);
+      return json(await readComplaintMails(appUrl(request)));
     }
     // GET /api/news-publish (rewritten here): publishes News posts whose time has come, every 5 minutes (Vercel Cron).
     if (new URL(request.url).searchParams.get('job') === 'news-publish') {
