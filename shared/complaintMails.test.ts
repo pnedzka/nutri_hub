@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fieldNames, mailStatus, mailSuggestions, mailValue, type ComplaintMail } from './complaintMails.js';
+import { fieldNames, mailStatus, mailSuggestions, mailValue, splitMail, type ComplaintMail } from './complaintMails.js';
 import type { Complaint } from './complaintsApi.js';
 
 const p = (name: string) => ({ email: `${name.toLowerCase()}@example.com`, name });
@@ -51,4 +51,24 @@ describe('mailStatus', () => {
 it('names fields and values as people read them', () => {
   expect(fieldNames(['batchNumber', 'quantityKg', 'nonsense'])).toBe('Batch number, Quantity concerned');
   expect(mailValue('clientClaimed', { clientClaimed: 1250.5, clientCurrency: 'EUR' })).toBe('1 250.50 EUR');
+});
+
+describe('splitMail', () => {
+  // The shapes of real e-mails, with made-up people.
+  it('cuts a Gmail reply, also when the line breaks inside the address', () => {
+    const { newest, earlier } = splitMail('Same address. Main St 9\n\nOn Mon, 21. Dec 2026 at 16:41, hana@nutripartners.co <\nhana@nutripartners.co> wrote:\n\n> Please share the address.');
+    expect(newest).toBe('Same address. Main St 9');
+    expect(earlier).toContain('Please share the address');
+  });
+
+  it('cuts one long line made of HTML, with the Polish header in any order', () => {
+    expect(splitMail(' Dear Ron,&nbsp; It will be in January. Od: Ron from Acme &lt;ron@acme.example&gt; Data: wtorek, 22 grudnia 2026 o 14:45 Do: hana@nutripartners.co When?').newest).toBe('Dear Ron,  It will be in January.');
+    expect(splitMail(' Dear Ron, We are on it. Temat: Re: Whey Data: 2026-12-14 12:29 Od: Ron &lt;ron@acme.example&gt; Do: tom@nutripartners.co Here is the video.').newest).toBe('Dear Ron, We are on it.');
+    expect(splitMail('Pasuje. W dniu 14.12.2026 o 09:00 Hana pisze: stary tekst').newest).toBe('Pasuje.');
+  });
+
+  it('keeps an e-mail without quotes, and a forward without own text, whole', () => {
+    expect(splitMail('On Friday we wrote to you. From: our side all is fine.')).toEqual({ newest: 'On Friday we wrote to you. From: our side all is fine.', earlier: '' });
+    expect(splitMail('From: Ron <ron@acme.example>\nSent: Monday\nTo: Hana\nThe batch is LOT 1')).toMatchObject({ earlier: '', newest: expect.stringContaining('LOT 1') });
+  });
 });
