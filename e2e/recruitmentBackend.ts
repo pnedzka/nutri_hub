@@ -18,6 +18,7 @@ import {
   headline,
   isClosedStatus,
   isStatus,
+  summaryFacts,
   type Candidate,
   type CandidateEvent,
   type MailTemplate,
@@ -82,6 +83,7 @@ export function recruitmentFake(): RecruitmentFake {
     interviews: [],
     applications: 1,
     lastReceivedAt: null,
+    ...summaryFacts(null),
   };
   candidate.headline = headline(candidate.summary);
   // The same person from another e-mail address (a hint to merge).
@@ -141,6 +143,7 @@ function refresh(fake: RecruitmentFake, c: Candidate): Candidate {
   const position = fake.positions.find((p) => p.id === c.positionId);
   c.positionTitle = position?.title ?? null;
   c.fileCount = c.files.length;
+  Object.assign(c, summaryFacts(c.summary));
   c.duplicates = fake.candidates
     .filter((x) => x !== c && x.kind === 'application' && x.fullName && x.fullName.toLowerCase() === c.fullName?.toLowerCase())
     .map((x) => ({ id: x.id, fullName: x.fullName, email: x.email, receivedAt: x.receivedAt }));
@@ -187,7 +190,7 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
           kind: 'application', source: 'manual', ...data, positionId: (body.positionId as string | null) ?? null, positionTitle: null, appliedFor: null, status: 'new', rating: null,
           receivedAt: new Date().toISOString(), headline: null, summaryState: 'pending', fileCount: 0, deleteAfter: null, mailFrom: null, mailSubject: null,
           message: (body.note as string) || null, summary: null, futureConsent: false, closedAt: null, files: [], notes: [], events: [],
-          messages: [], duplicates: [], interviews: [], applications: 1, lastReceivedAt: null,
+          messages: [], duplicates: [], interviews: [], applications: 1, ...summaryFacts(null), lastReceivedAt: null,
         };
         event(created, 'created', { source: 'manual' });
         fake.candidates.unshift(created);

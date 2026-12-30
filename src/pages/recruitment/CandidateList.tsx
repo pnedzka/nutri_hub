@@ -1,27 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Paperclip, Search, Sparkles, X } from 'lucide-react';
+import { Paperclip, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   CANDIDATE_SORTS,
   CANDIDATE_SORT_LABELS,
-  STATUSES,
-  STATUS_LABELS,
   candidateName,
   isCandidateSort,
   matchesSearch,
   sortCandidates,
   type CandidateKind,
   type CandidateListItem,
+  type CandidateSort,
 } from '../../../shared/recruitment.ts';
+import { NO_FILTERS, activeFilters, matchesFilters, readFilters, writeFilters } from '../../../shared/recruitmentFilters.ts';
 import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
+import { chipClass } from '../../lib/chip';
 import { shortDate } from '../contracts/common';
+import { FilterPanel, PositionSelect, StatusSelect } from './CandidateFilters';
 import { RECRUITMENT_API, useSetup } from './common';
 import { Stars, StatusPill } from './ui';
-
-const NO_POSITION = 'none';
 
 /** Candidates (applications) or other e-mails to join@ with a live search, filters and a sort; all kept in the address, so going back keeps them. */
 export function CandidateList({ kind }: { kind: CandidateKind }) {
@@ -29,36 +29,27 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
   const [items, setItems] = useState<CandidateListItem[] | null>(null);
   const [error, setError] = useState('');
   const [params, setParams] = useSearchParams();
-  // The search is typed into its own state (every key counts) and copied to the address afterwards.
+  // The choices live in their own state (every key and every quick second choice counts) and are copied to the address.
   const [q, setQ] = useState(() => params.get('q') ?? '');
-  const status = params.get('status') ?? 'active';
-  const position = params.get('position') ?? '';
-  const sortParam = params.get('sort');
-  const sort = isCandidateSort(sortParam) ? sortParam : 'newest';
-  const set = (key: string, value: string, fallback = '') =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value && value !== fallback) next.set(key, value);
-        else next.delete(key);
-        return next;
-      },
-      { replace: true },
-    );
+  const [filters, setFilters] = useState(() => readFilters(params));
+  const [sort, setSort] = useState<CandidateSort>(() => {
+    const value = params.get('sort');
+    return isCandidateSort(value) ? value : 'newest';
+  });
+  const [open, setOpen] = useState(false);
+  const chips = activeFilters(filters);
 
   useEffect(() => {
-    // Nothing to copy: writing the same address again could undo a filter chosen a moment ago.
-    if ((params.get('q') ?? '') === q) return;
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (q) next.set('q', q);
-        else next.delete('q');
-        return next;
-      },
-      { replace: true },
-    );
-  }, [q, params, setParams]);
+    const next = writeFilters(params, filters);
+    if (q) next.set('q', q);
+    else next.delete('q');
+    if (sort !== 'newest') next.set('sort', sort);
+    else next.delete('sort');
+    next.sort();
+    const now = new URLSearchParams(params);
+    now.sort();
+    if (next.toString() !== now.toString()) setParams(next, { replace: true });
+  }, [q, filters, sort, params, setParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,16 +62,10 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
   const shown = useMemo(
     () =>
       sortCandidates(
-        (items ?? []).filter(
-        (c) =>
-          matchesSearch(c, q) &&
-          (kind === 'other' ||
-            ((status === 'all' || (status === 'active' ? c.status !== 'hired' && c.status !== 'rejected' : c.status === status)) &&
-              (!position || (position === NO_POSITION ? !c.positionId : c.positionId === position)))),
-        ),
+        (items ?? []).filter((c) => matchesSearch(c, q) && (kind === 'other' || matchesFilters(c, filters))),
         sort,
       ),
-    [items, q, status, position, kind, sort],
+    [items, q, filters, kind, sort],
   );
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
@@ -93,12 +78,12 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
           E-mails to join@ that do not look like job applications (AI). They are deleted after {setup.settings.otherDays} days. If one is an application, open it and move it to Candidates.
         </p>
       )}
-      <div className={`grid gap-3 ${kind === 'application' ? 'sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto]' : 'sm:grid-cols-[1fr_auto]'}`}>
-        <div className="relative sm:col-span-2 lg:col-span-1">
+      <div className={`grid gap-3 ${kind === 'application' ? 'grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto]' : 'sm:grid-cols-[1fr_auto]'}`}>
+        <div className={`relative min-w-0 ${kind === 'application' ? 'col-span-2 lg:col-span-1' : ''}`}>
           <Input
             enterKeyHint="search"
             aria-label="Search candidates"
-            placeholder="Search by name, e-mail, phone, position or summary"
+            placeholder="Name, phone, town, skill…"
             leftIcon={<Search size={16} />}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -112,35 +97,38 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
         </div>
         {kind === 'application' && (
           <>
-            <Select aria-label="Status" value={status} onChange={(e) => set('status', e.target.value, 'active')} className="text-base sm:text-sm">
-              <option value="active">In progress</option>
-              <option value="all">All statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Position" value={position} onChange={(e) => set('position', e.target.value)} className="text-base sm:text-sm">
-              <option value="">All positions</option>
-              <option value={NO_POSITION}>Spontaneous applications</option>
-              {setup.positions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                  {p.open ? '' : ' (closed)'}
-                </option>
-              ))}
-            </Select>
+            <StatusSelect filters={filters} onChange={setFilters} />
+            <PositionSelect filters={filters} onChange={setFilters} positions={setup.positions} />
           </>
         )}
-        <Select aria-label="Sort" value={sort} onChange={(e) => set('sort', e.target.value, 'newest')} className="text-base sm:text-sm">
+        <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as CandidateSort)} className="text-base sm:text-sm">
           {CANDIDATE_SORTS.filter((s) => kind === 'application' || (s !== 'rating' && s !== 'status')).map((s) => (
             <option key={s} value={s}>
               {CANDIDATE_SORT_LABELS[s]}
             </option>
           ))}
         </Select>
+        {kind === 'application' && (
+          <button type="button" aria-expanded={open} aria-controls="candidate-filters" onClick={() => setOpen(!open)} className={`${chipClass(open || chips.length > 0)} justify-center rounded-lg! min-h-11!`}>
+            <SlidersHorizontal size={16} />
+            {chips.length ? `Filters (${chips.length})` : 'Filters'}
+          </button>
+        )}
       </div>
+      {kind === 'application' && open && <FilterPanel filters={filters} onChange={setFilters} items={items} />}
+      {kind === 'application' && chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters in use">
+          {chips.map((c) => (
+            <button key={c.key} type="button" aria-label={`Remove the filter: ${c.label}`} onClick={() => setFilters(c.without)} className={chipClass(true)}>
+              {c.label}
+              <X size={14} />
+            </button>
+          ))}
+          <button type="button" onClick={() => setFilters({ ...NO_FILTERS, status: filters.status, position: filters.position })} className="link min-h-9 px-1 text-sm pointer-coarse:min-h-11">
+            Clear filters
+          </button>
+        </div>
+      )}
       {items.length > 0 && (
         <p className="text-xs text-gray-500" aria-live="polite" data-testid="candidate-count">
           {shown.length === items.length ? `${items.length} ${items.length === 1 ? 'card' : 'cards'}` : `${shown.length} of ${items.length} cards`}
@@ -166,6 +154,9 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                     {c.positionTitle ?? (c.appliedFor ? `Applies for: ${c.appliedFor}` : 'Spontaneous application')} · {shortDate(c.receivedAt)}
                     {c.source === 'manual' ? ' · added by hand' : c.source === 'pracuj' ? ' · Pracuj.pl' : ''}
                   </p>
+                  {(c.location || c.yearsExperience !== null || c.languages.length > 0) && (
+                    <p className="text-xs text-gray-500">{[c.location, c.yearsExperience !== null && `${c.yearsExperience} ${c.yearsExperience === 1 ? 'year' : 'years'} of experience`, c.languages.join(', ')].filter(Boolean).join(' · ')}</p>
+                  )}
                   {c.headline && <p className="mt-0.5 text-xs text-gray-600 line-clamp-2">{c.headline}</p>}
                   {c.summaryState === 'pending' && (
                     <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-gray-500">
