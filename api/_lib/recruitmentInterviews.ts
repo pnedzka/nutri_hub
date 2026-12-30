@@ -41,6 +41,7 @@ import { calendarConfig, createEvent, deleteEvent, updateEvent, writesCalendar }
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
+import { cardTouched, decisionBefore, interviewSettled, tellDecision } from './recruitmentNotices.js';
 import { db } from './supabase.js';
 
 type Row = Record<string, unknown>;
@@ -104,6 +105,26 @@ const INTERVIEW_COLUMNS = 'id, candidate_id, starts_at, ends_at, mode, office_id
 /** The interviews of a candidate, the newest first, with the participants, their answers and ratings. */
 export async function interviewsOf(candidateId: string): Promise<Interview[]> {
   const rows = (await run('recruitment.interviews', db().from('recruitment_interviews').select(INTERVIEW_COLUMNS).eq('candidate_id', candidateId).order('starts_at', { ascending: false }))) as Row[];
+  return withPeople(rows);
+}
+
+/** Interviews that start in a period, the earliest first, with the candidate (AI Assistant, 30.12.2026). */
+export async function interviewsBetween(from: string, to: string): Promise<(Interview & { candidate: { id: string; name: string | null; position: string | null } })[]> {
+  const rows = (await run('recruitment.interviews.between', db().from('recruitment_interviews').select(INTERVIEW_COLUMNS).gte('starts_at', from).lt('starts_at', to).order('starts_at').limit(200))) as Row[];
+  if (!rows.length) return [];
+  const [interviews, candidates, positions] = await Promise.all([
+    withPeople(rows),
+    run('recruitment.interviews.candidates', db().from('recruitment_candidates').select('id, full_name, position_id').in('id', [...new Set(rows.map((r) => String(r.candidate_id)))])) as Promise<Row[]>,
+    run('recruitment.interviews.positions', db().from('recruitment_positions').select('id, title')) as Promise<Row[]>,
+  ]);
+  const titles = new Map(positions.map((p) => [String(p.id), String(p.title)]));
+  return interviews.map((interview, i) => {
+    const c = candidates.find((x) => x.id === rows[i].candidate_id);
+    return { ...interview, candidate: { id: String(rows[i].candidate_id), name: (c?.full_name as string | null) ?? null, position: titles.get(String(c?.position_id)) ?? null } };
+  });
+}
+
+async function withPeople(rows: Row[]): Promise<Interview[]> {
   if (!rows.length) return [];
   const people = (await run(
     'recruitment.interviews.people',
@@ -356,9 +377,12 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
   if (!before) {
     await logEvent(c.id, person.id, 'interview', { at: clean.startsAt, mode: clean.mode });
     if (c.status === 'new' || c.status === 'screening') {
+      const decision = await decisionBefore(c.id, 'status');
       await run('recruitment.interview.status', db().from('recruitment_candidates').update({ status: 'interview', closed_at: null, warned_at: null, updated_at: new Date().toISOString() }).eq('id', c.id));
       await logEvent(c.id, person.id, 'status', { to: 'interview' });
       status = 'interview';
+      // The participants hear about the interview itself.
+      await tellDecision(baseUrl, c.id, decision, { status }, actor, clean.people);
     }
     await tell(baseUrl, 'interview', clean.people, actor, c, { ...clean, place }, clean.people, event);
   } else {
@@ -368,6 +392,9 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
     await tell(baseUrl, 'interview', added, actor, c, { ...clean, place }, clean.people, event);
     await tell(baseUrl, 'interview_removed', gone, actor, c, { ...clean, place }, clean.people, event);
   }
+  await cardTouched(c.id, actor);
+  // A date is an answer to the candidate's e-mail as well.
+  await resolveTodos(`recruitment-reply:${c.id}`, actor);
   return { id, status };
 }
 
@@ -382,6 +409,7 @@ export async function cancelInterview(id: unknown, person: Person, baseUrl: stri
   await run('recruitment.interview.cancel', db().from('recruitment_interviews').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', id));
   await dropEvent((row.event_id as string | null) ?? null);
   await resolveTodos(`recruitment-interview:${id}`, { name: personName(person) });
+  await interviewSettled(id, { id: person.id, name: personName(person) }, true);
   const people = ((await run('recruitment.interview.cancel.people', db().from('recruitment_interview_people').select('user_id').eq('interview_id', id))) as Row[]).map((r) => String(r.user_id));
   await logEvent(c.id, person.id, 'interview_cancelled', { at: String(row.starts_at) });
   const i = { startsAt: String(row.starts_at), endsAt: String(row.ends_at), mode: row.mode as InterviewMode, place: (row.place as string | null) ?? null, meetingUrl: (row.meeting_url as string | null) ?? null };
@@ -403,6 +431,9 @@ export async function rateInterview(id: unknown, body: Record<string, unknown>, 
   )) as Row[];
   if (!updated.length) throw new HttpError(403, 'Only the participants rate the interview.');
   await logEvent(String(row.candidate_id), person.id, 'interview_rated', { rating: score.rating });
+  const actor = { id: person.id, name: personName(person) };
+  await interviewSettled(id, actor);
+  await cardTouched(String(row.candidate_id), actor);
 }
 
 async function dropEvent(eventId: string | null): Promise<void> {

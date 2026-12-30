@@ -100,6 +100,7 @@ import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { answerInvite, cancelInterview, conflictsFor, publicInvite, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
+import { cardClosed, cardMoved, cardTouched, decisionBefore, forgetNotices, moveNotices, tellDecision, tellNote, type Actor } from './recruitmentNotices.js';
 import { db } from './supabase.js';
 
 export const isRecruitmentRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'recruitment';
@@ -136,6 +137,8 @@ async function requireRecruitment(request: Request): Promise<Profile & { manager
   if (!canUse(person, 'recruitment') && !canManageRecruitment(person)) throw new HttpError(403, "You don't have access to Recruitment. Ask your administrator.");
   return { ...person, manager: canManageRecruitment(person) };
 }
+
+const actorOf = (person: Profile): Actor => ({ id: person.id, name: person.full_name?.trim() || person.email });
 
 function requireManager(person: { manager: boolean }) {
   if (!person.manager) throw new HttpError(403, 'Only administrators and Recruitment administration can do this.');
@@ -184,6 +187,9 @@ function mailboxState(value: Record<string, unknown>): MailboxState {
   };
 }
 
+/** When join@ was read last (AI Assistant). */
+export const mailboxStatus = async (): Promise<MailboxState> => mailboxState(await readState('mailbox'));
+
 // --- reading --------------------------------------------------------------------------------------------------------
 
 const CANDIDATE_COLUMNS =
@@ -191,7 +197,7 @@ const CANDIDATE_COLUMNS =
 
 type Row = Record<string, unknown>;
 
-async function positions(): Promise<Position[]> {
+export async function positions(): Promise<Position[]> {
   const rows = (await run('recruitment.positions', db().from('recruitment_positions').select('id, title, closed_at, created_at').order('created_at', { ascending: false }))) as Row[];
   const counts = (await run('recruitment.positions.count', db().from('recruitment_candidates').select('position_id').eq('kind', 'application').not('position_id', 'is', null))) as Row[];
   const by = new Map<string, number>();
@@ -253,7 +259,7 @@ async function fileCounts(ids: string[]): Promise<Map<string, number>> {
   return counts;
 }
 
-async function list(kind: CandidateKind): Promise<CandidateListItem[]> {
+export async function list(kind: CandidateKind): Promise<CandidateListItem[]> {
   const [rows, all, config] = await Promise.all([
     run('recruitment.list', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('kind', kind).order('received_at', { ascending: false }).limit(2000)) as Promise<Row[]>,
     positions(),
@@ -271,7 +277,7 @@ async function names(ids: (string | null)[]): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [String(r.id), (r.full_name as string | null)?.trim() || String(r.email)]));
 }
 
-async function candidate(id: string): Promise<Candidate> {
+export async function candidate(id: string): Promise<Candidate> {
   const row = (await run('recruitment.candidate', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('id', id).maybeSingle())) as Row | null;
   if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
   const [files, notes, events, all, config, sent, namesakes, interviews] = await Promise.all([
@@ -713,6 +719,7 @@ async function saveReply(
   const files = await saveAttachments(imap, uid, m.bodyStructure, candidateId);
   await logEvent(candidateId, null, 'mail_received', { subject, files });
   await update(candidateId, {});
+  await cardMoved(candidateId, null);
   return { candidateId, subject };
 }
 
@@ -1018,14 +1025,32 @@ async function finishPracuj(baseUrl: string): Promise<PracujResult> {
 
 // --- deleting -------------------------------------------------------------------------------------------------------
 
+/**
+ * AI Assistant conversations that show this candidate go together with their data (30.12.2026), also what Insights keeps
+ * of them (a review holds the question). The answers' sources name the candidates (api/_lib/apexRecruitment.ts).
+ */
+export async function forgetInChat(candidateId: string): Promise<void> {
+  const rows = (await run('recruitment.delete.chat', db().from('apex_messages').select('conversation_id').contains('sources', JSON.stringify([{ candidates: [candidateId] }])))) as Row[];
+  const ids = [...new Set(rows.map((r) => String(r.conversation_id)))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100);
+    await run('recruitment.delete.chat.reviews', db().from('apex_reviews').delete().in('conversation_id', some));
+    await run('recruitment.delete.chat.conversations', db().from('apex_conversations').delete().in('id', some));
+  }
+}
+
 async function removeCandidate(id: string, reason: 'retention' | 'request' | 'manual' | 'other_mail', actorId: string | null): Promise<void> {
-  const row = (await run('recruitment.delete.row', db().from('recruitment_candidates').select('kind, received_at').eq('id', id).maybeSingle())) as Row | null;
+  const row = (await run('recruitment.delete.row', db().from('recruitment_candidates').select('kind, received_at, full_name, email').eq('id', id).maybeSingle())) as Row | null;
   if (!row) return;
   const files = (await run('recruitment.delete.files', db().from('recruitment_files').select('path').eq('candidate_id', id))) as Row[];
   if (files.length) {
     const { error } = await db().storage.from(BUCKET).remove(files.map((f) => String(f.path)));
     if (error) throw failed('recruitment.delete.storage', error as { code?: string });
   }
+  await forgetInChat(id);
+  await forgetNotices(id, candidateName({ fullName: (row.full_name as string | null) ?? null, email: (row.email as string | null) ?? null })).catch(() => {
+    throw failed('recruitment.delete.notices', { code: 'notices' });
+  });
   await dropCandidateInterviews(id);
   await run('recruitment.delete', db().from('recruitment_candidates').delete().eq('id', id));
   await run('recruitment.delete.log', db().from('recruitment_deletions').insert({ reason, kind: row.kind, received_at: row.received_at, actor_id: actorId }));
@@ -1124,6 +1149,9 @@ async function mergeCandidates(keptId: string, sourceId: string, actorId: string
   if (message !== ((kept.message as string | null) ?? null)) patch.message = message;
   await update(keptId, patch);
   await run('recruitment.merge.delete', db().from('recruitment_candidates').delete().eq('id', sourceId));
+  await cardMoved(sourceId, null);
+  await cardMoved(keptId, null);
+  await moveNotices(sourceId, keptId);
   await logEvent(keptId, actorId, 'merged', { receivedAt: String(source.received_at), subject: (source.mail_subject as string | null) ?? null, files: files.length });
   if (patch.status === 'new') await logEvent(keptId, actorId, 'status', { to: 'new', reason: 'applied again' });
 }
@@ -1223,10 +1251,14 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   await run('recruitment.send.save', db().from('recruitment_messages').insert({ candidate_id: id, template_id: templateId, to_email: to, subject, body: signed.slice(0, 6000), sent_by: person.id, direction: 'out', message_id: messageId.toLowerCase() }));
   await logEvent(id, person.id, 'mail_sent', { subject });
   // Answering closes the to-do about the candidate's reply.
-  await resolveTodos(`recruitment-reply:${id}`, { name: person.full_name?.trim() || person.email });
+  await resolveTodos(`recruitment-reply:${id}`, actorOf(person));
+  await cardTouched(id, actorOf(person));
   if (setStatus) {
+    const before = await decisionBefore(id, 'status');
     await update(id, { status: setStatus, closed_at: isClosedStatus(setStatus) ? new Date().toISOString() : null, warned_at: null });
     await logEvent(id, person.id, 'status', { to: setStatus });
+    if (isClosedStatus(setStatus)) await cardClosed(id, actorOf(person));
+    await tellDecision(baseUrl, id, before, { status: setStatus }, actorOf(person));
   } else await update(id, {});
   await keepInSent(raw);
 }
@@ -1284,6 +1316,7 @@ async function addFile(id: string, body: Record<string, unknown>, person: Profil
   }
   await run('recruitment.file.add', db().from('recruitment_files').insert({ candidate_id: id, name: file.name.slice(0, 200), mime: file.mime, size, path, created_by: person.id }));
   await logEvent(id, person.id, 'file_added', { file: file.name });
+  await cardMoved(id, actorOf(person));
 }
 
 export function recruitmentGet(request: Request): Promise<Response> {
@@ -1378,8 +1411,12 @@ export function recruitmentPost(request: Request): Promise<Response> {
       case 'status': {
         const id = candidateId(body.id);
         if (!isStatus(body.status)) throw new HttpError(400, 'Choose a status.');
+        const before = await decisionBefore(id, 'status');
         await update(id, { status: body.status, closed_at: isClosedStatus(body.status) ? new Date().toISOString() : null, warned_at: null });
         await logEvent(id, person.id, 'status', { to: body.status });
+        await cardTouched(id, actorOf(person));
+        if (isClosedStatus(body.status)) await cardClosed(id, actorOf(person));
+        await tellDecision(appUrl(request), id, before, { status: body.status }, actorOf(person));
         return json({ ok: true });
       }
       case 'position': {
@@ -1387,13 +1424,17 @@ export function recruitmentPost(request: Request): Promise<Response> {
         const positionId = await positionOrNull(body.positionId);
         await update(id, { position_id: positionId, warned_at: null });
         await logEvent(id, person.id, 'position', { positionId });
+        await cardTouched(id, actorOf(person));
         return json({ ok: true });
       }
       case 'rating': {
         const id = candidateId(body.id);
         const rating = input(() => cleanRating(body.rating));
+        const before = await decisionBefore(id, 'rating');
         await update(id, { rating });
         await logEvent(id, person.id, 'rating', { rating });
+        await cardTouched(id, actorOf(person));
+        await tellDecision(appUrl(request), id, before, { rating }, actorOf(person));
         return json({ ok: true });
       }
       case 'consent': {
@@ -1401,6 +1442,7 @@ export function recruitmentPost(request: Request): Promise<Response> {
         if (typeof body.value !== 'boolean') throw new HttpError(400, 'The consent is yes or no.');
         await update(id, { future_consent: body.value, consent_by_person: true, warned_at: null });
         await logEvent(id, person.id, 'consent', { value: body.value });
+        await cardMoved(id, actorOf(person));
         return json({ ok: true });
       }
       case 'edit': {
@@ -1408,6 +1450,7 @@ export function recruitmentPost(request: Request): Promise<Response> {
         const data = input(() => cleanCandidate(body));
         await update(id, { full_name: data.fullName, email: data.email, phone: data.phone });
         await logEvent(id, person.id, 'edited');
+        await cardMoved(id, actorOf(person));
         return json({ ok: true });
       }
       case 'kind': {
@@ -1415,6 +1458,7 @@ export function recruitmentPost(request: Request): Promise<Response> {
         if (body.kind !== 'application' && body.kind !== 'other') throw new HttpError(400, 'Choose application or other e-mail.');
         await update(id, { kind: body.kind, warned_at: null });
         await logEvent(id, person.id, 'edited', { kind: body.kind });
+        await cardMoved(id, actorOf(person));
         return json({ ok: true });
       }
       case 'note': {
@@ -1423,6 +1467,8 @@ export function recruitmentPost(request: Request): Promise<Response> {
         await update(id, {});
         await run('recruitment.note', db().from('recruitment_notes').insert({ candidate_id: id, author_id: person.id, body: text }));
         await logEvent(id, person.id, 'note');
+        await cardTouched(id, actorOf(person));
+        await tellNote(appUrl(request), id, text, actorOf(person));
         return json({ ok: true });
       }
       case 'delete': {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, Merge, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
   MAX_FILE_MB,
@@ -17,7 +18,7 @@ import {
   type CandidateEvent,
 } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
-import { Select, Textarea } from '../../components/Field';
+import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
@@ -29,6 +30,7 @@ import { post, uploadFiles, useSetup, type ListState } from './common';
 import { CvPreview } from './CvPreview';
 import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
+import { NoteForm } from './NoteForm';
 import { MarkButtons, StatusPill } from './ui';
 import { FileButton } from '../../components/FileButton';
 
@@ -100,7 +102,6 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
   const [c, setC] = useState<Candidate | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
   useExtraCrumbs(c?.kind === 'other' ? [{ to: `/recruitment/other${search}`, label: 'Other e-mails' }] : [{ to: `/recruitment${search}`, label: 'Candidates' }]);
@@ -192,6 +193,7 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
 
   return (
     <div className="space-y-4">
+      {c.kind === 'application' && c.fullName && <ApexContextOf context={{ label: `Candidate · ${c.fullName}` }} />}
       {c.kind === 'application' && slot && createPortal(<MarkButtons value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />, slot)}
       {c.duplicates.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -457,20 +459,7 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
               </p>
             </div>
           ))}
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (note.trim()) act('note', { action: 'note', body: note }, () => setNote(''));
-            }}
-          >
-            <Textarea id="candidate-note" aria-label="New note" rows={2} placeholder="e.g. after the interview: …" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
-            <div className="flex justify-end">
-              <Button type="submit" size="sm" isLoading={busy === 'note'} disabled={!note.trim()} className="min-h-11 sm:min-h-0">
-                Add note
-              </Button>
-            </div>
-          </form>
+          <NoteForm key={id} busy={busy === 'note'} onAdd={(body, done) => act('note', { action: 'note', body }, done)} />
         </div>
       </Section>
       </div>

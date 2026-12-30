@@ -27,6 +27,7 @@ import { listDownloads } from './downloads.js';
 import { employeeFilesForChat } from './employeeFiles.js';
 import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
+import { RECRUITMENT_TOOLS, isRecruitmentTool, runRecruitmentTool, seesRecruitment } from './apexRecruitment.js';
 import { HttpError } from './http.js';
 import { myResults } from './myResults.js';
 import { myCommissionNote } from '../../shared/commissions.js';
@@ -65,6 +66,7 @@ const str = (description: string) => ({ type: 'string', description });
 const int = (description: string) => ({ type: 'integer', description });
 
 export const INTRANET_TOOLS: Anthropic.Tool[] = [
+  ...RECRUITMENT_TOOLS,
   {
     name: 'my_leave',
     description: "The asker's own leave in a year: days left (annual leave, on demand, childcare), and their requests with type, dates, working days and status (pending, approved, rejected, cancelled).",
@@ -272,6 +274,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
   if (name === 'employee_files') return seesEmployeeFiles(person);
+  if (isRecruitmentTool(name)) return seesRecruitment(person, modules);
   if (name === 'my_equipment') return isAvailable('onboarding', modules);
   if (name === 'company_files') return true;
   if (name === 'my_results') return isAvailable('sales', modules) && canSeeWidget(person, 'results');
@@ -329,8 +332,8 @@ export function compactResults(r: MyResults) {
   };
 }
 
-/** Runs an Intranet tool for the person; the result goes to the model as JSON. */
-export async function runIntranetTool(name: string, input: Record<string, unknown>, person: IntranetPerson | null): Promise<{ text: string; isError: boolean }> {
+/** Runs an Intranet tool for the person; the result goes to the model as JSON. `candidates`: whose data it shows (Recruitment). */
+export async function runIntranetTool(name: string, input: Record<string, unknown>, person: IntranetPerson | null): Promise<{ text: string; isError: boolean; candidates?: string[] }> {
   if (!intranetToolAllowed(name, person)) {
     const why: Record<string, string> = {
       my_leave: 'This person has no access to Leave in the Intranet.',
@@ -352,7 +355,12 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       law_changes: 'This person does not see Regulatory status in the Intranet.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
+    if (isRecruitmentTool(name)) return { text: 'This person has no access to Recruitment in the Intranet.', isError: true };
     return { text: why[name] ?? 'Not available.', isError: true };
+  }
+  if (isRecruitmentTool(name)) {
+    const { data, candidates } = await runRecruitmentTool(name, input);
+    return { text: JSON.stringify(data), isError: false, candidates };
   }
   if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
   if (name === 'deliveries') return { text: JSON.stringify(await deliveriesOf(person!, input)), isError: false };

@@ -70,6 +70,12 @@ export const ACTION_KINDS: readonly string[] = [
   'recruitment.candidate_reschedule',
   // A candidate replied to join@ (Recruitment stage 4, 21.12.2026): done when someone answers from the card.
   'recruitment.reply',
+  // Recruitment (30.12.2026, api/_lib/recruitmentNotices.ts): mentioned in a note (done when the person rates, moves or
+  // notes the candidate), an accepted candidate nobody moves on, an interview without a rating, an e-mail without an answer.
+  'recruitment.mention',
+  'recruitment.stuck',
+  'recruitment.rate',
+  'recruitment.unanswered',
   // Administration asks for a mailbox bigger than 10 GB (14.12.2026): an administrator approves or rejects.
   'mailbox.size-request',
   // A new person's Microsoft 365 account has no free licence (25.12.2026): an administrator buys one; done when the
