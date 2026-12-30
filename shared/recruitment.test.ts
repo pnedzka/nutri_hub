@@ -303,7 +303,7 @@ describe('candidate list search and order', () => {
     deleteAfter: null,
     applications: 1,
     lastReceivedAt: null,
-    ...over,
+    languages: [], location: null, yearsExperience: null, searchText: null, futureConsent: false, ...over,
   });
 
   it('finds names without Polish letters and phones without spaces', () => {

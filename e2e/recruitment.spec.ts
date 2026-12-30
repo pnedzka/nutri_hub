@@ -119,6 +119,53 @@ test('the candidate list searches while typing and sorts; both stay after a relo
   await expect(names).toHaveText(['Łucja Żak', 'Jan Testowy']);
 });
 
+test('the candidate list filters by language, experience, place and more; the filters stay in the address @phone', async ({ page }) => {
+  const [jan, anna] = backend.recruitment.candidates;
+  Object.assign(anna, {
+    fullName: 'Anna Próbna', source: 'pracuj', rating: 4,
+    summary: { ...jan.summary!, summary: 'Runs a warehouse. Knows SAP well.', languages: ['angielski średni', 'polski – ojczysty'], location: 'Lublin, lubelskie', yearsExperience: 8 },
+  });
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const names = page.locator('ul li a p.font-medium span.truncate');
+  const used = page.getByRole('group', { name: 'Filters in use' });
+  await expect(names).toHaveText(['Anna Próbna', 'Jan Testowy']);
+
+  // The search reads the whole summary, not only its first sentence.
+  await page.getByLabel('Search candidates').fill('sap lublin');
+  await expect(names).toHaveText(['Anna Próbna']);
+  await page.getByLabel('Clear the search').click();
+
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByLabel('Language', { exact: true }).selectOption('English');
+  await expect(names).toHaveCount(2);
+  await page.getByLabel('Level', { exact: true }).selectOption('B2');
+  await expect(names).toHaveText(['Jan Testowy']);
+  await page.getByLabel('Language 2').selectOption('Polish');
+  await expect(page.getByText('No candidates match.')).toBeVisible();
+  await used.getByRole('button', { name: 'Remove the filter: English B2 or higher' }).click();
+  await expect(names).toHaveText(['Anna Próbna']);
+
+  await page.reload();
+  await expect(names).toHaveText(['Anna Próbna']);
+  await used.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(names).toHaveCount(2);
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByLabel('Up to').selectOption('5');
+  await page.getByLabel('Place').selectOption('rzeszow');
+  await expect(names).toHaveText(['Jan Testowy']);
+  await expect(page.getByRole('button', { name: 'Filters (2)' })).toBeVisible();
+
+  // Back from a card: the same filters.
+  await names.first().click();
+  await expect(page.getByRole('heading', { name: 'Jan Testowy' })).toBeVisible();
+  await page.goBack();
+  await expect(used).toContainText('Rzeszów and Podkarpackie');
+  await expect(names).toHaveText(['Jan Testowy']);
+  // Also with the administrator's three buttons at the top nothing is wider than the phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('an administrator deletes a candidate who asked for it', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
