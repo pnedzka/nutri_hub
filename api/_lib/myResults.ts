@@ -47,7 +47,7 @@ const goalsOf = (kpis: ResultGoals | null | undefined): ResultGoals =>
 export function resultOf(r: CentralResult): QuarterResult {
   const m = r.margin;
   return {
-    margin: m && r.inNutriflow ? { eur: m.eur, prevEur: m.prevEur, purchaseCountedEur: m.purchaseCountedEur ?? 0, purchaseWeightPct: m.purchaseWeightPct ?? 0, transactions: m.transactions, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, syncedAt: m.syncedAt ?? null } : null,
+    margin: m && r.inNutriflow ? { eur: m.eur, prevEur: m.prevEur, purchaseCountedEur: m.purchaseCountedEur ?? 0, purchaseWeightPct: m.purchaseWeightPct ?? 0, ...(m.salesWeightPct != null ? { salesCountedEur: m.salesCountedEur ?? 0, salesWeightPct: m.salesWeightPct } : {}), transactions: m.transactions, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, syncedAt: m.syncedAt ?? null } : null,
     inNutriflow: r.inNutriflow,
     missingCosts: r.missingCosts,
     missingUnlinked: r.missingUnlinked,

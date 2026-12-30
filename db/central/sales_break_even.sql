@@ -27,6 +27,15 @@ values ('purchase_weight_pct', to_jsonb(20), 'Jaka część marży z zakupu dla 
 on conflict (key) do nothing;
 
 -- The part (0-1) of the purchase margin that counts towards the result; 0 for an Intranet from before the rule.
+-- Purchase Manager (decyzja właściciela z 30.12.2026): te same zasady co ICT, tylko odwrócone. weighted_role = strona, która
+-- wchodzi do wyniku z wagą purchase_weight_pct: u handlowców zakupy, u Purchase Managera sprzedaż; druga strona i transakcje
+-- z obu stron (linked) w całości. Pensji i progów aktywności właściciel nie podał, więc zostają puste.
+alter table reports.ict_levels add column if not exists weighted_role text not null default 'purchase' check (weighted_role in ('purchase', 'sales'));
+insert into reports.ict_levels (level, sort, break_even_eur_q, target_eur_q, commission_pct, commission_pct_reduced, weighted_role, updated_at, updated_by)
+select 'Purchase Manager', 5, break_even_eur_q, target_eur_q, commission_pct, commission_pct_reduced, 'sales', now(), 'decyzja właściciela 30.12.2026'
+from reports.ict_levels where level = 'ICT'
+on conflict (level) do nothing;
+
 create or replace function reports.f_purchase_weight()
 returns numeric
 language sql stable set search_path = '' as $$
@@ -58,13 +67,15 @@ create or replace function reports.f_trader_margin(p_from date, p_to date)
 returns table (employee_id bigint, margin_eur numeric, purchase_margin_eur numeric, transactions bigint)
 language sql stable set search_path = '' as $$
   select n.employee_id,
-         round((coalesce(sum(s.margin_eur_cents) filter (where s.role in ('sales', 'linked')), 0)
-                + coalesce(sum(s.margin_eur_cents) filter (where s.role = 'purchase'), 0) * (select reports.f_purchase_weight())) / 100.0, 2),
+         round((coalesce(sum(s.margin_eur_cents) filter (where s.role <> coalesce(l.weighted_role, 'purchase')), 0)
+                + coalesce(sum(s.margin_eur_cents) filter (where s.role = coalesce(l.weighted_role, 'purchase')), 0) * (select reports.f_purchase_weight())) / 100.0, 2),
          coalesce(sum(s.margin_eur_cents) filter (where s.role = 'purchase'), 0) / 100.0,
-         count(distinct s.transaction_key) filter (where s.role in ('sales', 'linked'))
+         count(distinct s.transaction_key) filter (where s.role <> coalesce(l.weighted_role, 'purchase'))
   from reports.margin_trader_shares s
   join reports.margin_transactions t on t.key = s.transaction_key
   join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
+  left join reports.traders r on r.employee_id = n.employee_id
+  left join reports.ict_levels l on l.level = r.ict_level
   where t.issue_date between p_from and p_to and n.employee_id is not null
   group by n.employee_id
 $$;
@@ -77,18 +88,27 @@ language sql stable set search_path = '' as $$
     'eur', coalesce(m.margin_eur, 0),
     'prevEur', coalesce(pm.margin_eur, 0),
     'purchaseEur', coalesce(m.purchase_margin_eur, 0),
-    'purchaseCountedEur', round(coalesce(m.purchase_margin_eur, 0) * w.w, 2),
-    'purchaseWeightPct', round(100 * w.w, 2),
-    'salesEur', coalesce(m.margin_eur, 0) - round(coalesce(m.purchase_margin_eur, 0) * w.w, 2),
-    'prevSalesEur', coalesce(pm.margin_eur, 0) - round(coalesce(pm.purchase_margin_eur, 0) * w.w, 2),
+    'purchaseCountedEur', round(coalesce(m.purchase_margin_eur, 0) * w.p, 2),
+    'purchaseWeightPct', round(100 * w.p, 2),
+    'salesEur', coalesce(m.margin_eur, 0) - round(coalesce(m.purchase_margin_eur, 0) * w.p, 2),
+    'prevSalesEur', coalesce(pm.margin_eur, 0) - round(coalesce(pm.purchase_margin_eur, 0) * w.p, 2),
     'transactions', coalesce(m.transactions, 0),
     'breakEvenEur', reports.f_prorate_q(l.break_even_eur_q, p_from, p_to),
     'targetEur', reports.f_prorate_q(l.target_eur_q, p_from, p_to))
+    -- Tylko Purchase Manager: marża jego sprzedaży towaru, który kupił ktoś inny, i jej część w wyniku.
+    || case when l.weighted_role = 'sales' then jsonb_build_object('weightedSalesEur', sr.eur, 'salesCountedEur', round(sr.eur * w.w, 2), 'salesWeightPct', round(100 * w.w, 2))
+            else '{}'::jsonb end
   from reports.traders t
-  cross join (select reports.f_purchase_weight() w) w
   left join reports.ict_levels l on l.level = t.ict_level
+  cross join lateral (select x.w, case when l.weighted_role = 'sales' then 1 else x.w end p from (select reports.f_purchase_weight() w) x) w
   left join reports.f_trader_margin(p_from, p_to) m on m.employee_id = t.employee_id
   left join reports.f_trader_margin(p_from - (p_to - p_from + 1), p_from - 1) pm on pm.employee_id = t.employee_id
+  left join lateral (
+    select coalesce(sum(s.margin_eur_cents), 0) / 100.0 eur
+    from reports.margin_trader_shares s
+    join reports.margin_transactions x on x.key = s.transaction_key
+    join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
+    where l.weighted_role = 'sales' and s.role = 'sales' and n.employee_id = t.employee_id and x.issue_date between p_from and p_to) sr on true
   where t.employee_id = p_employee_id
 $$;
 
@@ -151,11 +171,13 @@ $$;
 create or replace function reports.f_trader_margin_months(p_employee_id bigint, p_from date, p_to date)
 returns table (month date, eur numeric)
 language sql stable set search_path = '' as $$
-  select date_trunc('month', t.issue_date)::date, round(sum(s.margin_eur_cents * case when s.role = 'purchase' then w.w else 1 end) / 100.0, 2)
+  select date_trunc('month', t.issue_date)::date, round(sum(s.margin_eur_cents * case when s.role = coalesce(l.weighted_role, 'purchase') then w.w else 1 end) / 100.0, 2)
   from reports.margin_trader_shares s
   join reports.margin_transactions t on t.key = s.transaction_key
   join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
   cross join (select reports.f_purchase_weight() w) w
+  left join reports.traders r on r.employee_id = n.employee_id
+  left join reports.ict_levels l on l.level = r.ict_level
   where (s.role in ('sales', 'linked') or (p_employee_id is not null and s.role = 'purchase' and w.w > 0)) and t.issue_date between p_from and p_to
     and (p_employee_id is null and n.employee_id in (select x.employee_id from reports.traders x where x.in_ranking)
          or n.employee_id = p_employee_id)
