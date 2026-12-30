@@ -93,7 +93,7 @@ function Commission({ data }: { data: MyCommission }) {
   const eurOf = (cents: number) => eur(cents / 100);
   const over = a.result - a.breakEven;
   return (
-    <SectionCard title={data.status === 'approved' ? 'Commission' : 'Commission, estimate'} icon={<Coins size={18} className="text-amber-600" aria-hidden="true" />} note="Before tax and contributions">
+    <SectionCard title={data.status === 'approved' ? 'Commission' : 'Commission, estimate'} icon={<Coins size={18} className="text-amber-600" aria-hidden="true" />} note="Net amount">
       <p className="text-2xl font-semibold tabular-nums text-gray-900">
         {formatMoney(a.pln / 100, 'PLN')} <span className="text-sm font-normal text-gray-500">{formatMoney(a.eur / 100, 'EUR')}</span>
       </p>

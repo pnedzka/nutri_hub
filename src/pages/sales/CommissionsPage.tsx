@@ -170,7 +170,7 @@ export function CommissionsPage() {
       ) : (
         <>
           <div className={`${TILES} lg:grid-cols-3`}>
-            <Kpi label={status === 'approved' ? 'To be paid' : status === 'estimate' ? 'Commissions, estimate' : 'Commissions, not approved'} value={money(sum.pln, 'PLN')} sub="before tax and contributions" />
+            <Kpi label={status === 'approved' ? 'To be paid' : status === 'estimate' ? 'Commissions, estimate' : 'Commissions, not approved'} value={money(sum.pln, 'PLN')} sub="net" />
             <Kpi label="In euro" value={money(sum.eur)} sub={`rate ${formatNumber(lines[0].amounts.eurPln, 4)} PLN`} />
             <Kpi label="Checked" value={`${sum.approved} of ${lines.length}`} sub="people" />
           </div>
@@ -256,7 +256,7 @@ function Calculation({ line, transactions }: { line: CommissionLine; transaction
     ['Over break-even', money(Math.max(0, a.result - a.breakEven)), true],
     [`Rate, target ${money(a.target)} ${reached ? 'reached' : 'not reached'}`, `× ${formatNumber(a.ratePct)}%`],
     ['Commission', money(a.eur), true],
-    [`At ${formatNumber(a.eurPln, 4)} PLN, before tax and contributions`, money(a.pln, 'PLN'), true],
+    [`At ${formatNumber(a.eurPln, 4)} PLN, net`, money(a.pln, 'PLN'), true],
   ];
   // Only what the trader sold or also bought: the margin of a purchase for a colleague is the colleague's sale.
   const own = transactions.filter((t) => (purchaseManager ? t.role !== 'sales' : t.role !== 'purchase'));

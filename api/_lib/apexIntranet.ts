@@ -205,7 +205,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'my_results',
     description:
-      "The asker's own results as a trader (Intranet → My results, only the Trade department): the result of a quarter (margin of their sales + a part, 20%, of the margin of what they bought for another trader; a Purchase Manager the other way round: purchases in full and 20% of sales) against the break-even and the target, whether the Financial Department has counted all the costs (if not, the margin is not complete), the place among the traders, calls a day in the closed months, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. From 2027 also the asker's own commission (ownCommission: before tax and contributions; always say its status, an estimate is not an amount to be paid). Only the asker's own numbers; pay and bonus are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
+      "The asker's own results as a trader (Intranet → My results, only the Trade department): the result of a quarter (margin of their sales + a part, 20%, of the margin of what they bought for another trader; a Purchase Manager the other way round: purchases in full and 20% of sales) against the break-even and the target, whether the Financial Department has counted all the costs (if not, the margin is not complete), the place among the traders, calls a day in the closed months, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. From 2027 also the asker's own commission (ownCommission: net amounts; always say its status, an estimate is not an amount to be paid). Only the asker's own numbers; pay and bonus are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
     input_schema: { type: 'object', properties: { quarter: str('The first day of a quarter, YYYY-MM-DD (e.g. 2026-10-01); default the current quarter.') } },
   },
   {
@@ -305,7 +305,7 @@ export function compactResults(r: MyResults) {
     margin: m ? { resultEur: m.eur, ofItFromPurchasesEur: m.purchaseCountedEur, purchasesCountPct: m.purchaseWeightPct, ...(m.salesWeightPct != null ? { ofItFromSalesEur: m.salesCountedEur, salesCountPct: m.salesWeightPct } : {}), breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, transactions: m.transactions, syncedAt: m.syncedAt } : null,
     costsNote: r.result ? costsPendingText(r.result) : null,
     // Only the asker's own; always with its status, so an estimate is never told as an amount to be paid.
-    ...(r.commission ? { ownCommission: { eur: r.commission.amounts.eur / 100, pln: r.commission.amounts.pln / 100, ratePct: r.commission.amounts.ratePct, beforeTax: true, status: r.commission.status, note: myCommissionNote(r.commission.status) } } : {}),
+    ...(r.commission ? { ownCommission: { eur: r.commission.amounts.eur / 100, pln: r.commission.amounts.pln / 100, ratePct: r.commission.amounts.ratePct, net: true, status: r.commission.status, note: myCommissionNote(r.commission.status) } } : {}),
     place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
     thresholds: r.goals,
     callsByClosedMonth: r.calls,
