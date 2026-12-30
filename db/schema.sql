@@ -1315,3 +1315,15 @@ end
 $$;
 revoke all on function public.save_client_meeting(uuid, uuid, text, text, text, text, text, timestamptz, timestamptz, text, uuid[]) from public, anon, authenticated;
 grant execute on function public.save_client_meeting(uuid, uuid, text, text, text, text, text, timestamptz, timestamptz, text, uuid[]) to service_role;
+
+-- ── The home page as each person arranges it (30.12.2026, api/_lib/homeLayout.ts, shared/homeLayout.ts) ──
+-- One row per person and kind of screen; no row = the usual page. Only the Intranet's server reads and writes it.
+create table if not exists public.home_layouts (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  device text not null check (device in ('phone', 'tablet', 'desktop')),
+  layout jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, device)
+);
+alter table public.home_layouts enable row level security;
+revoke all on public.home_layouts from anon, authenticated;

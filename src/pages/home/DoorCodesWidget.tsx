@@ -145,8 +145,8 @@ export function DoorCodesWidget() {
       {!withCodes.length ? (
         <WidgetState kind="empty">No door codes for you yet. Shared codes: Edit. Personal codes: User management → Edit.</WidgetState>
       ) : (
-        <div className="space-y-4">
-          <ul className="grid gap-3 sm:grid-cols-2">
+        <div className="@container space-y-4">
+          <ul className="grid gap-3 @lg:grid-cols-2">
             {shown.filter((o) => o.codes.length).map((office) => (
               <li key={office.officeId} className="rounded-lg border border-gray-100 px-4 py-3">
                 <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900">

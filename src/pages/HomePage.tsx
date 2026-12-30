@@ -1,70 +1,74 @@
-import { canSeeWidget } from '../../shared/dashboard';
-import { available, sectionsFor } from '../apps';
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { arrange, resolveLayout, type Placed } from '../../shared/homeLayout';
+import { sectionsFor } from '../apps';
 import { AppCard } from '../components/AppCard';
-import { LatestNews } from '../components/LatestNews';
 import { useAuth } from '../lib/auth';
+import { useDevice, useHomeLayouts, useHomeWidgets } from '../lib/homeLayout';
 import { useMyProfile } from '../lib/people';
 import { firstName } from '../lib/user';
-import { CalendarWidget } from './home/CalendarWidget';
-import { ContestWidget } from './home/ContestWidget';
-import { ContractsWidget } from './home/ContractsWidget';
-import { DeliveriesWidget } from './home/DeliveriesWidget';
 import { DoorCodesWidget } from './home/DoorCodesWidget';
-import { LeaderboardWidget } from './home/LeaderboardWidget';
-import { ResultsWidget } from './home/ResultsWidget';
+import { ContestWidget } from './home/ContestWidget';
+import { HomeWidget } from './home/HomeWidget';
 import { WelcomeCard } from './home/WelcomeCard';
 
 /**
  * The home page: a dashboard of widgets (decision of 23.11.2026; the apps are in the side menu). Each person sees the
- * widgets of their role, department and apps (canSeeWidget, shared/dashboard.ts); the server checks again. Someone
+ * widgets of their role, department and apps (canSeeWidget, shared/dashboard.ts; the server checks again), in the usual
+ * order or as they arranged them for this kind of screen on /customize (30.12.2026, shared/homeLayout.ts). The usual
+ * order: door codes for someone standing at the door with a phone (3.12.2026), Latest news (26.11.2026), My results
+ * (30.12.2026), contests, Contracts with Deliveries under it beside the leaderboard (10.12.2026), Calendar. Someone
  * with no widget gets the app tiles instead, so the page is never empty.
  */
 export function HomePage() {
   const user = useAuth((s) => s.user);
   const profile = useMyProfile();
+  const device = useDevice();
+  const widgets = useHomeWidgets();
+  const layouts = useHomeLayouts((s) => (s.userId === user?.id ? s.layouts : null));
+  const load = useHomeLayouts((s) => s.load);
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId) void load(userId);
+  }, [load, userId]);
   if (!user) return null;
-  const name = firstName(user);
-  const viewer = { role: user.role, apps: user.apps, department: profile?.department ?? null };
-  const contracts = canSeeWidget(viewer, 'contracts');
-  const leaderboard = canSeeWidget(viewer, 'leaderboard');
-  const news = canSeeWidget(viewer, 'news', available('news'));
-  const calendar = canSeeWidget(viewer, 'calendar', available('leave'));
-  const deliveries = canSeeWidget(viewer, 'deliveries', available('contracts'));
-  const results = canSeeWidget(viewer, 'results', available('sales'));
-  const anyWidget = contracts || leaderboard || news || calendar || deliveries || results;
+  const { shown } = resolveLayout(layouts?.[device], widgets);
   return (
     <div className="space-y-6 sm:space-y-8">
-      <WelcomeCard name={name} email={user.email} avatarUrl={profile?.avatarUrl ?? null} />
-      {/* Office door codes first, above Latest news (owner's request, 3.12.2026): collapsed to one row, for someone
-          standing at the door with a phone. Hidden until there are codes, except for those who add them. */}
-      <DoorCodesWidget />
-      {/* Then Latest news, so new posts are seen as soon as the hub opens (owner's request, 26.11.2026). */}
-      {news && <LatestNews />}
-      {/* A trader's own quarter, calls and meetings with clients (Paweł 30.12.2026). */}
-      {results && <ResultsWidget />}
-      <ContestWidget />
-      {/* Deliveries (logistics, 9.12.2026): overdue and this week's deliveries of Contracts → Deliveries. Beside the
-          leaderboard it goes under Contracts (below), so the tall leaderboard leaves no empty space (Paweł 10.12.2026). */}
-      {deliveries && !(contracts && leaderboard) && <DeliveriesWidget />}
-      {/* Wide screens (xl): Contracts (two columns) beside the leaderboard, Deliveries under Contracts; either alone
-          takes the whole width. Narrower screens (an iPad upright, phones): one column, Contracts, Deliveries,
-          leaderboard. */}
-      {(contracts || leaderboard) && (
-        <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 xl:grid-cols-3">
-          {contracts && leaderboard ? (
-            <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-span-2">
-              <ContractsWidget />
-              {deliveries && <DeliveriesWidget />}
+      <WelcomeCard name={firstName(user)} email={user.email} avatarUrl={profile?.avatarUrl ?? null} customize={widgets.length > 0} />
+      {widgets.length === 0 ? (
+        <>
+          <DoorCodesWidget />
+          <ContestWidget />
+          <AppTiles />
+        </>
+      ) : !layouts ? null : shown.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-gray-300 px-5 py-8 text-center text-sm text-gray-600">
+          You removed every widget from this page. <Link to="/customize" className="font-medium link">Add widgets</Link>
+        </p>
+      ) : device === 'desktop' ? (
+        arrange(shown).map(({ left, right }) =>
+          right.length ? (
+            <div key={left[0].id} className="flex items-start gap-6">
+              <Column widgets={left} />
+              <Column widgets={right} />
             </div>
           ) : (
-            contracts && <ContractsWidget className="xl:col-span-3" />
-          )}
-          {leaderboard && <LeaderboardWidget className={contracts ? '' : 'xl:col-span-3'} />}
-        </div>
+            left.map((p) => <HomeWidget key={p.id} id={p.id} />)
+          ),
+        )
+      ) : (
+        shown.map((p) => <HomeWidget key={p.id} id={p.id} />)
       )}
-      {/* The week across the whole width (seven columns on wide screens, the days with entries on phones). */}
-      {calendar && <CalendarWidget />}
-      {!anyWidget && <AppTiles />}
+    </div>
+  );
+}
+
+/** One of two columns. A column whose widgets have nothing to show (no contest now) leaves its room to the other. */
+function Column({ widgets }: { widgets: Placed[] }) {
+  return (
+    <div className={`min-w-0 space-y-6 empty:hidden ${widgets[0].size === 'wide' ? 'flex-[2]' : 'flex-1'}`}>
+      {widgets.map((p) => <HomeWidget key={p.id} id={p.id} />)}
     </div>
   );
 }

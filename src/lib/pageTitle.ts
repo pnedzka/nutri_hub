@@ -3,6 +3,7 @@
 
 const TITLES: Record<string, string> = {
   '': 'Home',
+  customize: 'Customize home page',
   news: 'News',
   leave: 'Leave',
   contracts: 'Contracts',
