@@ -77,7 +77,22 @@ export interface CandidateListItem {
   applications: number;
   /** The latest of them, when the person applied again. */
   lastReceivedAt: string | null;
+  /** From the summary by Claude, for the filters and the search (shared/recruitmentFilters.ts). */
+  languages: string[];
+  location: string | null;
+  yearsExperience: number | null;
+  /** The whole summary and the education, only for the search. */
+  searchText: string | null;
+  futureConsent: boolean;
 }
+
+/** What the list needs from a summary. */
+export const summaryFacts = (s: CandidateSummary | null): Pick<CandidateListItem, 'languages' | 'location' | 'yearsExperience' | 'searchText'> => ({
+  languages: s?.languages ?? [],
+  location: s?.location ?? null,
+  yearsExperience: s?.yearsExperience ?? null,
+  searchText: s ? [s.summary, s.education].filter(Boolean).join(' ') : null,
+});
 
 export interface CandidateFile {
   id: string;
@@ -111,7 +126,6 @@ export interface Candidate extends CandidateListItem {
   /** The text of the e-mail or the note of the person who added the candidate. */
   message: string | null;
   summary: CandidateSummary | null;
-  futureConsent: boolean;
   closedAt: string | null;
   files: CandidateFile[];
   notes: CandidateNote[];
@@ -626,7 +640,6 @@ export function docxText(xml: string): string {
 
 // --- the list -------------------------------------------------------------------------------------------------------
 
-/** Whether a candidate matches the search words (name, e-mail, phone, position, summary). */
 /** Text for searching: lower case, without Polish and other accents ("Łukasz" finds "lukasz" and back). */
 export const foldText = (text: string) =>
   text
@@ -636,10 +649,10 @@ export const foldText = (text: string) =>
     .replace(/ł/g, 'l');
 
 /** Whether a card matches every word of the search; a phone number matches with or without spaces and dashes. */
-export function matchesSearch(c: Pick<CandidateListItem, 'fullName' | 'email' | 'phone' | 'positionTitle' | 'appliedFor' | 'headline'>, q: string): boolean {
+export function matchesSearch(c: Pick<CandidateListItem, 'fullName' | 'email' | 'phone' | 'positionTitle' | 'appliedFor'> & Partial<Pick<CandidateListItem, 'headline' | 'languages' | 'location' | 'searchText'>>, q: string): boolean {
   const words = foldText(q).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = foldText([c.fullName, c.email, c.phone, c.positionTitle, c.appliedFor, c.headline].filter(Boolean).join(' '));
+  const hay = foldText([c.fullName, c.email, c.phone, c.positionTitle, c.appliedFor, c.searchText ?? c.headline, c.location, ...(c.languages ?? [])].filter(Boolean).join(' '));
   const digits = (c.phone ?? '').replace(/\D/g, '');
   const digitsOf = (w: string) => (/^[+\d()\-.]+$/.test(w) ? w.replace(/\D/g, '') : '');
   return words.every((w) => hay.includes(w) || (digitsOf(w).length >= 3 && digits.includes(digitsOf(w))));

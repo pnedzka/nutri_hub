@@ -55,8 +55,15 @@ it('finds a number however it is written', () => {
 it('gives Claude the card and the e-mail, and asks for every field of the schema', () => {
   const input = mailInput(complaint({ batchNumber: 'LOT-1' }), candidate());
   expect(input).toContain('batchNumber: LOT-1');
-  expect(input).toContain('written by: the client');
+  expect(input).toContain('author: the client');
   expect([...MAIL_SCHEMA.required].sort()).toEqual(Object.keys(MAIL_SCHEMA.properties).sort());
+});
+
+it('separates the new message from the quoted ones, and takes amounts only from the new one', () => {
+  const mail = candidate({ body: 'Ok, send new goods.\n\nOn Mon, Dec 21, 2026 at 10:08 AM Hana <hana@nutripartners.co> wrote:\n\n> LOT 77-A, 795 kg, you claimed 2400 EUR.' });
+  expect(mailInput(complaint(), mail)).toMatch(/<newest_message>\nOk, send new goods\.\n<\/newest_message>\n<earlier_correspondence>\nOn Mon/);
+  const r = readMail(answer({ batchNumber: 'LOT 77-A', quantityKg: '795', clientClaimed: '2400', clientCurrency: 'EUR' }), complaint(), mail);
+  expect(r.found).toEqual({ batchNumber: 'LOT 77-A', quantityKg: 795 });
 });
 
 describe('planMailNotice', () => {

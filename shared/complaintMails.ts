@@ -118,3 +118,24 @@ export function mailStatus(c: Pick<Complaint, 'events' | 'createdAt'>, mails: re
 /** "Batch number, Quantity concerned": the fields of a history entry or of an e-mail. */
 export const fieldNames = (fields: readonly string[]): string =>
   fields.map((f) => MAIL_FIELD_LABELS[f as MailField]).filter(Boolean).join(', ');
+
+// Where the earlier correspondence starts. E-mails written in HTML come as one long line, so the marks are looked for
+// anywhere in the text: "On … wrote:", "W dniu … pisze:", the header of Outlook or dhosting in any order, ">" lines.
+const EARLIER = [
+  /\sOn [A-Z][a-z]{2,8},? [^>]{5,60}?\d{4}[^>]{0,160}?(?:<[^>]{0,200}>\s*)?wrote:/,
+  /\s(?:W dniu|Dnia) .{5,200}?(?:pisze|napisał\(a\)|napisała|napisał):/s,
+  /\sAm .{5,200}?schrieb .{0,200}?:/s,
+  /\s-{2,}\s*(?:Original Message|Wiadomość oryginalna|Oryginalna wiadomość|Ursprüngliche Nachricht)/i,
+  /\s\*?(?:Od|From|Von):\s?\*?.{1,200}?\s\*?(?:Data|Date|Sent|Wysłano|Gesendet|Datum|Do|To|An):/s,
+  /\s\*?(?:Temat|Subject|Betreff):\s?\*?.{1,300}?\s\*?(?:Data|Date|Od|From|Von):/s,
+  /\n\s*>/,
+];
+
+/** An e-mail as the new message and the earlier correspondence quoted below it. A forward without own text stays whole. */
+export function splitMail(body: string): { newest: string; earlier: string } {
+  // A leading line break, so that a mark at the very beginning counts too.
+  const text = `\n${body.replace(/\r/g, '').replace(/&nbsp;|\u00a0/g, ' ')}`;
+  const at = Math.min(...EARLIER.map((re) => text.search(re)).filter((i) => i >= 0), text.length);
+  const newest = text.slice(0, at).trim();
+  return newest ? { newest, earlier: text.slice(at).trim() } : { newest: text.trim(), earlier: '' };
+}
