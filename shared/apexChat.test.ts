@@ -6,7 +6,7 @@ import { GROUPS, SHORT_NAMES } from './accessGroups';
 
 describe('Your personal Nutri APEX', () => {
   it('suggests three questions for every screen, naming the client and product of a contract', () => {
-    for (const path of ['/', '/contracts', '/contracts/deliveries', '/purchase', '/regulatory', '/apex', '/team']) {
+    for (const path of ['/', '/contracts', '/contracts/deliveries', '/purchase', '/regulatory', '/apex', '/team', '/recruitment']) {
       expect(suggestionsFor(path)).toHaveLength(3);
     }
     // Administrators and readers of Sales performance get the sales history; others never see a question they may not ask.
@@ -22,6 +22,7 @@ describe('Your personal Nutri APEX', () => {
     const productCard = suggestionsFor('/regulatory/products/11', { label: 'Product card · NMN', client: null, product: 'NMN' });
     expect(productCard).toHaveLength(3);
     expect(productCard[0].question).toContain('reasons');
+    expect(suggestionsFor('/recruitment/1', { label: 'Candidate · Anna Testowa' })[0].question).toContain('this candidate');
   });
 
   it('counts the cost of an answer from the tokens', () => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, Merge, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
   MAX_FILE_MB,
@@ -192,6 +193,7 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
 
   return (
     <div className="space-y-4">
+      {c.kind === 'application' && c.fullName && <ApexContextOf context={{ label: `Candidate · ${c.fullName}` }} />}
       {c.kind === 'application' && slot && createPortal(<MarkButtons value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />, slot)}
       {c.duplicates.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

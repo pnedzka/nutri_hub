@@ -74,6 +74,12 @@ export function suggestionsFor(path: string, context: ApexContext | null = null,
   if (p.startsWith('/regulatory')) {
     return [s('May cordyceps extract be sold in Poland (novel food)?'), s('Is NMN allowed in food supplements in the EU?'), s('Which of my clients bought products with a novel food warning?')];
   }
+  if (p.startsWith('/recruitment/') && context) {
+    return [s('Summarise this candidate: experience, languages and how they fit the position.'), s('What happened with this candidate so far, and what is the next step?'), s('Which other candidates have similar experience?')];
+  }
+  if (p.startsWith('/recruitment')) {
+    return [s('How many new applications came in the last 7 days, and for which positions?'), s('Which candidates speak English at C1 or higher and live near Rzeszów or Lublin?'), s('What interviews do we have in the next two weeks, and who has not confirmed?')];
+  }
   if (p.startsWith('/leave')) {
     return [s('How many days of leave do I have left this year?'), s('Who is away this week and next week?'), s('What is the status of my leave requests?')];
   }
@@ -120,6 +126,8 @@ export interface ApexSource {
   detail: string | null;
   /** Owners of companies and contacts: the search to open in HubSpot owner lookup for more (21.12.2026). */
   ownerLookup?: string;
+  /** Recruitment: the candidates the answer shows, so the conversation goes when their data is deleted (30.12.2026). */
+  candidates?: string[];
 }
 
 /** Names of the chat's tools for the source chips. */
@@ -152,6 +160,9 @@ export const TOOL_LABELS: Record<string, string> = {
   onboarding: 'Onboarding and equipment',
   my_equipment: 'Your company equipment',
   employee_files: 'Employee files',
+  recruitment_candidates: 'Recruitment',
+  recruitment_candidate: 'Candidate card',
+  recruitment_interviews: 'Interviews with candidates',
   company_files: 'Downloads',
   ai_costs: 'AI costs',
   bid_cards: 'BID board',

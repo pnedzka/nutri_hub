@@ -3,7 +3,7 @@
 // the place come from the summary by Claude, which writes them freely ("angielski – C1", "polski (ojczysty)",
 // "Rzeszów, podkarpackie"), so they are read here into something that can be compared. Everything is kept in the address.
 
-import { MARKS, MARK_LABELS, STATUSES, foldText, isClosedStatus, lastApplied, markOf, type CandidateListItem, type CandidateSource, type CandidateStatus } from './recruitment.ts';
+import { MARKS, MARK_LABELS, STATUSES, foldText, isClosedStatus, lastApplied, markOf, type CandidateListItem, type CandidateSource, type CandidateStatus } from './recruitment.js';
 
 // --- languages ------------------------------------------------------------------------------------------------------
 
