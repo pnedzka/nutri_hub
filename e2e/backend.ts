@@ -41,6 +41,18 @@ import { vcard, vcardFileName } from '../shared/vcard.ts';
 import type { AppId } from '../shared/access.ts';
 import { productIds, regulatoryNote, type ProductCardContract, type ProductCardHistory, type ProductCardTicket, type ProductRegulatory } from '../shared/regulatory.ts';
 
+/** Acts of the weekly law check (raw.law_acts). */
+const REG_LAWS = [
+  {
+    id: '32026R2761', name: 'Reg. (EU) 2026/2761', baseAct: '32006R1925', title: null, date: '2026-12-16', effectiveFrom: '2027-01-03', url: 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32026R2761',
+    summary: 'Preparations of senna leaf or fruit containing hydroxyanthracene derivatives are banned in food.', substances: [{ name: 'Cassia senna (leaf, fruit)', effect: 'banned' }], needsCheck: false, read: true,
+    products: [{ productId: 11, product: 'Senna leaf extract', status: 'forbidden', sold12m: 1 }],
+  },
+  {
+    id: '32026R2715', name: 'Reg. (EU) 2026/2715', baseAct: '32017R2470', title: null, date: '2026-12-14', effectiveFrom: '2027-01-04', url: null,
+    summary: 'Only one company may sell this novel food.', substances: [{ name: 'Nonapeptide-pentapeptide mixture', effect: 'authorised' }], needsCheck: false, read: true, products: [],
+  },
+];
 /** A few regulatory entries for the Check tab (core.reg_items). */
 const REG_ENTRIES = [
   { id: 11, substance: 'Kava (Piper methysticum)', part: '', status: 'forbidden', note: 'Prohibited in food in Poland', source: 'pl_national', legalBasis: 'Dz.U. 2024 poz. 420, annex item 9', url: 'https://eli.gov.pl/eli/DU/2024/420/ogl', aliases: ['kava', 'piper methysticum', 'pieprz metystynowy'] },
@@ -852,6 +864,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'regulatory') {
       const view = url.searchParams.get('view') ?? 'board';
       if (view === 'changes') return json(route, { changes: [] });
+      if (view === 'laws') return json(route, { ready: true, checkedAt: '2026-12-28T05:45:00Z', acts: REG_LAWS });
       if (view === 'product') {
         // As contracts_api.regulatory_product: all contracts for whole-archive readers, otherwise the viewer's own.
         const r = regulatory.get(Number(url.searchParams.get('id')));

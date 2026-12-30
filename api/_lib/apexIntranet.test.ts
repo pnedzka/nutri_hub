@@ -233,6 +233,8 @@ describe('AI Assistant: the product card (17.12.2026)', () => {
       expect(intranetToolAllowed('product_card', person('user', ['apex-chat', 'purchase']))).toBe(true);
       expect(intranetToolAllowed('product_card', person('admin', []))).toBe(true);
       expect(intranetToolAllowed('product_card', person('user', ['apex-chat', 'leave', 'news']))).toBe(false);
+      expect(intranetToolAllowed('law_changes', person('user', ['apex-chat', 'contracts']))).toBe(true);
+      expect(intranetToolAllowed('law_changes', person('user', ['apex-chat', 'leave', 'news']))).toBe(false);
       process.env.VITE_HUB_MODULES = 'contracts';
       expect(intranetToolAllowed('product_card', person('admin', []))).toBe(false);
     } finally {

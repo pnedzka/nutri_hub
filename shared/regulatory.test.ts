@@ -85,6 +85,17 @@ describe('Check tab', () => {
     });
     expect(parseCompactLine('7 | Ganoderma lucidum | Mycelium | forbidden')).toEqual({ id: 7, substance: 'Ganoderma lucidum', part: 'Mycelium', status: 'forbidden', note: null, source: 'eu' });
     expect(parseCompactLine('nonsense')).toBeNull();
+    expect(parseCompactLine('9 | Calcium salts | Substance | forbidden | scope: Calcium salts from egg shells')).toMatchObject({ status: 'forbidden', note: 'Calcium salts from egg shells' });
+    expect(parseCompactLine('9 | X | conditional | Max 5 mg | scope: from soya | Poland only')).toMatchObject({ note: 'Max 5 mg', source: 'pl_national' });
+  });
+  it('an uncertain match to a banned entry is a question, not a ban', () => {
+    const r = product({ status: 'pending', items: [item({ substance: 'Calcium salts', part: '', confidence: 0.5 })] });
+    expect(reasons(r)).toEqual(['May be Calcium salts, which is not allowed: confirm the form with the supplier.']);
+    expect(needingReason('S', [r])).toEqual([]);
+  });
+  it('the only company that may sell a novel food stays in the reason', () => {
+    const r = product({ status: 'conditional', items: [item({ status: 'conditional', source: 'eu_union_list', substance: 'NMN', part: '', note: 'Food supplements; only Effepharm until 2032' })] });
+    expect(reasons(r)[0]).toContain('only Effepharm');
   });
   it('cleans the search text', () => {
     expect(cleanQuery('  green   tea ')).toBe('green tea');

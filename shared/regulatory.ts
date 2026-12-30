@@ -57,6 +57,62 @@ export interface RegulatoryChange {
   detectedAt: string;
 }
 
+/** A legal act that changes the rules we follow (n8n "Novel food law watch", every Monday; raw.law_acts, 30.12.2026). */
+export interface RegulatoryLaw {
+  /** CELEX (32026R2761) or ELI (DU/2026/371). */
+  id: string;
+  /** "Reg. (EU) 2026/2761", "Dz.U. 2026 poz. 371". */
+  name: string;
+  /** 32006R1925 (Annex III) | 32017R2470 (Union list) | DU/2024/420 (Polish list). */
+  baseAct: string;
+  title: string | null;
+  date: string | null;
+  effectiveFrom: string | null;
+  url: string | null;
+  /** Claude's one or two sentences for a trader; null until it is read. */
+  summary: string | null;
+  substances: { name: string; effect: LawEffect }[];
+  /** Something was lifted or repealed: the automation never removes entries, a person looks at it. */
+  needsCheck: boolean;
+  read: boolean;
+  /** Our products matched to the entries of the act. */
+  products: LawProduct[];
+}
+
+export type LawEffect = 'banned' | 'restricted' | 'under_scrutiny' | 'authorised' | 'removed' | 'other';
+
+export interface LawProduct {
+  productId: number;
+  product: string;
+  status: RegStatus;
+  sold12m: number;
+}
+
+export interface RegulatoryLaws {
+  /** False until db/central/regulatory_laws.sql is in the database. */
+  ready: boolean;
+  /** When the law was last checked. */
+  checkedAt: string | null;
+  acts: RegulatoryLaw[];
+}
+
+const EFFECTS: Record<LawEffect, { label: string; tone: Tone }> = {
+  banned: { label: 'Banned', tone: 'red' },
+  restricted: { label: 'Restricted', tone: 'amber' },
+  under_scrutiny: { label: 'Under scrutiny', tone: 'amber' },
+  authorised: { label: 'Authorised under conditions', tone: 'amber' },
+  removed: { label: 'Lifted', tone: 'gray' },
+  other: { label: 'Other change', tone: 'gray' },
+};
+export const lawEffect = (effect: string) => EFFECTS[effect as LawEffect] ?? EFFECTS.other;
+
+const BASE_ACTS: Record<string, string> = {
+  '32006R1925': 'EU Annex III (Reg. 1925/2006)',
+  '32017R2470': 'Union list of novel foods',
+  'DU/2024/420': 'Polish list of banned substances',
+};
+export const lawBase = (baseAct: string) => BASE_ACTS[baseAct] ?? baseAct;
+
 export interface RegulatoryRestriction {
   id: number;
   substance: string;
@@ -135,7 +191,8 @@ export const asStatus = (i: Pick<RegSearchItem, 'status' | 'source' | 'note' | '
 /** A search text worth sending: trimmed, single spaces, at most 100 characters. */
 export const cleanQuery = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '');
 
-/** One line of core.reg_items_compact(): id | substance | part | status | note | Poland only. */
+/** One line of core.reg_items_compact(): id | substance | part | status | note | scope: … | Poland only. The scope (the
+ * source's description of what the entry covers, 30.12.2026) is for Claude; the note shows it when there is no other. */
 export function parseCompactLine(line: string): Omit<RegSearchItem, 'direct' | 'legalBasis' | 'url'> | null {
   const cells = line.split(' | ');
   const id = Number(cells[0]);
@@ -144,7 +201,8 @@ export function parseCompactLine(line: string): Omit<RegSearchItem, 'direct' | '
   if (statusAt < 0) return null;
   const rest = cells.slice(statusAt + 1);
   const polandOnly = rest[rest.length - 1] === 'Poland only';
-  const note = (polandOnly ? rest.slice(0, -1) : rest).join(' | ') || null;
+  const words = polandOnly ? rest.slice(0, -1) : rest;
+  const note = words.filter((c) => !c.startsWith('scope: ')).join(' | ') || words.find((c) => c.startsWith('scope: '))?.slice(7) || null;
   return {
     id,
     substance: cells[1],
@@ -235,14 +293,19 @@ export const sourceName = (source: string) => SOURCE_NAMES[source] ?? source;
 
 const partOf = (i: Pick<RegItem, 'part'>) => (i.part ? ` (${i.part.toLowerCase()})` : '');
 
+/** Below this confidence a match to a banned entry is only a question (core.reg_match_status, 30.12.2026). */
+export const SURE_MATCH = 0.6;
+const unsureBan = (i: Pick<RegItem, 'status' | 'confidence'>) => i.status === 'forbidden' && i.confidence !== null && i.confidence < SURE_MATCH;
+
 /** One sentence per item that decides the status, worst first. */
 export function reasons(r: Pick<ProductRegulatory, 'status' | 'items'>): string[] {
   const order = ['forbidden', 'pending', 'conditional', 'allowed'];
   return [...r.items]
     .filter((i) => i.status !== 'allowed' || r.status === 'allowed')
-    .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+    .sort((a, b) => order.indexOf(unsureBan(a) ? 'pending' : a.status) - order.indexOf(unsureBan(b) ? 'pending' : b.status))
     .map((i) => {
       const name = `${i.substance.trim()}${partOf(i)}`;
+      if (unsureBan(i) && r.status !== 'forbidden') return `May be ${name}, which is not allowed${i.source === 'pl_national' ? ' in Poland' : ''}: confirm the form with the supplier.`;
       if (i.status === 'forbidden') {
         if (i.source === 'pl_national') return `${name} is banned in food in Poland${i.note ? ` (${i.note})` : ''}.`;
         return i.source === 'manual' || i.source === 'eu_annex3'
@@ -250,7 +313,7 @@ export function reasons(r: Pick<ProductRegulatory, 'status' | 'items'>): string[
           : `${name} is a novel food not authorised in the EU.`;
       }
       if (i.status === 'conditional') {
-        if (/supplement/i.test(i.note ?? '')) return `${name} is allowed only in food supplements.`;
+        if (i.source === 'eu_catalogue' && /supplement/i.test(i.note ?? '')) return `${name} is allowed only in food supplements.`;
         return `${name} is allowed under conditions${i.note ? `: ${i.note}` : ''}.`;
       }
       if (i.status === 'pending') return i.source === 'eu_annex3' ? `${name}: under EU scrutiny, may still be banned.` : `${name}: status under consultation.`;
