@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { formatDayTime } from '../../../shared/format.ts';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
@@ -26,6 +26,8 @@ import { useAuth } from '../../lib/auth';
 import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { useApi } from '../leave/useApi';
+import { ReportWriting, WRITTEN_MS, type Writing } from './ReportWriting';
+import { rememberMs } from './writingProgress';
 import { change, downloadReportPdf, downloadReportsZip, plEur, plHours, plNum, plPct } from './reportPdf';
 
 // Sales performance → Reports (administrators; owner's decision of 4.12.2026): the monthly reports of every trader in
@@ -42,7 +44,14 @@ function StatusPill({ status }: { status: 'draft' | 'approved' }) {
   return status === 'approved' ? <Pill tone="green">Approved</Pill> : <Pill tone="amber">Draft</Pill>;
 }
 
-const generate = (month: string, employeeId: number | null) => api<SalesReport>(API, { method: 'POST', body: { section: 'report-generate', data: { month, employeeId } } });
+const generate = async (month: string, employeeId: number | null) => {
+  const start = Date.now();
+  const saved = await api<SalesReport>(API, { method: 'POST', body: { section: 'report-generate', data: { month, employeeId } } });
+  rememberMs(Date.now() - start);
+  return saved;
+};
+/** The full bar stays for a moment before the report takes its place. */
+const showWritten = () => new Promise((resolve) => setTimeout(resolve, WRITTEN_MS));
 
 // ---- The list of a month ----
 
@@ -72,7 +81,7 @@ export function ReportsList() {
   // People with "Sales performance" read the reports; writing, correcting and approving is for administrators.
   const admin = useAuth((s) => s.user?.role === 'admin');
   const [busy, setBusy] = useState<string | null>(null);
-  const [progress, setProgress] = useState<string | null>(null);
+  const [writing, setWriting] = useState<Writing | null>(null);
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
@@ -84,13 +93,18 @@ export function ReportsList() {
   const one = async (row: Row) => {
     if (row.report && !(await askConfirm(`Write the report of ${row.name} again?\n\nThe current text, with your corrections, is replaced and the report goes back to draft.`, { confirmLabel: 'Write again' }))) return;
     setBusy(row.key);
+    const run: Writing = { name: row.name, team: row.employeeId == null, index: 0, total: 1 };
+    setWriting(run);
     try {
       await generate(current, row.employeeId);
+      setWriting({ ...run, done: true });
+      await showWritten();
       toast.success(`Report written: ${row.name}`);
       reload();
     } catch (e) {
       toast.error('Could not write the report', (e as Error).message);
     } finally {
+      setWriting(null);
       setBusy(null);
     }
   };
@@ -105,7 +119,7 @@ export function ReportsList() {
     const order = [...rows.filter((r) => r.employeeId != null), rows[0]];
     let failed = 0;
     for (const [i, row] of order.entries()) {
-      setProgress(`Writing ${i + 1} of ${order.length}: ${row.name}…`);
+      setWriting({ name: row.name, team: row.employeeId == null, index: i, total: order.length });
       try {
         await generate(current, row.employeeId);
       } catch (e) {
@@ -113,7 +127,11 @@ export function ReportsList() {
         toast.error(`Could not write: ${row.name}`, (e as Error).message);
       }
     }
-    setProgress(null);
+    if (!failed) {
+      setWriting({ name: 'Team', team: true, index: order.length - 1, total: order.length, done: true });
+      await showWritten();
+    }
+    setWriting(null);
     setBusy(null);
     if (!failed) toast.success(`All reports of ${monthNameEn(current)} written`);
     reload();
@@ -164,11 +182,7 @@ export function ReportsList() {
           Written by Claude from the month's contracts, e-mails and Apex proposals, automatically on the 1st for the month before. Read them, correct the text and
           approve them; the PDFs are in Polish.
         </p>
-        {progress && (
-          <p role="status" className="text-sm font-medium text-gray-800">
-            {progress}
-          </p>
-        )}
+        {writing && busy === 'all' && <ReportWriting {...writing} />}
         {/* On a phone a report is a card: the name and the status, the rating under them. */}
         <ul className="divide-y divide-gray-100 md:hidden">
           {rows.map((row) => (
@@ -200,6 +214,7 @@ export function ReportsList() {
                   </Button>
                 )}
               </div>
+              {writing && busy === row.key && <ReportWriting {...writing} />}
             </li>
           ))}
         </ul>
@@ -216,7 +231,8 @@ export function ReportsList() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.key} className="border-b border-gray-50 align-top">
+                <Fragment key={row.key}>
+                <tr className="border-b border-gray-50 align-top">
                   <td className="py-2 pr-3 font-medium text-gray-900">
                     {row.report ? (
                       <Link className="link" to={`/sales/reports/${row.report.id}`}>
@@ -243,6 +259,14 @@ export function ReportsList() {
                     )}
                   </td>
                 </tr>
+                {writing && busy === row.key && (
+                  <tr>
+                    <td colSpan={5} className="py-3">
+                      <ReportWriting {...writing} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -543,6 +567,7 @@ export function ReportView() {
   const [draft, setDraft] = useState<SalesReport['report'] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState<SalesReport | null>(null);
+  const [rewritten, setRewritten] = useState(false);
   const month = data?.month;
   useExtraCrumbs(month ? [{ to: `/sales/reports?month=${month}`, label: `Reports of ${monthNameEn(month)}` }] : [{ to: '/sales/reports', label: 'Reports' }]);
   usePageHead(data ? `${data.scope === 'team' ? 'Team' : (data.fullName ?? 'Trader')} · ${monthNameEn(data.month)}` : undefined, data ? 'Monthly report, written in Polish by Claude.' : undefined);
@@ -576,8 +601,11 @@ export function ReportView() {
   const again = async () => {
     if (!(await askConfirm('Write this report again?\n\nThe current text, with your corrections, is replaced and the report goes back to draft.', { confirmLabel: 'Write again' }))) return;
     setBusy('again');
+    setRewritten(false);
     try {
       const saved = await generate(report.month, report.scope === 'team' ? null : report.employeeId);
+      setRewritten(true);
+      await showWritten();
       toast.success('Report written again');
       if (saved.id !== report.id) navigate(`/sales/reports/${saved.id}`);
       setShown(saved);
@@ -655,7 +683,9 @@ export function ReportView() {
           </div>
         </CardHeader>
         <CardBody>
-          {editing ? (
+          {busy === 'again' ? (
+            <ReportWriting name={title} team={report.scope === 'team'} index={0} total={1} done={rewritten} />
+          ) : editing ? (
             report.scope === 'team' ? (
               <TeamEditor value={draft as TeamReportText} onChange={setDraft} />
             ) : (
