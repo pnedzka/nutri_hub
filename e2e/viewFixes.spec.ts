@@ -83,8 +83,10 @@ test('B3: "Ask AI Assistant" leaves room at the end of the page and hides under 
   const size = await box(ask);
   expect(size.width, 'only the icon').toBeLessThanOrEqual(56);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const [button, footer] = [await box(ask), await box(page.locator('footer'))];
-  expect(footer.y + footer.height, 'the footer ends above the button').toBeLessThanOrEqual(button.y);
+  const [button, content] = [await box(ask), await box(page.locator('main > div'))];
+  const version = await box(page.locator('footer').getByText(/Version/));
+  expect(content.y + content.height, 'the content ends above the button').toBeLessThanOrEqual(button.y);
+  expect(version.x + version.width, 'and beside its text').toBeLessThanOrEqual(button.x);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(page.getByRole('dialog', { name: 'Apps' })).toBeVisible();
