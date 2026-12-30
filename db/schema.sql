@@ -1257,7 +1257,7 @@ where department = 'Administration' and role <> 'admin' and deactivated_at is nu
 --  - the same client (client_key, shared/clientMeetings.ts) cannot be in two meetings at the same time
 --    (client_meetings_no_double): the second trader is told to be added to the first one's meeting instead.
 -- Not copied to Google. RLS on and no policies: only the hub's server reads and writes.
--- Migration hub_client_meetings: nutri-dev 30.12.2026, production with the release (before merging to main).
+-- Migration hub_client_meetings: nutri-dev and production 30.12.2026.
 create extension if not exists btree_gist with schema extensions;
 
 create table if not exists public.client_meetings (
