@@ -34,7 +34,7 @@ test('a replace on the same page (Team view switch after a link) keeps the scrol
   await page.goto('/');
   // Open Team with a link (PUSH), scroll a little, then switch the view, which replaces the address on the same path.
   await page.getByRole('link', { name: 'Team' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 40));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(40);
   await page.getByRole('tab', { name: /Org chart|List/ }).filter({ hasNot: page.locator('[aria-selected="true"]') }).last().click();

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, FileSignature, GripVertical, KeyRound, Medal, Newspaper, Plus, RotateCcw, SlidersHorizontal, Target, Trophy, Truck, X, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, FileSignature, Gauge, GripVertical, KeyRound, Medal, Newspaper, Plus, RotateCcw, SlidersHorizontal, Target, Trophy, Truck, X, type LucideIcon } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   arrange,
@@ -28,6 +28,7 @@ import { useSlide, useTileDrag } from './useTileDrag';
 const ICONS: Record<HomeWidgetId, LucideIcon> = {
   'door-codes': KeyRound,
   news: Newspaper,
+  team: Gauge,
   results: Target,
   contest: Medal,
   contracts: FileSignature,

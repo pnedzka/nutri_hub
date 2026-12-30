@@ -22,11 +22,11 @@ describe('a meeting that cannot be added', () => {
 });
 
 describe('the trader’s own result', () => {
-  it('has no purchases (their commission is pay) and no margin outside NutriFlow', () => {
-    const margin = { eur: 1, prevEur: 2, purchaseEur: 999, transactions: 3, breakEvenEur: 4, targetEur: 5, syncedAt: null };
+  it('has only the counted part of purchases and no margin outside NutriFlow', () => {
+    const margin = { eur: 1, prevEur: 2, purchaseEur: 999, purchaseCountedEur: 200, purchaseWeightPct: 20, transactions: 3, breakEvenEur: 4, targetEur: 5, syncedAt: null };
     const row = { employeeId: 1, fullName: 'T', email: null, position: null, kpis: null, inNutriflow: true, place: 1, placeOf: 7, missingCosts: 2, missingUnlinked: 0, margin };
     expect(JSON.stringify(resultOf(row))).not.toContain('999');
-    expect(resultOf(row)).toMatchObject({ margin: { eur: 1 }, missingCosts: 2, place: 1 });
+    expect(resultOf(row)).toMatchObject({ margin: { eur: 1, purchaseCountedEur: 200, purchaseWeightPct: 20 }, missingCosts: 2, place: 1 });
     expect(resultOf({ ...row, inNutriflow: false }).margin).toBeNull();
   });
 });

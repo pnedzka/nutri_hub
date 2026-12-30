@@ -162,7 +162,7 @@ function LevelsCard({ settings, onSaved }: { settings: SalesSettings; onSaved: (
       intro={
         <>
           Activity is counted per month (calls per working day; meetings: enough in person <em>or</em> enough video calls), customers and transactions per quarter. Pay
-          is in PLN per month; the result (sum of margins on sales contracts, purchases do not count), target and break-even in EUR per quarter. Commission = (result − break-even) × the rate: the full rate once the result
+          is in PLN per month; the result (margins of sales + the counted part of purchases, set under General), target and break-even in EUR per quarter. Commission = (result − break-even) × the rate: the full rate once the result
           reaches the target, the reduced one below it. It is paid in PLN at {rate == null ? 'the rate set under General' : `${rate} PLN per EUR (General)`}. Empty = not set.
         </>
       }
@@ -417,7 +417,7 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     meetings_individual_only: settings.general.meetings_individual_only !== false,
     min_call_seconds: text(settings.general.min_call_seconds ?? 40),
     eur_pln_rate: text(settings.general.eur_pln_rate ?? 4.3),
-    purchase_commission_pct: text(settings.general.purchase_commission_pct ?? 5),
+    purchase_weight_pct: text(settings.general.purchase_weight_pct ?? 20),
   });
   const [draft, setDraft] = useState(initial);
   const { saving, save } = useSave(onSaved);
@@ -428,9 +428,9 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
       if (seconds == null || seconds > 3600) throw new Error('Minimum call length must be 0–3600 seconds.');
       const rate = parseAmount(draft.eur_pln_rate, 'EUR to PLN rate');
       if (rate == null || rate <= 0 || rate > 100) throw new Error('EUR to PLN rate must be between 0 and 100.');
-      const purchase = parseAmount(draft.purchase_commission_pct, 'Purchase commission');
-      if (purchase == null || purchase > 100) throw new Error('Purchase commission must be 0–100%.');
-      void save('general', { ...draft, min_call_seconds: Math.round(seconds), eur_pln_rate: rate, purchase_commission_pct: purchase }, 'Settings saved');
+      const weight = parseAmount(draft.purchase_weight_pct, 'Counted purchase margin');
+      if (weight == null || weight > 100) throw new Error('Counted purchase margin must be 0–100%.');
+      void save('general', { ...draft, min_call_seconds: Math.round(seconds), eur_pln_rate: rate, purchase_weight_pct: weight }, 'Settings saved');
     } catch (e) {
       toast.error('Check the values', (e as Error).message);
     }
@@ -479,13 +479,13 @@ function GeneralCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
       </div>
       <div className="max-w-xs">
         <Input
-          id="purchase-commission-pct"
-          label="Commission on purchases (% of the margin)"
+          id="purchase-weight-pct"
+          label="Purchase margin in the result (%)"
           inputMode="decimal"
-          value={draft.purchase_commission_pct}
-          onChange={(e) => setDraft({ ...draft, purchase_commission_pct: e.target.value })}
+          value={draft.purchase_weight_pct}
+          onChange={(e) => setDraft({ ...draft, purchase_weight_pct: e.target.value })}
         />
-        <p className="mt-1 text-xs text-gray-500">For the trader who bought. Purchases do not count towards the target or the break-even.</p>
+        <p className="mt-1 text-xs text-gray-500">What the trader who bought for another trader gets towards their result, target and commission. The seller keeps the whole margin.</p>
       </div>
       <p className="text-xs text-gray-500">The call length can be applied once the phone module reads single calls; the T-Mobile invoice gives only totals.</p>
     </SettingsCard>

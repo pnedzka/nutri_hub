@@ -86,7 +86,7 @@ export function resultsAnswer(fake: MeetingsFake, url: URL, me: Viewer): MyResul
     name: preview ? 'Bob Beta' : me.name,
     position: 'Junior ICT',
     quarter,
-    result: { margin: { eur: 5_000, prevEur: 2_500, transactions: 4, breakEvenEur: 20_000, targetEur: 36_000, syncedAt: '2026-12-05T18:17:00Z' }, inNutriflow: true, missingCosts: 3, missingUnlinked: 2, place: 2, placeOf: 3 },
+    result: { margin: { eur: 5_000, prevEur: 2_500, purchaseCountedEur: 400, purchaseWeightPct: 20, transactions: 4, breakEvenEur: 20_000, targetEur: 36_000, syncedAt: '2026-12-05T18:17:00Z' }, inNutriflow: true, missingCosts: 3, missingUnlinked: 2, place: 2, placeOf: 3 },
     goals: { callsPerDay: 11, meetingsInPerson: 1, meetingsVideo: 3, activeCustomersQ: 5, transactionsQ: 10 },
     calls: [{ from: '2026-11-02', to: '2026-12-01', calls: 240, days: 20, perDay: 12 }],
     meetings: { month, ...heldInMonth(mine, month), list: sortMeetings(mine) },

@@ -7,8 +7,12 @@ import type { ClientMeeting } from './clientMeetings.js';
 import type { InquiryStats, SalesAlert, TraderCustomer, TraderInquiries, TraderMonth, InquiryWaiting } from './salesApi.js';
 
 export interface MyMargin {
+  /** The result: the sales side + purchaseCountedEur. */
   eur: number;
   prevEur: number;
+  /** The part (purchaseWeightPct, 20%) of the margin of purchases for another trader that is in the result. */
+  purchaseCountedEur: number;
+  purchaseWeightPct: number;
   transactions: number;
   /** For the whole quarter; null without a position. */
   breakEvenEur: number | null;

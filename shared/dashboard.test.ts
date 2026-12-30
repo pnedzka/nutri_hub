@@ -4,6 +4,14 @@ import { addsCalendarEvents, seesDeliveries, calendarDays, eventDescription, can
 const viewer = (role: 'admin' | 'user', department: string | null, apps: string[] = []) => ({ role, department, apps });
 
 describe('canSeeWidget', () => {
+  it('shows Team results to people with Sales performance, whatever their department', () => {
+    expect(canSeeWidget(viewer('admin', null), 'team')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['sales']), 'team')).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Board'), 'team')).toBe(false);
+    expect(canSeeWidget(viewer('user', 'Trade'), 'team')).toBe(false);
+    expect(canSeeWidget(viewer('admin', null), 'team', false)).toBe(false);
+  });
+
   it('shows deliveries to the people who see Contracts → Deliveries, when Contracts is on', () => {
     expect(canSeeWidget(viewer('admin', null), 'deliveries')).toBe(true);
     expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries')).toBe(true);
