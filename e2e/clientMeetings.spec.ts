@@ -41,6 +41,7 @@ test('@phone a trader sees the result, adds a meeting with a colleague and finds
   await page.goto('/');
   const widget = results(page);
   await expect(widget.getByText('3 of your invoices have no costs added yet')).toBeVisible();
+  await expect(widget.getByText('2 company invoices without costs are not matched to a trader yet')).toBeVisible();
   await expect(widget.getByText('25% of break-even')).toBeVisible();
   await expect(widget.getByText('threshold 11, met')).toBeVisible();
 

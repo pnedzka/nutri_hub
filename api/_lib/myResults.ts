@@ -50,6 +50,7 @@ export function resultOf(r: CentralResult): QuarterResult {
     margin: m && r.inNutriflow ? { eur: m.eur, prevEur: m.prevEur, transactions: m.transactions, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, syncedAt: m.syncedAt ?? null } : null,
     inNutriflow: r.inNutriflow,
     missingCosts: r.missingCosts,
+    missingUnlinked: r.missingUnlinked,
     place: r.place,
     placeOf: r.placeOf ?? 0,
   };

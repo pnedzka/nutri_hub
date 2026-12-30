@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatDay, formatNumber } from '../../../shared/format.ts';
-import { missingCostsText, type MyResults } from '../../../shared/myResults.ts';
+import { missingCostsText, unlinkedText, type MyResults } from '../../../shared/myResults.ts';
 import { FORECAST_FROM_DAY, eur, monthLabel, pct, quarterForecast, quarterLabel, targetPct } from '../../../shared/salesApi.ts';
 import { meetingsLabel, meetingsMet } from '../../../shared/salesPay.ts';
 import { MissingCostsNote } from '../../components/MissingCostsNote';
@@ -12,7 +12,7 @@ export function QuarterMargin({ data }: { data: MyResults }) {
   const { quarter: q, result: r } = data;
   const name = quarterLabel(q.from);
   if (!r) return <p className="text-sm text-gray-600">The result cannot be read right now. Try again in a moment.</p>;
-  const missing = <MissingCostsNote text={missingCostsText(r.missingCosts, 'your')} />;
+  const missing = <MissingCostsNote text={[missingCostsText(r.missingCosts, 'your'), unlinkedText(r.missingUnlinked)].filter(Boolean).join(' ') || null} />;
   const m = r.margin;
   if (!m)
     return (

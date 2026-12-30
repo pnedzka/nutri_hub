@@ -40,6 +40,8 @@ export interface QuarterResult {
   inNutriflow: boolean;
   /** The person's sales invoices of the quarter whose costs have not been added in NutriFlow yet. */
   missingCosts: number;
+  /** Invoices of the company without costs that are matched to no trader yet: some may be theirs. */
+  missingUnlinked: number;
   /** The place among the traders by the share of break-even; null when it cannot be told. */
   place: number | null;
   placeOf: number;
@@ -103,6 +105,10 @@ export function quarterParam(value: string | null, today = dayOf(new Date())): s
   const current = quarterStart(today);
   return value && isDay(value) && quarterStart(value) === value && value <= current && value >= '2026-01-01' ? value : current;
 }
+
+/** The rest of the flag: invoices nobody can assign yet, so a trader's own count may be too low. */
+export const unlinkedText = (invoices: number): string | null =>
+  invoices ? `${invoices} company invoice${invoices === 1 ? '' : 's'} without costs ${invoices === 1 ? 'is' : 'are'} not matched to a trader yet; some may be yours.` : null;
 
 /** The flag of a result without all its costs (Paweł 30.12.2026): a fact, nobody's fault. null = nothing missing. */
 export function missingCostsText(invoices: number, whose: 'your' | 'their' | 'the team’s' = 'your'): string | null {

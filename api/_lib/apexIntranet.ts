@@ -303,6 +303,7 @@ export function compactResults(r: MyResults) {
     ...(r.result && !r.result.inNutriflow ? { note: 'This person is not in NutriFlow yet, so there is no margin.' } : {}),
     margin: m ? { marginEur: m.eur, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, transactions: m.transactions, syncedAt: m.syncedAt } : null,
     invoicesWithoutCosts: r.result?.missingCosts ?? null,
+    companyInvoicesWithoutCostsOrTrader: r.result?.missingUnlinked ?? null,
     place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
     thresholds: r.goals,
     callsByPhoneInvoice: r.calls,
