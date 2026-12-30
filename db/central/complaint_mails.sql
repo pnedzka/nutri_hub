@@ -49,14 +49,19 @@ returns jsonb language sql stable security definer set search_path = complaints,
     select f.id, upper(substring(f.body from '(?i)\m(C-20\d\d-\d{3})\M'))
     from fresh f
     where f.body ~* '\mC-20\d\d-\d{3}\M' and (f.subject || ' ' || left(f.body, 3000)) !~* '\mC-20\d\d-\d{3}\M'
+  ), domains as materialized (
+    -- Firma raz na domenę: company_for_domain() dla każdego maila osobno trwało ponad 8 s (limit czasu API).
+    select d.domain, core.company_for_domain(d.domain) as company_id
+    from (select distinct split_part(sender, '@', 2) as domain from fresh) d
   ), matched as (
     select n.id, n.complaint_id, 'number' as by from numbered n
     union all
     select f.id, c.id, 'client'
     from complaints c
     join fresh f on f.sent_at > c.created_at
+    join domains d on d.domain = split_part(f.sender, '@', 2)
     where c.status in ('open', 'investigating', 'with_supplier', 'resolved') and c.customer_company_id is not null
-      and (core.company_for_domain(split_part(f.sender, '@', 2)) = c.customer_company_id
+      and (d.company_id = c.customer_company_id
         or exists (select 1 from core.contacts k where k.company_id = c.customer_company_id and lower(k.email) = f.sender))
       and not exists (select 1 from numbered n where n.id = f.id)
   )
