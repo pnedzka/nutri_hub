@@ -13,6 +13,12 @@ export function useSetup() {
   return value;
 }
 
+/** What the list hands to a card in the browser's history: the cards in the order shown, and the list's address. */
+export interface ListState {
+  ids: string[];
+  search: string;
+}
+
 export const post = <T,>(body: Record<string, unknown>) => api<T>(RECRUITMENT_API, { method: 'POST', body });
 
 /** Uploads files of a candidate one by one (one-time links to storage) and registers them. */

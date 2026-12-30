@@ -9,7 +9,7 @@ import { CrumbsContext, useModuleTrail } from '../../lib/breadcrumbs';
 import { ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { useToast } from '../../lib/toast';
-import { CandidateDetail } from './CandidateDetail';
+import { CandidatePage } from './CandidatePage';
 import { CandidateForm } from './CandidateForm';
 import { CandidateList } from './CandidateList';
 import { PracujImport } from './PracujImport';
@@ -108,7 +108,7 @@ export function RecruitmentPage() {
               {admin && <Route path="settings" element={<RecruitmentSettingsPage />} />}
               <Route path="new" element={<CandidateForm />} />
               <Route path="import" element={<PracujImport />} />
-              <Route path=":id" element={<CandidateDetail />} />
+              <Route path=":id" element={<CandidatePage />} />
             </Routes>
           </CrumbsContext.Provider>
         </SetupContext.Provider>

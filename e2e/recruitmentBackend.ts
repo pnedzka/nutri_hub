@@ -173,7 +173,8 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
       const c = fake.candidates.find((x) => x.files.some((f) => f.id === url.searchParams.get('id')));
       const f = c?.files.find((x) => x.id === url.searchParams.get('id'));
       if (!c || !f) return { body: { error: 'This file was not found.' }, status: 404 };
-      event(c, 'file_opened', { file: f.name });
+      const preview = url.searchParams.get('preview') === '1';
+      if (!preview || !c.events.some((e) => e.details.preview && e.details.file === f.name)) event(c, 'file_opened', { file: f.name, ...(preview ? { preview: true } : {}) });
       return { body: { url: `http://files.test/recruitment/${f.name}` } };
     }
     return { body: { error: 'Unknown view.' }, status: 400 };

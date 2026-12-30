@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { fakePdf } from './fakePdf';
 import { buildSignature, choicesToKeep, cleanSignatureChoices, type SignatureChoices, type SignaturePerson } from '../shared/signatureProfile';
 import type { Page, Route } from '@playwright/test';
 import {
@@ -454,6 +455,15 @@ export async function startBackend(page: Page): Promise<Backend> {
   await page.route('http://files.test/**', (route) => route.request().url().endsWith('.png')
     ? route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })
     : route.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n' }));
+
+  // The CVs of Recruitment: a real two-page PDF, read by the page itself for the preview (from another origin, like storage).
+  await page.route('http://files.test/recruitment/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/pdf',
+      headers: { 'access-control-allow-origin': '*' },
+      body: fakePdf([['Curriculum Vitae', 'Sample Candidate, Rzeszow', '2023-2026  Sales Specialist, Example Foods', '2021-2023  Junior Buyer, Sample Trade', 'English C1, German B2'], ['Education', 'MSc Economics, Example University']]),
+    }));
 
   // Images of e-mail signatures (logo, icons) link to the Intranet's production address: a tiny PNG here.
   await page.route('https://nutripartners.vercel.app/signature/**', (route) =>

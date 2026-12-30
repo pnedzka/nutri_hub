@@ -145,11 +145,11 @@ export function cleanInterview(input: unknown, now = new Date(), savedStart: str
   return { startsAt, endsAt, mode, officeId, meetingUrl, people: people as string[] };
 }
 
-/** A participant's rating: { rating 1–5, note? }. */
+/** A participant's rating: { rating, note? } (the numbers of MARK_VALUES). */
 export function cleanScore(input: unknown): { rating: number; note: string | null } {
   const b = (input ?? {}) as Record<string, unknown>;
   const rating = Number(b.rating);
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new RecruitmentError('Choose a rating from 1 to 5.');
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new RecruitmentError('Choose yes, maybe or no.');
   if (b.note !== undefined && b.note !== null && typeof b.note !== 'string') throw new RecruitmentError('The note is invalid.');
   const note = typeof b.note === 'string' ? b.note.trim() : '';
   if (note.length > 2000) throw new RecruitmentError('The note can have up to 2000 characters.');
@@ -180,12 +180,6 @@ export function interviewTitle(fullName: string | null): string {
   const last = parts.length > 1 ? `${parts[parts.length - 1][0].toUpperCase()}.` : '';
   const who = [first, last].filter(Boolean).join(' ');
   return who ? `Rozmowa rekrutacyjna: ${who}` : 'Rozmowa rekrutacyjna';
-}
-
-/** The average of the participants' ratings (one decimal), or null. */
-export function averageScore(people: Pick<InterviewPerson, 'rating'>[]): number | null {
-  const rated = people.map((p) => p.rating).filter((r): r is number => typeof r === 'number');
-  return rated.length ? Math.round((rated.reduce((a, b) => a + b, 0) / rated.length) * 10) / 10 : null;
 }
 
 /** What changed for the participants: the time and/or the place. */

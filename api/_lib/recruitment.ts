@@ -5,7 +5,7 @@
 //   GET  ?resource=recruitment&view=setup                           → RecruitmentSetup
 //   GET  ?resource=recruitment&view=list[&kind=other]               → { items: CandidateListItem[] }
 //   GET  ?resource=recruitment&view=candidate&id=<id>               → { candidate: Candidate }
-//   GET  ?resource=recruitment&view=file&id=<file id>               → { url }   (5 minutes; noted in the history)
+//   GET  ?resource=recruitment&view=file&id=<file id>               → { url }   (5 minutes; noted in the history; &preview=1: shown on the card, noted once a day)
 //   POST ?resource=recruitment  body { action, … }                  → see recruitmentPost
 //
 // Reading join@: POST /api/recruitment-fetch (rewritten to /api/sso?job=recruitment), called by n8n every 2 hours on
@@ -334,12 +334,22 @@ async function logEvent(candidateId: string, actorId: string | null, action: Eve
   if (error) logError('recruitment.event', new Error(`event failed (${error.code ?? 'unknown'})`), { code: error.code });
 }
 
-async function openFile(fileId: string, person: Profile): Promise<string> {
+/** A link to a file for 5 minutes. Opening it is noted every time, the preview on the card once a day for a person. */
+async function openFile(fileId: string, person: Profile, preview: boolean): Promise<string> {
   const file = (await run('recruitment.file', db().from('recruitment_files').select('candidate_id, name, path').eq('id', fileId).maybeSingle())) as Row | null;
   if (!file) throw new HttpError(404, 'This file was not found.');
   const { data, error } = await db().storage.from(BUCKET).createSignedUrl(String(file.path), 300, { download: false });
   if (error || !data) throw failed('recruitment.file.sign', error);
-  await logEvent(String(file.candidate_id), person.id, 'file_opened', { file: String(file.name) });
+  const details = { file: String(file.name), ...(preview ? { preview: true } : {}) };
+  if (preview) {
+    const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const seen = (await run(
+      'recruitment.file.seen',
+      db().from('recruitment_events').select('id').eq('candidate_id', String(file.candidate_id)).eq('actor_id', person.id).eq('action', 'file_opened').contains('details', details).gte('created_at', since).limit(1),
+    )) as Row[];
+    if (seen.length) return data.signedUrl;
+  }
+  await logEvent(String(file.candidate_id), person.id, 'file_opened', details);
   return data.signedUrl;
 }
 
@@ -1311,7 +1321,7 @@ export function recruitmentGet(request: Request): Promise<Response> {
     if (view === 'file') {
       const id = url.searchParams.get('id');
       if (!isUuid(id)) throw new HttpError(400, 'File ID is invalid.');
-      return json({ url: await openFile(id, person) });
+      return json({ url: await openFile(id, person, url.searchParams.get('preview') === '1') });
     }
     throw new HttpError(400, 'Unknown view.');
   });

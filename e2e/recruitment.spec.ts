@@ -29,8 +29,9 @@ test('an administrator works through an application from join@', async ({ page }
 
   await page.getByLabel('Status', { exact: true }).selectOption('interview');
   await expect(section(page, 'Candidate').locator('span', { hasText: /^Interview$/ })).toBeVisible();
-  await page.getByRole('button', { name: '4 stars' }).click();
-  await expect(page.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Yes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(section(page, 'History')).toContainText('Rated: Yes');
 
   await page.getByLabel('New note').fill('Strong first interview.');
   await page.getByRole('button', { name: 'Add note' }).click();
@@ -48,6 +49,86 @@ test('an administrator works through an application from join@', async ({ page }
   await page.getByLabel(/Consent to future recruitments/).click();
   await expect(page.getByLabel(/Consent to future recruitments/)).toBeChecked();
   await expect(section(page, 'Data protection (GDPR)')).toContainText(/\(in 3\d\d days\)/);
+});
+
+test('the CV shows at once on the card, page by page; the other files are one click away @phone', async ({ page }) => {
+  const c = backend.recruitment.candidates[0];
+  c.files.push({ id: '00000000-0000-4000-8000-00000000d009', name: 'List motywacyjny.rtf', mime: 'application/rtf', size: 9000, createdAt: '2026-12-12T08:30:00Z' });
+  await backend.as(BOARD);
+  await page.goto(`/recruitment/${c.id}`);
+  const cv = page.getByRole('region', { name: 'Preview of CV_Jan_Testowy.pdf' });
+  await expect(cv.getByRole('img', { name: 'CV_Jan_Testowy.pdf, page 1 of 2' })).toBeVisible();
+  await expect(cv.getByRole('img', { name: 'CV_Jan_Testowy.pdf, page 2 of 2' })).toBeAttached();
+  // Something is really drawn: not every pixel of the page is white.
+  await expect.poll(() => cv.locator('canvas').first().evaluate((el: HTMLCanvasElement) => el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data.some((v) => v < 100))).toBe(true);
+  // The preview counts as looking at the CV: noted once a day.
+  await page.reload();
+  await expect(cv.locator('canvas')).toHaveCount(2);
+  await page.reload();
+  await expect(section(page, 'History').getByText('Viewed CV_Jan_Testowy.pdf')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'List motywacyjny.rtf' }).click();
+  await expect(page.getByText('This type of file has no preview.')).toBeVisible();
+});
+
+test('a CV that cannot be read says so and can still be opened', async ({ page }) => {
+  await page.route('http://files.test/recruitment/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: 'broken' }));
+  await backend.as(BOARD);
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
+  await expect(section(page, 'CV').getByRole('alert')).toContainText('The preview could not be shown.');
+  await expect(section(page, 'CV').getByRole('button', { name: 'Open in a new tab' })).toBeVisible();
+});
+
+test('arrows walk through the candidates of the list, with its filters and order @phone', async ({ page }) => {
+  const [jan, second] = backend.recruitment.candidates;
+  Object.assign(second, { fullName: 'Bea Druga', phone: null });
+  backend.recruitment.candidates.push(
+    { ...jan, id: '00000000-0000-4000-8000-00000000c003', fullName: 'Cezary Trzeci', phone: null, events: [], receivedAt: '2026-12-13T10:00:00Z' },
+    { ...jan, id: '00000000-0000-4000-8000-00000000c004', fullName: 'Dana Inna', phone: null, events: [], status: 'screening', receivedAt: '2026-12-14T10:00:00Z' },
+  );
+  await backend.as(BOARD);
+  await page.goto('/recruitment?status=new&sort=name');
+  const heading = page.getByRole('heading', { level: 1 });
+  const bar = page.getByRole('navigation', { name: 'Candidates in the list' });
+  await page.getByRole('link', { name: /Bea Druga/ }).click();
+  await expect(heading).toHaveText('Bea Druga');
+  await expect(bar).toContainText('1 of 3');
+  await expect(bar.getByRole('button', { name: 'Previous candidate' })).toBeDisabled();
+
+  // A new status does not take the card out of the walk.
+  await page.getByLabel('Status', { exact: true }).selectOption('screening');
+  await bar.getByRole('button', { name: 'Next candidate' }).click();
+  await expect(heading).toHaveText('Cezary Trzeci');
+  await page.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(heading).toHaveText('Jan Testowy');
+  await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(bar.getByRole('button', { name: 'Next candidate' })).toBeDisabled();
+
+  // While a note is being written the keys do not leave the card.
+  await page.getByLabel('New note').fill('Call on Monday');
+  await page.getByLabel('New note').blur();
+  await page.keyboard.press('ArrowLeft');
+  await expect(heading).toHaveText('Jan Testowy');
+  await page.getByLabel('New note').fill('');
+
+  // After a reload the walk goes on; Back returns to the very list.
+  await page.reload();
+  await expect(bar).toContainText('3 of 3');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/recruitment\?status=new&sort=name$/);
+  await expect(page.locator('a[href$="c003"]').getByRole('img', { name: 'Rating: No' })).toBeVisible();
+});
+
+test('a card opened from a link walks through all candidates, the newest first', async ({ page }) => {
+  Object.assign(backend.recruitment.candidates[1], { fullName: 'Bea Druga', phone: null });
+  await backend.as(BOARD);
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
+  const bar = page.getByRole('navigation', { name: 'Candidates in the list' });
+  await expect(bar).toContainText('2 of 2');
+  await bar.getByRole('button', { name: 'Previous candidate' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bea Druga');
 });
 
 test('an application from Pracuj.pl says where it comes from', async ({ page }) => {
@@ -341,12 +422,13 @@ test('participants rate an interview that has started; a later one can be moved 
   const done = section(page, /^Interviews/).getByRole('article').nth(1);
 
   await expect(done).toContainText('Done');
-  await done.getByRole('button', { name: '5 stars' }).click();
+  await done.getByRole('button', { name: 'Yes', exact: true }).click();
   await done.getByLabel('Your note on the interview').fill('Great questions.');
   await done.getByRole('button', { name: 'Save rating' }).click();
-  await expect(done).toContainText('Average 4 of 5');
+  await expect(done.getByRole('img', { name: 'Rating: Yes' })).toBeVisible();
+  await expect(done.getByRole('img', { name: 'Rating: Maybe' })).toBeVisible();
   await expect(done).toContainText('Great questions.');
-  await expect(section(page, 'History')).toContainText('Interview rated 5 of 5');
+  await expect(section(page, 'History')).toContainText('Interview rated: Yes');
 
   // The later one: no rating yet; moved by half an hour, then cancelled.
   await expect(later.getByRole('button', { name: 'Save rating' })).toHaveCount(0);
