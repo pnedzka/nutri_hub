@@ -1,8 +1,15 @@
 -- Sales performance: break-even and the target from the margin (owner's decisions of 4–5.12.2026).
 --
 -- From 1.01.2027 a trader's result is the margin of their sales transactions (NutriFlow, db/central/nutriflow_margins.sql):
--- roles sales and linked; purchase does not count towards the target or the break-even and is paid 5% of its margin
--- (reports.settings purchase_commission_pct). The break-even (the trader's cost: salary + the cost of the organisation)
+-- roles sales and linked, plus 20% of the margin of the transactions they bought for another trader (owner's decision of
+-- 30.12.2026, reports.settings purchase_weight_pct). It replaces the decision of 5.12.2026 (purchases outside the result,
+-- paid 5%: purchase_commission_pct, not read by the Intranet any more). The team's margin counts every transaction once,
+-- so it stays the sales side only (salesEur).
+--
+-- The database is shared by dev and production. Until the new rule is released, only an Intranet that sends the header
+-- x-purchase-weight gets it (reports.f_purchase_weight); without the header the functions answer as before.
+--
+-- The break-even (the trader's cost: salary + the cost of the organisation)
 -- and the target are fixed per position and quarter (reports.ict_levels break_even_eur_q, target_eur_q, Settings →
 -- Positions). For a period other than a quarter both are prorated by days of each month (a month = a third of the
 -- quarter). 100% break-even = the trader earns their own cost.
@@ -14,6 +21,19 @@
 insert into reports.settings (key, value, note, updated_at, updated_by)
 values ('purchase_commission_pct', to_jsonb(5), 'Prowizja od marży transakcji po stronie zakupu (nie liczy się do targetu), decyzja z 5.12.2026', now(), 'decyzja właściciela 5.12.2026')
 on conflict (key) do nothing;
+
+insert into reports.settings (key, value, note, updated_at, updated_by)
+values ('purchase_weight_pct', to_jsonb(20), 'Jaka część marży z zakupu dla innego handlowca wchodzi do wyniku kupującego, decyzja z 30.12.2026', now(), 'decyzja właściciela 30.12.2026')
+on conflict (key) do nothing;
+
+-- The part (0-1) of the purchase margin that counts towards the result; 0 for an Intranet from before the rule.
+create or replace function reports.f_purchase_weight()
+returns numeric
+language sql stable set search_path = '' as $$
+  select case when nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-purchase-weight' = 'on'
+              then coalesce((select (s.value #>> '{}')::numeric from reports.settings s where s.key = 'purchase_weight_pct'), 0) / 100.0
+              else 0 end
+$$;
 
 insert into reports.alert_rules (code, label, unit, threshold, is_active, note, updated_at)
 values ('break_even_pace', 'Tempo marży w kwartale poniżej break even (prognoza na koniec kwartału, od 14. dnia)', 'procent', 100, true,
@@ -32,12 +52,14 @@ language sql immutable set search_path = '' as $$
   from generate_series(date_trunc('month', p_from), date_trunc('month', p_to), interval '1 month') m
 $$;
 
--- Margin of every employee in a period (issue date of the sales invoice, both ends included).
+-- The result of every employee in a period (issue date of the sales invoice, both ends included): margin_eur = the sales
+-- side + the counted part of purchases; purchase_margin_eur = the whole margin of purchases for another trader.
 create or replace function reports.f_trader_margin(p_from date, p_to date)
 returns table (employee_id bigint, margin_eur numeric, purchase_margin_eur numeric, transactions bigint)
 language sql stable set search_path = '' as $$
   select n.employee_id,
-         coalesce(sum(s.margin_eur_cents) filter (where s.role in ('sales', 'linked')), 0) / 100.0,
+         round((coalesce(sum(s.margin_eur_cents) filter (where s.role in ('sales', 'linked')), 0)
+                + coalesce(sum(s.margin_eur_cents) filter (where s.role = 'purchase'), 0) * (select reports.f_purchase_weight())) / 100.0, 2),
          coalesce(sum(s.margin_eur_cents) filter (where s.role = 'purchase'), 0) / 100.0,
          count(distinct s.transaction_key) filter (where s.role in ('sales', 'linked'))
   from reports.margin_trader_shares s
@@ -55,10 +77,15 @@ language sql stable set search_path = '' as $$
     'eur', coalesce(m.margin_eur, 0),
     'prevEur', coalesce(pm.margin_eur, 0),
     'purchaseEur', coalesce(m.purchase_margin_eur, 0),
+    'purchaseCountedEur', round(coalesce(m.purchase_margin_eur, 0) * w.w, 2),
+    'purchaseWeightPct', round(100 * w.w, 2),
+    'salesEur', coalesce(m.margin_eur, 0) - round(coalesce(m.purchase_margin_eur, 0) * w.w, 2),
+    'prevSalesEur', coalesce(pm.margin_eur, 0) - round(coalesce(pm.purchase_margin_eur, 0) * w.w, 2),
     'transactions', coalesce(m.transactions, 0),
     'breakEvenEur', reports.f_prorate_q(l.break_even_eur_q, p_from, p_to),
     'targetEur', reports.f_prorate_q(l.target_eur_q, p_from, p_to))
   from reports.traders t
+  cross join (select reports.f_purchase_weight() w) w
   left join reports.ict_levels l on l.level = t.ict_level
   left join reports.f_trader_margin(p_from, p_to) m on m.employee_id = t.employee_id
   left join reports.f_trader_margin(p_from - (p_to - p_from + 1), p_from - 1) pm on pm.employee_id = t.employee_id
@@ -93,8 +120,11 @@ language sql stable set search_path = '' as $$
     'dayOfQuarter', min(p.day), 'daysInQuarter', min(p.days),
     'traders', coalesce(jsonb_agg(jsonb_build_object(
       'employeeId', p.employee_id, 'fullName', p.full_name, 'eur', p.eur,
+      'salesEur', p.eur - round(coalesce(m.purchase_margin_eur, 0) * w.w, 2),
       'breakEvenEur', p.break_even_eur, 'targetEur', p.target_eur) order by p.eur desc), '[]'))
   from reports.f_break_even_pace(p_day) p
+  cross join (select reports.f_purchase_weight() w) w
+  left join reports.f_trader_margin(date_trunc('quarter', p_day)::date, p_day) m on m.employee_id = p.employee_id
   where (p_employee_id is null and p.in_ranking) or p.employee_id = p_employee_id
 $$;
 
@@ -116,15 +146,17 @@ language sql stable set search_path = '' as $$
     and 100.0 * p.eur / p.day * p.days / p.break_even_eur < r.threshold
 $$;
 
--- Monthly margin of a trader (sales + linked) for the months of the charts.
+-- Monthly result of a trader (sales side + the counted part of purchases) for the charts; without a trader the margin of
+-- the ranking, every transaction once (the sales side only).
 create or replace function reports.f_trader_margin_months(p_employee_id bigint, p_from date, p_to date)
 returns table (month date, eur numeric)
 language sql stable set search_path = '' as $$
-  select date_trunc('month', t.issue_date)::date, sum(s.margin_eur_cents) / 100.0
+  select date_trunc('month', t.issue_date)::date, round(sum(s.margin_eur_cents * case when s.role = 'purchase' then w.w else 1 end) / 100.0, 2)
   from reports.margin_trader_shares s
   join reports.margin_transactions t on t.key = s.transaction_key
   join reports.nutriflow_traders n on n.nutriflow_trader_id = s.nutriflow_trader_id
-  where s.role in ('sales', 'linked') and t.issue_date between p_from and p_to
+  cross join (select reports.f_purchase_weight() w) w
+  where (s.role in ('sales', 'linked') or (p_employee_id is not null and s.role = 'purchase' and w.w > 0)) and t.issue_date between p_from and p_to
     and (p_employee_id is null and n.employee_id in (select x.employee_id from reports.traders x where x.in_ranking)
          or n.employee_id = p_employee_id)
   group by 1
@@ -135,6 +167,7 @@ create or replace function reports.f_margin_synced_at()
 returns timestamptz
 language sql stable set search_path = '' as $$ select max(ran_at) from reports.margin_sync_runs $$;
 
+revoke all on function reports.f_purchase_weight() from public, anon, authenticated;
 revoke all on function reports.f_prorate_q(numeric, date, date) from public, anon, authenticated;
 revoke all on function reports.f_trader_margin(date, date) from public, anon, authenticated;
 revoke all on function reports.f_trader_margin_json(bigint, date, date) from public, anon, authenticated;

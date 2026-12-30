@@ -28,6 +28,13 @@ describe('teamResultsOf', () => {
     expect(r).toMatchObject({ eur: 46_000, eurWithGoals: 39_000, breakEvenEur: 40_000, targetEur: 72_000, forecastEur: 78_000 });
     expect(r.traders.map((t) => [t.employeeId, t.eur])).toEqual([[2, 30_000], [4, 9_000], [1, null], [3, 7_000]]);
   });
+  it('counts purchases in the row of the trader, not in the team', () => {
+    const p = pace([[1, 40_000], [2, 9_000]]);
+    p.traders[0].salesEur = 30_000;
+    const r = of(p);
+    expect(r).toMatchObject({ eur: 39_000, eurWithGoals: 39_000 });
+    expect(r.traders[0]).toMatchObject({ eur: 40_000, pace: 'on_target' });
+  });
   it('has no forecast before day 14 and on the last day', () => {
     expect(of(pace([[1, 5]], 13)).forecastEur).toBeNull();
     expect(of(pace([[1, 5]], 92)).forecastEur).toBeNull();

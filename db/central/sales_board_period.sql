@@ -204,14 +204,17 @@ begin
       'eurWithTarget', (select coalesce(sum(eur), 0) from s where s.employee_id in (select employee_id from with_target)),
       'tradersWithTarget', (select count(*) from with_target)),
     'ictLevels', (select coalesce(jsonb_agg(to_jsonb(l) order by l.sort), '[]') from reports.ict_levels l),
+    -- The team's margin counts every transaction once: the sales side (salesEur), without the traders' part of purchases.
     -- Margin of the traders in the ranking against the break-even and the target of their positions (prorated to the
     -- period; break-even % and target % only over the traders with a position).
     'margin', (
       select jsonb_build_object(
-        'eur', coalesce(sum((y.x->>'eur')::numeric), 0),
-        'prevEur', coalesce(sum((y.x->>'prevEur')::numeric), 0),
+        'eur', coalesce(sum((y.x->>'salesEur')::numeric), 0),
+        'prevEur', coalesce(sum((y.x->>'prevSalesEur')::numeric), 0),
         'purchaseEur', coalesce(sum((y.x->>'purchaseEur')::numeric), 0),
-        'eurWithPosition', coalesce(sum((y.x->>'eur')::numeric) filter (where y.x->>'breakEvenEur' is not null), 0),
+        'purchaseCountedEur', coalesce(sum((y.x->>'purchaseCountedEur')::numeric), 0),
+        'purchaseWeightPct', max((y.x->>'purchaseWeightPct')::numeric),
+        'eurWithPosition', coalesce(sum((y.x->>'salesEur')::numeric) filter (where y.x->>'breakEvenEur' is not null), 0),
         'breakEvenEur', sum((y.x->>'breakEvenEur')::numeric),
         'targetEur', sum((y.x->>'targetEur')::numeric),
         'tradersWithPosition', count(*) filter (where y.x->>'breakEvenEur' is not null),

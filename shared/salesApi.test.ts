@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, isIctLevel, purchaseCommission, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
+import { alertLine, eur, inquiryReason, inquiryStage, sharePct, topReasons, isIctLevel, purchaseLine, quarterForecast, quarterLabel, monthLabel, parseAmount, pct, periodChange, periodFromSearch, periodProblem, periodSearch, presetRange, rangeLabel, sortAlerts, sortTraders, targetPct, traderIdOf, zeroLevel, type SalesAlert, type TraderRow } from './salesApi';
 
 const row = (name: string, extra: Partial<TraderRow> = {}): TraderRow => ({
   employee_id: 1,
@@ -179,9 +179,9 @@ describe('break-even', () => {
     expect(quarterLabel('2026-10-01')).toBe('Q4 2026');
   });
 
-  it('pays the purchase side a share of its margin', () => {
-    expect(purchaseCommission(20948.64, 5)).toBe(1047.43);
-    expect(purchaseCommission(1000, null)).toBeNull();
+  it('says how much of the purchases is in the result', () => {
+    expect(purchaseLine({ purchaseCountedEur: 20_000, purchaseWeightPct: 20 })).toBe(`20% in the result = ${eur(20_000, true)}`);
+    expect(purchaseLine({})).toBe('margin');
   });
 
   it('sorts by break-even %, traders without a position last', () => {
@@ -197,7 +197,7 @@ describe('break-even', () => {
 
   it('explains the pace alert', () => {
     const alert = { code: 'break_even_pace', label: '', employee_id: 1, full_name: 'A', subject: null, value: 25.2, threshold: 100, detail: null } as SalesAlert;
-    expect(alertLine(alert)).toBe("At this quarter's pace the margin reaches 25% of the break-even (alert below 100%).");
+    expect(alertLine(alert)).toBe("At this quarter's pace the result reaches 25% of the break-even (alert below 100%).");
     expect(sortAlerts([{ ...alert, code: 'client_share' }, alert]).map((a) => a.code)).toEqual(['break_even_pace', 'client_share']);
   });
 });

@@ -84,7 +84,7 @@ function TraderLine({ t }: { t: TeamTrader }) {
         </span>
         {t.eur != null && t.targetEur != null && (
           <span className="mt-1 block">
-            <GoalBar value={t.eur} breakEven={t.breakEvenEur} target={t.targetEur} label={`${t.fullName}: margin ${eur(t.eur)}, break-even ${eur(t.breakEvenEur)}, target ${eur(t.targetEur)}`} />
+            <GoalBar value={t.eur} breakEven={t.breakEvenEur} target={t.targetEur} label={`${t.fullName}: result ${eur(t.eur)}, break-even ${eur(t.breakEvenEur)}, target ${eur(t.targetEur)}`} />
           </span>
         )}
         <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-gray-500">

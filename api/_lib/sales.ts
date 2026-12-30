@@ -110,11 +110,17 @@ export async function missingCosts(period: { p_from: string; p_to: string }): Pr
   }
 }
 
+/**
+ * This version counts 20% of the purchase margin in a trader's result (Paweł 30.12.2026). The database is shared with
+ * production, so it uses the new rule only for a server that asks for it (reports.f_purchase_weight).
+ */
+const PURCHASE_WEIGHT = ['x-purchase-weight', 'on'] as const;
+
 export async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
   const key = `${fn}:${JSON.stringify(args)}`;
   const hit = cached ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as T;
-  const { data, error } = await centralDb().schema('dashboard_api').rpc(fn, args);
+  const { data, error } = await centralDb().schema('dashboard_api').rpc(fn, args).setHeader(...PURCHASE_WEIGHT);
   if (error) {
     // P0001: a check of the database function failed; its message is written for the person (English).
     if (error.code === 'P0001') throw new HttpError(400, error.message);

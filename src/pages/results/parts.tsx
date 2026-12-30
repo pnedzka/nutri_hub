@@ -27,7 +27,7 @@ export function QuarterMargin({ data }: { data: MyResults }) {
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm text-gray-600">
-          Margin in {name} <span className="text-gray-500">· day {q.day} of {q.days}</span>
+          Result in {name} <span className="text-gray-500">· day {q.day} of {q.days}</span>
         </p>
         {m.breakEvenEur != null && (
           <p className="text-sm tabular-nums text-gray-900">
@@ -37,13 +37,18 @@ export function QuarterMargin({ data }: { data: MyResults }) {
       </div>
       <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{eur(m.eur)}</p>
       <div className="mt-2">
-        <GoalBar value={Number(m.eur)} breakEven={m.breakEvenEur == null ? null : Number(m.breakEvenEur)} target={m.targetEur == null ? null : Number(m.targetEur)} label={`Margin ${eur(m.eur)}, break-even ${eur(m.breakEvenEur)}, target ${eur(m.targetEur)}`} />
+        <GoalBar value={Number(m.eur)} breakEven={m.breakEvenEur == null ? null : Number(m.breakEvenEur)} target={m.targetEur == null ? null : Number(m.targetEur)} label={`Result ${eur(m.eur)}, break-even ${eur(m.breakEvenEur)}, target ${eur(m.targetEur)}`} />
       </div>
       <p className="mt-1 text-xs text-gray-500">
         {m.breakEvenEur == null ? 'Your position is not set yet, so there is no break-even or target.' : `${eur(m.breakEvenEur)} break-even · ${eur(m.targetEur)} target`}
         {forecast != null && m.breakEvenEur != null && ` · at this pace ${eur(forecast)} by ${formatDay(q.to)}`}
         {running && forecast == null && m.breakEvenEur != null && ` · forecast from day ${FORECAST_FROM_DAY}`}
       </p>
+      {m.purchaseCountedEur !== 0 && (
+        <p className="mt-1 text-xs text-gray-500">
+          Including {eur(m.purchaseCountedEur)} from purchases ({pct(m.purchaseWeightPct)} of their margin).
+        </p>
+      )}
       {missing}
       <p className="mt-2 text-xs text-gray-500">{syncedNote(m.syncedAt)}.</p>
     </>

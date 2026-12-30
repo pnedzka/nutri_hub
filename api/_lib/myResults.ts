@@ -43,11 +43,11 @@ const NO_GOALS: ResultGoals = { callsPerDay: null, meetingsInPerson: null, meeti
 const goalsOf = (kpis: ResultGoals | null | undefined): ResultGoals =>
   Object.fromEntries(Object.keys(NO_GOALS).map((k) => [k, kpis?.[k as keyof ResultGoals] ?? null])) as unknown as ResultGoals;
 
-/** The trader's own numbers: without purchases (their commission is pay). Exported for the tests. */
+/** The trader's own numbers; of purchases only the part counted in the result. Exported for the tests. */
 export function resultOf(r: CentralResult): QuarterResult {
   const m = r.margin;
   return {
-    margin: m && r.inNutriflow ? { eur: m.eur, prevEur: m.prevEur, transactions: m.transactions, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, syncedAt: m.syncedAt ?? null } : null,
+    margin: m && r.inNutriflow ? { eur: m.eur, prevEur: m.prevEur, purchaseCountedEur: m.purchaseCountedEur ?? 0, purchaseWeightPct: m.purchaseWeightPct ?? 0, transactions: m.transactions, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, syncedAt: m.syncedAt ?? null } : null,
     inNutriflow: r.inNutriflow,
     missingCosts: r.missingCosts,
     missingUnlinked: r.missingUnlinked,
