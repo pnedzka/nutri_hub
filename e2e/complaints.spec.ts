@@ -181,7 +181,7 @@ test('a trader registers a complaint from the sales contract number', async ({ p
   await page.getByRole('button', { name: 'Register complaint' }).click();
 
   await expect(page.getByRole('heading', { name: 'C-2026-001' })).toBeVisible();
-  await expect(page.getByText('Supplier Ltd')).toBeVisible();
+  await expect(page.locator('dd').filter({ hasText: 'Supplier Ltd' })).toBeVisible();
   await expect(page.getByText('1 250.5 kg')).toBeVisible();
   await expect(page.getByText('Registered the complaint')).toBeVisible();
   const created = stub.complaints.get('C-2026-001');
@@ -276,4 +276,34 @@ test('the contract numbers of a complaint open the contracts this person may see
   await page.goto(`/complaints/${c.id}`);
   await expect(page.locator('dd').filter({ hasText: '64-S-TT-2026' })).toBeVisible();
   await expect(page.getByRole('link', { name: '64-S-TT-2026' })).toHaveCount(0);
+});
+
+// 30.12.2026 (Paweł): the path of a complaint in tiles, like the approval path of a contract.
+test('the complaint path shows whom it waits for, since when, a missed answer to the client, and moves with the status', async ({ page }) => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const c = stub.seed({
+    status: 'with_supplier', supplierName: 'Supplier Ltd', handler: person(HANDLER), createdAt: day(-9), clientResponseDue: day(-2).slice(0, 10),
+    events: [
+      { at: day(-9), actorEmail: TRADER.email, actorName: TRADER.name, action: 'created', fromStatus: null, toStatus: 'open', comment: null },
+      { at: day(-4), actorEmail: HANDLER.email, actorName: HANDLER.name, action: 'status', fromStatus: 'open', toStatus: 'with_supplier', comment: null },
+    ],
+  });
+  await signInAs(HANDLER);
+  await page.goto(`/complaints/${c.id}`);
+  const steps = page.getByRole('list', { name: 'Complaint path' }).getByRole('listitem');
+  await expect(steps).toHaveCount(5);
+  await expect(steps.nth(0)).toContainText('Done');
+  await expect(steps.nth(0)).toContainText(TRADER.name);
+  await expect(steps.nth(0)).toContainText('Registered');
+  await expect(steps.nth(1)).toContainText('Skipped');
+  const current = page.getByRole('list', { name: 'Complaint path' }).locator('[aria-current="step"]');
+  await expect(current).toContainText('Supplier Ltd');
+  await expect(current).toContainText('(4 days)');
+  await expect(current).toContainText('(overdue)');
+
+  await page.getByRole('group', { name: 'Move to' }).getByRole('button', { name: 'Investigating' }).click();
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(current).toContainText('Investigating');
+  await expect(current).toContainText(HANDLER.name);
+  await expect(steps.nth(2)).toContainText('Done');
 });

@@ -16,6 +16,7 @@ import {
   STATUS_LABELS,
   TYPE_LABELS,
   cleanDetails,
+  complaintPath,
   daysOpen,
   money,
   type Complaint,
@@ -37,6 +38,7 @@ import { Section } from '../contracts/ui';
 import { COMPLAINTS_API, useSetup } from './common';
 import { Pill } from '../../components/Pill';
 import { StatusPill } from './StatusPill';
+import { StepTiles } from '../../components/StepTiles';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
 import { FileButton } from '../../components/FileButton';
@@ -66,6 +68,43 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
           </div>
         ))}
     </dl>
+  );
+}
+
+const days = (n: number) => (n === 0 ? 'today' : n === 1 ? '1 day' : `${n} days`);
+
+/** The path of the complaint in tiles, like the approval path of a contract: whom it waits for, since when, and the date to answer the client. */
+function ComplaintPath({ complaint: c }: { complaint: Complaint }) {
+  const steps = complaintPath(c);
+  if (!steps.length) return null;
+  return (
+    <Section title="Complaint path">
+      <StepTiles
+        label="Complaint path"
+        steps={steps.map((step) => ({
+          key: step.key,
+          state: step.state === 'unknown' ? 'skipped' : step.state,
+          caption: step.state === 'unknown' ? 'Not recorded' : step.key === 'with_supplier' && step.state === 'next' ? 'Next, if needed' : undefined,
+          who: step.who,
+          label: step.key === 'open' && step.state === 'done' ? 'Registered' : STATUS_LABELS[step.key],
+          extra:
+            step.state === 'current' ? (
+              <>
+                {step.at && <p>since {dateTime(step.at)} ({days(daysOpen(step.at))})</p>}
+                {step.key === 'with_supplier' && <p>handled by {c.handler.name}</p>}
+                {step.key === 'resolved' && <p>to be closed when everything is settled</p>}
+                {c.clientResponseDue && step.key !== 'resolved' && (
+                  <p className={answerOverdue(c) ? 'font-medium text-red-700' : ''}>
+                    answer the client by {shortDate(c.clientResponseDue)}{answerOverdue(c) && ' (overdue)'}
+                  </p>
+                )}
+              </>
+            ) : (
+              step.at && dateTime(step.at)
+            ),
+        }))}
+      />
+    </Section>
   );
 }
 
@@ -446,6 +485,8 @@ export function ComplaintDetail() {
         {active && <span className="text-xs text-gray-500">open for {daysOpen(c.createdAt)} days</span>}
         {c.legacyId && <span className="text-xs text-gray-500">intranet: {c.legacyId}</span>}
       </div>
+
+      <ComplaintPath complaint={c} />
 
       <Section title="Complaint" aside={<div className="w-full sm:w-64"><Assign detail={detail} onDone={load} /></div>}>
         <Rows

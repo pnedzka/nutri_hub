@@ -377,6 +377,58 @@ export function daysOpen(createdAt: string, now = new Date()): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(createdAt).getTime()) / 86_400_000));
 }
 
+export type PathStatus = Exclude<ComplaintStatus, 'cancelled'>;
+
+export interface ComplaintStep {
+  key: PathStatus;
+  /** "skipped": the complaint went past this status; "unknown": the old intranet did not say whether it had it. */
+  state: 'done' | 'current' | 'next' | 'skipped' | 'unknown';
+  /** Done: who moved the complaint to this status. Otherwise whom the step is up to. */
+  who: string;
+  /** When the complaint got this status. */
+  at?: string;
+}
+
+const PATH: readonly PathStatus[] = ['open', 'investigating', 'with_supplier', 'resolved', 'closed'];
+
+/**
+ * The path of a complaint like the approval path of a contract (30.12.2026, Paweł): what is done, whom it waits for
+ * and what is left. Steps may be skipped, and a complaint may go back: from the supplier to investigating (the
+ * supplier's step stays done) or reopened (the supplier's step, "Resolved" and "Closed" are ahead again).
+ * Empty when cancelled.
+ */
+export function complaintPath(
+  c: Pick<Complaint, 'status' | 'createdAt' | 'createdBy' | 'handler' | 'supplierName' | 'resolvedAt' | 'events'>,
+): ComplaintStep[] {
+  const { status } = c;
+  if (status === 'cancelled') return [];
+  const reached = new Map<ComplaintStatus, { who: string; at?: string }>([['open', { who: c.createdBy.name, at: c.createdAt }]]);
+  let gaps = false;
+  for (const e of [...c.events].sort((a, b) => a.at.localeCompare(b.at))) {
+    if (!e.toStatus || e.toStatus === 'open') continue;
+    if (e.action === 'imported') {
+      // The date of this entry is when the complaint was registered, not when it got its status.
+      gaps = true;
+      reached.set(e.toStatus, { who: '', at: c.resolvedAt ?? undefined });
+      continue;
+    }
+    if (e.fromStatus === 'resolved' || e.fromStatus === 'closed') {
+      if (e.toStatus === 'investigating') for (const s of ['with_supplier', 'resolved', 'closed'] as const) reached.delete(s);
+    }
+    reached.set(e.toStatus, { who: e.actorName, at: e.at });
+  }
+  const now = PATH.indexOf(status);
+  return PATH.map((key, i) => {
+    const hit = reached.get(key);
+    const upTo = key === 'with_supplier' ? c.supplierName || 'Supplier' : c.handler.name;
+    // Closed is the end: nothing is waited for.
+    if (key === status) return status === 'closed' ? { key, state: 'done', who: hit?.who ?? '', at: hit?.at } : { key, state: 'current', who: upTo, at: hit?.at };
+    if (hit) return { key, state: 'done', ...hit };
+    if (i < now) return { key, state: gaps ? 'unknown' : 'skipped', who: '' };
+    return { key, state: 'next', who: upTo };
+  });
+}
+
 /** Days without any change: an active complaint quiet for a week is flagged in the list. */
 export const STALE_DAYS = 7;
 export function isStale(c: Pick<ComplaintSummary, 'status' | 'updatedAt'>, now = new Date()): boolean {

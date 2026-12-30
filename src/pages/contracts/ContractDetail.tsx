@@ -2,7 +2,7 @@ import { formatDayRange, formatNumber, formatWholeMoney, formatUnit } from '../.
 import { usePageHead } from '../../lib/breadcrumbs';
 import { ApexContextOf } from '../../components/apex/ApexAssistant';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
+import { AlertTriangle, Copy, Download, FileText, Pencil, ShieldAlert, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BOARD_THRESHOLD_EUR,
@@ -36,6 +36,7 @@ import { CONTRACTS_API, dateTime, shortDate, uploadTo, useSetup } from './common
 import { Section, StatusPill } from './ui';
 import { Shipments } from './PackingLists';
 import { contractPdfBlob, downloadContractPdf, downloadFile, fetchFile, saveBlobs } from './pdf';
+import { StepTiles } from '../../components/StepTiles';
 import { Loading } from '../../components/States';
 import { ErrorNote } from '../../components/States';
 
@@ -135,29 +136,10 @@ function ApprovalPath({ contract, people }: { contract: Contract; people: Approv
   if (!steps.length) return null;
   return (
     <Section title="Approval path">
-      <ol aria-label="Approval path" className="flex flex-col gap-3 sm:flex-row sm:gap-2">
-        {steps.map((step, i) => (
-          <li
-            key={step.key}
-            aria-current={step.state === 'current' ? 'step' : undefined}
-            className={`flex-1 rounded-lg border px-3 py-2 text-sm ${
-              step.state === 'current'
-                ? 'border-[#CC1F1F] bg-red-50'
-                : step.state === 'done'
-                  ? 'border-green-200 bg-green-50'
-                  : 'border-gray-100 bg-white'
-            }`}
-          >
-            <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
-              {step.state === 'done' ? <Check size={14} className="text-green-700" aria-hidden /> : <span aria-hidden>{i + 1}.</span>}
-              {step.state === 'done' ? 'Done' : step.state === 'current' ? 'Waiting now' : 'Next'}
-            </p>
-            <p className="font-medium text-gray-900">{step.by ?? step.who}</p>
-            <p className="text-gray-600">{step.label}</p>
-            {step.at && <p className="text-xs text-gray-500">{dateTime(step.at)}</p>}
-          </li>
-        ))}
-      </ol>
+      <StepTiles
+        label="Approval path"
+        steps={steps.map((step) => ({ key: step.key, state: step.state, who: step.by ?? step.who, label: step.label, extra: step.at && dateTime(step.at) }))}
+      />
     </Section>
   );
 }
