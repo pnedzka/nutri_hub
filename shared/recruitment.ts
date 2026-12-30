@@ -382,9 +382,22 @@ export function cleanNote(value: unknown): string {
   return body;
 }
 
+/**
+ * The rating of a candidate and of an interview: yes (green tick), maybe (orange circle) or no (red cross); Paweł
+ * 30.12.2026, instead of 1–5 stars. The database keeps the number, so the stars given before stay as they were:
+ * 4–5 read as yes, 3 as maybe, 1–2 as no.
+ */
+export const MARKS = ['yes', 'maybe', 'no'] as const;
+export type CandidateMark = (typeof MARKS)[number];
+export const MARK_LABELS: Record<CandidateMark, string> = { yes: 'Yes', maybe: 'Maybe', no: 'No' };
+export const MARK_VALUES: Record<CandidateMark, number> = { yes: 5, maybe: 3, no: 1 };
+
+export const markOf = (rating: number | null): CandidateMark | null => (!rating ? null : rating >= 4 ? 'yes' : rating === 3 ? 'maybe' : 'no');
+export const markLabel = (rating: number): string => MARK_LABELS[markOf(rating) ?? 'no'];
+
 export function cleanRating(value: unknown): number | null {
   if (value === null) return null;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) throw new RecruitmentError('The rating is from 1 to 5 stars.');
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) throw new RecruitmentError('Choose yes, maybe or no.');
   return value;
 }
 
@@ -460,6 +473,25 @@ export function cleanUpload(body: unknown): { name: string; mime: string; size: 
   if (size <= 0) throw new RecruitmentError('The file is empty.');
   if (size > MAX_FILE_MB * 1024 * 1024) throw new RecruitmentError(`A file can have at most ${MAX_FILE_MB} MB.`);
   return { name: b.fileName.trim(), mime, size };
+}
+
+/** How a file is shown on the card; null = no preview (DOC, RTF). */
+export function previewKind(mime: string): 'pdf' | 'image' | 'office' | 'text' | null {
+  if (mime === 'application/pdf') return 'pdf';
+  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') return 'image';
+  if (mime.includes('wordprocessingml') || mime.includes('opendocument.text')) return 'office';
+  return mime === 'text/plain' ? 'text' : null;
+}
+
+/** The files in the order to show them: the CV before letters and other files, what has a preview first, then the newest. */
+export function filesForPreview<T extends Pick<CandidateFile, 'name' | 'mime' | 'createdAt'>>(files: readonly T[]): T[] {
+  const score = (f: T) => {
+    const name = foldText(f.name).replace(/[^a-z]+/g, ' ');
+    const cv = /\b(cv|resume|curriculum|zyciorys)\b/.test(name);
+    const other = /\b(list|letter|cover|motywacyjny|certyfikat|certificate|dyplom|diploma|referencje|references)\b/.test(name);
+    return (previewKind(f.mime) ? 4 : 0) + (cv ? 2 : other ? 0 : 1);
+  };
+  return [...files].sort((a, b) => score(b) - score(a) || b.createdAt.localeCompare(a.createdAt));
 }
 
 export function fileSize(bytes: number): string {
@@ -666,19 +698,20 @@ export const CANDIDATE_SORT_LABELS: Record<CandidateSort, string> = {
   oldest: 'Oldest first',
   latest: 'Latest application',
   name: 'Name A–Z',
-  rating: 'Highest rating',
+  rating: 'Rating (Yes → No)',
   status: 'Status (New → Rejected)',
 };
 
 /** Cards in the chosen order; ties go newest first, so the order never jumps. */
 export function sortCandidates<T extends Pick<CandidateListItem, 'fullName' | 'email' | 'rating' | 'status' | 'receivedAt' | 'lastReceivedAt'>>(items: readonly T[], sort: CandidateSort): T[] {
+  const rank = (rating: number | null) => MARK_VALUES[markOf(rating) ?? 'no'] * (rating ? 1 : 0);
   const newest = (a: T, b: T) => b.receivedAt.localeCompare(a.receivedAt);
   const by: Record<CandidateSort, (a: T, b: T) => number> = {
     newest,
     oldest: (a, b) => -newest(a, b),
     latest: (a, b) => (b.lastReceivedAt ?? b.receivedAt).localeCompare(a.lastReceivedAt ?? a.receivedAt),
     name: (a, b) => candidateName(a).localeCompare(candidateName(b), 'pl', { sensitivity: 'base' }),
-    rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0),
+    rating: (a, b) => rank(b.rating) - rank(a.rating),
     status: (a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status),
   };
   return [...items].sort((a, b) => by[sort](a, b) || newest(a, b));

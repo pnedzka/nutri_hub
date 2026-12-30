@@ -3,7 +3,7 @@
 // the place come from the summary by Claude, which writes them freely ("angielski – C1", "polski (ojczysty)",
 // "Rzeszów, podkarpackie"), so they are read here into something that can be compared. Everything is kept in the address.
 
-import { STATUSES, foldText, isClosedStatus, lastApplied, type CandidateListItem, type CandidateSource, type CandidateStatus } from './recruitment.ts';
+import { MARKS, MARK_LABELS, STATUSES, foldText, isClosedStatus, lastApplied, markOf, type CandidateListItem, type CandidateSource, type CandidateStatus } from './recruitment.ts';
 
 // --- languages ------------------------------------------------------------------------------------------------------
 
@@ -129,9 +129,9 @@ export function areasOf(location: string | null): Area[] {
 // --- the filters ----------------------------------------------------------------------------------------------------
 
 export const NO_POSITION = 'none';
-export const RATINGS = ['3', '4', '5', 'none'] as const;
+export const RATINGS = [...MARKS, 'none'] as const;
 export type RatingFilter = (typeof RATINGS)[number];
-export const RATING_LABELS: Record<RatingFilter, string> = { '3': '3 stars or more', '4': '4 stars or more', '5': '5 stars', none: 'Not rated yet' };
+export const RATING_LABELS: Record<RatingFilter, string> = { ...MARK_LABELS, none: 'Not rated yet' };
 export const DAYS = [7, 14, 30, 90] as const;
 /** Years of experience to choose from, for both ends. */
 export const YEARS = [1, 2, 3, 5, 10, 15] as const;
@@ -226,7 +226,7 @@ export function matchesFilters(c: FilteredCard, f: CandidateFilters, now = new D
   if (f.minYears !== null && (c.yearsExperience === null || c.yearsExperience < f.minYears)) return false;
   if (f.maxYears !== null && (c.yearsExperience === null || c.yearsExperience > f.maxYears)) return false;
   if (f.area && !areasOf(c.location).includes(f.area)) return false;
-  if (f.rating && (f.rating === 'none' ? c.rating : (c.rating ?? 0) < Number(f.rating))) return false;
+  if (f.rating && (markOf(c.rating) ?? 'none') !== f.rating) return false;
   if (f.source && c.source !== f.source) return false;
   if (f.days !== null && Date.parse(lastApplied(c)) < now.getTime() - f.days * 86_400_000) return false;
   if (f.flags.includes('cv') && !c.fileCount) return false;
@@ -246,7 +246,7 @@ export function activeFilters(f: CandidateFilters): { key: string; label: string
     add('years', `${label} of experience`, { minYears: null, maxYears: null });
   }
   if (f.area) add('area', f.area === 'unknown' ? 'Place not given' : AREA_LABELS[f.area], { area: null });
-  if (f.rating) add('rating', RATING_LABELS[f.rating], { rating: null });
+  if (f.rating) add('rating', f.rating === 'none' ? RATING_LABELS.none : `Rating: ${RATING_LABELS[f.rating]}`, { rating: null });
   if (f.source) add('source', SOURCES[f.source], { source: null });
   if (f.days !== null) add('days', `Last ${f.days} days`, { days: null });
   for (const flag of f.flags) add(flag, FLAG_LABELS[flag], { flags: f.flags.filter((x) => x !== flag) });

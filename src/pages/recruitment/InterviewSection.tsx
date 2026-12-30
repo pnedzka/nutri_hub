@@ -5,7 +5,6 @@ import { fillTemplate, missingBeforeSending, positionForLetter, type Candidate }
 import {
   DURATIONS,
   MODE_LABELS,
-  averageScore,
   conflictText,
   interviewFacts,
   interviewForm,
@@ -25,7 +24,7 @@ import { useToast } from '../../lib/toast';
 import { dateTime } from '../contracts/common';
 import { Section } from '../contracts/ui';
 import { post, useSetup } from './common';
-import { Stars } from './ui';
+import { Mark, MarkButtons } from './ui';
 
 interface Form {
   date: string;
@@ -96,7 +95,6 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
   const [rating, setRating] = useState<number | null>(mine?.rating ?? null);
   const [note, setNote] = useState(mine?.note ?? '');
   const [busy, setBusy] = useState('');
-  const average = averageScore(i.people);
   const cancelled = i.status === 'cancelled';
 
   async function cancel() {
@@ -135,7 +133,6 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
         <Pill tone={i.mode === 'online' ? 'blue' : 'purple'}>{MODE_LABELS[i.mode]}</Pill>
         {cancelled && <Pill tone="muted">Cancelled</Pill>}
         {!cancelled && over && <Pill tone="green">Done</Pill>}
-        {average !== null && <span className="text-xs text-gray-600">Average {average} of 5</span>}
       </div>
       <p className="mt-1 flex items-start gap-1.5 text-gray-700 break-words">
         {i.mode === 'online' ? <Video size={14} className="mt-0.5 shrink-0" /> : <MapPin size={14} className="mt-0.5 shrink-0" />}
@@ -156,7 +153,7 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
           <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-gray-900">{p.name}</span>
             {p.response && !cancelled && <span className={`text-xs ${p.response === 'not_going' ? 'text-red-700' : p.response === 'going' ? 'text-green-700' : 'text-gray-500'}`}>{ANSWERS[p.response]}</span>}
-            <Stars value={p.rating} />
+            <Mark value={p.rating} />
             {p.note && <span className="w-full whitespace-pre-wrap break-words text-xs text-gray-600">{p.note}</span>}
           </li>
         ))}
@@ -172,7 +169,7 @@ function InterviewCard({ i, meId, started, over, calendar, onEdit, onChange }: {
       {!cancelled && mine && started && (
         <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
           <p className="text-xs font-medium text-gray-600">Your rating</p>
-          <Stars value={rating} onChange={setRating} disabled={Boolean(busy)} />
+          <MarkButtons value={rating} onChange={setRating} disabled={Boolean(busy)} />
           <Textarea id={`interview-note-${i.id}`} aria-label="Your note on the interview" rows={2} placeholder="Strengths, doubts, next step" value={note} onChange={(e) => setNote(e.target.value)} className="text-base sm:text-sm" />
           <div className="flex justify-end">
             <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" isLoading={busy === 'rate'} disabled={!rating} onClick={rate}>

@@ -26,6 +26,9 @@ import {
   daysLeft,
   deleteAfter,
   docxText,
+  filesForPreview,
+  markOf,
+  previewKind,
   headline,
   readApplication,
   readSettings,
@@ -152,6 +155,18 @@ describe('readApplication', () => {
     expect(readApplication({ isApplication: false, summary: null }, []).summary).toBeNull();
     expect(readApplication({ isApplication: false }, []).isApplication).toBe(false);
   });
+});
+
+it('the stars given before read as yes, maybe or no', () => {
+  expect([null, 1, 2, 3, 4, 5].map(markOf)).toEqual([null, 'no', 'no', 'maybe', 'yes', 'yes']);
+});
+
+it('the newest CV is shown first, then other files, and last what has no preview', () => {
+  const file = (name: string, day: number, mime = 'application/pdf') => ({ name, mime, createdAt: `2026-12-0${day}T10:00:00Z` });
+  const files = [file('CV_old.pdf', 1), file('CV.doc', 5, 'application/msword'), file('List motywacyjny.pdf', 4), file('Życiorys_2026.pdf', 3), file('jan.pdf', 2)];
+  expect(filesForPreview(files).map((f) => f.name)).toEqual(['Życiorys_2026.pdf', 'CV_old.pdf', 'jan.pdf', 'List motywacyjny.pdf', 'CV.doc']);
+  expect(previewKind('application/vnd.oasis.opendocument.text')).toBe('office');
+  expect(previewKind('application/rtf')).toBeNull();
 });
 
 it('docxText reads paragraphs', () => {
