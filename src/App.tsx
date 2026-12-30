@@ -27,6 +27,7 @@ import { ResultsPage } from './pages/results/ResultsPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ComplaintsPage } from './pages/complaints/ComplaintsPage';
 import { ContractsPage } from './pages/contracts/ContractsPage';
+import { CustomizePage } from './pages/home/CustomizePage';
 import { HomePage } from './pages/HomePage';
 import { LeavePage } from './pages/leave/LeavePage';
 import { LoginPage } from './pages/LoginPage';
@@ -131,6 +132,7 @@ export default function App() {
       <Layout>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/customize" element={<CustomizePage />} />
           {available('news') && <Route path="/news/*" element={<AppOnly app="news"><NewsPage /></AppOnly>} />}
           {available('leave') && <Route path="/leave/*" element={<AppOnly app="leave"><LeavePage /></AppOnly>} />}
           {available('contracts') && <Route path="/contracts/*" element={<AppOnly app="contracts"><ContractsPage /></AppOnly>} />}

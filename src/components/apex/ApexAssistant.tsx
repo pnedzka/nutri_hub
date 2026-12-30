@@ -26,7 +26,7 @@ export function ApexContextOf({ context }: { context: ApexContext }) {
 }
 
 /** Screens where the button would cover the page's own buttons at the bottom (sticky Save bars) and the chat page itself. */
-const NOT_HERE = [/^\/apex(\/|$)/, /^\/users(\/|$)/, /^\/onboarding\/[0-9a-f-]{36}$/];
+const NOT_HERE = [/^\/customize$/, /^\/apex(\/|$)/, /^\/users(\/|$)/, /^\/onboarding\/[0-9a-f-]{36}$/];
 
 export function ApexAssistant() {
   const user = useAuth((s) => s.user);

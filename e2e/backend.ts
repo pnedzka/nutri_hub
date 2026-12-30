@@ -26,6 +26,7 @@ import {
   viewsAllContracts,
 } from '../shared/contractsApi.ts';
 import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
+import { cleanLayout, DEVICES, type Device, type HomeLayouts } from '../shared/homeLayout.ts';
 import { addsClientMeetings } from '../shared/clientMeetings.ts';
 import { eventCheck, meetingItemsOf, meetingsAnswer, resultsAnswer, type MeetingsFake } from './meetingsBackend.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
@@ -163,6 +164,8 @@ export const TRADER_TWO: TestPerson = { email: 'tia.trade@example.com', name: 'T
 export const NEWCOMER: TestPerson = { email: 'nina.new@example.com', name: 'Nina New', role: 'user', apps: [] };
 
 export interface Backend {
+  /** The arranged home page by kind of screen (Customize home page). */
+  homeLayouts: HomeLayouts;
   /** Everyone in Team; a test may change it before opening the page. */
   people: TeamMember[];
   contracts: Map<string, Contract>;
@@ -293,7 +296,7 @@ export async function startBackend(page: Page): Promise<Backend> {
   const sizeRequests = new Map<string, { size: string; by: string }>();
   const sharedHistory: Backend['sharedHistory'] = [];
   let seq = 14;
-  const backend = { people: teamOf() };
+  const backend: Pick<Backend, 'people' | 'homeLayouts'> = { people: teamOf(), homeLayouts: {} };
   const starts: Backend['starts'] = new Map();
   const profileEvents: Backend['profileEvents'] = [];
   const deactivated: Backend['deactivated'] = new Set();
@@ -594,6 +597,18 @@ export async function startBackend(page: Page): Promise<Backend> {
     if (url.searchParams.get('resource') === 'tool-invoices') {
       const answer = toolInvoicesAnswer(toolInvoices, request, url, me);
       return json(route, answer.body, answer.status ?? 200);
+    }
+    // The person's own home page (api/_lib/homeLayout.ts).
+    if (url.searchParams.get('resource') === 'home-layout') {
+      if (request.method() === 'PUT') {
+        const body = request.postDataJSON() as { device: Device; layout: unknown; everywhere?: boolean };
+        const layout = cleanLayout(body.layout);
+        for (const device of body.everywhere ? DEVICES : [body.device]) {
+          if (layout) backend.homeLayouts[device] = layout;
+          else delete backend.homeLayouts[device];
+        }
+      }
+      return json(route, { layouts: backend.homeLayouts });
     }
     // E-mail signature (api/_lib/emailSignature.ts): one's own or anyone's, from the Team profile and stored choices.
     if (url.searchParams.get('resource') === 'signature') {
@@ -1196,6 +1211,7 @@ export async function startBackend(page: Page): Promise<Backend> {
     microsoftDomains,
     microsoftLicenses,
     companyMailboxes,
+    homeLayouts: backend.homeLayouts,
     mailboxSizeChanges,
     sharedHistory,
     files,

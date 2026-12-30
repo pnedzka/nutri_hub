@@ -41,7 +41,7 @@ export function ResultsWidget({ className }: { className?: string }) {
       ) : error || !data ? (
         <WidgetState kind="error">{error ?? 'No data.'}</WidgetState>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="@container"><div className="grid gap-6 @2xl:grid-cols-2">
           <div className="min-w-0">
             <QuarterMargin data={data} />
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -72,7 +72,7 @@ export function ResultsWidget({ className }: { className?: string }) {
               </Link>
             )}
           </div>
-        </div>
+        </div></div>
       )}
       {dialogs}
     </Widget>

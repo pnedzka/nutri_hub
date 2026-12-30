@@ -164,9 +164,10 @@ export function CalendarWidget({ className }: { className?: string }) {
           {empty ? (
             <WidgetState kind="empty">Nothing in the calendar these days.</WidgetState>
           ) : (
-            <ol className="grid grid-cols-1 gap-3 lg:grid-cols-7">
+            // Seven columns where the widget itself is wide enough (it may stand beside another one, shared/homeLayout.ts).
+            <div className="@container"><ol className="grid grid-cols-1 gap-3 @3xl:grid-cols-7">
               {days.map(({ day, items }) => (
-                <li key={day} className={`min-w-0 ${items.length ? '' : 'hidden lg:block'}`} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
+                <li key={day} className={`min-w-0 ${items.length ? '' : 'hidden @3xl:block'}`} aria-label={`${WEEKDAY.format(utc(day))} ${DAY.format(utc(day))}`}>
                   <p className={`mb-1.5 text-xs font-semibold uppercase tracking-wider ${day === today ? 'text-[#CC1F1F]' : 'text-gray-500'}`}>
                     {day === today ? 'Today' : WEEKDAY.format(utc(day))} · {DAY.format(utc(day))}
                   </p>
@@ -181,7 +182,7 @@ export function CalendarWidget({ className }: { className?: string }) {
                   )}
                 </li>
               ))}
-            </ol>
+            </ol></div>
           )}
           {(data.google === 'off' || data.google === 'error') && <p className="mt-3 text-xs text-gray-500">{NOTE[data.google]}</p>}
           {dialogs}
