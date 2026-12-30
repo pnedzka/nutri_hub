@@ -156,6 +156,7 @@ export const TOOL_LABELS: Record<string, string> = {
   my_results: 'My results',
   product_regulatory: 'Regulatory status',
   product_card: 'Product card',
+  law_changes: 'Changes in food law',
   tool_invoices: 'Tool invoices',
   onboarding: 'Onboarding and equipment',
   my_equipment: 'Your company equipment',

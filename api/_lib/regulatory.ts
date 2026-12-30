@@ -7,7 +7,7 @@
 // Until the SQL is in the database, it answers with no statuses, so contracts keep working.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { isAvailable, seesRegulatory } from '../../shared/access.js';
+import { isAvailable, seesRegulatory, toApps } from '../../shared/access.js';
 import {
   ASSESSMENT_SCHEMA,
   cleanQuery,
@@ -21,6 +21,10 @@ import {
   type RegulatoryAssessment,
   type RegulatorySuggestion,
   type RegulatoryChange,
+  type LawEffect,
+  type LawProduct,
+  type RegulatoryLaw,
+  type RegulatoryLaws,
   type RegulatorySearch,
   type RegulatoryRestriction,
   type RegulatoryRow,
@@ -34,6 +38,9 @@ import { requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { handle, HttpError, json } from './http.js';
 import { logError } from './monitoring.js';
+import { notify, type Recipient } from './notifications.js';
+import { newsNotice, type CatalogueChange } from './regulatoryNews.js';
+import { db } from './supabase.js';
 
 export const isRegulatoryRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'regulatory';
 
@@ -160,12 +167,16 @@ function claude(): Anthropic {
 // The rules follow Paweł's procedure "Procedura weryfikacji statusu novel food UE + PL" (16.12.2026).
 const ASSESS_SYSTEM = `You help traders of Nutri Partners, a Polish B2B distributor of food, supplement and feed ingredients,
 check whether an ingredient may be sold as food in Poland. You get the list of regulatory entries we keep (one per line:
-id | substance | part | status | note | "Poland only" when only Polish law bans it) and a name a trader typed (English,
+id | substance | part | status | note | "scope: ..." with the source's description | "Poland only" when only Polish law
+bans it) and a name a trader typed (English,
 Polish, Latin, trade name, CAS or a product name).
 
 Rules:
 - Find the entries that describe the same species, substance or preparation (synonyms, Latin names, Polish names,
   trade names, CAS). Return their ids in matches with one short sentence why. Never invent ids.
+- "scope" limits an entry: it applies only when the ingredient fits that description (e.g. "Calcium salts" with the
+  scope "from eggshells" says nothing about ordinary calcium citrate). When you cannot tell, the status is pending and
+  you say what to ask.
 - The status depends on four things at once: species, part of the plant or organism, process (concentration, purity,
   synthetic or fermented) and use (food supplement or ordinary food). If the name leaves one of them open and the
   entries differ by it, the status is the worst of them and you say what decides it.
@@ -238,6 +249,77 @@ export async function assess(query: string): Promise<RegulatoryAssessment> {
       .filter(Boolean)
       .slice(0, 4),
   };
+}
+
+// --- Changes in the law (30.12.2026, Paweł: "Oceny i pilnowanie przepisów"; db/central/regulatory_laws.sql) ---
+
+function toLawProduct(raw: unknown): LawProduct {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return { productId: Number(r.productId), product: text(r.product) ?? '', status: regStatus(r.status), sold12m: num(r.sold12m) ?? 0 };
+}
+
+export function toLaw(raw: unknown): RegulatoryLaw {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: String(r.id ?? ''),
+    name: text(r.name) ?? String(r.id ?? ''),
+    baseAct: String(r.baseAct ?? ''),
+    title: text(r.title),
+    date: text(r.date),
+    effectiveFrom: text(r.effectiveFrom),
+    url: text(r.url),
+    summary: text(r.summary),
+    substances: (Array.isArray(r.substances) ? r.substances : [])
+      .map((s) => (s ?? {}) as Record<string, unknown>)
+      .map((s) => ({ name: text(s.name) ?? '', effect: (text(s.effect) ?? 'other') as LawEffect }))
+      .filter((s) => s.name),
+    needsCheck: r.needsCheck === true,
+    read: r.read === true,
+    products: (Array.isArray(r.products) ? r.products : []).map(toLawProduct),
+  };
+}
+
+/** The acts found by the weekly check, newest first; ready: false until the SQL is in the database. */
+export async function laws(): Promise<RegulatoryLaws> {
+  const { data, error } = await centralDb().schema('contracts_api').rpc('regulatory_laws', { p_limit: 100 });
+  if (error) {
+    if (error.code === 'PGRST202') return { ready: false, checkedAt: null, acts: [] };
+    logError('regulatory.regulatory_laws', new Error(`regulatory_laws failed (${error.code ?? 'unknown'})`), { code: error.code });
+    throw new HttpError(500, 'The central database did not answer. Try again in a moment.');
+  }
+  const r = (data ?? {}) as Record<string, unknown>;
+  return { ready: true, checkedAt: text(r.checkedAt), acts: Array.isArray(r.acts) ? r.acts.map(toLaw) : [] };
+}
+
+/** The daily run: new acts and changes of the EU catalogue, once each, after our products were matched again. */
+export async function sendRegulatoryNews(baseUrl: string): Promise<number> {
+  if (!regulatoryOn()) return 0;
+  const { data, error } = await centralDb().schema('contracts_api').rpc('regulatory_news');
+  if (error) {
+    if (error.code === 'PGRST202') return 0;
+    throw new Error(`regulatory_news failed (${error.code ?? 'unknown'})`);
+  }
+  const r = (data ?? {}) as Record<string, unknown>;
+  const acts = Array.isArray(r.acts) ? r.acts.map(toLaw) : [];
+  const changes = (Array.isArray(r.changes) ? r.changes : []).map((raw): CatalogueChange => {
+    const c = (raw ?? {}) as Record<string, unknown>;
+    return { id: Number(c.id), name: text(c.name) ?? '', products: (Array.isArray(c.products) ? c.products : []).map(toLawProduct) };
+  });
+  if (!acts.length && !changes.length) return 0;
+  const notice = newsNotice(acts, changes);
+  let to: Recipient[] = [];
+  if (notice) {
+    const { data: profiles, error: profilesError } = await db().from('profiles').select('id, email, full_name, role, apps').is('deactivated_at', null);
+    if (profilesError) throw profilesError;
+    to = (profiles ?? [])
+      .filter((p) => p.role === 'admin' || toApps(p.apps).includes('purchase'))
+      .map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: (p.full_name as string | null)?.trim() || String(p.email ?? '') }));
+  }
+  // Remembered first: a failure here must not send the same e-mail every morning.
+  const { error: sentError } = await centralDb().schema('contracts_api').rpc('regulatory_news_sent', { p_acts: acts.map((a) => a.id), p_changes: changes.map((c) => c.id) });
+  if (sentError) throw new Error(`regulatory_news_sent failed (${sentError.code ?? 'unknown'})`);
+  if (notice) await notify(baseUrl, { ...notice, to });
+  return to.length;
 }
 
 const ids = (value: string | null) =>
@@ -354,6 +436,8 @@ export function regulatoryGet(request: Request): Promise<Response> {
         }));
         return json({ changes });
       }
+      case 'laws':
+        return json(await laws());
       case 'restrictions': {
         const rows = await call<Record<string, unknown>[]>('regulatory_restrictions', {});
         const restrictions: RegulatoryRestriction[] = (rows ?? []).map((r) => ({

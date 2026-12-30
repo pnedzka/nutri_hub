@@ -9,6 +9,7 @@ import { reconcileAllAwayMail, syncAllForwards } from './awayMail.js';
 import { mailboxWarnings } from './companyMailbox.js';
 import { closeHubSpotTodos } from './hubspotAccounts.js';
 import { remindEmployeeFiles } from './employeeFiles.js';
+import { sendRegulatoryNews } from './regulatory.js';
 import { remindOnboarding } from './onboarding.js';
 import { finishContests } from './contestNotices.js';
 import { remindComplaints } from './complaints.js';
@@ -225,6 +226,9 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
 
   // R5: complaints not closed where nothing happens or the answer to the client is late (30.12.2026).
   if (isAvailable('complaints', process.env.VITE_HUB_MODULES)) reminders += await remindComplaints(baseUrl, today).catch((error) => (logError('daily.complaints', error), 0));
+
+  // New EU and Polish law and changes of the EU novel food catalogue (regulatory.ts, 30.12.2026).
+  reminders += await sendRegulatoryNews(baseUrl).catch((error) => (logError('daily.regulatory', error), 0));
 
   // Recruitment (30.12.2026): what the team did since the last working day, and candidates who wait for someone.
   if (isAvailable('recruitment', process.env.VITE_HUB_MODULES)) reminders += await remindRecruitment(baseUrl, today, dayStart(workingDaysBefore(today, 1)), dayStart(today)).catch((error) => (logError('daily.recruitmentNotices', error), 0));

@@ -2,7 +2,7 @@
 // (api/_lib/notifications.ts); the browser reads its own rows straight from Supabase (RLS) and marks them as read.
 // The full plan of notifications per module: README, "Powiadomienia".
 
-export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs', 'onboarding', 'employee-files'] as const;
+export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs', 'onboarding', 'employee-files', 'regulatory'] as const;
 export type NotificationModule = (typeof NOTIFICATION_MODULES)[number];
 
 export const MODULE_NAMES: Record<NotificationModule, string> = {
@@ -22,6 +22,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   'ai-costs': 'AI costs',
   onboarding: 'Onboarding',
   'employee-files': 'Employee files',
+  regulatory: 'Regulatory status',
 };
 
 export const isNotificationModule = (value: unknown): value is NotificationModule =>
