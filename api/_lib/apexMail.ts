@@ -3,6 +3,15 @@
 // (api/_lib/notifications.ts sends them, one e-mail per person). The Contract generator was first to use this look
 // (api/_lib/contractMails.ts); the shape here is the same, without anything specific to contracts.
 
+/** A titled card with a list, e.g. "Nowe po terminie (2)" (the logistics plan, 30.12.2026). */
+export interface MailSection {
+  title: string;
+  tone: 'red' | 'amber' | 'navy';
+  rows: { title: string; url?: string; text: string }[];
+  /** Small print under the list. */
+  note?: string | null;
+}
+
 export interface ApexMail {
   /** After "Nutri APEX · ", e.g. "Urlopy". */
   module: string;
@@ -18,6 +27,8 @@ export interface ApexMail {
   comment?: string | null;
   /** Label–value lines in the navy card. */
   details?: [string, string][];
+  /** Cards with lists, after the details. */
+  sections?: MailSection[] | null;
   /** The stages of a flow, for the "Etapy" card. */
   steps?: { label: string; state: 'done' | 'now' | 'next' }[] | null;
   button: { label: string; url: string };
@@ -52,6 +63,13 @@ export function renderApexMail(m: ApexMail): { subject: string; html: string; te
   if (m.comment) body += card(`<div style="${P}margin-bottom:0;white-space:pre-line;">${esc(m.comment)}</div>`, C.amber, 'Komentarz');
   if (details.length) {
     body += card(details.map(([k, v]) => `<div style="${P}"><span style="color:${C.muted};">${esc(k)}:</span> <strong>${esc(v)}</strong></div>`).join(''), C.navy);
+  }
+  for (const s of m.sections ?? []) {
+    const rows = s.rows.map((r) => {
+      const title = r.url ? `<a href="${esc(r.url)}" style="color:${C.navy};text-decoration:underline;">${esc(r.title)}</a>` : esc(r.title);
+      return `<div style="${P}margin-bottom:10px;"><strong>${title}</strong><br><span style="color:${C.muted};">${esc(r.text)}</span></div>`;
+    });
+    body += card(rows.join('') + (s.note ? `<div style="${P}margin-bottom:0;font-size:12px;color:${C.muted};">${esc(s.note)}</div>` : ''), C[s.tone], s.title);
   }
   if (m.steps?.length) {
     const mark = { done: `<span style="color:${C.green};">&#10003;</span>`, now: `<span style="color:${C.red};">&#9679;</span>`, next: `<span style="color:${C.line};">&#9675;</span>` };
@@ -96,6 +114,7 @@ export function renderApexMail(m: ApexMail): { subject: string; html: string; te
     ...(m.todo ? ['', `Twoja kolej: ${m.todo}`] : []),
     ...(m.comment ? ['', `Komentarz: ${m.comment}`] : []),
     ...(details.length ? ['', ...details.map(([k, v]) => `${k}: ${v}`)] : []),
+    ...(m.sections ?? []).flatMap((s) => ['', `${s.title}:`, ...s.rows.map((r) => `- ${r.title}: ${r.text}`), ...(s.note ? [s.note] : [])]),
     ...(m.steps?.length ? ['', `Etapy: ${m.steps.map((s) => (s.state === 'done' ? '✓ ' : s.state === 'now' ? '● ' : '○ ') + s.label).join(' → ')}`] : []),
     '',
     `${m.button.label}: ${m.button.url}`,

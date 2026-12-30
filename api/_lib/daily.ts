@@ -1,6 +1,6 @@
 // The daily run (Vercel Cron, vercel.json → GET /api/daily, rewritten to api/sso.ts because of the 12-function limit).
 // Reminders that depend on the date (README "Powiadomienia"): L9 a request waiting 2 working days, L10 people starting
-// leave on the next working day; K8/K9 contracts that wait at a step; R5 complaints where nothing happens; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended; company mailboxes that are filling up. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
+// leave on the next working day; K8/K9 contracts that wait at a step; K11 the delivery plan for logistics; R5 complaints where nothing happens; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended; company mailboxes that are filling up. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
@@ -12,7 +12,7 @@ import { remindEmployeeFiles } from './employeeFiles.js';
 import { remindOnboarding } from './onboarding.js';
 import { finishContests } from './contestNotices.js';
 import { remindComplaints } from './complaints.js';
-import { remindContracts } from './contracts.js';
+import { remindContracts, remindLogistics } from './contracts.js';
 import { morningDigest, type AwayToday, type DigestPerson } from './dayNotices.js';
 import { guestsOf } from './calendarInvites.js';
 import { calendarLeave, calendarConfig, listEvents, syncToCalendar } from './googleCalendar.js';
@@ -215,6 +215,9 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
 
   // K8/K9: contracts that wait at a step (9.12.2026); only where Contracts is switched on.
   if (isAvailable('contracts', process.env.VITE_HUB_MODULES)) reminders += await remindContracts(baseUrl, today).catch((error) => (logError('daily.contracts', error), 0));
+
+  // K11: the morning plan of the Logistics department (30.12.2026).
+  if (isAvailable('contracts', process.env.VITE_HUB_MODULES)) reminders += await remindLogistics(baseUrl, today).catch((error) => (logError('daily.logistics', error), 0));
 
   // R5: complaints not closed where nothing happens or the answer to the client is late (30.12.2026).
   if (isAvailable('complaints', process.env.VITE_HUB_MODULES)) reminders += await remindComplaints(baseUrl, today).catch((error) => (logError('daily.complaints', error), 0));
