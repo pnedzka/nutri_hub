@@ -158,6 +158,44 @@ test('administrators read the team history; only rated bad filters the list', as
   await expect(messages.getByRole('button', { name: 'Bad answer' })).toHaveCount(0);
 });
 
+test('a wide table or a long link in a conversation does not scroll the page sideways on a tablet (30.12.2026)', async ({ page }) => {
+  const long = `https://example.test/${'x'.repeat(200)}`;
+  const at = '2026-12-14T10:00:00Z';
+  const convo = { id: '00000000-0000-4000-8000-000000000009', title: `Check ${long}`, updatedAt: at, person: { id: 'p1', name: 'Tom Trader' }, asEmail: null, questions: 1, costUsd: 0.004, thumbsUp: 0, thumbsDown: 0 };
+  const table = '| Contract | Date | Product | Quantity | Price | Value |\n|---|---|---|---|---|---|\n| 12-P-TT-2026 | 25.05.2026 | Test product (standard grade) | 1000 kg | **1.00 EUR/kg** | 1 000.00 EUR net |';
+  await page.route((url) => url.searchParams.get('resource') === 'apex', (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.get('id')
+        ? {
+            conversation: {
+              ...convo,
+              messages: [
+                { id: 'm1', role: 'user', text: `Check ${long}`, sources: [], rating: 0, createdAt: at },
+                { id: 'm2', role: 'assistant', text: `Only once:\n\n${table}\n\nSee ${long}`, sources: [{ label: 'Intranet archive', detail: long }], rating: 0, createdAt: at },
+              ],
+            },
+            person: convo.person,
+            as: null,
+          }
+        : { total: 1, page: 1, pageSize: 25, items: [convo], people: [convo.person] },
+    }),
+  );
+  await backend.as({ ...BOARD, apps: ['apex-chat'] });
+  for (const width of [820, 1210]) {
+    await page.setViewportSize({ width, height: 834 });
+    await page.goto('/apex/history');
+    await page.getByRole('list', { name: 'Team conversations' }).getByRole('button').click();
+    const messages = page.getByLabel('Messages');
+    await expect(messages.getByRole('table')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    // The links wrap inside the conversation instead of being cut off at its edge.
+    const edge = await messages.evaluate((e) => e.getBoundingClientRect().right);
+    for (const text of await messages.getByText(long).all()) expect(await text.evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(edge);
+  }
+  // The table keeps its own sideways scroll.
+  expect(await page.getByLabel('Messages').getByRole('table').evaluate((e) => e.parentElement!.scrollWidth > e.parentElement!.clientWidth)).toBe(true);
+});
+
 test('who owns a contact: the answer links to HubSpot owner lookup with the same search (21.12.2026)', async ({ page }) => {
   await page.route((url) => url.pathname === '/api/people' && url.searchParams.get('resource') === 'apex', async (route) => {
     const request = route.request();
