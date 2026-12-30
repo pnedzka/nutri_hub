@@ -104,6 +104,26 @@ const INTERVIEW_COLUMNS = 'id, candidate_id, starts_at, ends_at, mode, office_id
 /** The interviews of a candidate, the newest first, with the participants, their answers and ratings. */
 export async function interviewsOf(candidateId: string): Promise<Interview[]> {
   const rows = (await run('recruitment.interviews', db().from('recruitment_interviews').select(INTERVIEW_COLUMNS).eq('candidate_id', candidateId).order('starts_at', { ascending: false }))) as Row[];
+  return withPeople(rows);
+}
+
+/** Interviews that start in a period, the earliest first, with the candidate (AI Assistant, 30.12.2026). */
+export async function interviewsBetween(from: string, to: string): Promise<(Interview & { candidate: { id: string; name: string | null; position: string | null } })[]> {
+  const rows = (await run('recruitment.interviews.between', db().from('recruitment_interviews').select(INTERVIEW_COLUMNS).gte('starts_at', from).lt('starts_at', to).order('starts_at').limit(200))) as Row[];
+  if (!rows.length) return [];
+  const [interviews, candidates, positions] = await Promise.all([
+    withPeople(rows),
+    run('recruitment.interviews.candidates', db().from('recruitment_candidates').select('id, full_name, position_id').in('id', [...new Set(rows.map((r) => String(r.candidate_id)))])) as Promise<Row[]>,
+    run('recruitment.interviews.positions', db().from('recruitment_positions').select('id, title')) as Promise<Row[]>,
+  ]);
+  const titles = new Map(positions.map((p) => [String(p.id), String(p.title)]));
+  return interviews.map((interview, i) => {
+    const c = candidates.find((x) => x.id === rows[i].candidate_id);
+    return { ...interview, candidate: { id: String(rows[i].candidate_id), name: (c?.full_name as string | null) ?? null, position: titles.get(String(c?.position_id)) ?? null } };
+  });
+}
+
+async function withPeople(rows: Row[]): Promise<Interview[]> {
   if (!rows.length) return [];
   const people = (await run(
     'recruitment.interviews.people',
