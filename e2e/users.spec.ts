@@ -31,7 +31,12 @@ test('with "Edit user profiles" a colleague\'s contact details and manager are c
 
   await expect(page.getByRole('heading', { name: TRADER.name })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Apps and access' })).toHaveCount(0);
-  await page.getByLabel('Job title').fill('Senior Trader');
+  // Sales titles set targets and commission, so only administrators have them on the list (30.12.2026).
+  const title = page.getByLabel('Job title', { exact: true });
+  await expect(title.getByRole('option', { name: 'Logistics Specialist' })).toHaveCount(1);
+  await expect(title.getByRole('option', { name: 'International Commodity Trader' })).toHaveCount(0);
+  await title.selectOption('Other (type it)');
+  await page.getByLabel('New job title').fill('Senior Trader');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => backend.accountChanges.find((c) => c.url === '/api/people')?.body).toMatchObject({ jobTitle: 'Senior Trader' });
 

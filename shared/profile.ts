@@ -1,6 +1,8 @@
 // Profile rules shared by the server and the browser: the company contact details of an account (My profile, Team,
 // User management) and the list of offices. The login e-mail is the company e-mail, so there is no separate field.
 
+import { listedTitle } from './jobTitles.js';
+
 export const NAME_MAX = 200;
 export const TEXT_MAX = 100;
 export const PHONE_MAX = 30;
@@ -94,7 +96,10 @@ export function cleanLinkedin(value: unknown): string | null {
 export function profileChanges(input: ProfileInput): Record<string, string | null> {
   const changes: Record<string, string | null> = {};
   if (input.name !== undefined) changes.full_name = text(input.name, NAME_MAX, 'Name');
-  if (input.jobTitle !== undefined) changes.job_title = text(input.jobTitle, TEXT_MAX, 'Job title');
+  if (input.jobTitle !== undefined) {
+    const title = text(input.jobTitle, TEXT_MAX, 'Job title');
+    changes.job_title = title && listedTitle(title);
+  }
   if (input.department !== undefined) changes.department = text(input.department, TEXT_MAX, 'Department');
   if (input.phone !== undefined) changes.phone = cleanPhone(input.phone, 'Phone');
   if (input.mobile !== undefined) changes.mobile = cleanPhone(input.mobile, 'Mobile');

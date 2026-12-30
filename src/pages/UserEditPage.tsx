@@ -16,10 +16,10 @@ import { EquipmentCard } from '../components/EquipmentCard';
 import { MailboxCard } from '../components/MailboxCard';
 import { SignatureCard } from '../components/SignatureCard';
 import { canManageDoorCodes, type DoorCodeHolder, type DoorCodesState } from '../../shared/doorCodes.ts';
-import { IctLevelSelect } from '../components/IctLevelSelect';
 import { Input } from '../components/Input';
 import { BuddySelect, ManagerSelect } from '../components/ManagerSelect';
 import { available } from '../apps';
+import { levelOfTitle } from '../../shared/jobTitles.ts';
 import type { TraderLevel } from '../../shared/salesApi.ts';
 import { ProfileForm } from '../components/ProfileForm';
 import { api } from '../lib/api';
@@ -287,15 +287,12 @@ function ManagerCard({ user, people, onSaved }: { user: UserRow; people: UserRow
 }
 
 /**
- * The person's position in the sales team (Junior ICT, ICT, Senior ICT, Business Development Manager; owner's
- * decisions of 3.12.2026). Kept with the sales
- * reports in the central database (by e-mail), so Sales performance → Settings shows the same value.
+ * The position a person is counted by in Sales performance. It follows the job title (Paweł, 30.12.2026) and is only
+ * shown here; when the two differ (e.g. set before the list of titles), a button makes it follow the title.
  */
-function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void }) {
+function PositionCard({ user, onSaved }: { user: UserRow; onSaved: () => void }) {
   const toast = useToast();
-  const [saved, setSaved] = useState<string | null | undefined>(undefined);
-  const [level, setLevel] = useState('');
-  const [since, setSince] = useState<string | null>(null);
+  const [current, setCurrent] = useState<{ level: string | null; since: string | null } | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -303,21 +300,18 @@ function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void })
     void api<{ levels: TraderLevel[] }>('/api/admin/users?resource=sales&view=levels')
       .then(({ levels }) => {
         const found = levels.find((l) => l.email === user.email.toLowerCase());
-        setSaved(found?.ict_level ?? null);
-        setLevel(found?.ict_level ?? '');
-        setSince(found?.ict_level ? found.level_since : null);
+        setCurrent({ level: found?.ict_level ?? null, since: found?.ict_level ? found.level_since : null });
         setError(null);
       })
       .catch((e: Error) => setError(e.message));
   }, [user.email]);
 
-  const changed = saved !== undefined && level !== (saved ?? '');
-  const save = async () => {
+  const wanted = levelOfTitle(user.profile.jobTitle);
+  const follow = async () => {
     setSaving(true);
     try {
-      await api('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: user.id, level: level || null } } });
-      setSaved(level || null);
-      setSince(level ? new Date().toISOString().slice(0, 10) : null);
+      const { level } = await api<{ level: string | null }>('/api/admin/users?resource=sales', { method: 'POST', body: { section: 'level', data: { userId: user.id } } });
+      setCurrent({ level, since: level ? new Date().toISOString().slice(0, 10) : null });
       toast.success('Position changed');
       onSaved();
     } catch (e) {
@@ -327,31 +321,32 @@ function IctLevelCard({ user, onSaved }: { user: UserRow; onSaved: () => void })
     }
   };
   return (
-    <section aria-labelledby="ict-level-card">
+    <section aria-labelledby="position-card">
       <Card>
         <CardHeader className="flex items-center gap-2">
           <BadgeCheck size={16} className="text-[#CC1F1F]" />
-          <h2 id="ict-level-card" className="text-sm font-semibold text-gray-900">Position</h2>
+          <h2 id="position-card" className="text-sm font-semibold text-gray-900">Position in Sales performance</h2>
         </CardHeader>
-        <CardBody className="space-y-4">
+        <CardBody className="space-y-3">
           {error ? (
             <ErrorNote>{error}</ErrorNote>
-          ) : saved === undefined ? (
+          ) : !current ? (
             <Loading />
           ) : (
             <>
-              <IctLevelSelect id="ict-level" value={level} onChange={setLevel} disabled={saving} />
-              {saved && since && !changed && <p className="text-xs text-gray-500">{saved} since {since}.</p>}
-              <div className="flex flex-wrap justify-end gap-2">
-                {changed && (
-                  <Button variant="ghost" onClick={() => setLevel(saved ?? '')} disabled={saving}>
-                    Cancel
+              <p className="text-sm text-gray-900">
+                {current.level ? `${current.level}${current.since ? `, since ${formatDay(current.since)}` : ''}` : 'No commission plan'}
+              </p>
+              {current.level === wanted ? (
+                <p className="text-xs text-gray-500">Follows the job title in Contact details.</p>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <p>The job title says {wanted ?? 'no commission plan'}. Targets and commission still use {current.level ?? 'none'}.</p>
+                  <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => void follow()} isLoading={saving}>
+                    Use the job title
                   </Button>
-                )}
-                <Button onClick={() => void save()} isLoading={saving} disabled={!changed}>
-                  Save position
-                </Button>
-              </div>
+                </div>
+              )}
             </>
           )}
         </CardBody>
@@ -529,7 +524,7 @@ export function UserEditPage() {
           }}
         />
       )}
-      {user && isAdmin && available('sales') && <IctLevelCard key={`ict-${user.id}`} user={user} onSaved={() => void loadHistory()} />}
+      {user && isAdmin && available('sales') && <PositionCard key={`position-${user.id}-${user.profile.jobTitle}`} user={user} onSaved={() => void loadHistory()} />}
       </PageSection>
       <PageSection id="security" label="Sign-in security">
       {user && isAdmin && user.status !== 'deactivated' && (

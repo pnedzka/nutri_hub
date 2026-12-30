@@ -2,6 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { SalesSettings, TraderLevel } from '../shared/salesApi';
 import { BOARD, TRADER, startBackend, type Backend } from './backend';
+import { levelOfTitle } from '../shared/jobTitles';
 import { BOARD_DATA } from './sales.fixture';
 
 // Sales performance → Settings and the position (ICT level) in User management (3.12.2026). The repo is public:
@@ -53,7 +54,7 @@ async function fakeSales(page: Page) {
     if (body.section === 'level') {
       const person = backend.people.find((p) => p.id === body.data.userId);
       const i = levels.findIndex((l) => l.email === person?.email);
-      const row = { email: person!.email, employee_id: 9, ict_level: (body.data.level as string | null) ?? null, level_since: '2026-12-03', in_ranking: true };
+      const row = { email: person!.email, employee_id: 9, ict_level: levelOfTitle(person!.jobTitle), level_since: '2026-12-03', in_ranking: true };
       if (i >= 0) levels[i] = row;
       else levels.push(row);
       return reply({ level: row.ict_level, created: i < 0 });
@@ -130,35 +131,37 @@ test('the board sets a monthly target and an alert threshold', async ({ page }) 
   expect((saved.at(-1)?.data as { code: string; threshold: number }[]).find((a) => a.code === 'no_contract')?.threshold).toBe(14);
 });
 
-test('an administrator sets a trader\'s position under Edit', async ({ page }) => {
+test('the position follows the job title chosen under Edit', async ({ page }) => {
   await backend.as(BOARD);
-  await page.goto(`/users/${backend.people.find((p) => p.email === TRADER.email)!.id}`);
-  const card = page.getByRole('region', { name: 'Position' });
-  await expect(card.getByLabel('Position')).toHaveValue('');
-  await card.getByLabel('Position').selectOption('Business Development Manager');
-  await card.getByRole('button', { name: 'Save position' }).click();
-  await expect.poll(() => saved.at(-1)).toEqual({ section: 'level', data: { userId: backend.people.find((p) => p.email === TRADER.email)!.id, level: 'Business Development Manager' } });
-  await expect(card.getByRole('button', { name: 'Save position' })).toBeDisabled();
+  const trader = backend.people.find((p) => p.email === TRADER.email)!;
+  trader.jobTitle = 'International Commodity Trader';
+  await page.goto(`/users/${trader.id}`);
+  // Counted differently than the title says (a position from before the list): the card offers to follow the title.
+  const card = page.getByRole('region', { name: 'Position in Sales performance' });
+  await expect(card.getByText('The job title says ICT. Targets and commission still use none.')).toBeVisible();
+  await card.getByRole('button', { name: 'Use the job title' }).click();
+  await expect.poll(() => saved.at(-1)).toEqual({ section: 'level', data: { userId: trader.id } });
+  await expect(card.getByText('Follows the job title in Contact details.')).toBeVisible();
+
+  const title = page.getByLabel('Job title', { exact: true });
+  await expect(title).toHaveValue('ICT');
+  await title.selectOption({ label: 'Senior International Commodity Trader' });
+  await expect(page.getByText('Sets the targets and commission in Sales performance.')).toBeVisible();
+  await page.locator('#part-contact').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => backend.accountChanges.find((c) => c.url === '/api/people')?.body).toMatchObject({ id: trader.id, jobTitle: 'Senior International Commodity Trader' });
 });
 
-test('a new account gets its position right after it is created', async ({ page }) => {
-  await backend.as(BOARD);
-  await page.route('/api/admin/users', (route) =>
-    route.request().method() === 'POST'
-      ? route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ user: { id: backend.people.find((p) => p.email === TRADER.email)!.id }, invited: true }) })
-      : route.fallback(),
-  );
-  await page.goto('/users/new');
-  await page.getByLabel('E-mail', { exact: true }).fill('new.trader@example.com');
-  await page.getByLabel('Repeat e-mail').fill('new.trader@example.com');
-  await page.getByLabel('Full name').fill('New Trader');
-  await page.getByRole('button', { name: /^Next/ }).click();
-  await page.getByLabel('Position', { exact: true }).selectOption('Junior ICT');
-  for (let i = 0; i < 5; i++) await page.getByRole('button', { name: /^Next/ }).click();
-  await page.getByRole('button', { name: 'Send invitation' }).click();
-  await page.getByRole('button', { name: /^Yes, / }).click();
-  await expect.poll(() => saved.at(-1)?.section).toBe('level');
-  expect((saved.at(-1)?.data as { level: string }).level).toBe('Junior ICT');
+test('nobody changes their own job title in My profile', async ({ page }) => {
+  backend.people.find((p) => p.email === TRADER.email)!.jobTitle = 'International Commodity Trader';
+  await backend.as(TRADER);
+  await page.goto('/profile');
+  const title = page.getByLabel('Job title', { exact: true });
+  await expect(title).toHaveValue('International Commodity Trader');
+  await expect(title).toBeDisabled();
+  await page.getByLabel('Mobile', { exact: true }).fill('+48 600 111 222');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => backend.accountChanges.find((c) => c.url === '/api/people')?.body).toMatchObject({ mobile: '+48 600 111 222' });
+  expect(backend.accountChanges.find((c) => c.url === '/api/people')!.body).not.toHaveProperty('jobTitle');
 });
 
 test('@phone the Settings tab fits a phone', async ({ page, isMobile }) => {
