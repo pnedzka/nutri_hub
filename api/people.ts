@@ -23,6 +23,7 @@
 // `?resource=contacts` is colleagues as a contact file for the phone (api/_lib/contacts.ts, shared/vcard.ts).
 // `?resource=downloads` is Downloads: company files for everyone (api/_lib/downloads.ts, shared/downloads.ts).
 // `?resource=employee-files` is Employee files: contracts, NDAs, protocols of each person (api/_lib/employeeFiles.ts, shared/employeeFiles.ts).
+// `?resource=home-layout` is the person's own arrangement of the home page (api/_lib/homeLayout.ts, shared/homeLayout.ts).
 // `?resource=quotes` is the quotes of the home page's welcome card (api/_lib/quotes.ts; public, cached by Vercel).
 //
 // Deactivated accounts are left out of Team. One function for all of it: the Hobby plan allows 12 functions.
@@ -40,6 +41,7 @@ import { contactsGet, contactsPost, isContactsRequest } from './_lib/contacts.js
 import { contractsGet, contractsPost, isContractsRequest } from './_lib/contracts.js';
 import { doorCodesGet, doorCodesPost, doorCodesPut, isDoorCodesRequest } from './_lib/doorCodes.js';
 import { handle, HttpError, json, readJson } from './_lib/http.js';
+import { homeLayoutGet, homeLayoutPut, isHomeLayoutRequest } from './_lib/homeLayout.js';
 import { isQuotesRequest, quotesGet } from './_lib/quotes.js';
 import { isSignatureRequest, signatureGet, signaturePut } from './_lib/emailSignature.js';
 import { isRegulatoryRequest, regulatoryGet } from './_lib/regulatory.js';
@@ -74,6 +76,7 @@ export function GET(request: Request): Promise<Response> {
   if (isCompanyMailboxRequest(request)) return companyMailboxGet(request);
   if (isDashboardRequest(request)) return dashboardGet(request);
   if (isQuotesRequest(request)) return quotesGet();
+  if (isHomeLayoutRequest(request)) return homeLayoutGet(request);
   if (isContactsRequest(request)) return contactsGet(request);
   if (isSignatureRequest(request)) return signatureGet(request);
   if (isDoorCodesRequest(request)) return doorCodesGet(request);
@@ -150,6 +153,7 @@ export function PUT(request: Request): Promise<Response> {
   if (isDoorCodesRequest(request)) return doorCodesPut(request);
   if (isCompanyMailboxRequest(request)) return companyMailboxPut(request);
   if (isSignatureRequest(request)) return signaturePut(request);
+  if (isHomeLayoutRequest(request)) return homeLayoutPut(request);
   return handle(async () => {
     await requireAdmin(request);
     const body = await readJson<{ id?: unknown; name?: unknown; address?: unknown }>(request);

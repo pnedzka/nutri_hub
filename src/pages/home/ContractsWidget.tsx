@@ -44,10 +44,10 @@ export function ContractsWidget({ className }: { className?: string }) {
         <WidgetState kind="error">{error ?? 'No data.'}</WidgetState>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="@container"><div className="grid gap-3 @md:grid-cols-2">
             <Side label="Sales" to={monthListLink(data.month, 'S')} now={data.sales} before={data.previous.sales} previousMonth={data.previous.month} />
             <Side label="Purchases" to={monthListLink(data.month, 'P')} now={data.purchases} before={data.previous.purchases} previousMonth={data.previous.month} />
-          </div>
+          </div></div>
           <p className="mt-3 text-xs text-gray-500">
             {data.pending > 0 ? (
               <>
