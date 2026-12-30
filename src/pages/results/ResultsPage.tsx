@@ -141,7 +141,7 @@ function Body({ data, reload }: { data: MyResults; reload: () => void }) {
         </div>
       </SectionCard>
 
-      <SectionCard title="Calls" icon={<Phone size={18} className="text-gray-400" aria-hidden="true" />} note="From the T-Mobile invoices, after each billing period; days of leave do not count">
+      <SectionCard title="Calls" icon={<Phone size={18} className="text-gray-400" aria-hidden="true" />} note="Days of leave do not count">
         <CallsList calls={data.calls} goals={goals} />
       </SectionCard>
 

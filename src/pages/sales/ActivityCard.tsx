@@ -2,7 +2,7 @@ import { Phone } from 'lucide-react';
 import { formatDay, formatNumber } from '../../../shared/format.ts';
 import { dayOf } from '../../../shared/dashboard.ts';
 import { heldInMonth, MEETING_MODE_LABELS, monthGoal, type ClientMeeting } from '../../../shared/clientMeetings.ts';
-import type { CallsOfPeriod, ResultGoals } from '../../../shared/myResults.ts';
+import { CALLS_NOTE, type CallsOfPeriod, type ResultGoals } from '../../../shared/myResults.ts';
 import { monthLabel, type SalesPeriod, type TraderActivity } from '../../../shared/salesApi.ts';
 import { meetingsLabel, meetingsMet } from '../../../shared/salesPay.ts';
 import { Pill } from '../../components/Pill';
@@ -13,12 +13,12 @@ const Goal = ({ met }: { met: boolean | null }) => (met == null ? null : <Pill t
 
 /** Calls per working day on the phone invoices, against the position's threshold. */
 export function CallsList({ calls, goals }: { calls: CallsOfPeriod[]; goals: ResultGoals }) {
-  if (!calls.length) return <EmptyState>No settled period yet: calls show after the T-Mobile invoice.</EmptyState>;
+  if (!calls.length) return <EmptyState>No calls yet. {CALLS_NOTE}</EmptyState>;
   return (
     <ul className="divide-y divide-gray-100 text-sm">
       <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-gray-500">
         <span>After {formatDay(calls[0].to)}</span>
-        <span>Not settled yet, waiting for the T-Mobile invoice</span>
+        <span>Counted after the month is closed</span>
       </li>
       {calls.map((c) => (
         <li key={`${c.from}-${c.to}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">

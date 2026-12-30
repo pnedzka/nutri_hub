@@ -42,8 +42,8 @@ test('@phone a trader sees the result, adds a meeting with a colleague and finds
   const widget = results(page);
   await expect(widget.getByText('The Financial Department has not counted all the costs of your transactions yet.')).toBeVisible();
   await expect(widget.getByText('Margins from Financial Department as of')).toBeVisible();
-  await expect(widget.getByText('last settled period: 2 Nov 2026 – 1 Dec 2026')).toBeVisible();
-  await expect(widget.getByText('Newer calls show after the next T-Mobile invoice.')).toBeVisible();
+  await expect(widget.getByText('2 Nov 2026 – 1 Dec 2026')).toBeVisible();
+  await expect(widget.getByText('Calls are counted after the month is closed.')).toBeVisible();
   await expect(widget.getByText('25% of break-even')).toBeVisible();
   await expect(widget.getByText('threshold 11, met')).toBeVisible();
 
@@ -149,7 +149,7 @@ test('@phone the page My results has the whole quarter; the calendar has the col
   await expect(page.getByRole('heading', { name: 'My results' })).toBeVisible();
   for (const name of ['Result of the quarter', 'Needs your attention', 'Meetings with clients', 'Calls', 'Margin by month', 'Sales by month', 'Customer inquiries', 'Clients']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await expect(page.getByText('2 of 3')).toBeVisible();
-  await expect(page.getByText('Not settled yet, waiting for the T-Mobile invoice')).toBeVisible();
+  await expect(page.getByText('Counted after the month is closed', { exact: true })).toBeVisible();
   // Nothing about colleagues.
   await expect(page.getByText('Alice Alpha')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

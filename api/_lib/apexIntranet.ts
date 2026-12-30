@@ -27,7 +27,7 @@ import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { myResults } from './myResults.js';
-import { CALLS_AFTER_INVOICE, costsPendingText, type MyResults } from '../../shared/myResults.js';
+import { CALLS_NOTE, costsPendingText, type MyResults } from '../../shared/myResults.js';
 import { db } from './supabase.js';
 import { seesEquipment, TYPE_NAMES } from '../../shared/onboarding.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
@@ -204,7 +204,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'my_results',
     description:
-      "The asker's own results as a trader (Intranet → My results, only the Trade department): the margin of a quarter against the break-even and the target, whether the Financial Department has counted all the costs (if not, the margin is not complete), the place among the traders, calls a day from the phone invoices, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. Only the asker's own numbers; pay, bonus and commission are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
+      "The asker's own results as a trader (Intranet → My results, only the Trade department): the margin of a quarter against the break-even and the target, whether the Financial Department has counted all the costs (if not, the margin is not complete), the place among the traders, calls a day in the closed months, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. Only the asker's own numbers; pay, bonus and commission are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
     input_schema: { type: 'object', properties: { quarter: str('The first day of a quarter, YYYY-MM-DD (e.g. 2026-10-01); default the current quarter.') } },
   },
   {
@@ -305,8 +305,8 @@ export function compactResults(r: MyResults) {
     costsNote: r.result ? costsPendingText(r.result) : null,
     place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
     thresholds: r.goals,
-    callsByPhoneInvoice: r.calls,
-    callsNote: `Only settled T-Mobile billing periods. ${CALLS_AFTER_INVOICE} Never say that the current month has no calls or misses the threshold.`,
+    callsByClosedMonth: r.calls,
+    callsNote: `${CALLS_NOTE} Do not mention invoices or the phone operator. Never say that the current month has no calls or misses the threshold.`,
     meetingsHeldThisMonth: { month: r.meetings.month, inPerson: r.meetings.inPerson, video: r.meetings.video },
     meetings: r.meetings.list.slice(0, 40).map((x) => ({ client: x.client, clientPeople: x.clientPeople, mode: x.mode, place: x.place, start: x.startsAt, end: x.endsAt, traders: x.traders.map((t) => t.name), tookPlace: Boolean(x.heldAt) })),
   };

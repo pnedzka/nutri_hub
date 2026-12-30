@@ -26,9 +26,9 @@ export interface ResultGoals {
 
 /**
  * Calls are known only after T-Mobile settles a billing period and its invoice is imported (Paweł 30.12.2026), so the
- * running month is "not settled yet", never zero or a missed threshold.
+ * running month is never zero or a missed threshold. Traders read only this sentence, nothing about invoices or T-Mobile.
  */
-export const CALLS_AFTER_INVOICE = 'Newer calls show after the next T-Mobile invoice.';
+export const CALLS_NOTE = 'Calls are counted after the month is closed.';
 
 /** Calls of one phone invoice (Phone calls analyser), the newest first in a list. */
 export interface CallsOfPeriod {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatDay, formatNumber } from '../../../shared/format.ts';
-import { CALLS_AFTER_INVOICE, costsPendingText, type MyResults } from '../../../shared/myResults.ts';
+import { CALLS_NOTE, costsPendingText, type MyResults } from '../../../shared/myResults.ts';
 import { FORECAST_FROM_DAY, eur, monthLabel, pct, quarterForecast, quarterLabel, targetPct } from '../../../shared/salesApi.ts';
 import { meetingsLabel, meetingsMet } from '../../../shared/salesPay.ts';
 import { MissingCostsNote } from '../../components/MissingCostsNote';
@@ -72,8 +72,8 @@ export function CallsTile({ data }: { data: MyResults }) {
       goal={
         <>
           {goal != null && `threshold ${goal}${met == null ? '' : met ? ', met' : ', not met'}`}
-          <span className="block text-gray-500">{c ? `last settled period: ${formatDay(c.from)} – ${formatDay(c.to)}` : 'No settled period yet.'}</span>
-          <span className="block text-gray-500">{c ? CALLS_AFTER_INVOICE : 'Calls show after the T-Mobile invoice.'}</span>
+          <span className="block text-gray-500">{c && `${formatDay(c.from)} – ${formatDay(c.to)}`}</span>
+          <span className="block text-gray-500">{CALLS_NOTE}</span>
         </>
       }
     />
