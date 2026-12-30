@@ -48,7 +48,7 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
   const d = e.details;
   switch (e.action) {
     case 'created':
-      return d.source === 'manual' ? 'Added by hand' : 'Application from join@';
+      return d.source === 'manual' ? 'Added by hand' : d.source === 'pracuj' ? 'Application from Pracuj.pl' : 'Application from join@';
     case 'status':
       return `Status: ${isStatus(d.to) ? STATUS_LABELS[d.to] : String(d.to)}`;
     case 'position':
@@ -240,7 +240,7 @@ export function CandidateDetail() {
                 ['E-mail', c.email ? <a href={`mailto:${c.email}`} className="tap link">{c.email}</a> : '–'],
                 ['Phone', c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="tap link">{c.phone}</a> : '–'],
                 ['Applies for', c.appliedFor],
-                ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : 'join@'}`],
+                ['Received', `${dateTime(c.receivedAt)} · ${c.source === 'manual' ? 'added by hand' : c.source === 'pracuj' ? 'Pracuj.pl' : 'join@'}`],
                 ['Applications', c.applications > 1 ? `${c.applications} e-mails${c.lastReceivedAt ? `, last ${dateTime(c.lastReceivedAt)}` : ''}` : null],
               ]}
             />
@@ -425,7 +425,7 @@ export function CandidateDetail() {
 
       <div className="contents lg:block lg:min-w-0 lg:space-y-4">
       {(c.message || c.mailSubject) && (
-        <Section title={c.source === 'manual' ? 'Where the candidate comes from' : 'E-mail to join@'}>
+        <Section title={c.source === 'manual' ? 'Where the candidate comes from' : c.source === 'pracuj' ? 'Application on Pracuj.pl' : 'E-mail to join@'}>
           <div className="space-y-2 text-sm">
             {c.mailSubject && <p className="font-medium text-gray-900">{c.mailSubject}</p>}
             {c.mailFrom && <p className="text-xs text-gray-500">From: {c.mailFrom}</p>}

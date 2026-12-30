@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MailSearch, Plus, UserRoundSearch } from 'lucide-react';
+import { FileArchive, MailSearch, Plus, UserRoundSearch } from 'lucide-react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import type { FetchResult, RecruitmentSetup } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
@@ -12,13 +12,14 @@ import { useToast } from '../../lib/toast';
 import { CandidateDetail } from './CandidateDetail';
 import { CandidateForm } from './CandidateForm';
 import { CandidateList } from './CandidateList';
+import { PracujImport } from './PracujImport';
 import { PositionsPage } from './PositionsPage';
 import { RecruitmentSettingsPage } from './RecruitmentSettingsPage';
 import { RECRUITMENT_API, SetupContext, post } from './common';
 
 /**
- * Recruitment (12.12.2026): candidates' applications from join@ (read every 2 hours on working days) and added by
- * hand, with the CV, a summary by Claude, statuses, notes and ratings. Recruitment administration (and administrators)
+ * Recruitment (12.12.2026): candidates' applications from join@ (read every 2 hours on working days), from a package of
+ * Pracuj.pl (30.12.2026) and added by hand, with the CV, a summary by Claude, statuses, notes and ratings. Recruitment administration (and administrators)
  * also keep the positions, delete candidates on request and set how long the data is kept (GDPR).
  */
 export function RecruitmentPage() {
@@ -79,6 +80,10 @@ export function RecruitmentPage() {
                   Check join@ now
                 </Button>
               )}
+              <Button variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => navigate('/recruitment/import')}>
+                <FileArchive size={16} />
+                Import from Pracuj.pl
+              </Button>
               <Button className="min-h-11 sm:min-h-0" onClick={() => navigate('/recruitment/new')}>
                 <Plus size={16} />
                 Add candidate
@@ -88,7 +93,7 @@ export function RecruitmentPage() {
         }
         facts={!onTab}
       >
-        {onTab ? 'Applications from join@nutripartners.co. The summaries are written by AI: always check the CV.' : facts}
+        {onTab ? 'Applications from join@nutripartners.co and Pracuj.pl. The summaries are written by AI: always check the CV.' : facts}
       </PageHeader>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!setup && !error && <Loading />}
@@ -102,6 +107,7 @@ export function RecruitmentPage() {
               <Route path="positions" element={<PositionsPage />} />
               {admin && <Route path="settings" element={<RecruitmentSettingsPage />} />}
               <Route path="new" element={<CandidateForm />} />
+              <Route path="import" element={<PracujImport />} />
               <Route path=":id" element={<CandidateDetail />} />
             </Routes>
           </CrumbsContext.Provider>

@@ -20,8 +20,11 @@ create table if not exists reports.margin_transactions (
   revenue_eur_cents bigint not null default 0,
   cost_eur_cents bigint not null default 0,
   net_margin_eur_cents bigint not null default 0,
+  -- [{ kind: direct | indirect, type, label, supplier_name, invoice_number, issue_date, amount_eur_cents }], 30.12.2026
+  costs jsonb not null default '[]'::jsonb,
   synced_at timestamptz not null default now()
 );
+alter table reports.margin_transactions add column if not exists costs jsonb not null default '[]'::jsonb;
 create index if not exists margin_transactions_issue_date_idx on reports.margin_transactions (issue_date);
 
 create table if not exists reports.margin_trader_shares (
@@ -84,14 +87,14 @@ begin
   delete from reports.margin_transactions where issue_date between v_from and v_to;
 
   insert into reports.margin_transactions (key, invoice_id, invoice_number, issue_date, client_name,
-    revenue_eur_cents, cost_eur_cents, net_margin_eur_cents, synced_at)
+    revenue_eur_cents, cost_eur_cents, net_margin_eur_cents, costs, synced_at)
   select t->>'key', nullif(t->>'invoice_id','')::uuid, t->>'invoice_number', (t->>'issue_date')::date, t->>'client_name',
     coalesce((t->>'revenue_eur_cents')::bigint,0), coalesce((t->>'cost_eur_cents')::bigint,0),
-    coalesce((t->>'net_margin_eur_cents')::bigint,0), now()
+    coalesce((t->>'net_margin_eur_cents')::bigint,0), case when jsonb_typeof(t->'costs') = 'array' then t->'costs' else '[]'::jsonb end, now()
   from jsonb_array_elements(v_tx) t
   on conflict (key) do update set invoice_id = excluded.invoice_id, invoice_number = excluded.invoice_number,
     issue_date = excluded.issue_date, client_name = excluded.client_name, revenue_eur_cents = excluded.revenue_eur_cents,
-    cost_eur_cents = excluded.cost_eur_cents, net_margin_eur_cents = excluded.net_margin_eur_cents, synced_at = now();
+    cost_eur_cents = excluded.cost_eur_cents, net_margin_eur_cents = excluded.net_margin_eur_cents, costs = excluded.costs, synced_at = now();
 
   delete from reports.margin_trader_shares s
   using jsonb_array_elements(v_tx) t where s.transaction_key = t->>'key';

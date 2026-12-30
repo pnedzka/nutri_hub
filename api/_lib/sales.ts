@@ -74,7 +74,11 @@ type Fn =
   | 'sales_linkedin'
   | 'sales_inquiries'
   | 'sales_missing_costs'
-  | 'my_results';
+  | 'my_results'
+  | 'commission_quarter'
+  | 'commission_trader'
+  | 'commission_act'
+  | 'commission_new_closures';
 
 type LinkedinData = { latest: LinkedinLatest[]; history: LinkedinPoint[] };
 

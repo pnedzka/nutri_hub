@@ -27,7 +27,8 @@ export const isClosedStatus = (status: CandidateStatus) => status === 'hired' ||
 
 /** An e-mail to join@ that is an application, or something else (an offer of a service, a newsletter). */
 export type CandidateKind = 'application' | 'other';
-export type CandidateSource = 'join' | 'manual';
+/** join@, added by hand, or the package from Strefa Pracuj.pl (30.12.2026). */
+export type CandidateSource = 'join' | 'manual' | 'pracuj';
 /** The summary by Claude: waiting, written, failed (can be run again), or not possible (no CV nor text). */
 export type SummaryState = 'pending' | 'done' | 'failed' | 'none';
 
@@ -117,7 +118,7 @@ export interface Candidate extends CandidateListItem {
   events: CandidateEvent[];
   /** E-mails sent to the candidate from join@ and their replies to join@ (stage 4), the newest first. */
   messages: SentMessage[];
-  /** Other cards that may be the same person (the same name, another e-mail): a person decides to merge them. */
+  /** Other cards that may be the same person (the same name or phone, another e-mail): a person decides to merge them. */
   duplicates: { id: string; fullName: string | null; email: string | null; receivedAt: string }[];
   /** Interviews (stage 3), the newest first. */
   interviews: Interview[];
@@ -197,6 +198,30 @@ export interface FetchResult {
   replies: number;
   /** More e-mails wait (the time of one run ran out). */
   more: boolean;
+}
+
+/** One application from the Pracuj.pl package (shared/pracujPackage.ts); the files go to storage with one-time links. */
+export interface PracujApplication {
+  /** The candidate's number in Pracuj.pl: an application is taken only once. */
+  pracujId: number;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  /** The title of the job advert. */
+  offer: string | null;
+  location: string | null;
+  /** Answers, message and consents from the form. */
+  text: string | null;
+  appliedAt: string;
+  files: { name: string; mime: string; size: number }[];
+}
+
+export interface PracujResult {
+  imported: number;
+  merged: number;
+  summarised: number;
+  /** Summaries still to write: the step can be called again. */
+  waiting: number;
 }
 
 export const RECRUITMENT_API = '/api/people?resource=recruitment';
@@ -283,6 +308,51 @@ export function cleanCandidate(body: unknown): CandidateInput {
   const phone = text(b.phone, 40, 'The phone');
   if (phone && !/^[+()\d][\d\s()./-]{4,}$/.test(phone)) throw new RecruitmentError('The phone number is not valid.');
   return { fullName, email, phone };
+}
+
+const cut = (value: unknown, max: number): string | null => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+
+/** The number of a candidate in Pracuj.pl (a positive whole number, also as text). */
+export function pracujNumber(value: unknown): number {
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n <= 0) throw new RecruitmentError('The Pracuj.pl number is not valid.');
+  return n;
+}
+
+export function cleanPracujIds(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length > 2000) throw new RecruitmentError('Send a list of at most 2000 Pracuj.pl numbers.');
+  return [...new Set(value.map(pracujNumber))];
+}
+
+/**
+ * An application from Pracuj.pl. A person wrote these fields in another service, so a strange phone or e-mail is left
+ * out instead of refusing the whole application; files of other types or too big are left out too.
+ */
+export function cleanPracujApplication(body: unknown, now = new Date()): PracujApplication {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const email = cut(b.email, 254)?.toLowerCase() ?? null;
+  const phone = cut(b.phone, 40);
+  const at = typeof b.appliedAt === 'string' ? Date.parse(b.appliedAt) : NaN;
+  const files: PracujApplication['files'] = [];
+  for (const f of Array.isArray(b.files) ? b.files : []) {
+    try {
+      files.push(cleanUpload(f));
+    } catch (error) {
+      if (!(error instanceof RecruitmentError)) throw error;
+    }
+  }
+  return {
+    pracujId: pracujNumber(b.pracujId),
+    fullName: [cut(b.firstName, 60), cut(b.lastName, 60)].filter(Boolean).join(' ').slice(0, 120) || null,
+    email: email && EMAIL.test(email) ? email : null,
+    phone: phone && /^[+()\d][\d\s()./-]{4,}$/.test(phone) ? phone : null,
+    offer: cut(b.offer, 200),
+    location: cut(b.location, 200),
+    text: cut(b.text, 19_000),
+    // A date from the future would keep the data longer than the GDPR settings allow.
+    appliedAt: new Date(Number.isFinite(at) ? Math.min(at, now.getTime()) : now.getTime()).toISOString(),
+    files: files.slice(0, MAX_FILES),
+  };
 }
 
 export function cleanPositionTitle(value: unknown): string {
@@ -648,9 +718,16 @@ export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles:
   if (!kept.appliedFor && source.appliedFor) patch.applied_for = source.appliedFor;
   if (!kept.positionId && source.positionId) patch.position_id = source.positionId;
   if (source.rating && (!kept.rating || source.rating > kept.rating)) patch.rating = source.rating;
-  if (kept.status === 'rejected' && kept.closedAt && Date.parse(lastApplied(source)) > Date.parse(kept.closedAt)) {
+  // The card that stays is the older one, but the team may have worked on the other (30.12.2026: an older application
+  // from Pracuj.pl and a later e-mail to join@): its status stays.
+  const [worked, other] = kept.status === 'new' && source.status !== 'new' ? [source, kept] : [kept, source];
+  const again = worked.status === 'rejected' && worked.closedAt && Date.parse(lastApplied(other)) > Date.parse(worked.closedAt);
+  if (again && worked === kept) {
     patch.status = 'new';
     patch.closed_at = null;
+  } else if (!again && worked === source) {
+    patch.status = source.status;
+    patch.closed_at = source.closedAt;
   }
   // The newest CV is read again, so the summary is of the person as they are now.
   if (sourceHasFiles) patch.summary_state = 'pending';
@@ -680,6 +757,12 @@ export const personKey = (email: string | null | undefined) => (email && email.t
 export const sameName = (a: string | null, b: string | null) => {
   const norm = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase().replace(/\s+/g, ' ').trim();
   return Boolean(a && b && norm(a) && norm(a) === norm(b));
+};
+
+/** The same phone number (the last 9 digits, so with or without +48): also only a hint. */
+export const samePhone = (a: string | null, b: string | null) => {
+  const [x, y] = [a, b].map((p) => (p ?? '').replace(/\D/g, '').slice(-9));
+  return x.length === 9 && x === y;
 };
 
 // --- answers from templates ------------------------------------------------------------------------------------------

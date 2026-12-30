@@ -7,7 +7,7 @@
 //
 // The person is always the signed-in one (their e-mail in the central database); another trader only for those who
 // read Sales performance anyway. The answer has the person's own numbers and the place among the traders, never names or
-// numbers of colleagues, pay or commission.
+// numbers of colleagues or pay; the commission only of the person themselves (administrators see it on a trader's page too).
 
 import { canUse } from '../../shared/access.js';
 import { heldInMonth, sortMeetings, type ClientMeeting } from '../../shared/clientMeetings.js';
@@ -15,6 +15,7 @@ import { canSeeWidget, dayOf, dayStart, monthOf, shiftDay, shiftMonth, monthStar
 import { quarterOf, quarterParam, type CallsOfPeriod, type MyResults, type QuarterResult, type ResultDetails, type ResultGoals } from '../../shared/myResults.js';
 import { traderIdOf, type SalesTrader, type TraderActivity, type TraderMargin } from '../../shared/salesApi.js';
 import { requireUser } from './auth.js';
+import { myCommission } from './commissions.js';
 import { callsOf } from './calls.js';
 import { meetingsBetween } from './clientMeetings.js';
 import { HttpError, handle, json } from './http.js';
@@ -98,7 +99,7 @@ async function detailsOf(employeeId: number, from: string, to: string): Promise<
 }
 
 /** Results of the signed-in trader (also for the AI Assistant), or of `employeeId` for a reader of Sales performance. */
-export async function myResults(who: { id: string; email: string; name: string }, options: { page?: boolean; quarter?: string | null; employeeId?: number | null } = {}): Promise<MyResults> {
+export async function myResults(who: { id: string; email: string; name: string }, options: { page?: boolean; quarter?: string | null; employeeId?: number | null; commission?: boolean } = {}): Promise<MyResults> {
   const today = dayOf(new Date());
   const month = monthOf(new Date());
   const from = quarterParam(options.quarter ?? null, today);
@@ -117,10 +118,12 @@ export async function myResults(who: { id: string; email: string; name: string }
   const profileId = other ? await profileIdOf(r!.email) : who.id;
   // The widget: this month, earlier meetings that wait for the tick (up to two months back) and the coming ones.
   const start = [quarter.from, shiftMonth(month, -2) + '-01'].sort()[0];
-  const [calls, all, details] = await Promise.all([
+  const [calls, all, details, commission] = await Promise.all([
     profileId && (r || unavailable) ? callsOf(profileId).catch((error) => (logError('results.calls', error), [] as CallsOfPeriod[])) : Promise.resolve([]),
     profileId ? meetingsBetween(dayStart(start), dayStart(shiftDay(today, 400)), profileId) : Promise.resolve([]),
     options.page && r ? detailsOf(Number(r.employeeId), quarter.from, quarter.to < today ? quarter.to : today) : Promise.resolve(null),
+    // Extra information: without it the results still open.
+    options.commission && r ? myCommission({ email: null, employeeId: Number(r.employeeId) }, quarter.from).catch(() => null) : Promise.resolve(null),
   ]);
   const monthFrom = monthStart(month);
   const list = sortMeetings(all).filter((m) => !m.heldAt || m.startsAt >= (options.page ? dayStart(quarter.from) : monthFrom));
@@ -135,6 +138,7 @@ export async function myResults(who: { id: string; email: string; name: string }
     calls,
     meetings: { month, ...heldInMonth(all, month), list },
     ...(other ? { preview: true } : {}),
+    ...(commission ? { commission } : {}),
     ...(details ? { details } : {}),
   };
 }
@@ -149,11 +153,11 @@ export function resultsGet(request: Request): Promise<Response> {
       if (!canUse(viewer, 'sales')) throw new HttpError(403, 'You can see only your own results.');
       const employeeId = traderIdOf(params.get('trader'));
       if (employeeId == null) throw new HttpError(400, 'Unknown trader.');
-      return json(await myResults({ id: viewer.id, email: viewer.email, name: '' }, { page, quarter: params.get('quarter'), employeeId }));
+      return json(await myResults({ id: viewer.id, email: viewer.email, name: '' }, { page, quarter: params.get('quarter'), employeeId, commission: page && viewer.role === 'admin' }));
     }
     const { data, error } = await db().from('profiles').select('full_name, department').eq('id', viewer.id).maybeSingle();
     if (error) throw error;
     if (!canSeeWidget({ role: viewer.role, apps: viewer.apps, department: (data?.department as string | null) ?? null }, 'results')) throw new HttpError(403, 'My results are for the Trade department.');
-    return json(await myResults({ id: viewer.id, email: viewer.email, name: (data?.full_name as string | null)?.trim() || viewer.email }, { page, quarter: params.get('quarter') }));
+    return json(await myResults({ id: viewer.id, email: viewer.email, name: (data?.full_name as string | null)?.trim() || viewer.email }, { page, quarter: params.get('quarter'), commission: page }));
   });
 }

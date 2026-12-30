@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { formatDayTime, formatNumber } from '../../../shared/format.ts';
 import { ModuleTabs } from '../../components/ModuleTabs';
+import { canUse } from '../../../shared/access.ts';
+import { CommissionTraderPage, CommissionsPage } from './CommissionsPage';
 import { SettingsPage } from './SettingsPage';
 import { ReportView, ReportsList } from './ReportsPage';
 import { PeriodPicker } from './PeriodPicker';
@@ -1213,18 +1215,30 @@ function LinkedinCard({ data, name }: { data: NonNullable<SalesTrader['linkedin'
 const TABS = [
   { to: '/sales', label: 'Overview' },
   { to: '/sales/reports', label: 'Reports' },
+  { to: '/sales/commissions', label: 'Commissions' },
   { to: '/sales/settings', label: 'Settings' },
 ];
 
+const COMMISSIONS = '/sales/commissions';
+
+/** Sales performance itself, and the commissions (administrators and "Commission settlements", 30.12.2026). */
+function useSees() {
+  const user = useAuth((s) => s.user);
+  return { sales: Boolean(user && canUse(user, 'sales')), commissions: Boolean(user && canUse(user, 'commissions')) };
+}
+
 function WithTabs({ children }: { children: ReactNode }) {
   const admin = useIsAdmin();
-  const { trail, title, facts, onTab, context } = useModuleTrail({ to: '/sales', label: 'Sales performance' }, TABS.map((t) => t.to));
+  const sees = useSees();
+  // Administration has only the commissions, so the module is that page for them.
+  const root = sees.sales ? { to: '/sales', label: 'Sales performance' } : { to: COMMISSIONS, label: 'Commissions' };
+  const { trail, title, facts, onTab, context } = useModuleTrail(root, TABS.map((t) => t.to));
   return (
     <div className="space-y-6">
       <PageHeader title={title} icon={BarChart3} trail={trail} facts={!onTab}>
-        {onTab ? 'The sales team at a glance. For the board and people with access.' : facts}
+        {!onTab ? facts : sees.sales ? 'The sales team at a glance. For the board and people with access.' : 'Quarterly commissions of the traders.'}
       </PageHeader>
-      <ModuleTabs label="Sales performance" tabs={admin ? TABS : TABS.filter((t) => t.to !== '/sales/settings')} />
+      {sees.sales && <ModuleTabs label="Sales performance" tabs={TABS.filter((t) => (t.to !== '/sales/settings' || admin) && (t.to !== COMMISSIONS || sees.commissions))} />}
       <CrumbsContext.Provider value={context}>{children}</CrumbsContext.Provider>
     </div>
   );
@@ -1232,6 +1246,19 @@ function WithTabs({ children }: { children: ReactNode }) {
 
 export function SalesPage() {
   const admin = useIsAdmin();
+  const sees = useSees();
+  const commissions = [
+    <Route key="list" path="commissions" element={<WithTabs><CommissionsPage /></WithTabs>} />,
+    <Route key="trader" path="commissions/:traderId" element={<WithTabs><CommissionTraderPage /></WithTabs>} />,
+  ];
+  if (!sees.sales) {
+    return (
+      <Routes>
+        {commissions}
+        <Route path="*" element={<Navigate to={COMMISSIONS} replace />} />
+      </Routes>
+    );
+  }
   return (
     <Routes>
       <Route
@@ -1270,6 +1297,7 @@ export function SalesPage() {
           </WithTabs>
         }
       />
+      {sees.commissions ? commissions : <Route path="commissions/*" element={<Navigate to="/sales" replace />} />}
       <Route path=":id" element={<TraderReport />} />
     </Routes>
   );
