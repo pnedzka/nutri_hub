@@ -184,6 +184,9 @@ function mailboxState(value: Record<string, unknown>): MailboxState {
   };
 }
 
+/** When join@ was read last (AI Assistant). */
+export const mailboxStatus = async (): Promise<MailboxState> => mailboxState(await readState('mailbox'));
+
 // --- reading --------------------------------------------------------------------------------------------------------
 
 const CANDIDATE_COLUMNS =
@@ -191,7 +194,7 @@ const CANDIDATE_COLUMNS =
 
 type Row = Record<string, unknown>;
 
-async function positions(): Promise<Position[]> {
+export async function positions(): Promise<Position[]> {
   const rows = (await run('recruitment.positions', db().from('recruitment_positions').select('id, title, closed_at, created_at').order('created_at', { ascending: false }))) as Row[];
   const counts = (await run('recruitment.positions.count', db().from('recruitment_candidates').select('position_id').eq('kind', 'application').not('position_id', 'is', null))) as Row[];
   const by = new Map<string, number>();
@@ -253,7 +256,7 @@ async function fileCounts(ids: string[]): Promise<Map<string, number>> {
   return counts;
 }
 
-async function list(kind: CandidateKind): Promise<CandidateListItem[]> {
+export async function list(kind: CandidateKind): Promise<CandidateListItem[]> {
   const [rows, all, config] = await Promise.all([
     run('recruitment.list', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('kind', kind).order('received_at', { ascending: false }).limit(2000)) as Promise<Row[]>,
     positions(),
@@ -271,7 +274,7 @@ async function names(ids: (string | null)[]): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [String(r.id), (r.full_name as string | null)?.trim() || String(r.email)]));
 }
 
-async function candidate(id: string): Promise<Candidate> {
+export async function candidate(id: string): Promise<Candidate> {
   const row = (await run('recruitment.candidate', db().from('recruitment_candidates').select(CANDIDATE_COLUMNS).eq('id', id).maybeSingle())) as Row | null;
   if (!row) throw new HttpError(404, 'This candidate was not found. Their data may have been deleted.');
   const [files, notes, events, all, config, sent, namesakes, interviews] = await Promise.all([
@@ -1018,6 +1021,20 @@ async function finishPracuj(baseUrl: string): Promise<PracujResult> {
 
 // --- deleting -------------------------------------------------------------------------------------------------------
 
+/**
+ * AI Assistant conversations that show this candidate go together with their data (30.12.2026), also what Insights keeps
+ * of them (a review holds the question). The answers' sources name the candidates (api/_lib/apexRecruitment.ts).
+ */
+export async function forgetInChat(candidateId: string): Promise<void> {
+  const rows = (await run('recruitment.delete.chat', db().from('apex_messages').select('conversation_id').contains('sources', JSON.stringify([{ candidates: [candidateId] }])))) as Row[];
+  const ids = [...new Set(rows.map((r) => String(r.conversation_id)))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100);
+    await run('recruitment.delete.chat.reviews', db().from('apex_reviews').delete().in('conversation_id', some));
+    await run('recruitment.delete.chat.conversations', db().from('apex_conversations').delete().in('id', some));
+  }
+}
+
 async function removeCandidate(id: string, reason: 'retention' | 'request' | 'manual' | 'other_mail', actorId: string | null): Promise<void> {
   const row = (await run('recruitment.delete.row', db().from('recruitment_candidates').select('kind, received_at').eq('id', id).maybeSingle())) as Row | null;
   if (!row) return;
@@ -1026,6 +1043,7 @@ async function removeCandidate(id: string, reason: 'retention' | 'request' | 'ma
     const { error } = await db().storage.from(BUCKET).remove(files.map((f) => String(f.path)));
     if (error) throw failed('recruitment.delete.storage', error as { code?: string });
   }
+  await forgetInChat(id);
   await dropCandidateInterviews(id);
   await run('recruitment.delete', db().from('recruitment_candidates').delete().eq('id', id));
   await run('recruitment.delete.log', db().from('recruitment_deletions').insert({ reason, kind: row.kind, received_at: row.received_at, actor_id: actorId }));
