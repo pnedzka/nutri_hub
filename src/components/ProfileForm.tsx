@@ -38,7 +38,7 @@ export function ProfileForm({ person, offices, onSaved, asAdmin = false }: { per
   const [photoBusy, setPhotoBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const id = asAdmin ? person.id : undefined;
-  // The title sets a trader's targets, so nobody changes their own and the sales team's are for administrators.
+  // The title sets a trader's targets, so nobody changes their own and those with a commission plan are for administrators.
   const isAdmin = viewer?.role === 'admin';
   const picksTitle = isAdmin || (asAdmin && viewer?.id !== person.id && !levelOfTitle(person.jobTitle));
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(person));
@@ -128,7 +128,7 @@ export function ProfileForm({ person, offices, onSaved, asAdmin = false }: { per
           <Input label="Full name" maxLength={NAME_MAX} autoComplete="name" {...field('name')} />
           <Input label="E-mail (sign-in)" value={person.email} disabled readOnly id="profile-email" />
           {picksTitle ? (
-            <JobTitleSelect key={person.jobTitle} id="profile-jobTitle" value={draft.jobTitle} sales={isAdmin} onChange={(jobTitle) => setDraft((d) => ({ ...d, jobTitle }))} />
+            <JobTitleSelect key={person.jobTitle} id="profile-jobTitle" value={draft.jobTitle} withPlan={isAdmin} onChange={(jobTitle) => setDraft((d) => ({ ...d, jobTitle }))} />
           ) : (
             <Input label="Job title" value={person.jobTitle ?? ''} disabled readOnly id="profile-jobTitle" />
           )}

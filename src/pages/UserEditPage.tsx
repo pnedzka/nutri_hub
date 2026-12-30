@@ -335,13 +335,13 @@ function PositionCard({ user, onSaved }: { user: UserRow; onSaved: () => void })
           ) : (
             <>
               <p className="text-sm text-gray-900">
-                {current.level ? `${current.level}${current.since ? `, since ${formatDay(current.since)}` : ''}` : 'Not counted in the sales team'}
+                {current.level ? `${current.level}${current.since ? `, since ${formatDay(current.since)}` : ''}` : 'No commission plan'}
               </p>
               {current.level === wanted ? (
                 <p className="text-xs text-gray-500">Follows the job title in Contact details.</p>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  <p>The job title says {wanted ?? 'no sales position'}. Targets and commission still use {current.level ?? 'none'}.</p>
+                  <p>The job title says {wanted ?? 'no commission plan'}. Targets and commission still use {current.level ?? 'none'}.</p>
                   <Button size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => void follow()} isLoading={saving}>
                     Use the job title
                   </Button>

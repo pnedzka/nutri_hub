@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { levelOfTitle, otherTitles, SALES_TITLES } from '../../shared/jobTitles.ts';
+import { levelOfTitle, otherTitles, PLAN_TITLES } from '../../shared/jobTitles.ts';
 import { TEXT_MAX } from '../../shared/profile.ts';
 import { useLang } from '../lib/lang';
 import { usePeople } from '../lib/people';
@@ -9,10 +9,10 @@ import { Input } from './Input';
 const OTHER = '__other__';
 
 /**
- * The job title, chosen from a list (Paweł, 30.12.2026): a title of the sales team also sets the position in Sales
- * performance. "Other" opens a field for a title nobody has yet. `sales`: whether sales titles may be chosen.
+ * The job title, chosen from a list (Paweł, 30.12.2026): a title with a commission plan also sets the position in Sales
+ * performance. "Other" opens a field for a title nobody has yet. `withPlan`: whether titles with a commission plan may be chosen.
  */
-export function JobTitleSelect({ id, value, onChange, error, sales = true }: { id: string; value: string; onChange: (title: string) => void; error?: string; sales?: boolean }) {
+export function JobTitleSelect({ id, value, onChange, error, withPlan = true }: { id: string; value: string; onChange: (title: string) => void; error?: string; withPlan?: boolean }) {
   const { tr } = useLang();
   const { people, load } = usePeople();
   useEffect(() => void load(), [load]);
@@ -29,14 +29,14 @@ export function JobTitleSelect({ id, value, onChange, error, sales = true }: { i
         onChange={(e) => {
           const picked = e.target.value;
           setTyping(picked === OTHER);
-          onChange(picked === OTHER ? '' : (SALES_TITLES[picked as keyof typeof SALES_TITLES] ?? picked));
+          onChange(picked === OTHER ? '' : (PLAN_TITLES[picked as keyof typeof PLAN_TITLES] ?? picked));
         }}
         hint={levelOfTitle(value) ? tr('Sets the targets and commission in Sales performance.') : undefined}
       >
         <option value="">{tr('Not set')}</option>
-        {sales && (
-          <optgroup label={tr('Sales team')}>
-            {Object.entries(SALES_TITLES).map(([level, title]) => (
+        {withPlan && (
+          <optgroup label={tr('With a commission plan')}>
+            {Object.entries(PLAN_TITLES).map(([level, title]) => (
               <option key={level} value={level}>
                 {title}
               </option>

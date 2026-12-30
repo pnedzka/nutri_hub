@@ -693,8 +693,10 @@ export function periodName(period: ChosenPeriod): string {
 
 // ---- Settings (administrators) ----
 
-/** The positions of the sales team (owner's decisions of 3.12.2026: three ICT levels, then Business Development Manager). */
-export const ICT_LEVELS = ['Junior ICT', 'ICT', 'Senior ICT', 'Business Development Manager'] as const;
+/**
+ * The positions with a commission plan (owner's decisions of 3.12.2026: three ICT levels, then Business Development Manager; 30.12.2026: Purchase Manager, the
+ * ICT plan reversed). Keys of reports.ict_levels, also read by the commissions in NutriFlow: never rename them. */
+export const ICT_LEVELS = ['Junior ICT', 'ICT', 'Senior ICT', 'Business Development Manager', 'Purchase Manager'] as const;
 export type IctLevelName = (typeof ICT_LEVELS)[number];
 
 export interface SettingsLevel {

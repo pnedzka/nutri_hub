@@ -62,7 +62,7 @@ export const PL = {
   None: 'Brak',
   'A colleague who helps this person in the first weeks.': 'Kolega lub koleżanka do pomocy w pierwszych tygodniach.',
   'Not set': 'Nie wybrano',
-  'Sales team': 'Dział sprzedaży',
+  'With a commission plan': 'Z planem prowizji',
   'Other positions': 'Pozostałe stanowiska',
   'Other (type it)': 'Inne (wpisz)',
   'New job title': 'Nowe stanowisko',
