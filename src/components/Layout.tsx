@@ -64,8 +64,10 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      {/* Above the side menu, which reaches the bottom of the window. */}
-      <div className="relative z-10">
+      {/* Above the side menu, which reaches the bottom of the window. The footer is the last thing on the page: anything
+          under it would show the menu through (30.12.2026). While the assistant's button is there, the footer keeps its
+          right end free for it; very wide windows have that room anyway. */}
+      <div className="relative z-10 sm:max-[1528px]:[&:has(~.ask-apex)_footer]:pr-16">
         <Footer appName="Intranet" hubUrl="" Link={HubLink} />
       </div>
       {/* Your personal Nutri APEX: the assistant button on every screen (people with the chat). */}

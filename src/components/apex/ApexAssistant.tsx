@@ -113,8 +113,9 @@ export function ApexAssistant() {
   if (hidden) return null;
   return (
     <>
-    {/* Room at the end of the page, so the last rows, buttons and the footer scroll out from under the button. */}
-    <div className="h-16 shrink-0 bg-white" aria-hidden="true" />
+    {/* Phones: room at the end of the page, so the last rows, buttons and the footer scroll out from under the button.
+        From tablets up the button sits beside the footer's text instead (Layout.tsx). */}
+    <div className="h-16 shrink-0 bg-white sm:hidden" aria-hidden="true" />
     {/* .ask-apex hides under an open window, drawer or gallery (src/index.css). */}
     <div
       className={`ask-apex fixed bottom-3 right-3 sm:right-4 z-40 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)] transition-transform duration-200 motion-reduce:transition-none focus-within:translate-y-0 ${
