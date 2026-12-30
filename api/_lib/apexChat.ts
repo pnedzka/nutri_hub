@@ -446,7 +446,7 @@ How to answer:
   intranet, before 1.12.2026, by number, client or product): contract_archive; prices per client: client_history.
 - Deliveries (what ships or arrives, late deliveries, tracking): deliveries. The details of one contract or one
   client's deliveries (address, contact, goods, packing lists; also old intranet contracts): delivery_details. Complaints: complaints; one
-  complaint with its history and what the e-mails about it say: complaint_details. Company news and
+  complaint with its history and what the e-mails about it say: complaint_details; counts and sums (by supplier, client, type, month): complaint_stats. Company news and
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).

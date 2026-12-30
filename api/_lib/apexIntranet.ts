@@ -7,12 +7,13 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { canUse, isAvailable, seesRegulatory, toApps, type Role } from '../../shared/access.js';
 import { STATUS_LABELS, STATUSES, todoStatuses, viewsAllContracts, type Contract, type ContractList, type ContractStatus } from '../../shared/contractsApi.js';
 import { centralDb } from './central.js';
-import { complaintMails } from './complaints.js';
+import { complaintMails, members } from './complaints.js';
 import { CALENDAR_MAX_DAYS, canSeeWidget, seesDeliveries, type CalendarItem, type Viewer } from '../../shared/dashboard.js';
 import { LEAVE_STATUS_NAMES, LEAVE_TYPE_NAMES, type LeaveStatus, type LeaveType } from '../../shared/leave.js';
 import { calendarWeek, leaveOn } from './dashboard.js';
-import { MAIL_FIELDS, PARTY_LABELS, fieldNames, mailValue, type ComplaintMail } from '../../shared/complaintMails.js';
-import { ACTIVE_STATUSES, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, maySee, type Complaint, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
+import { MAIL_FIELDS, PARTY_LABELS, fieldNames, mailStatus, mailValue, type ComplaintMail } from '../../shared/complaintMails.js';
+import { COMPLAINT_GROUPS, complaintStats, type ComplaintGroup, type ComplaintRow } from '../../shared/complaintStats.js';
+import { ACTIVE_STATUSES, FILE_CATEGORY_LABELS, NEXT_STATUSES, OUTCOME_LABELS, SETTLEMENT_LABELS, STATUS_LABELS as COMPLAINT_STATUS_LABELS, TYPE_LABELS as COMPLAINT_TYPE_LABELS, answerOverdue, daysOpen, maySee, type Complaint, type ComplaintList, type ComplaintStatus, type ComplaintType } from '../../shared/complaintsApi.js';
 import { DELIVERY_GROUP_LABELS, DELIVERY_GROUPS, deliveryGroup, customerPickup, deliverySearch, deliveryWindow, packedShare, shippedShare, type DeliveryGroup, type DeliveryItem } from '../../shared/deliveries.js';
 import { isMonth, monthOf, monthStart, rank, shiftMonth, summarize, type ContractRow } from '../../shared/dashboard.js';
 import { plainText } from '../../shared/news.js';
@@ -139,7 +140,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'complaints',
     description:
-      'Complaints from the Complaints module: number, status (open, investigating, with supplier, resolved, closed, cancelled), type, client, supplier, product, sales and purchase contract, who handles it. The complaints that concern the asker; the complaint administration can ask for all.',
+      'Complaints from the Complaints module: number, status (open, investigating, with supplier, resolved, closed, cancelled), type, client, supplier, product, sales and purchase contract, who handles it, the date to answer the client (answerOverdue = it has passed and the complaint is still being handled) and days without any change. The complaints that concern the asker; the complaint administration can ask for all.',
     input_schema: {
       type: 'object',
       properties: {
@@ -152,8 +153,21 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'complaint_details',
     description:
-      "One complaint by its number (C-2026-001): status, client, supplier, goods, batch, quantity, amounts, the date to answer the client, outcome, history with comments, and summaries of the e-mails about it (what the client or the supplier wrote and when; read automatically from connected mailboxes only). For 'what is happening in complaint X' and 'did the client answer'. Only complaints that concern the asker; the complaint administration sees every one.",
+      "One complaint by its number (C-2026-001): status, client, supplier, goods, batch, quantity, amounts, the date to answer the client, who registered it, who owns the purchase contract, when it was resolved, outcome, history with comments, the names of its files (never what is in them), and summaries of the e-mails about it (what the client or the supplier wrote and when; read automatically from connected mailboxes only). For 'what is happening in complaint X' and 'did the client answer'. Only complaints that concern the asker; the complaint administration sees every one.",
     input_schema: { type: 'object', properties: { number: str('The number of the complaint, e.g. C-2026-001.') }, required: ['number'] },
+  },
+  {
+    name: 'complaint_stats',
+    description:
+      'Totals of complaints: how many, still open, past the date to answer the client, quantity, amounts claimed and agreed (per currency), average days to resolve; as a whole or split by supplier, client, product, type, status, handler, trader, outcome, settlement or month. For "which supplier has the most complaints" and "how much did complaints cost". Only complaints that concern the asker; the complaint administration gets all. Amounts are optional in a complaint: always say from how many complaints a sum comes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        by: { type: 'string', enum: [...COMPLAINT_GROUPS], description: 'Split by this (optional).' },
+        from: str('Registered from this day, YYYY-MM-DD (optional).'),
+        to: str('Registered until this day, YYYY-MM-DD (optional).'),
+      },
+    },
   },
   {
     name: 'client_transfers',
@@ -269,7 +283,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'my_contracts' || name === 'contract_archive') return isAvailable('contracts', modules) && usesContracts(person);
   if (name === 'deliveries' || name === 'delivery_details') return isAvailable('contracts', modules) && seesDeliveries(person);
   if (name === 'client_transfers') return usesContracts(person) || canUse(person, 'owner-lookup') || canUse(person, 'client-handover');
-  if (name === 'complaints' || name === 'complaint_details') return isAvailable('complaints', modules) && canUse(person, 'complaints');
+  if (name === 'complaints' || name === 'complaint_details' || name === 'complaint_stats') return isAvailable('complaints', modules) && canUse(person, 'complaints');
   if (name === 'company_news') return isAvailable('news', modules) && canUse(person, 'news');
   if (name === 'tool_invoices') return isAvailable('tool-invoices', modules) && canUse(person, 'tool-invoices');
   if (name === 'onboarding') return isAvailable('onboarding', modules) && seesEquipment(person);
@@ -344,6 +358,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       delivery_details: 'This person does not see Deliveries in the Intranet.',
       complaints: 'This person has no access to Complaints in the Intranet.',
       complaint_details: 'This person has no access to Complaints in the Intranet.',
+      complaint_stats: 'This person has no access to Complaints in the Intranet.',
       client_transfers: 'This person has no access to Client transfers in the Intranet.',
       company_news: 'This person has no access to News in the Intranet.',
       my_results: 'My results are for the Trade department.',
@@ -367,6 +382,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   if (name === 'contract_archive') return { text: JSON.stringify(await archiveOf(person!, input)), isError: false };
   if (name === 'delivery_details') return { text: JSON.stringify(await deliveryDetailsOf(person!, input)), isError: false };
   if (name === 'complaints') return { text: JSON.stringify(await complaintsOf(person!, input)), isError: false };
+  if (name === 'complaint_stats') return { text: JSON.stringify(await complaintStatsOf(person!, input)), isError: false };
   if (name === 'complaint_details') return { text: JSON.stringify(await complaintDetailsOf(person!, input)), isError: false };
   if (name === 'client_transfers') {
     const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? Math.round(input.limit) : 20;
@@ -786,6 +802,9 @@ async function complaintsOf(person: IntranetPerson, input: Record<string, unknow
       handler: c.handler?.name ?? null,
       opened: c.createdAt,
       lastChange: c.updatedAt,
+      answerClientBy: c.clientResponseDue,
+      ...(answerOverdue(c) ? { answerOverdue: true } : {}),
+      ...(ACTIVE_STATUSES.includes(c.status) ? { daysWithoutChange: daysOpen(c.updatedAt) } : {}),
     })),
   };
 }
@@ -799,11 +818,38 @@ async function complaintDetailsOf(person: IntranetPerson, input: Record<string, 
   if (!c || !maySee(c, { email: person.email, isComplaintAdmin: canUse(person, 'complaints-admin') })) {
     return { found: false, note: 'There is no such complaint among the ones this person may see.' };
   }
-  return complaintCard(c, await complaintMails(c.id, []));
+  return complaintCard(c, await complaintMails(c.id, await members()));
 }
+
+const dayOf = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null);
+
+/** complaint_stats: totals of the complaints the person sees in the module (all only for complaints-admin). */
+async function complaintStatsOf(person: IntranetPerson, input: Record<string, unknown>) {
+  const all = canUse(person, 'complaints-admin');
+  const from = dayOf(input.from);
+  const to = dayOf(input.to);
+  const { data, error } = await centralDb().schema('complaints_api').rpc('stats_rows', { p_email: all ? null : person.email, p_from: from, p_to: to });
+  // PGRST202: db/central/apex_chat_complaint_stats.sql has not been run yet.
+  if (error?.code === 'PGRST202') return { ready: false, note: 'Totals of complaints are not available yet; use the list (complaints).' };
+  if (error) throw new Error(`complaints_api.stats_rows failed (${error.code ?? 'unknown'})`);
+  const by = (COMPLAINT_GROUPS as readonly unknown[]).includes(input.by) ? (input.by as ComplaintGroup) : null;
+  return {
+    scope: all ? 'all complaints' : 'complaints that concern the asker',
+    registeredFrom: from,
+    registeredTo: to,
+    ...complaintStats((data ?? []) as ComplaintRow[], by),
+    note: 'Amounts, quantities and dates are missing in some complaints, so sums and averages cover only those that have them. Names are grouped as written in the complaints.',
+  };
+}
+
+/** A long text cut with a clear mark, so that the model says it has only a part. */
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (cut: ${text.length - max} more characters in the Intranet)` : text);
+const CARD_HISTORY = 20;
+const CARD_MAILS = 20;
 
 /** What the assistant tells about a complaint: the card, the last steps and the e-mails. */
 export function complaintCard(c: Complaint, mails: readonly ComplaintMail[]) {
+  const suggested = mailStatus(c, mails, NEXT_STATUSES[c.status]);
   return {
     found: true,
     number: c.id,
@@ -817,20 +863,38 @@ export function complaintCard(c: Complaint, mails: readonly ComplaintMail[]) {
     purchaseContract: c.purchaseContractId || null,
     handler: c.handler.name,
     trader: c.trader?.name ?? null,
+    registeredBy: c.createdBy.name,
+    purchaseContractOwner: c.purchaseOwner?.name ?? null,
     opened: c.createdAt,
-    description: c.description.slice(0, 2000),
+    lastChange: c.updatedAt,
+    resolved: c.resolvedAt,
+    ...(c.legacyId ? { oldIntranetNumber: c.legacyId } : {}),
+    ...(answerOverdue(c) ? { answerOverdue: true } : {}),
+    description: cut(c.description, 8000),
     ...Object.fromEntries(MAIL_FIELDS.map((f) => [f, mailValue(f, c)]).filter(([, v]) => v)),
-    outcome: c.outcome,
-    settlement: c.settlement,
-    resolutionNotes: c.resolutionNotes.slice(0, 1000) || null,
-    history: c.events.slice(-15).map((e) => ({
+    outcome: c.outcome && OUTCOME_LABELS[c.outcome],
+    settlement: c.settlement && SETTLEMENT_LABELS[c.settlement],
+    resolutionNotes: cut(c.resolutionNotes, 3000) || null,
+    files: c.files.slice(-30).map((f) => ({ name: f.fileName, category: FILE_CATEGORY_LABELS[f.category], addedBy: f.uploadedBy.name, added: f.uploadedAt })),
+    ...(c.files.length > 30 ? { earlierFilesNotShown: c.files.length - 30 } : {}),
+    ...(c.events.length > CARD_HISTORY ? { earlierHistoryNotShown: c.events.length - CARD_HISTORY } : {}),
+    history: c.events.slice(-CARD_HISTORY).map((e) => ({
       at: e.at,
       by: e.actorName,
       what: e.action,
       status: e.toStatus ? COMPLAINT_STATUS_LABELS[e.toStatus] : undefined,
-      comment: e.action === 'mail' ? fieldNames((e.comment ?? '').split(',')) : e.comment?.slice(0, 500) || undefined,
+      comment: e.action === 'mail' ? fieldNames((e.comment ?? '').split(',')) : (e.comment && cut(e.comment, 1000)) || undefined,
     })),
-    emails: mails.slice(0, 15).map((m) => ({ sent: m.sentAt, writtenBy: PARTY_LABELS[m.party], subject: m.subject, summary: m.summary })),
+    ...(suggested ? { statusSuggestedByLastEmail: COMPLAINT_STATUS_LABELS[suggested.status] } : {}),
+    ...(mails.length > CARD_MAILS ? { earlierEmailsNotShown: mails.length - CARD_MAILS } : {}),
+    emails: mails.slice(0, CARD_MAILS).map((m) => ({
+      sent: m.sentAt,
+      writtenBy: m.fromName ? `${m.fromName} (${PARTY_LABELS[m.party]})` : PARTY_LABELS[m.party],
+      subject: m.subject,
+      summary: m.summary,
+      ...(m.attachments.length ? { attachments: m.attachments } : {}),
+    })),
+    contentNote: 'You see only the names of files and attachments, not what is in them.',
     emailsNote: 'E-mails come only from mailboxes connected to the knowledge base, so some may be missing. The status is changed by people.',
   };
 }
