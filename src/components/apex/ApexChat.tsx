@@ -63,22 +63,22 @@ const ownerLookupLink = (query: string) => `${OWNER_LOOKUP_URL}/?${new URLSearch
 export function Message({ message, readOnly = false }: { message: ApexMessage; readOnly?: boolean }) {
   const rate = useApex((s) => s.rate);
   if (message.role === 'user') {
-    return <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#CC1F1F] px-3 py-2 text-sm text-white whitespace-pre-wrap">{message.text}</div>;
+    return <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[#CC1F1F] px-3 py-2 text-sm text-white whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</div>;
   }
   const pending = message.id.startsWith('pending-');
   // Answers about owners: "for more information" in HubSpot owner lookup, with the same search (Paweł 21.12.2026).
   const lookup = message.sources.find((s) => s.ownerLookup)?.ownerLookup;
   return (
     <div className="max-w-[95%] space-y-2">
-      <div className="rounded-2xl rounded-bl-sm bg-gray-100 px-3 py-2 text-sm text-gray-900">
+      <div className="rounded-2xl rounded-bl-sm bg-gray-100 px-3 py-2 text-sm text-gray-900 [overflow-wrap:anywhere]">
         <Answer text={message.text} />
       </div>
       {message.sources.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label="Sources">
           {message.sources.map((s, i) => (
-            <span key={i} className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600">
-              <Database size={12} aria-hidden />
-              {s.label}{s.detail ? `: ${s.detail}` : ''}
+            <span key={i} className="inline-flex max-w-full items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-600">
+              <Database size={12} className="shrink-0" aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{s.label}{s.detail ? `: ${s.detail}` : ''}</span>
             </span>
           ))}
         </div>
