@@ -89,6 +89,12 @@ function AppOnly({ app, children }: { app: AppId; children: ReactNode }) {
   return allowed ? <>{children}</> : <Navigate to="/" replace />;
 }
 
+/** Sales performance, or only its Commissions tab for "Commission settlements" (30.12.2026). */
+function SalesOnly({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  return user && (canUse(user, 'sales') || canUse(user, 'commissions')) ? <>{children}</> : <Navigate to="/" replace />;
+}
+
 /** The Calendar module: the people who see the calendar widget; the API checks again. */
 function CalendarOnly({ children }: { children: ReactNode }) {
   const user = useAuth((s) => s.user);
@@ -159,7 +165,7 @@ export default function App() {
           {available('onboarding') && <Route path="/onboarding/*" element={<OnboardingOnly><OnboardingPage /></OnboardingOnly>} />}
           {available('equipment') && <Route path="/equipment" element={<EquipmentOnly><EquipmentPage /></EquipmentOnly>} />}
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
-          {available('sales') && <Route path="/sales/*" element={<AppOnly app="sales"><SalesPage /></AppOnly>} />}
+          {available('sales') && <Route path="/sales/*" element={<SalesOnly><SalesPage /></SalesOnly>} />}
           {/* The server says who has results: Trade, or a reader of Sales performance with ?trader= (30.12.2026). */}
           {available('sales') && <Route path="/results" element={<ResultsPage />} />}
           <Route path="/sso" element={<SsoPage />} />

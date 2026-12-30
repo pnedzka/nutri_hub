@@ -33,6 +33,7 @@ export const APP_IDS = [
   'phone-calls',
   'contests',
   'sales',
+  'commissions',
   'recruitment',
   'recruitment-admin',
   'tool-invoices',
@@ -73,6 +74,7 @@ export const APP_NAMES: Record<AppId, string> = {
   'phone-calls': 'Phone calls analyser',
   contests: 'Sales contests',
   sales: 'Sales performance',
+  commissions: 'Commission settlements',
   recruitment: 'Recruitment',
   'recruitment-admin': 'Recruitment administration',
   'tool-invoices': 'Tool invoices',
@@ -124,10 +126,12 @@ export const APP_NAMES: Record<AppId, string> = {
  * "Sales performance" (`sales`, Paweł, 29.12.2026: Marcin Niećko) opens /sales to read: the team, each trader's report
  * and the monthly reports. Settings (pay, targets) and writing, correcting and approving the monthly reports stay with
  * administrators. In the AI Assistant it opens the sales history of every trader (30.12.2026). Ticked by hand.
+ * "Commission settlements" (`commissions`, Paweł, 30.12.2026: Jadwiga Woźny) opens the quarterly commissions of every
+ * trader to answer the administrators' questions; without Sales performance only that tab. Only administrators give it.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */
-const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'sales', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'employee-files', 'downloads-admin'];
+const NOT_DEFAULT: readonly string[] = ['purchase', 'create-users', 'edit-users', 'leave-admin', 'contracts-admin', 'contracts-sign', 'contracts-for-others', 'contracts-packing', 'contracts-packing-sign', 'contracts-view', 'contracts-archive', 'contracts-archive-pdf', 'complaints', 'complaints-admin', 'calendar-events', 'calendar-all', 'calendar-labels', 'door-codes-admin', 'client-handover', 'hubspot-accounts', 'phone-calls', 'contests', 'sales', 'commissions', 'recruitment', 'recruitment-admin', 'tool-invoices', 'onboarding', 'equipment', 'employee-files', 'downloads-admin'];
 export const DEFAULT_APPS: readonly AppId[] = APP_IDS.filter((id) => !NOT_DEFAULT.includes(id));
 
 export type Role = 'admin' | 'user';
@@ -166,7 +170,7 @@ export const seesRegulatory = (person: { role: Role; apps: readonly string[] }) 
 /** Whether an app is switched on; `enabledModules` is the value of VITE_HUB_MODULES (module ids, comma-separated). */
 export function isAvailable(app: ModuleId, enabledModules: string | undefined): boolean {
   // The permissions of a module (Contract generator, Leave) are on wherever the module is; Equipment comes with Onboarding.
-  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app === 'phone-calls' ? 'calls' : app === 'recruitment-admin' ? 'recruitment' : app === 'equipment' ? 'onboarding' : app;
+  const module: ModuleId = app.startsWith('contracts-') ? 'contracts' : app === 'leave-admin' ? 'leave' : app === 'complaints-admin' ? 'complaints' : app === 'phone-calls' ? 'calls' : app === 'recruitment-admin' ? 'recruitment' : app === 'equipment' ? 'onboarding' : app === 'commissions' ? 'sales' : app;
   if (!DEV_MODULES.includes(module)) return true;
   return (enabledModules ?? '').split(',').map((id) => id.trim()).includes(module);
 }
@@ -184,10 +188,10 @@ export function canUse(person: { role: Role; apps: readonly string[] }, app: App
 
 /**
  * The apps a person may give a new account: administrators any, others only the ones ticked for them, except
- * "Edit user profiles" and "Employee files" (personal data), which only administrators give.
+ * "Edit user profiles", "Employee files" (personal data) and "Commission settlements" (pay), which only administrators give.
  */
 export function grantableApps(person: { role: Role; apps: readonly string[] }): AppId[] {
-  return APP_IDS.filter((id) => person.role === 'admin' || (person.apps.includes(id) && id !== 'edit-users' && id !== 'employee-files'));
+  return APP_IDS.filter((id) => person.role === 'admin' || (person.apps.includes(id) && !['edit-users', 'employee-files', 'commissions'].includes(id)));
 }
 
 /**

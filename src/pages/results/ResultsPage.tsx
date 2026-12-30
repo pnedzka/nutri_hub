@@ -1,7 +1,8 @@
-import { AlertTriangle, Eye, Handshake, Inbox, Phone, Target } from 'lucide-react';
+import { AlertTriangle, Coins, Eye, Handshake, Inbox, Phone, Target } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { dayOf } from '../../../shared/dashboard.ts';
-import { formatNumber } from '../../../shared/format.ts';
+import { myCommissionNote, type MyCommission } from '../../../shared/commissions.ts';
+import { formatMoney, formatNumber } from '../../../shared/format.ts';
 import { quarterStart, shiftQuarter, type MyResults, type ResultDetails } from '../../../shared/myResults.ts';
 import { eur, inquiryStage, monthLabel, pct, quarterLabel } from '../../../shared/salesApi.ts';
 import { Button } from '../../components/Button';
@@ -86,6 +87,26 @@ function Inquiries({ data }: { data: NonNullable<ResultDetails['inquiries']> }) 
   );
 }
 
+/** The person's own commission from Q1 2027 (Paweł 30.12.2026): an estimate until administration closes the quarter. */
+function Commission({ data }: { data: MyCommission }) {
+  const a = data.amounts;
+  const eurOf = (cents: number) => eur(cents / 100);
+  const over = a.result - a.breakEven;
+  return (
+    <SectionCard title={data.status === 'approved' ? 'Commission' : 'Commission, estimate'} icon={<Coins size={18} className="text-amber-600" aria-hidden="true" />} note="Net amount">
+      <p className="text-2xl font-semibold tabular-nums text-gray-900">
+        {formatMoney(a.pln / 100, 'PLN')} <span className="text-sm font-normal text-gray-500">{formatMoney(a.eur / 100, 'EUR')}</span>
+      </p>
+      <p className="mt-1 text-sm text-gray-600">
+        {over > 0
+          ? `Result ${eurOf(a.result)} − break-even ${eurOf(a.breakEven)} = ${eurOf(over)}, at ${formatNumber(a.ratePct)}% (target ${eurOf(a.target)} ${a.result >= a.target ? 'reached' : 'not reached yet'}).`
+          : `${eurOf(-over)} to your break-even of ${eurOf(a.breakEven)}. Commission is counted from the margin above it.`}
+      </p>
+      <p className={`mt-2 text-sm ${data.status === 'approved' ? 'text-green-800' : 'text-gray-500'}`}>{myCommissionNote(data.status)}</p>
+    </SectionCard>
+  );
+}
+
 function Body({ data, reload }: { data: MyResults; reload: () => void }) {
   const user = useAuth((s) => s.user)!;
   const { add, open, mark, busy, dialogs } = useMeetingDialogs({ day: dayOf(new Date()), reload });
@@ -98,6 +119,8 @@ function Body({ data, reload }: { data: MyResults; reload: () => void }) {
       <SectionCard title="Result of the quarter" icon={<Target size={18} className="text-[#CC1F1F]" aria-hidden="true" />} note={<GoalLegend />}>
         <QuarterMargin data={data} />
       </SectionCard>
+
+      {data.commission && <Commission data={data.commission} />}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-3 lg:grid-cols-5">
