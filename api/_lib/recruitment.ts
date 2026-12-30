@@ -17,6 +17,9 @@
 // (default 465), the same password; a copy is put in join@'s Sent folder. Applications of one e-mail address are merged
 // into one card after every reading of join@ (`mergeDuplicates`).
 //
+// Pracuj.pl (30.12.2026): POST /api/recruitment-pracuj (rewritten to /api/sso?job=recruitment-pracuj), called by n8n with
+// the same secret; see `pracujImport`. The Pracuj.pl login lives only in n8n.
+//
 // Candidates' data is personal: errors are logged by code only, never with names, e-mails or text.
 
 import { randomUUID } from 'node:crypto';
@@ -40,6 +43,8 @@ import {
   cleanTemplate,
   cleanNote,
   cleanPositionTitle,
+  cleanPracujApplication,
+  cleanPracujIds,
   cleanRating,
   cleanSettings,
   cleanUpload,
@@ -79,6 +84,8 @@ import {
   type MergeFacts,
   type MailboxState,
   type Position,
+  type PracujResult,
+  type CandidateSource,
   type RecruitmentSettings,
   type RecruitmentSetup,
   type SentMessage,
@@ -203,7 +210,7 @@ function listItem(row: Row, byId: Map<string, Position>, fileCount: number, conf
   return {
     id: String(row.id),
     kind: row.kind as CandidateKind,
-    source: row.source as 'join' | 'manual',
+    source: row.source as CandidateSource,
     fullName: (row.full_name as string | null) ?? null,
     email: (row.email as string | null) ?? null,
     phone: (row.phone as string | null) ?? null,
@@ -867,6 +874,128 @@ export function checkFetchSecret(request: Request): void {
   const secrets = [env('RECRUITMENT_FETCH_SECRET'), env('CRON_SECRET')].filter((s): s is string => Boolean(s));
   const given = request.headers.get('authorization');
   if (!secrets.some((s) => given === `Bearer ${s}`)) throw new HttpError(401, 'Not allowed.');
+}
+
+// --- Strefa Pracuj.pl ------------------------------------------------------------------------------------------------
+
+/** The first step of `pracujImport`: which numbers were never taken (deleted and merged people stay known). */
+async function newPracujIds(ids: number[]): Promise<number[]> {
+  const known = new Set<number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const rows = (await run('recruitment.pracuj.known', db().from('recruitment_pracuj').select('pracuj_id').in('pracuj_id', ids.slice(i, i + 200)))) as Row[];
+    for (const r of rows) known.add(Number(r.pracuj_id));
+  }
+  return ids.filter((id) => !known.has(id));
+}
+
+const pracujMessageId = (pracujId: number) => `pracuj:${pracujId}`;
+
+async function pracujCard(pracujId: number): Promise<string | null> {
+  const row = (await run('recruitment.pracuj.card', db().from('recruitment_candidates').select('id').eq('message_id', pracujMessageId(pracujId)).maybeSingle())) as Row | null;
+  return row ? String(row.id) : null;
+}
+
+/** Always the same path for the same file, so a repeated run writes over it and leaves nothing behind. */
+const pracujPath = (id: string, index: number, name: string) => `candidates/${id}/pracuj-${index + 1}-${safeFileName(name)}`;
+
+/**
+ * Applications from Strefa Pracuj.pl, sent by n8n one candidate at a time (the files go straight to storage: a request
+ * to Vercel can have 4.5 MB):
+ *   new { ids }                    → { ids }       the numbers not taken yet
+ *   candidate { application }      → { uploads: [{ fileName, signedUrl }] }   the card, and a link (PUT) for each file
+ *   saved { application }          → { files }     the files are in storage: the application counts as taken
+ *   finish                         → PracujResult  one card per person, the bell, the summaries
+ * An application that broke off halfway is sent again by the next run.
+ */
+export async function pracujImport(body: Record<string, unknown>, baseUrl: string): Promise<unknown> {
+  if (!available()) throw new HttpError(404, 'Recruitment is not available yet.');
+  switch (body.action) {
+    case 'new':
+      return { ids: await newPracujIds(input(() => cleanPracujIds(body.ids))) };
+    case 'candidate': {
+      const a = input(() => cleanPracujApplication(body.application));
+      if (!(await newPracujIds([a.pracujId])).length) throw new HttpError(409, 'This application was taken before.');
+      let id = await pracujCard(a.pracujId);
+      if (!id) {
+        id = randomUUID();
+        await run(
+          'recruitment.pracuj.insert',
+          db().from('recruitment_candidates').insert({
+            id,
+            source: 'pracuj',
+            message_id: pracujMessageId(a.pracujId),
+            full_name: a.fullName,
+            email: a.email,
+            phone: a.phone,
+            applied_for: a.offer,
+            mail_subject: a.offer,
+            message: a.location ? `Location: ${a.location}` : null,
+            received_at: a.appliedAt,
+            // Waits for the files: the summary is asked for in the step "saved".
+            summary_state: 'none',
+          }),
+        );
+        await logEvent(id, null, 'created', { source: 'pracuj' });
+      }
+      const uploads = [];
+      for (const [i, f] of a.files.entries()) {
+        const { data, error } = await db().storage.from(BUCKET).createSignedUploadUrl(pracujPath(id, i, f.name), { upsert: true });
+        if (error || !data) throw failed('recruitment.pracuj.sign', error as { code?: string });
+        uploads.push({ fileName: f.name, mime: f.mime, signedUrl: data.signedUrl });
+      }
+      return { uploads };
+    }
+    case 'saved': {
+      const a = input(() => cleanPracujApplication(body.application));
+      const id = await pracujCard(a.pracujId);
+      if (!id) throw new HttpError(409, 'This application has no card yet.');
+      if (a.files.length) {
+        const { data, error } = await db().storage.from(BUCKET).list(`candidates/${id}`);
+        if (error) throw failed('recruitment.pracuj.check', error as { code?: string });
+        const stored = new Map((data ?? []).map((f) => [`candidates/${id}/${f.name}`, Number((f.metadata as { size?: number } | null)?.size ?? 0)]));
+        const rows = a.files.map((f, i) => ({ candidate_id: id, name: f.name.slice(0, 200), mime: f.mime, path: pracujPath(id, i, f.name), size: stored.get(pracujPath(id, i, f.name)) ?? 0 }));
+        if (rows.some((r) => !r.size)) throw new HttpError(400, 'A file was not uploaded. Try again.');
+        await run('recruitment.pracuj.files', db().from('recruitment_files').upsert(rows, { onConflict: 'path', ignoreDuplicates: true }));
+      }
+      await update(id, { summary_state: 'pending' });
+      await run('recruitment.pracuj.taken', db().from('recruitment_pracuj').upsert({ pracuj_id: a.pracujId }, { onConflict: 'pracuj_id', ignoreDuplicates: true }));
+      return { files: a.files.length };
+    }
+    case 'finish':
+      return finishPracuj(baseUrl);
+    default:
+      throw new HttpError(400, 'Unknown action.');
+  }
+}
+
+async function finishPracuj(baseUrl: string): Promise<PracujResult> {
+  const started = Date.now();
+  const result: PracujResult = { imported: 0, merged: 0, summarised: 0 };
+  // Taken since the last bell, also by a run that broke off before this step.
+  const fresh = (await run('recruitment.pracuj.fresh', db().from('recruitment_pracuj').update({ announced: true }).eq('announced', false).select('pracuj_id'))) as Row[];
+  result.imported = fresh.length;
+  try {
+    result.merged = await mergeDuplicates();
+  } catch (error) {
+    logError('recruitment.merge', error instanceof HttpError ? new Error(error.message) : new Error('Merging failed'));
+  }
+  if (result.imported > 0) {
+    await notify(baseUrl, {
+      module: 'recruitment',
+      kind: 'recruitment.new',
+      to: await modulePeople(),
+      title: result.imported === 1 ? 'New job application' : `${result.imported} new job applications`,
+      body: 'From Pracuj.pl. Open Recruitment to see the CVs and summaries.',
+      link: '/recruitment',
+    });
+  }
+  try {
+    result.summarised = await summarisePending(started + SUMMARY_BUDGET_MS);
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 503)) throw error;
+    logError('recruitment.summary.unavailable', new Error(error.message));
+  }
+  return result;
 }
 
 // --- deleting -------------------------------------------------------------------------------------------------------

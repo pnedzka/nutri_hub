@@ -19,6 +19,8 @@ import {
   unfilledFields,
   type MergeFacts,
   cleanSettings,
+  cleanPracujApplication,
+  cleanPracujIds,
   cleanUpload,
   daysLeft,
   deleteAfter,
@@ -313,5 +315,37 @@ describe('candidate list search and order', () => {
     expect(ids('status')).toEqual(['c', 'b', 'a']);
     expect(isCandidateSort('rating')).toBe(true);
     expect(isCandidateSort('bogus')).toBe(false);
+  });
+});
+
+describe('applications from Pracuj.pl (30.12.2026)', () => {
+  const now = new Date('2026-12-30T12:00:00Z');
+  const application = {
+    pracujId: 123, firstName: ' Anna ', lastName: 'Testowa', email: 'Anna.Testowa@Example.com', phone: '+48 500 000 000',
+    offer: 'Junior Trader', location: 'Lublin', appliedAt: '2026-12-01T08:00:00Z', files: [{ fileName: 'cv.pdf', size: 1000 }],
+  };
+
+  it('reads the fields', () => {
+    expect(cleanPracujApplication(application, now)).toEqual({
+      pracujId: 123, fullName: 'Anna Testowa', email: 'anna.testowa@example.com', phone: '+48 500 000 000', offer: 'Junior Trader', location: 'Lublin',
+      appliedAt: '2026-12-01T08:00:00.000Z', files: [{ name: 'cv.pdf', mime: 'application/pdf', size: 1000 }],
+    });
+  });
+
+  it('leaves out what cannot be used instead of losing the application', () => {
+    const a = cleanPracujApplication({ ...application, email: 'brak', phone: 'x', files: [{ fileName: 'a.exe', size: 5 }, { fileName: 'cv.pdf', size: 0 }, null] }, now);
+    expect(a).toMatchObject({ email: null, phone: null, files: [] });
+  });
+
+  it('never dates an application in the future', () => {
+    expect(cleanPracujApplication({ ...application, appliedAt: '2030-01-01T00:00:00Z' }, now).appliedAt).toBe(now.toISOString());
+    expect(cleanPracujApplication({ ...application, appliedAt: 'x' }, now).appliedAt).toBe(now.toISOString());
+  });
+
+  it('needs a number from Pracuj.pl', () => {
+    expect(cleanPracujIds([1, '2', 2])).toEqual([1, 2]);
+    expect(() => cleanPracujIds([0])).toThrow('not valid');
+    expect(() => cleanPracujIds('1')).toThrow('a list');
+    expect(() => cleanPracujApplication({ ...application, pracujId: 'abc' }, now)).toThrow('not valid');
   });
 });

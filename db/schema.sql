@@ -889,6 +889,19 @@ update public.recruitment_templates
 set body = left(body, length(body) - length(E'\n{sender}\nNutri Partners')), updated_at = now()
 where right(body, length(E'\n{sender}\nNutri Partners')) = E'\n{sender}\nNutri Partners';
 
+-- Recruitment: applications from Strefa Pracuj.pl (30.12.2026, owner's decision: n8n signs in and sends the new ones).
+-- recruitment_pracuj keeps only the numbers of the applications taken, so a person deleted under the GDPR or merged into
+-- another card does not come back; `announced`: the bell about it was sent. Migration hub_recruitment_pracuj.
+alter table public.recruitment_candidates drop constraint if exists recruitment_candidates_source_check;
+alter table public.recruitment_candidates add constraint recruitment_candidates_source_check check (source in ('join', 'manual', 'pracuj'));
+create table if not exists public.recruitment_pracuj (
+  pracuj_id bigint primary key,
+  announced boolean not null default false,
+  taken_at timestamptz not null default now()
+);
+alter table public.recruitment_pracuj enable row level security;
+revoke all on public.recruitment_pracuj from anon, authenticated;
+
 -- One e-mail signature per account (21.12.2026, owner's decision): made in Add user with a preview, changed in My
 -- profile and User management → Edit, used below the e-mails the Intranet sends as the person (Recruitment). Only the
 -- choices are kept here (layout, colour, switches, fields corrected by hand; shared/signatureProfile.ts), the rest comes

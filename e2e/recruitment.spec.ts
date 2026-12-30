@@ -49,6 +49,20 @@ test('an administrator works through an application from join@', async ({ page }
   await expect(section(page, 'Data protection (GDPR)')).toContainText(/\(in 3\d\d days\)/);
 });
 
+test('an application from Pracuj.pl says where it comes from', async ({ page }) => {
+  Object.assign(backend.recruitment.candidates[0], {
+    source: 'pracuj', mailFrom: null, mailSubject: 'Junior Trader', message: 'Location: Lublin',
+    events: [{ id: '1', action: 'created', details: { source: 'pracuj' }, actor: null, createdAt: '2026-12-11T08:30:00Z' }],
+  });
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const row = page.locator('a[href="/recruitment/00000000-0000-4000-8000-00000000c001"]');
+  await expect(row).toContainText('Pracuj.pl');
+  await row.click();
+  await expect(section(page, 'Application on Pracuj.pl')).toContainText('Location: Lublin');
+  await expect(section(page, 'History')).toContainText('Application from Pracuj.pl');
+});
+
 test('the candidate list searches while typing and sorts; both stay after a reload', async ({ page }) => {
   Object.assign(backend.recruitment.candidates[1], { fullName: 'Łucja Żak', phone: null, rating: 4 });
   await backend.as(BOARD);

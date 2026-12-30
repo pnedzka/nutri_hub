@@ -5,6 +5,8 @@
 //   GET  /api/microsoft-licenses (rewritten to GET /api/sso?job=microsoft-licenses) → { licenses }: Vercel Cron, bought Microsoft 365 licences, every hour 9:00-17:00
 //   POST /api/recruitment-fetch (rewritten to POST /api/sso?job=recruitment) → FetchResult: n8n every 2 hours on
 //        working days reads join@ into Recruitment (api/_lib/recruitment.ts)
+//   POST /api/recruitment-pracuj (rewritten to POST /api/sso?job=recruitment-pracuj) → n8n sends new applications from
+//        Strefa Pracuj.pl into Recruitment (pracujImport in api/_lib/recruitment.ts)
 //   POST /api/bid-notices (rewritten to POST /api/sso?job=bid-notices) → BidNoticesResult: n8n after every Apex Bid
 //        sync, the notifications of the BID BUY board (api/_lib/bidNotices.ts)
 //
@@ -16,7 +18,7 @@ import { APP_NAMES, canUse, isAppId, isAvailable, type AppId } from '../shared/a
 import { requireUser } from './_lib/auth.js';
 import { appUrl, HttpError, handle, json, readJson } from './_lib/http.js';
 import { checkCron, runDaily } from './_lib/daily.js';
-import { checkFetchSecret, fetchApplications } from './_lib/recruitment.js';
+import { checkFetchSecret, fetchApplications, pracujImport } from './_lib/recruitment.js';
 import { checkBidSecret, runBidNotices } from './_lib/bidNotices.js';
 import { runAiCosts } from './_lib/aiCosts.js';
 import { publishDue } from './_lib/news.js';
@@ -31,6 +33,12 @@ export function POST(request: Request): Promise<Response> {
     return handle(async () => {
       checkFetchSecret(request);
       return json(await fetchApplications(appUrl(request)));
+    });
+  }
+  if (new URL(request.url).searchParams.get('job') === 'recruitment-pracuj') {
+    return handle(async () => {
+      checkFetchSecret(request);
+      return json(await pracujImport(await readJson<Record<string, unknown>>(request), appUrl(request)));
     });
   }
   if (new URL(request.url).searchParams.get('job') === 'bid-notices') {
