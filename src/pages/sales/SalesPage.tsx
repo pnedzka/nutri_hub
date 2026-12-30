@@ -492,19 +492,16 @@ function InquiriesBoard({ board, query }: { board: SalesBoard; query: string }) 
   const inq = board.inquiries;
   if (!inq) return <ErrorNote>The customer inquiries could not be read. Try again in a moment.</ErrorNote>;
   if (!inq.team || !inq.traders.length) return <EmptyState>No customer inquiries in this period (the mail history starts {shortDate(inq.dataSince)}).</EmptyState>;
-  const inRanking = new Set(board.traders.map((t) => Number(t.employee_id)));
   return (
     <div className="space-y-4">
-      <InquiryKpis stats={inq.team} label="Inquiries (everyone)" />
+      <InquiryKpis stats={inq.team} label="Inquiries (Trade)" />
       <PhoneRows
         rows={inq.traders.map((t) => ({
           key: t.employeeId,
-          title: inRanking.has(Number(t.employeeId)) ? (
+          title: (
             <Link to={withQuery(`/sales/${t.employeeId}`, query)} className="inline-flex min-h-11 items-center hover:link">
               {t.fullName}
             </Link>
-          ) : (
-            <span className="inline-flex min-h-11 items-center font-normal text-gray-700">{t.fullName}</span>
           ),
           facts: [
             ['Inquiries', t.inquiries],
@@ -538,13 +535,9 @@ function InquiriesBoard({ board, query }: { board: SalesBoard; query: string }) 
             {inq.traders.map((t) => (
               <tr key={t.employeeId} className="border-b border-gray-50 last:border-0">
                 <td className="whitespace-nowrap px-3 py-2 pl-6">
-                  {inRanking.has(Number(t.employeeId)) ? (
-                    <Link to={withQuery(`/sales/${t.employeeId}`, query)} className="font-medium text-gray-900 hover:link">
-                      {t.fullName}
-                    </Link>
-                  ) : (
-                    <span className="text-gray-700">{t.fullName}</span>
-                  )}
+                  <Link to={withQuery(`/sales/${t.employeeId}`, query)} className="font-medium text-gray-900 hover:link">
+                    {t.fullName}
+                  </Link>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{t.inquiries}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
@@ -583,7 +576,7 @@ function TraderInquiriesCard({ data }: { data: NonNullable<SalesTrader['inquirie
           <InquiryKpis stats={own} />
           {data.team && (
             <p className="text-xs text-gray-500">
-              Everyone: {share(data.team.replied, data.team.inquiries)} replied, first reply after {hours(data.team.medianReplyH)}, offer after{' '}
+              All of Trade: {share(data.team.replied, data.team.inquiries)} replied, first reply after {hours(data.team.medianReplyH)}, offer after{' '}
               {hours(data.team.medianOfferH)} (medians).
             </p>
           )}

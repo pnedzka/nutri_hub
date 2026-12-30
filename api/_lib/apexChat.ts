@@ -246,7 +246,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'sales_traders',
     description:
-      'Administrators only. Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the whole team and inquiries with no person.',
+      'Administrators only. Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the traders together and inquiries with no person. Only the traders of the Trade department count, not administration or the Board.',
     input_schema: {
       type: 'object',
       properties: {

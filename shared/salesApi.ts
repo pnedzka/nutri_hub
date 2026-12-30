@@ -247,7 +247,7 @@ export interface InquiryStats {
   closed: number;
 }
 
-/** Everyone with an inquiry in the period, also people outside the ranking (administration answers inquiries too). */
+/** Traders of the ranking (department Trade) with an inquiry in the period; other people are left out (30.12.2026). */
 export type TraderInquiries = InquiryStats & { employeeId: number; fullName: string; reasons: Record<string, number> };
 
 export interface InquiryWaiting {
@@ -270,8 +270,9 @@ export interface InquiryLost {
 export interface SalesInquiries {
   /** The mail history starts here, so earlier inquiries are not known. */
   dataSince: string;
+  /** The traders of the ranking together. */
   team: InquiryStats | null;
-  /** Inquiries of the period that nobody answered and no trader owns in HubSpot. */
+  /** Inquiries of the period that nobody answered and nobody owns in HubSpot (not in `team`). */
   unassigned: number;
   traders: TraderInquiries[];
 }
