@@ -9,6 +9,8 @@ import { BOARD_DATA } from './sales.fixture';
 // as the database functions do (a new generation replaces the text and goes back to draft).
 
 let backend: Backend;
+/** Holds the answer of report-generate back until the test lets it go. */
+let hold: Promise<void> | null;
 let posts: { section: string; data: Record<string, unknown> }[];
 
 const TRADERS = [
@@ -80,6 +82,7 @@ function written(id: number, month: string, employeeId: number | null): SalesRep
 
 async function fakeReports(page: Page) {
   posts = [];
+  hold = null;
   const reports: SalesReport[] = [];
   let nextId = 1;
   await page.route(/\/api\/admin\/users\?resource=sales/, async (route) => {
@@ -105,6 +108,7 @@ async function fakeReports(page: Page) {
     const body = request.postDataJSON() as { section: string; data: Record<string, unknown> };
     posts.push(body);
     if (body.section === 'report-generate') {
+      await hold;
       const month = String(body.data.month);
       const employeeId = (body.data.employeeId as number | null) ?? null;
       const i = reports.findIndex((r) => r.month === month && r.employeeId === employeeId);
@@ -205,4 +209,50 @@ test('@phone the list of reports and a report are cards on a phone', async ({ pa
   const client = page.getByRole('listitem').filter({ hasText: 'Example Foods Ltd' }).first();
   await expect(client.getByText('Wolumen')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+// 29.12.2026 (Paweł): while a report is written, a panel shows the progress, the part in hand and loading lines like in
+// The Sims. The clock of the page is moved by hand, so the test does not wait a real minute.
+test('@phone a report being written shows its progress next to the person', async ({ page }) => {
+  await page.clock.install();
+  await backend.as(BOARD);
+  await page.goto('/sales/reports?month=2026-11-01');
+  let answer = () => {};
+  hold = new Promise((resolve) => (answer = resolve));
+  await page.getByRole('button', { name: 'Generate', exact: true }).last().click();
+
+  const bar = page.getByRole('progressbar', { name: 'Writing: Bob Beta' });
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('status').filter({ hasText: 'Writing the report: Bob Beta' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: /^Contracts and customers$/ })).toHaveAttribute('aria-current', 'step');
+  await page.clock.runFor(36_000);
+  await expect(bar).toHaveAttribute('aria-valuetext', /Apex proposals/);
+  // Longer than expected: the bar waits below 100% for the answer.
+  await page.clock.runFor(200_000);
+  await expect(bar).toHaveAttribute('aria-valuenow', '98');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  answer();
+  await expect(bar).toHaveAttribute('aria-valuenow', '100');
+  await page.clock.runFor(2_000);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Bob Beta' })).toBeVisible();
+});
+
+test('writing the whole month counts the finished reports', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/sales/reports?month=2026-11-01');
+  let answer = () => {};
+  hold = new Promise((resolve) => (answer = resolve));
+  await page.getByRole('button', { name: 'Generate now' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Write' }).click();
+  await expect(page.getByText('Report 1 of 3: Alice Alpha')).toBeVisible();
+  const first = answer;
+  hold = new Promise((resolve) => (answer = resolve));
+  first();
+  await expect(page.getByText('Report 2 of 3: Bob Beta')).toBeVisible();
+  expect(Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(33);
+  answer();
+  await expect(page.getByText('All reports are ready')).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
 });

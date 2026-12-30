@@ -300,3 +300,55 @@ body:has([aria-modal='true']) .ask-apex {
     animation: none;
   }
 }
+
+/* Sales performance → Reports (29.12.2026, ReportWriting.tsx): while Claude writes a report, colours drift behind the
+   panel, light runs along the bar, the hexagon turns and every loading line comes in from below. With reduced motion
+   only the bar and the texts change. */
+.writing-blob {
+  position: absolute;
+  width: 18rem;
+  height: 18rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(204, 31, 31, 0.16) 0%, rgba(204, 31, 31, 0) 68%);
+  animation: writing-drift 7s ease-in-out infinite alternate;
+}
+.writing-blob-b {
+  background: radial-gradient(circle, rgba(244, 150, 120, 0.26) 0%, rgba(244, 150, 120, 0) 68%);
+  animation-duration: 9s;
+  animation-direction: alternate-reverse;
+}
+@keyframes writing-drift {
+  from { transform: translate3d(-15%, -10%, 0); }
+  to { transform: translate3d(45%, 20%, 0) scale(1.2); }
+}
+.writing-hex {
+  transform-origin: center;
+  animation: writing-turn 9s linear infinite;
+}
+@keyframes writing-turn {
+  to { transform: rotate(360deg); }
+}
+.writing-shine {
+  animation: writing-shine 1.8s ease-in-out infinite;
+}
+@keyframes writing-shine {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.writing-in {
+  animation: writing-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes writing-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .writing-blob,
+  .writing-hex,
+  .writing-shine,
+  .writing-in {
+    animation: none;
+  }
+  .writing-shine {
+    display: none;
+  }
+}
