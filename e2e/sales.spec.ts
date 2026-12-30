@@ -149,7 +149,7 @@ test('the board and the trader report show customer inquiries from the case hist
   await page.goto('/sales');
   await expect(page.getByRole('heading', { name: 'Customer inquiries' })).toBeVisible();
   const card = page;
-  await expect(card.getByText('Inquiries (everyone)')).toBeVisible();
+  await expect(card.getByText('Inquiries (Trade)')).toBeVisible();
   await expect(card.getByText('first reply after 16.5 h (median)')).toBeVisible();
   const table = page.getByRole('table').filter({ hasText: 'No contract because' });
   // The person with the most inquiries first; replied share with the median time to the first reply.
@@ -158,9 +158,6 @@ test('the board and the trader report show customer inquiries from the case hist
   await expect(table.getByRole('row').nth(1)).toContainText('We did not reply 9');
   // Still in progress is not a reason of no contract.
   await expect(table.getByRole('row').nth(1)).not.toContainText('Still in progress');
-  // Administration answers inquiries too, but has no trader report.
-  await expect(table.getByRole('row').nth(3)).toContainText('Carol Office');
-  await expect(table.getByRole('link', { name: 'Carol Office' })).toHaveCount(0);
   await expect(card.getByText('3 more inquiries have no reply and no owner of the client in HubSpot.')).toBeVisible();
 
   await table.getByRole('link', { name: 'Bob Beta' }).click();

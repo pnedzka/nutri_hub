@@ -256,3 +256,17 @@ test('writing the whole month counts the finished reports', async ({ page }) => 
   await expect(page.getByText('All reports are ready')).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveCount(0);
 });
+
+// 30.12.2026 (Paweł): the rating on the list did not suggest that there is a whole report to open.
+test('@phone a written report has a visible way in, one not written has none', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/sales/reports?month=2026-11-01');
+  await expect(page.getByRole('button', { name: 'Generate', exact: true })).toHaveCount(3);
+  await expect(page.getByRole('link', { name: 'Open report' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Generate', exact: true }).last().click();
+  await expect(page.getByRole('link', { name: 'Open report' })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole('link', { name: 'Open report' }).click();
+  await expect(page).toHaveURL(/\/sales\/reports\/\d+$/);
+  await expect(page.getByText('Kontrakty i wyniki')).toBeVisible();
+});

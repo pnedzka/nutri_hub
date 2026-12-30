@@ -82,7 +82,8 @@ Zasady:
   price = cena, not_available = brak towaru, customer_postponed = klient odłożył, customer_resigned = klient
   zrezygnował, not_an_inquiry = to nie było zapytanie, in_progress = w toku, unclear = nie wiadomo). Powód ustala AI
   ze streszczeń maili: podawaj go jako prawdopodobny. "we_did_not_reply" to górna granica (odpowiedź mogła paść
-  telefonicznie). "team" to wszystkie osoby razem, "unassigned" to zapytania bez odpowiedzi i bez opiekuna.
+  telefonicznie). "team" to razem handlowcy działu Trade (inne działy się nie liczą), "unassigned" to
+  zapytania bez odpowiedzi i bez opiekuna, poza "team".
   Historia maili zaczyna się w "dataSince". Gdy "inquiries" jest puste (null), pomiń ten temat.
 - Kontrakty miesiąca z wartością 0 lub "linesWithoutValue" > 0 to rzeczy do sprawdzenia, nie sukces ani porażka.
 - "owned" = klient przypisany temu handlowcowi; sprzedaż klientowi nieprzypisanemu warto zaznaczyć.

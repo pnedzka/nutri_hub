@@ -123,7 +123,7 @@ export const APP_NAMES: Record<AppId, string> = {
  * ticked by hand.
  * "Sales performance" (`sales`, Paweł, 29.12.2026: Marcin Niećko) opens /sales to read: the team, each trader's report
  * and the monthly reports. Settings (pay, targets) and writing, correcting and approving the monthly reports stay with
- * administrators. Ticked by hand.
+ * administrators. In the AI Assistant it opens the sales history of every trader (30.12.2026). Ticked by hand.
  * The AI Assistant (`apex-chat`) is ticked for new accounts too (Paweł, 15.12.2026: everyone has it; what it knows
  * follows the other permissions).
  */

@@ -7,7 +7,7 @@ const ARROW = `inline-flex h-11 w-11 sm:h-8 sm:w-8 pointer-coarse:h-11 pointer-c
 interface PeriodSwitchProps {
   label: string;
   /** What the arrows move by, for screen readers: "Previous month". */
-  unit: 'month' | 'week';
+  unit: 'month' | 'week' | 'quarter';
   onPrevious: () => void;
   onNext: () => void;
   first?: boolean;

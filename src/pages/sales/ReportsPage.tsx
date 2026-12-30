@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ComponentProps, type ReactNode } from '
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { formatDayTime } from '../../../shared/format.ts';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
-import { CheckCircle2, Download, FileText, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download, FileText, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import {
   monthChoices,
   monthNameEn,
@@ -54,6 +54,18 @@ const generate = async (month: string, employeeId: number | null) => {
 const showWritten = () => new Promise((resolve) => setTimeout(resolve, WRITTEN_MS));
 
 // ---- The list of a month ----
+
+/** The rating looks like the whole report, so every written report has a visible way in (owner's note, 30.12.2026). */
+function OpenReport({ id }: { id: number }) {
+  return (
+    <Link
+      to={`/sales/reports/${id}`}
+      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F] focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+    >
+      Open report <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  );
+}
 
 interface Row {
   key: string;
@@ -206,10 +218,11 @@ export function ReportsList() {
                 {row.report ? <StatusPill status={row.report.status} /> : <Pill tone="muted">Not written</Pill>}
               </div>
               {row.report?.rating && <p className="text-gray-700">{row.report.rating}</p>}
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-gray-500">{row.report ? when(row.report.updatedAt) : ''}</span>
+              {row.report && <p className="text-xs text-gray-500">{when(row.report.updatedAt)}</p>}
+              <div className={`flex flex-wrap items-center gap-2 ${row.report ? 'justify-between pt-1' : 'justify-end'}`}>
+                {row.report && <OpenReport id={row.report.id} />}
                 {admin && (
-                  <Button size="sm" variant="secondary" onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
+                  <Button size="sm" variant={row.report ? 'ghost' : 'secondary'} onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
                     {row.report ? 'Write again' : 'Generate'}
                   </Button>
                 )}
@@ -251,12 +264,15 @@ export function ReportsList() {
                   <td className="py-2 pr-3">{row.report ? <StatusPill status={row.report.status} /> : <Pill tone="muted">Not written</Pill>}</td>
                   <td className="max-w-md py-2 pr-3 text-gray-700">{row.report?.rating ?? '–'}</td>
                   <td className="whitespace-nowrap py-2 pr-3 text-gray-500">{row.report ? when(row.report.updatedAt) : '–'}</td>
-                  <td className="py-2 text-right">
+                  <td className="py-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    {row.report && <OpenReport id={row.report.id} />}
                     {admin && (
-                      <Button size="sm" variant="secondary" onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
+                      <Button size="sm" variant={row.report ? 'ghost' : 'secondary'} onClick={() => one(row)} isLoading={busy === row.key} disabled={!!busy && busy !== row.key}>
                         {row.report ? 'Write again' : 'Generate'}
                       </Button>
                     )}
+                    </div>
                   </td>
                 </tr>
                 {writing && busy === row.key && (

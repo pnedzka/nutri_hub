@@ -23,6 +23,7 @@ import { EmployeeFilesPage } from './pages/employeeFiles/EmployeeFilesPage';
 import { EquipmentPage } from './pages/equipment/EquipmentPage';
 import { OnboardingPage } from './pages/onboarding/OnboardingPage';
 import { SalesPage } from './pages/sales/SalesPage';
+import { ResultsPage } from './pages/results/ResultsPage';
 import { ContestsPage } from './pages/ContestsPage';
 import { ComplaintsPage } from './pages/complaints/ComplaintsPage';
 import { ContractsPage } from './pages/contracts/ContractsPage';
@@ -157,6 +158,8 @@ export default function App() {
           {available('equipment') && <Route path="/equipment" element={<EquipmentOnly><EquipmentPage /></EquipmentOnly>} />}
           {available('ai-costs') && <Route path="/ai-costs/*" element={<AdminOnly><Suspense fallback={<Loading />}><AiCostsPage /></Suspense></AdminOnly>} />}
           {available('sales') && <Route path="/sales/*" element={<AppOnly app="sales"><SalesPage /></AppOnly>} />}
+          {/* The server says who has results: Trade, or a reader of Sales performance with ?trader= (30.12.2026). */}
+          {available('sales') && <Route path="/results" element={<ResultsPage />} />}
           <Route path="/sso" element={<SsoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

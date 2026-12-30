@@ -25,6 +25,9 @@ import type { LeaveOverview, LeaveRequestView, NewLeaveRequest } from '../../../
 import { Empty, StatusBadge } from './ui';
 import { askConfirm } from '../../lib/confirm';
 import { ErrorNote } from '../../components/States';
+import { Clashes } from '../../components/Clashes';
+import { useClashes } from '../../lib/useClashes';
+import { checkLeave } from '../home/calendarApi';
 
 export function BalanceSummary({ balance }: { balance: Balance }) {
   const rows: [string, number][] = [
@@ -91,6 +94,10 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
   const suggested = defaultAwayMessage({ name: ownerName, end: lastDay || start || overview.today, delegate });
   const message = replyText ?? suggested;
   const replyIssue = away && autoReply && !message.trim() ? 'Write the out-of-office reply.' : null;
+
+  // One's own meetings and events on these days (Paweł 30.12.2026); remote work clashes with nothing.
+  const asksCalendar = Boolean(start) && !dateIssue && !forOther && type !== 'remote_work';
+  const { check, checking } = useClashes(asksCalendar ? `${start}:${lastDay}` : null, () => checkLeave(start, lastDay));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -223,6 +230,7 @@ function RequestForm({ overview, onSaved }: { overview: LeaveOverview; onSaved: 
           {dateIssue ?? limitIssue ?? replyIssue ?? `${formatDays(days)} of ${DEDUCTED.includes(type) ? 'annual leave' : LEAVE_TYPE_NAMES[type].toLowerCase()} (working days, without weekends and public holidays).`}
         </p>
       )}
+      {asksCalendar && (checking || Boolean(check?.conflicts.length)) && <Clashes check={check} checking={checking} ready withDay anyway="You can still send the request; move these or tell the people." />}
       {!forOther && overview.noApproval && <p className="text-sm text-gray-600">Your leave needs no approval: it is saved approved and goes to the calendar.</p>}
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex justify-end">

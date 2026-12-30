@@ -5,6 +5,7 @@ import { useToast } from '../../lib/toast';
 import { AddEventDialog } from './AddEventDialog';
 import { EventDetails } from './EventDetails';
 import { useEventPeek } from './EventPeek';
+import { useMeetingDialogs } from './useMeetingDialogs';
 import { deleteEvent, eventToEdit, respondToEvent, type EventToEdit } from './calendarApi';
 
 /**
@@ -14,6 +15,8 @@ import { deleteEvent, eventToEdit, respondToEvent, type EventToEdit } from './ca
  */
 export function useEventDialogs({ day, labels, people = [], reload }: { day: string; labels: CalendarLabel[]; people?: CalendarPerson[]; reload: () => void }): {
   add: () => void;
+  /** "Add client meeting" (30.12.2026). */
+  addMeeting: () => void;
   open: (item: CalendarItem) => void;
   labelOf: (item: CalendarItem) => CalendarLabel | undefined;
   /** Props for the button of an event: the card on hover (EventPeek). */
@@ -26,9 +29,11 @@ export function useEventDialogs({ day, labels, people = [], reload }: { day: str
   const [opened, setOpened] = useState<CalendarItem | null>(null);
   const labelOf = (item: CalendarItem) => (item.label ? labels.find((l) => l.id === item.label) : undefined);
   const { bind, hide, peek } = useEventPeek(labelOf);
+  const meetings = useMeetingDialogs({ day, reload });
   const open = (item: CalendarItem) => {
     hide();
-    setOpened(item);
+    if (item.meeting) meetings.open(item.meeting);
+    else setOpened(item);
   };
   const edit = async (item: CalendarItem) => {
     setOpened(null);
@@ -64,6 +69,7 @@ export function useEventDialogs({ day, labels, people = [], reload }: { day: str
   const dialogs = (
     <>
       {peek}
+      {meetings.dialogs}
       {adding && <AddEventDialog day={day} labels={labels} people={people} onClose={() => setAdding(false)} onAdded={reload} />}
       {opened && <EventDetails item={opened} label={labelOf(opened)} onClose={() => setOpened(null)} onEdit={(i) => void edit(i)} onDelete={(i) => void remove(i)} onRespond={respond} />}
       {editing && <AddEventDialog day={day} edit={editing} labels={labels} people={people} onClose={() => setEditing(null)} onAdded={reload} />}
@@ -73,6 +79,10 @@ export function useEventDialogs({ day, labels, people = [], reload }: { day: str
     add: () => {
       hide();
       setAdding(true);
+    },
+    addMeeting: () => {
+      hide();
+      meetings.add();
     },
     open,
     labelOf,
