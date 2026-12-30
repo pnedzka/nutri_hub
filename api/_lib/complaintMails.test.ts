@@ -105,3 +105,27 @@ it('tells the assistant about the e-mails without addresses', () => {
   ]);
   expect(card).toMatchObject({ quantityKg: '795 kg', history: [{ comment: 'Batch number' }], emails: [{ writtenBy: 'Client', summary: 'Accepts.' }] });
 });
+
+it('tells the assistant who, when, which files, and when a text is cut', () => {
+  const card = complaintCard(
+    complaint({
+      description: 'x'.repeat(8100),
+      purchaseOwner: TRADER,
+      status: 'resolved',
+      outcome: 'partly_accepted',
+      resolvedAt: '2026-11-20T10:00:00Z',
+      files: [{ id: 1, category: 'photos', fileName: 'bag.jpg', path: 'secret/path.jpg', uploadedBy: HANDLER, uploadedAt: '2026-11-17T10:00:00Z' }],
+    }),
+    [{ id: 1, party: 'us', matchedBy: 'number', fromName: 'Hana', subject: 'Re', sentAt: '2026-11-18T10:00:00Z', attachments: ['coa.pdf'], summary: 'Asks.', found: {}, filled: [], suggestedStatus: null }],
+  );
+  expect(card).toMatchObject({
+    registeredBy: HANDLER.name,
+    purchaseContractOwner: TRADER.name,
+    resolved: '2026-11-20T10:00:00Z',
+    outcome: 'Partly accepted',
+    files: [{ name: 'bag.jpg', addedBy: HANDLER.name }],
+    emails: [{ writtenBy: 'Hana (Nutri Partners)', attachments: ['coa.pdf'] }],
+  });
+  expect(card.description).toContain('(cut: 100 more characters');
+  expect(JSON.stringify(card)).not.toContain('secret/path');
+});
