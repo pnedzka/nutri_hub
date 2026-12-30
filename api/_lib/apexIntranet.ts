@@ -21,7 +21,7 @@ import { archiveDate, archiveLineTotal, archiveViewerName, filled, seesWholeArch
 import { searchPattern } from './news.js';
 import { transfersFor } from './clientTransfers.js';
 import { allSettings, balances, todayInPoland } from './leave.js';
-import { productCard, search as regulatorySearch } from './regulatory.js';
+import { laws, productCard, search as regulatorySearch } from './regulatory.js';
 import { toolInvoicesBoard } from './toolInvoices.js';
 import { listDownloads } from './downloads.js';
 import { employeeFilesForChat } from './employeeFiles.js';
@@ -179,6 +179,12 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'law_changes',
+    description:
+      'New EU and Polish legal acts that change what may be sold as food (Annex III of Reg. 1925/2006, the Union list of novel foods, the Polish list of banned substances), from Regulatory status → Changes in sources: what each act does, from when, the link and our products it concerns. Checked every Monday (checkedAt) and read automatically, so for an important decision point to the act itself.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'tool_invoices',
     description:
       'Invoices of the online tools the company pays for (HubSpot, n8n, Anthropic…), from Intranet → Tool invoices, for one month: each tool with its account, how often an invoice comes, the invoices found (number, date, amount, whether the PDF can be downloaded) and which monthly tools have none yet. Downloading and uploading happen on the page.',
@@ -273,7 +279,7 @@ export function intranetToolAllowed(name: string, person: IntranetPerson | null,
   if (name === 'company_files') return true;
   if (name === 'my_results') return isAvailable('sales', modules) && canSeeWidget(person, 'results');
   if (name === 'ai_costs') return isAvailable('ai-costs', modules) && person.role === 'admin';
-  if (name === 'product_card') return isAvailable('regulatory', modules) && seesRegulatory(person);
+  if (name === 'product_card' || name === 'law_changes') return isAvailable('regulatory', modules) && seesRegulatory(person);
   if (name === 'sales_results') return isAvailable('contracts', modules) && (usesContracts(person) || canSeeWidget(person, 'leaderboard') || canSeeWidget(person, 'contracts'));
   return false;
 }
@@ -346,6 +352,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
       onboarding: 'This person has no access to Onboarding or Equipment in the Intranet.',
       employee_files: 'This person has no access to Employee files in the Intranet.',
       ai_costs: 'AI costs are for administrators only.',
+      law_changes: 'This person does not see Regulatory status in the Intranet.',
       product_card: 'This person does not see Regulatory status in the Intranet.',
     };
     if (isRecruitmentTool(name)) return { text: 'This person has no access to Recruitment in the Intranet.', isError: true };
@@ -378,6 +385,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
   }
   if (name === 'tool_invoices') return { text: JSON.stringify(await toolInvoicesOf(input)), isError: false };
   if (name === 'product_card') return productCardOf(person!, input);
+  if (name === 'law_changes') return { text: JSON.stringify({ page: '/regulatory/changes', ...(await laws()) }), isError: false };
   const today = todayInPoland();
   if (name === 'my_leave') {
     const thisYear = Number(today.slice(0, 4));

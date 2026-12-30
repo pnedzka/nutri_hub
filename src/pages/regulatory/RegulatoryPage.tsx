@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { Search, ShieldCheck } from 'lucide-react';
 import { chipClass } from '../../lib/chip';
-import { asStatus, badge, day, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
+import { asStatus, badge, day, lawBase, lawEffect, reasons, sourceLine, type RegStatus, type RegulatoryBoard, type RegulatoryChange, type RegulatoryLaws, type RegulatoryRestriction } from '../../../shared/regulatory.ts';
 import { Card } from '../../components/Card';
 import { ModuleTabs } from '../../components/ModuleTabs';
 import { PageHeader } from '../../components/PageHeader';
-import { RegulatoryBadge } from '../../components/Regulatory';
+import { RegulatoryBadge, RegulatoryPill } from '../../components/Regulatory';
 import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { useApi } from '../leave/useApi';
 import { CheckTab } from './CheckTab';
@@ -151,7 +151,86 @@ function statusOfSource(code: string): RegStatus {
   return 'allowed';
 }
 
+/** New EU and Polish acts, read by Claude every Monday, with our products they concern (30.12.2026). */
+function Laws() {
+  const { data, error } = useApi<RegulatoryLaws>(`${API}&view=laws`);
+  if (error) return <ErrorNote>{error}</ErrorNote>;
+  if (!data) return <Loading />;
+  if (!data.ready) return <EmptyState card>The check of new laws is not switched on yet.</EmptyState>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-gray-600">
+        New acts that change EU Annex III, the Union list of novel foods or the Polish list of banned substances. They are checked every Monday and read
+        automatically; open the act before an important decision.{data.checkedAt && ` Last checked ${day(data.checkedAt)}.`}
+      </p>
+      {!data.acts.length && <EmptyState card>No new acts.</EmptyState>}
+      {data.acts.length > 0 && (
+        <Card className="divide-y divide-gray-100">
+          {data.acts.map((a) => (
+            <article key={a.id} aria-label={a.name} className="space-y-2 p-4 text-sm">
+              <div>
+                <p className="font-medium text-gray-900">
+                  {a.url ? <a href={a.url} target="_blank" rel="noreferrer" className="tap link">{a.name}</a> : a.name}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {[lawBase(a.baseAct), a.date && day(a.date), a.effectiveFrom && `applies from ${day(a.effectiveFrom)}`].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <p className="text-gray-700">{a.read ? a.summary : 'Not read yet.'}</p>
+              {a.needsCheck && <p className="text-amber-800">Something was lifted or repealed. Our entries do not change by themselves: check them.</p>}
+              {a.substances.length > 0 && (
+                <ul className="space-y-1">
+                  {a.substances.slice(0, 12).map((s, i) => {
+                    const { label, tone } = lawEffect(s.effect);
+                    return (
+                      <li key={`${s.name}-${i}`} className="flex flex-wrap items-center gap-2">
+                        <RegulatoryPill label={label} tone={tone} />
+                        <span className="min-w-0 text-gray-700 [overflow-wrap:anywhere]">{s.name}</span>
+                      </li>
+                    );
+                  })}
+                  {a.substances.length > 12 && <li className="text-gray-500">and {a.substances.length - 12} more, see the act</li>}
+                </ul>
+              )}
+              {a.read && (
+                <div className="text-gray-700">
+                  {a.products.length === 0 ? <span className="text-gray-500">None of our products.</span> : (
+                    <>
+                      <span className="text-gray-500">Our products: </span>
+                      {a.products.map((p, i) => (
+                        <span key={p.productId}>
+                          {i > 0 && ', '}
+                          <Link to={`/regulatory/products/${p.productId}`} className="tap link">{p.product}</Link>
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </article>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function Changes() {
+  return (
+    <div className="space-y-6">
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-gray-900">New laws</h2>
+        <Laws />
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-gray-900">EU novel food catalogue</h2>
+        <CatalogueChanges />
+      </section>
+    </div>
+  );
+}
+
+function CatalogueChanges() {
   const { data, error } = useApi<{ changes: RegulatoryChange[] }>(`${API}&view=changes`);
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;

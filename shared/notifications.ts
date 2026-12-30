@@ -2,7 +2,7 @@
 // (api/_lib/notifications.ts); the browser reads its own rows straight from Supabase (RLS) and marks them as read.
 // The full plan of notifications per module: README, "Powiadomienia".
 
-export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs', 'onboarding', 'employee-files'] as const;
+export const NOTIFICATION_MODULES = ['leave', 'news', 'contracts', 'purchase', 'sales', 'contests', 'mailbox', 'account', 'calendar', 'complaints', 'offices', 'recruitment', 'apex', 'ai-costs', 'onboarding', 'employee-files', 'regulatory'] as const;
 export type NotificationModule = (typeof NOTIFICATION_MODULES)[number];
 
 export const MODULE_NAMES: Record<NotificationModule, string> = {
@@ -22,6 +22,7 @@ export const MODULE_NAMES: Record<NotificationModule, string> = {
   'ai-costs': 'AI costs',
   onboarding: 'Onboarding',
   'employee-files': 'Employee files',
+  regulatory: 'Regulatory status',
 };
 
 export const isNotificationModule = (value: unknown): value is NotificationModule =>
@@ -69,6 +70,12 @@ export const ACTION_KINDS: readonly string[] = [
   'recruitment.candidate_reschedule',
   // A candidate replied to join@ (Recruitment stage 4, 21.12.2026): done when someone answers from the card.
   'recruitment.reply',
+  // Recruitment (30.12.2026, api/_lib/recruitmentNotices.ts): mentioned in a note (done when the person rates, moves or
+  // notes the candidate), an accepted candidate nobody moves on, an interview without a rating, an e-mail without an answer.
+  'recruitment.mention',
+  'recruitment.stuck',
+  'recruitment.rate',
+  'recruitment.unanswered',
   // Administration asks for a mailbox bigger than 10 GB (14.12.2026): an administrator approves or rejects.
   'mailbox.size-request',
   // A new person's Microsoft 365 account has no free licence (25.12.2026): an administrator buys one; done when the

@@ -122,12 +122,13 @@ export function ApexHistory() {
             </div>
           )}
         </Card>
-        <Card className="min-w-0 p-4 sm:p-5">
+        {/* Nothing in a conversation may widen the page (iPad, 30.12.2026); wide tables scroll in their own box. */}
+        <Card className="min-w-0 overflow-x-clip p-4 sm:p-5">
           {!open && <p className="text-sm text-gray-500">Choose a conversation.</p>}
           {open && (
             <div className="space-y-4">
               <div>
-                <h2 className="text-base font-semibold text-gray-900">{open.conversation.title}</h2>
+                <h2 className="text-base font-semibold text-gray-900 [overflow-wrap:anywhere]">{open.conversation.title}</h2>
                 <p className="text-xs text-gray-500">{open.person.name}{open.as ? ` · asked as ${open.as}` : ''}</p>
               </div>
               <div className="space-y-4" aria-label="Messages">

@@ -223,3 +223,14 @@ test('Product card: the status history for everyone, open BID BUY tickets only f
   await expect(tickets).toContainText('Acme Foods GmbH');
   await expect(tickets).toContainText('Regulatory: Not allowed');
 });
+
+test('Changes in sources: new acts with what they do and our products (30.12.2026)', async ({ page }) => {
+  await backend.as(TRADER);
+  await page.goto('/regulatory/changes');
+  const act = page.getByRole('article', { name: 'Reg. (EU) 2026/2761' });
+  await expect(act.getByText('Banned', { exact: true })).toBeVisible();
+  await expect(act.getByText(/applies from 3 Jan 2027/)).toBeVisible();
+  await expect(act.getByRole('link', { name: 'Senna leaf extract' })).toHaveAttribute('href', '/regulatory/products/11');
+  await expect(page.getByRole('article', { name: 'Reg. (EU) 2026/2715' }).getByText('None of our products.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'EU novel food catalogue' })).toBeVisible();
+});
