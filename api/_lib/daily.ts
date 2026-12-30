@@ -1,6 +1,6 @@
 // The daily run (Vercel Cron, vercel.json → GET /api/daily, rewritten to api/sso.ts because of the 12-function limit).
 // Reminders that depend on the date (README "Powiadomienia"): L9 a request waiting 2 working days, L10 people starting
-// leave on the next working day; K8/K9 contracts that wait at a step; K11 the delivery plan for logistics; R5 complaints where nothing happens; the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended; company mailboxes that are filling up. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
+// leave on the next working day; K8/K9 contracts that wait at a step; K11 the delivery plan for logistics; R5 complaints where nothing happens; Recruitment (the team's work and candidates who wait); the morning look at the day in the bell (who is away, company events); C4 results of sales contests that have ended; company mailboxes that are filling up. Vercel calls it with "Authorization: Bearer $CRON_SECRET".
 
 import { isAvailable, toApps } from '../../shared/access.js';
 import { canSeeWidget, dayStart, shiftDay } from '../../shared/dashboard.js';
@@ -27,6 +27,7 @@ import { db } from './supabase.js';
 import { commissionNotices } from './commissions.js';
 import { salesAvailable } from './sales.js';
 import { recruitmentRetention } from './recruitment.js';
+import { remindRecruitment } from './recruitmentNotices.js';
 import { apexRetention } from './apexChat.js';
 import { reviewPending, reviewRetention, weeklySummary } from './apexInsights.js';
 import { generateMonth, listReports } from './salesReports.js';
@@ -224,6 +225,9 @@ export async function runDaily(baseUrl: string): Promise<{ reminders: number; te
 
   // R5: complaints not closed where nothing happens or the answer to the client is late (30.12.2026).
   if (isAvailable('complaints', process.env.VITE_HUB_MODULES)) reminders += await remindComplaints(baseUrl, today).catch((error) => (logError('daily.complaints', error), 0));
+
+  // Recruitment (30.12.2026): what the team did since the last working day, and candidates who wait for someone.
+  if (isAvailable('recruitment', process.env.VITE_HUB_MODULES)) reminders += await remindRecruitment(baseUrl, today, dayStart(workingDaysBefore(today, 1)), dayStart(today)).catch((error) => (logError('daily.recruitmentNotices', error), 0));
 
   // Late tasks in the onboarding of new people (onboarding.ts, 27.12.2026).
   reminders += await remindOnboarding(baseUrl, today).catch((error) => (logError('daily.onboarding', error), 0));

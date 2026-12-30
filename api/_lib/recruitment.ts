@@ -100,6 +100,7 @@ import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { answerInvite, cancelInterview, conflictsFor, publicInvite, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
+import { cardTouched, decisionBefore, forgetNotices, moveNotices, tellDecision, tellNote, type Actor } from './recruitmentNotices.js';
 import { db } from './supabase.js';
 
 export const isRecruitmentRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'recruitment';
@@ -136,6 +137,8 @@ async function requireRecruitment(request: Request): Promise<Profile & { manager
   if (!canUse(person, 'recruitment') && !canManageRecruitment(person)) throw new HttpError(403, "You don't have access to Recruitment. Ask your administrator.");
   return { ...person, manager: canManageRecruitment(person) };
 }
+
+const actorOf = (person: Profile): Actor => ({ id: person.id, name: person.full_name?.trim() || person.email });
 
 function requireManager(person: { manager: boolean }) {
   if (!person.manager) throw new HttpError(403, 'Only administrators and Recruitment administration can do this.');
@@ -1046,6 +1049,7 @@ async function removeCandidate(id: string, reason: 'retention' | 'request' | 'ma
   await forgetInChat(id);
   await dropCandidateInterviews(id);
   await run('recruitment.delete', db().from('recruitment_candidates').delete().eq('id', id));
+  await forgetNotices(id);
   await run('recruitment.delete.log', db().from('recruitment_deletions').insert({ reason, kind: row.kind, received_at: row.received_at, actor_id: actorId }));
 }
 
@@ -1142,6 +1146,7 @@ async function mergeCandidates(keptId: string, sourceId: string, actorId: string
   if (message !== ((kept.message as string | null) ?? null)) patch.message = message;
   await update(keptId, patch);
   await run('recruitment.merge.delete', db().from('recruitment_candidates').delete().eq('id', sourceId));
+  await moveNotices(sourceId, keptId);
   await logEvent(keptId, actorId, 'merged', { receivedAt: String(source.received_at), subject: (source.mail_subject as string | null) ?? null, files: files.length });
   if (patch.status === 'new') await logEvent(keptId, actorId, 'status', { to: 'new', reason: 'applied again' });
 }
@@ -1241,10 +1246,13 @@ async function sendToCandidate(id: string, body: Record<string, unknown>, person
   await run('recruitment.send.save', db().from('recruitment_messages').insert({ candidate_id: id, template_id: templateId, to_email: to, subject, body: signed.slice(0, 6000), sent_by: person.id, direction: 'out', message_id: messageId.toLowerCase() }));
   await logEvent(id, person.id, 'mail_sent', { subject });
   // Answering closes the to-do about the candidate's reply.
-  await resolveTodos(`recruitment-reply:${id}`, { name: person.full_name?.trim() || person.email });
+  await resolveTodos(`recruitment-reply:${id}`, actorOf(person));
+  await cardTouched(id, actorOf(person));
   if (setStatus) {
+    const before = await decisionBefore(id, 'status');
     await update(id, { status: setStatus, closed_at: isClosedStatus(setStatus) ? new Date().toISOString() : null, warned_at: null });
     await logEvent(id, person.id, 'status', { to: setStatus });
+    await tellDecision(baseUrl, id, before, { status: setStatus }, actorOf(person));
   } else await update(id, {});
   await keepInSent(raw);
 }
@@ -1396,8 +1404,11 @@ export function recruitmentPost(request: Request): Promise<Response> {
       case 'status': {
         const id = candidateId(body.id);
         if (!isStatus(body.status)) throw new HttpError(400, 'Choose a status.');
+        const before = await decisionBefore(id, 'status');
         await update(id, { status: body.status, closed_at: isClosedStatus(body.status) ? new Date().toISOString() : null, warned_at: null });
         await logEvent(id, person.id, 'status', { to: body.status });
+        await cardTouched(id, actorOf(person));
+        await tellDecision(appUrl(request), id, before, { status: body.status }, actorOf(person));
         return json({ ok: true });
       }
       case 'position': {
@@ -1405,13 +1416,17 @@ export function recruitmentPost(request: Request): Promise<Response> {
         const positionId = await positionOrNull(body.positionId);
         await update(id, { position_id: positionId, warned_at: null });
         await logEvent(id, person.id, 'position', { positionId });
+        await cardTouched(id, actorOf(person));
         return json({ ok: true });
       }
       case 'rating': {
         const id = candidateId(body.id);
         const rating = input(() => cleanRating(body.rating));
+        const before = await decisionBefore(id, 'rating');
         await update(id, { rating });
         await logEvent(id, person.id, 'rating', { rating });
+        await cardTouched(id, actorOf(person));
+        await tellDecision(appUrl(request), id, before, { rating }, actorOf(person));
         return json({ ok: true });
       }
       case 'consent': {
@@ -1441,6 +1456,8 @@ export function recruitmentPost(request: Request): Promise<Response> {
         await update(id, {});
         await run('recruitment.note', db().from('recruitment_notes').insert({ candidate_id: id, author_id: person.id, body: text }));
         await logEvent(id, person.id, 'note');
+        await cardTouched(id, actorOf(person));
+        await tellNote(appUrl(request), id, text, actorOf(person));
         return json({ ok: true });
       }
       case 'delete': {
