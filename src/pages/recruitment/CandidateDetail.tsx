@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, Merge, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useExtraCrumbs, usePageHead } from '../../lib/breadcrumbs';
 import {
   MAX_FILE_MB,
@@ -11,6 +12,7 @@ import {
   daysLeft,
   fileSize,
   isStatus,
+  markLabel,
   type Candidate,
   type CandidateEvent,
 } from '../../../shared/recruitment.ts';
@@ -23,10 +25,11 @@ import { askConfirm } from '../../lib/confirm';
 import { useToast } from '../../lib/toast';
 import { dateTime, shortDate } from '../contracts/common';
 import { Section } from '../contracts/ui';
-import { post, uploadFiles, useSetup } from './common';
+import { post, uploadFiles, useSetup, type ListState } from './common';
+import { CvPreview } from './CvPreview';
 import { InterviewSection } from './InterviewSection';
 import { MailSection } from './MailSection';
-import { Stars, StatusPill } from './ui';
+import { MarkButtons, StatusPill } from './ui';
 import { FileButton } from '../../components/FileButton';
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
@@ -54,7 +57,7 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
     case 'position':
       return `Position: ${d.positionId ? (positions.get(String(d.positionId)) ?? 'a position') : 'Spontaneous application'}`;
     case 'rating':
-      return d.rating ? `Rated ${String(d.rating)} of 5` : 'Rating cleared';
+      return d.rating ? `Rated: ${markLabel(Number(d.rating))}` : 'Rating cleared';
     case 'consent':
       return d.value ? 'Consent to future recruitments: yes' : 'Consent to future recruitments: no';
     case 'edited':
@@ -62,7 +65,7 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
     case 'file_added':
       return `File added: ${String(d.file ?? '')}`;
     case 'file_opened':
-      return `Opened ${String(d.file ?? 'a file')}`;
+      return `${d.preview ? 'Viewed' : 'Opened'} ${String(d.file ?? 'a file')}`;
     case 'summary':
       return d.state === 'done' ? 'AI summary written' : d.state === 'failed' ? 'AI summary failed' : 'AI found nothing to summarise';
     case 'note':
@@ -82,14 +85,17 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
     case 'candidate_answer':
       return d.answer === 'confirmed' ? 'The candidate confirmed the interview (link in the e-mail)' : 'The candidate asked for another interview time (link in the e-mail)';
     case 'interview_rated':
-      return `Interview rated${d.rating ? ` ${String(d.rating)} of 5` : ''}`;
+      return `Interview rated${d.rating ? `: ${markLabel(Number(d.rating))}` : ''}`;
   }
 }
 
-export function CandidateDetail() {
+/** `slot`: the place in the bar above the card for the rating. */
+export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
   const { id = '' } = useParams();
   const { setup, reload } = useSetup();
   const navigate = useNavigate();
+  const listState = useLocation().state as ListState | null;
+  const search = listState?.search ? `?${listState.search}` : '';
   const toast = useToast();
   const [c, setC] = useState<Candidate | null>(null);
   const [error, setError] = useState('');
@@ -97,7 +103,7 @@ export function CandidateDetail() {
   const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState({ fullName: '', email: '', phone: '' });
-  useExtraCrumbs(c?.kind === 'other' ? [{ to: '/recruitment/other', label: 'Other e-mails' }] : [{ to: '/recruitment', label: 'Candidates' }]);
+  useExtraCrumbs(c?.kind === 'other' ? [{ to: `/recruitment/other${search}`, label: 'Other e-mails' }] : [{ to: `/recruitment${search}`, label: 'Candidates' }]);
   usePageHead(c ? candidateName(c) : undefined, c ? [c.positionTitle ?? (c.appliedFor ? `Applies for: ${c.appliedFor}` : c.kind === 'other' ? '' : 'Spontaneous application'), `received ${shortDate(c.receivedAt)}`].filter(Boolean).join(' · ') : undefined);
 
   const load = useCallback(
@@ -171,7 +177,7 @@ export function CandidateDetail() {
       await post({ action: 'delete', id, reason: 'request' });
       toast.success('Candidate deleted');
       reload();
-      navigate('/recruitment');
+      navigate(`/recruitment${search}`);
     } catch (e) {
       toast.error('Not deleted', (e as Error).message);
       setBusy('');
@@ -186,13 +192,14 @@ export function CandidateDetail() {
 
   return (
     <div className="space-y-4">
+      {c.kind === 'application' && slot && createPortal(<MarkButtons value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />, slot)}
       {c.duplicates.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">May be the same person</p>
           <ul className="mt-2 space-y-2">
             {c.duplicates.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Link to={`/recruitment/${d.id}`} className="underline">
+                <Link to={`/recruitment/${d.id}`} state={listState} className="underline">
                   {candidateName(d)}
                 </Link>
                 <span className="text-xs">
@@ -210,8 +217,9 @@ export function CandidateDetail() {
 
       {/* Two columns on a computer (K5, 23.12.2026): the person on the left, the correspondence and interviews on the
           right. On smaller screens one column, with data protection and the history at the end. */}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start">
       <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+      <div className="order-[-1] min-w-0">
       <Section title="Candidate" aside={c.kind === 'application' && <StatusPill status={c.status} />}>
         {editing ? (
           <form
@@ -258,7 +266,7 @@ export function CandidateDetail() {
           </div>
         )}
         {c.kind === 'application' && (
-          <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3">
+          <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2">
             <Select id="candidate-status" label="Status" value={c.status} disabled={Boolean(busy)} onChange={(e) => act('status', { action: 'status', status: e.target.value })} className="text-base sm:text-sm">
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -284,13 +292,10 @@ export function CandidateDetail() {
                   </option>
                 ))}
             </Select>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Rating</span>
-              <Stars value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />
-            </div>
           </div>
         )}
       </Section>
+      </div>
 
       <Section
         title="Summary (AI)"
@@ -357,7 +362,7 @@ export function CandidateDetail() {
         ) : (
           <p className="text-sm text-gray-500">No files. Add the CV (up to {MAX_FILE_MB} MB).</p>
         )}
-        <p className="mt-3 text-xs text-gray-500">Who opens a file is noted in the history.</p>
+        <p className="mt-3 text-xs text-gray-500">Who views or opens a file is noted in the history (a preview once a day).</p>
       </Section>
 
       <div className="order-last min-w-0 space-y-4 lg:order-none">
@@ -424,6 +429,10 @@ export function CandidateDetail() {
       </div>
 
       <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+      {/* On a phone the first thing on the card; on a computer at the top of the right column. */}
+      <div className="order-[-2] min-w-0">
+        <CvPreview files={c.files} onOpen={openFile} />
+      </div>
       {(c.message || c.mailSubject) && (
         <Section title={c.source === 'manual' ? 'Where the candidate comes from' : c.source === 'pracuj' ? 'Application on Pracuj.pl' : 'E-mail to join@'}>
           <div className="space-y-2 text-sm">

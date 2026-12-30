@@ -84,8 +84,10 @@ describe('matchesFilters', () => {
   it('place, rating, source, date and the yes/no filters', () => {
     expect(matches({}, { area: 'rzeszow' })).toBe(true);
     expect(matches({}, { area: 'lublin' })).toBe(false);
-    expect(matches({ rating: 4 }, { rating: '4' })).toBe(true);
-    expect(matches({}, { rating: '3' })).toBe(false);
+    expect(matches({ rating: 4 }, { rating: 'yes' })).toBe(true);
+    expect(matches({ rating: 2 }, { rating: 'no' })).toBe(true);
+    expect(matches({ rating: 3 }, { rating: 'yes' })).toBe(false);
+    expect(matches({}, { rating: 'no' })).toBe(false);
     expect(matches({}, { rating: 'none' })).toBe(true);
     expect(matches({}, { source: 'pracuj' })).toBe(false);
     expect(matches({}, { days: 7 })).toBe(false);

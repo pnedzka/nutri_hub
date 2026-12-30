@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fillTemplate, mailHtml, missingBeforeSending, unfilledFields } from './recruitment';
 import {
-  averageScore,
   cleanAnswer,
   isInviteToken,
   cleanInterview,
@@ -71,11 +70,9 @@ describe('rules', () => {
     expect(interviewTitle('Jan Maria Testowy')).toBe('Rozmowa rekrutacyjna: Jan T.');
     expect(interviewTitle(null)).toBe('Rozmowa rekrutacyjna');
   });
-  it('rates 1–5 and averages the ratings', () => {
+  it('takes a rating with a note', () => {
     expect(cleanScore({ rating: 4, note: ' good ' })).toEqual({ rating: 4, note: 'good' });
-    expect(() => cleanScore({ rating: 6 })).toThrow(/1 to 5/);
-    expect(averageScore([{ rating: 4 }, { rating: 5 }, { rating: null }])).toBe(4.5);
-    expect(averageScore([{ rating: null }])).toBeNull();
+    expect(() => cleanScore({ rating: 6 })).toThrow(/yes, maybe or no/);
   });
   it('tells what changed and fills the form again', () => {
     const before = { startsAt: '2026-12-17T09:00:00Z', endsAt: '2026-12-17T10:00:00Z', mode: 'online' as const, officeId: null, meetingUrl: null };
