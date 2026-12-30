@@ -1,4 +1,4 @@
-import { CalendarDays, MapPin, Repeat, UserRound, Users } from 'lucide-react';
+import { CalendarDays, Handshake, MapPin, Repeat, UserRound, Users } from 'lucide-react';
 import { LABEL_COLORS, type CalendarItem, type CalendarLabel } from '../../../shared/dashboard';
 import { ANSWER, eventWhen } from './calendarFormat';
 
@@ -38,6 +38,18 @@ export function EventPeekCard({ item, label }: { item: CalendarItem; label?: Cal
             <dt className="pt-px text-gray-400"><MapPin size={13} aria-label="Place" /></dt>
             <dd className="min-w-0 [overflow-wrap:anywhere]">{item.location}</dd>
           </div>
+        )}
+        {item.meeting && (
+          <>
+            <div className="flex gap-2">
+              <dt className="pt-px text-gray-400"><Handshake size={13} aria-label="On the client's side" /></dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">{item.meeting.clientPeople}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="pt-px text-gray-400"><Users size={13} aria-label="From us" /></dt>
+              <dd className="min-w-0">{item.meeting.traders.map((t) => t.name).join(', ')}</dd>
+            </div>
+          </>
         )}
         {guests.length > 0 && (
           <div className="flex gap-2">

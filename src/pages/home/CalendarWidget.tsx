@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CalendarDays, CalendarPlus, MapPin, Repeat } from 'lucide-react';
+import { ArrowRight, CalendarDays, CalendarPlus, Check, Handshake, MapPin, Repeat } from 'lucide-react';
 import { CALENDAR_DAYS, LABEL_COLORS, calendarDays, dayOf, mapsLink, shiftDay, type CalendarItem, type CalendarLabel, type CalendarWeek } from '../../../shared/dashboard';
 import { when } from './calendarFormat';
 import type { useEventPeek } from './EventPeek';
@@ -31,7 +31,12 @@ const STYLE: Record<CalendarItem['kind'], string> = {
   absence: 'bg-amber-50 text-amber-900',
   remote: 'bg-sky-50 text-sky-900',
   event: 'bg-[#F5F5F5] text-gray-800',
+  // Meetings with clients have a colour of their own (Paweł 30.12.2026), none of the labels' colours of events.
+  meeting: 'bg-violet-50 text-violet-900 border-l-4 border-violet-500 hover:bg-violet-100/70',
 };
+
+/** Events and meetings with clients open their details. */
+const opens = (item: CalendarItem) => item.kind === 'event' || item.kind === 'meeting';
 
 function Entry({ item, label, day, onOpen, peek }: {
   item: CalendarItem;
@@ -42,9 +47,10 @@ function Entry({ item, label, day, onOpen, peek }: {
 }) {
   const body = (
     <>
-      {item.kind === 'event' && (
+      {opens(item) && (
         <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
           {when(item, day)}
+          {item.meeting?.heldAt && <Check size={12} className="shrink-0 text-green-700" aria-label="It took place" />}
           {label && (
             <span className="inline-flex min-w-0 items-center gap-1 truncate" style={{ color: LABEL_COLORS[label.color].hex }}>
               · {label.name}
@@ -52,6 +58,7 @@ function Entry({ item, label, day, onOpen, peek }: {
           )}
         </p>
       )}
+      {item.kind === 'meeting' && <p className="text-xs font-medium text-violet-800">Client meeting</p>}
       <p className="font-medium break-words">
         {item.title}
         {item.recurring && <Repeat size={12} className="ml-1 inline align-[-1px] text-gray-400" aria-label="Repeats" />}
@@ -65,7 +72,7 @@ function Entry({ item, label, day, onOpen, peek }: {
       style={label ? { borderLeftColor: LABEL_COLORS[label.color].hex } : undefined}
       data-kind={item.kind}
     >
-      {item.kind === 'event' ? (
+      {opens(item) ? (
         // A click on the event opens its details (1.12.2026); the place link and the buttons stay outside it.
         <button
           type="button"
@@ -113,12 +120,21 @@ export function CalendarWidget({ className }: { className?: string }) {
   const today = dayOf(new Date());
   const [from, setFrom] = useState(today);
   const { data, error, loading, reload } = useWidget<CalendarWeek>('calendar', from, 'from');
-  const { add, open, labelOf, peek, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
+  const { add, addMeeting, open, labelOf, peek, dialogs } = useEventDialogs({ day: from, labels: data?.labels ?? [], people: data?.people, reload });
   const days = data ? calendarDays(data.from, data.items) : [];
   const empty = days.every((d) => d.items.length === 0);
   return (
     <Widget id="calendar" title="Calendar" icon={CalendarDays} className={className} action={
         <div className="flex flex-wrap items-center justify-end gap-1">
+          {data?.canAddMeeting && (
+            <button
+              type="button"
+              onClick={addMeeting}
+              className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 sm:h-8 pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]"
+            >
+              <Handshake size={16} className="text-violet-700" /> Add client meeting
+            </button>
+          )}
           {data?.canAdd && (
             <button
               type="button"

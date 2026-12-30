@@ -30,7 +30,7 @@ export async function invitablePeople(): Promise<CalendarPerson[]> {
 }
 
 /** The people of these ids (any state), as recipients of notices. */
-async function recipients(ids: string[]): Promise<Recipient[]> {
+export async function recipients(ids: string[]): Promise<Recipient[]> {
   if (!ids.length) return [];
   const { data, error } = await db().from('profiles').select('id, email, full_name, deactivated_at').in('id', ids);
   if (error) throw error;

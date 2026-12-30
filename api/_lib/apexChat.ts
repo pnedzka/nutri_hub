@@ -111,6 +111,7 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the sales of Trade), people with "Sales performance" ('sales'); never in "Ask as". Only these tools go across
  *   portfolios for them: my_clients and product_buyers stay with their own portfolio.
  *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
+ * - One's own results (my_results in apexIntranet.ts, 30.12.2026): Trade, as the widget "My results"; nobody else's numbers.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
  *   lists of new people only with seesOnboarding);
  *   one's own equipment (my_equipment): everyone, as on My profile.
@@ -245,7 +246,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'sales_traders',
     description:
-      'Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the whole team and inquiries with no person.',
+      'Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the traders together and inquiries with no person. Only the traders of the Trade department count, not administration or the Board.',
     input_schema: {
       type: 'object',
       properties: {
@@ -447,6 +448,9 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
+- The asker's own margin, break-even, calls and meetings with clients (Trade): my_results. When costsNote is
+  set, always pass it on in one sentence, without more detail. Margins come from the Financial Department. Meetings are added and
+  marked "It took place" in the Intranet (calendar or My results), not here.
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Sales speed and effectiveness, company-wide (administrators and people with Sales performance): sales_stats for
   numbers, sales_cases for lists (e.g. inquiries without a reply, with the client and the trader), sales_case for one

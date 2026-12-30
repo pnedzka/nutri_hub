@@ -111,7 +111,6 @@ export const BOARD_DATA: SalesBoard = {
     traders: [
       { employeeId: 2, fullName: 'Bob Beta', inquiries: 20, fromForms: 4, replied: 11, offers: 8, contracts: 1, medianReplyH: 30, medianOfferH: 41, open: 9, waitingOnUs: 6, closed: 10, reasons: { we_did_not_reply: 9, customer_silent: 4, in_progress: 5, price: 1 } },
       { employeeId: 1, fullName: 'Alice Alpha', inquiries: 18, fromForms: 2, replied: 17, offers: 14, contracts: 3, medianReplyH: 4, medianOfferH: 9, open: 7, waitingOnUs: 1, closed: 8, reasons: { customer_silent: 6, price: 2 } },
-      { employeeId: 9, fullName: 'Carol Office', inquiries: 9, fromForms: 4, replied: 7, offers: 3, contracts: 0, medianReplyH: 12, medianOfferH: 20, open: 4, waitingOnUs: 2, closed: 5, reasons: { we_declined: 3 } },
     ],
   },
 };

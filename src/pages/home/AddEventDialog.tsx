@@ -6,8 +6,10 @@ import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
+import { Clashes } from '../../components/Clashes';
+import { useClashes } from '../../lib/useClashes';
 import { useToast } from '../../lib/toast';
-import { addEvent, updateEvent, type EventToEdit } from './calendarApi';
+import { addEvent, checkEvent, updateEvent, type EventToEdit } from './calendarApi';
 import { GuestPicker } from './GuestPicker';
 import { PlaceInput } from './PlaceInput';
 import { ErrorNote } from '../../components/States';
@@ -29,14 +31,19 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
   const set = <K extends keyof NewCalendarEvent>(key: K, value: NewCalendarEvent[K]) =>
     setForm((f) => ({ ...f, [key]: value, ...(key === 'date' && f.endDate < String(value) ? { endDate: String(value) } : {}) }));
 
+  const body: NewCalendarEvent = form.allDay
+    ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil, everyone: form.everyone, label: form.label, guests: form.guests }
+    : form;
+  // What the author and the invited people already have then (Paweł 30.12.2026): a warning, "Add anyway".
+  const ready = Boolean(form.date) && form.endDate >= form.date && (form.allDay || Boolean(form.startTime && form.endTime && (form.endDate > form.date || form.endTime > form.startTime))) && !(form.repeat !== 'none' && form.endDate !== form.date);
+  const { check, checking } = useClashes(ready ? JSON.stringify([form.date, form.endDate, form.allDay, form.startTime, form.endTime, form.guests, Boolean(form.location.trim())]) : null, () => checkEvent({ ...body, title: form.title.trim() || 'Event', description: '', label: '' }, edit?.id));
+  const clashes = !checking && Boolean(check?.conflicts.length);
+
   const save = async (event?: FormEvent) => {
     event?.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const body: NewCalendarEvent = form.allDay
-        ? { title: form.title, date: form.date, endDate: form.endDate, allDay: true, location: form.location, description: form.description, repeat: form.repeat, repeatUntil: form.repeatUntil, everyone: form.everyone, label: form.label, guests: form.guests }
-        : form;
       if (edit) {
         await updateEvent(edit.id, body);
         toast.success('Event saved', 'The company Google Calendar has the changes.');
@@ -60,8 +67,8 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" form="add-event" isLoading={saving}>
-            {edit ? <><Save size={16} /> Save changes</> : <><CalendarPlus size={16} /> Add event</>}
+          <Button type="submit" form="add-event" isLoading={saving} disabled={checking}>
+            {edit ? <><Save size={16} /> {clashes ? 'Save anyway' : 'Save changes'}</> : <><CalendarPlus size={16} /> {clashes ? 'Add anyway' : 'Add event'}</>}
           </Button>
         </>
       }
@@ -114,6 +121,7 @@ export function AddEventDialog({ day, edit, labels = [], people = [], onClose, o
           </fieldset>
         )}
         <GuestPicker people={people} value={form.guests} onChange={(ids) => set('guests', ids)} />
+        <Clashes check={check} checking={checking} ready={ready} withDay={form.endDate !== form.date} note={form.repeat !== 'none' ? 'Of the repeats only the first date is checked.' : undefined} />
         <div className="flex min-h-11 items-start gap-2 text-sm text-gray-700">
           <input id="event-everyone" type="checkbox" aria-describedby="event-everyone-hint" className="mt-0.5 h-4 w-4 shrink-0 accent-[#CC1F1F]" checked={form.everyone} onChange={(e) => set('everyone', e.target.checked)} />
           <span>

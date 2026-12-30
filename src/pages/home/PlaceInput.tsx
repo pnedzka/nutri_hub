@@ -3,7 +3,7 @@ import { MapPin } from 'lucide-react';
 import { searchPlaces } from './places';
 
 /** "Place": free text with address suggestions from the map (places.ts) as the person types. */
-export function PlaceInput({ id, label, value, maxLength, onChange }: { id: string; label: string; value: string; maxLength: number; onChange: (value: string) => void }) {
+export function PlaceInput({ id, label, value, maxLength, required, onChange }: { id: string; label: string; value: string; maxLength: number; required?: boolean; onChange: (value: string) => void }) {
   const [options, setOptions] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -53,6 +53,7 @@ export function PlaceInput({ id, label, value, maxLength, onChange }: { id: stri
           aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
           autoComplete="off"
           maxLength={maxLength}
+          required={required}
           placeholder="Address or place, e.g. a hotel or an office"
           value={value}
           onChange={(e) => {

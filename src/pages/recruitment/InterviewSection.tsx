@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarPlus, CheckCircle2, MapPin, Video } from 'lucide-react';
+import { CalendarPlus, MapPin, Video } from 'lucide-react';
 import { warsawTime } from '../../../shared/dashboard.ts';
 import { fillTemplate, missingBeforeSending, positionForLetter, type Candidate } from '../../../shared/recruitment.ts';
 import {
@@ -15,6 +15,7 @@ import {
   type InterviewMode,
 } from '../../../shared/recruitmentInterviews.ts';
 import { Button } from '../../components/Button';
+import { Clashes } from '../../components/Clashes';
 import { Select, Textarea } from '../../components/Field';
 import { Input } from '../../components/Input';
 import { Pill } from '../../components/Pill';
@@ -256,7 +257,7 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
     const clashes = check?.conflicts.length ?? 0;
     const question = [
       interview ? 'Save the changes?\n\nThe participants are told.' : 'Schedule this interview?\n\nThe participants get a notification and an e-mail.',
-      clashes ? `\n\n${clashes} clash${clashes === 1 ? '' : 'es'} found: ${check!.conflicts.slice(0, 3).map(conflictText).join('; ')}${clashes > 3 ? '…' : ''}` : '',
+      clashes ? `\n\n${clashes} clash${clashes === 1 ? '' : 'es'} found: ${check!.conflicts.slice(0, 3).map((x) => conflictText(x)).join('; ')}${clashes > 3 ? '…' : ''}` : '',
       mail ? `\n\nThe details go to ${c.email} from join@.` : '',
     ].join('');
     if (!(await askConfirm(question))) return;
@@ -349,7 +350,14 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
         )}
       </fieldset>
 
-      <Clashes check={ready ? check : null} checking={checking} ready={ready} />
+      <Clashes
+        check={ready ? check : null}
+        checking={checking}
+        ready={ready}
+        hint="Choose the date, time and participants to check their calendars."
+        checked="Leave, meetings with clients and other interviews"
+        anyway="You can still schedule it."
+      />
 
       {setup.canSend && c.email && interviewTemplates.length > 0 ? (
         <div className="space-y-3">
@@ -399,36 +407,3 @@ function InterviewForm({ c, interview, onDone, onCancel }: { c: Candidate; inter
   );
 }
 
-function Clashes({ check, checking, ready }: { check: ConflictCheck | null; checking: boolean; ready: boolean }) {
-  if (!ready) return <p className="text-xs text-gray-500">Choose the date, time and participants to check their calendars.</p>;
-  if (!check) return <p className="text-xs text-gray-500">{checking ? 'Checking the calendars…' : 'The calendars could not be checked.'}</p>;
-  const note = check.calendarChecked
-    ? 'Checked: the company calendar, Leave and other interviews. Private calendars are not visible.'
-    : 'Checked: Leave and other interviews. The company calendar is checked in the production Intranet only.';
-  if (!check.conflicts.length)
-    return (
-      <div className="flex items-start gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800" role="status">
-        <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-        <span>
-          No clashes found.
-          <span className="block text-xs text-green-700">{note}</span>
-        </span>
-      </div>
-    );
-  return (
-    <div className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
-      <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-      <div>
-        <p className="font-medium">
-          {check.conflicts.length} clash{check.conflicts.length === 1 ? '' : 'es'} at this time
-        </p>
-        <ul className="mt-1 list-disc pl-4">
-          {check.conflicts.map((x, n) => (
-            <li key={n}>{conflictText(x)}</li>
-          ))}
-        </ul>
-        <p className="mt-1 text-xs text-amber-800">You can still schedule it. {note}</p>
-      </div>
-    </div>
-  );
-}

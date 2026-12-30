@@ -18,12 +18,9 @@ import { RecruitmentError, canManageRecruitment, candidateName, positionForLette
 import {
   cleanInterview,
   cleanScore,
-  daysRange,
   interviewChanges,
-  interviewDays,
   interviewTitle,
   nextInterview,
-  overlaps,
   interviewFacts,
   officePlace,
   type CandidateAnswer,
@@ -34,13 +31,13 @@ import {
   type ConflictCheck,
   type GuestAnswer,
   type Interview,
-  type InterviewConflict,
   type InterviewMode,
   type InterviewOffice,
   type TeamMember,
 } from '../../shared/recruitmentInterviews.js';
+import { findConflicts } from './calendarConflicts.js';
 import { changeGuests, dropGuests, guestsOf, invitablePeople, whenInPolish } from './calendarInvites.js';
-import { calendarConfig, createEvent, deleteEvent, listEvents, updateEvent, writesCalendar } from './googleCalendar.js';
+import { calendarConfig, createEvent, deleteEvent, updateEvent, writesCalendar } from './googleCalendar.js';
 import { HttpError } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
@@ -162,84 +159,9 @@ export async function nextInterviewFacts(candidateId: string, baseUrl: string): 
 
 // --- clashes --------------------------------------------------------------------------------------------------------
 
-const LEAVE_TITLES: Record<string, string> = { business_trip: 'Business trip', remote_work: 'Remote work' };
-
 /** The participants' clashes with the time of an interview (warnings). `excludeId`: the interview being changed. */
-export async function checkConflicts(clean: Pick<CleanInterview, 'startsAt' | 'endsAt' | 'mode' | 'people'>, excludeId: string | null): Promise<ConflictCheck> {
-  const ids = clean.people;
-  const conflicts: InterviewConflict[] = [];
-  const names = new Map((await recipients(ids)).map((p) => [p.id, p.name]));
-
-  // Other interviews of the same people.
-  let others = (await run(
-    'recruitment.conflicts.interviews',
-    db().from('recruitment_interviews').select('id, starts_at, ends_at, event_id').eq('status', 'scheduled').lt('starts_at', clean.endsAt).gt('ends_at', clean.startsAt),
-  )) as Row[];
-  let ownEvent: string | null = null;
-  if (excludeId) {
-    ownEvent = ((others.find((o) => o.id === excludeId)?.event_id as string | null) ?? null) || ownEvent;
-    if (!ownEvent) {
-      const own = (await run('recruitment.conflicts.own', db().from('recruitment_interviews').select('event_id').eq('id', excludeId).maybeSingle())) as Row | null;
-      ownEvent = (own?.event_id as string | null) ?? null;
-    }
-    others = others.filter((o) => o.id !== excludeId);
-  }
-  const interviewEvents = new Set(others.map((o) => o.event_id as string | null).filter(Boolean) as string[]);
-  if (others.length) {
-    const taken = (await run(
-      'recruitment.conflicts.people',
-      db().from('recruitment_interview_people').select('interview_id, user_id').in('interview_id', others.map((o) => String(o.id))).in('user_id', ids),
-    )) as Row[];
-    for (const t of taken) {
-      const o = others.find((x) => x.id === t.interview_id)!;
-      conflicts.push({ userId: String(t.user_id), name: names.get(String(t.user_id)) ?? null, kind: 'interview', title: 'Another interview', start: String(o.starts_at), end: String(o.ends_at), allDay: false });
-    }
-  }
-
-  // Leave, business trips and (for interviews on site) remote work.
-  const days = interviewDays(clean.startsAt, clean.endsAt);
-  const leave = (await run(
-    'recruitment.conflicts.leave',
-    db().from('leave_requests').select('user_id, type, start_date, end_date, status').in('user_id', ids).in('status', ['approved', 'pending']).lte('start_date', days.last).gte('end_date', days.first),
-  )) as Row[];
-  for (const l of leave) {
-    const remote = l.type === 'remote_work';
-    if (remote && clean.mode !== 'onsite') continue;
-    const range = daysRange(String(l.start_date), String(l.end_date));
-    const title = `${LEAVE_TITLES[String(l.type)] ?? 'Absent'}${l.status === 'pending' ? ' (request waiting)' : ''}`;
-    conflicts.push({ userId: String(l.user_id), name: names.get(String(l.user_id)) ?? null, kind: remote ? 'remote' : 'leave', title, start: range.start, end: range.end, allDay: true });
-  }
-
-  // The company calendar (production; elsewhere it is not set up).
-  let calendarChecked = false;
-  if (calendarConfig()) {
-    try {
-      const events = (await listEvents(clean.startsAt, clean.endsAt)) ?? [];
-      calendarChecked = true;
-      const relevant = events.filter((e) => {
-        const key = e.series ?? e.id;
-        if (key === ownEvent || e.id === ownEvent || interviewEvents.has(key) || interviewEvents.has(e.id)) return false;
-        const start = e.allDay ? daysRange(e.start, e.start).start : e.start;
-        const end = e.allDay ? daysRange(e.end, e.end).start : e.end;
-        return overlaps(clean.startsAt, clean.endsAt, start, end);
-      });
-      const guests = await guestsOf(relevant.map((e) => e.series ?? e.id));
-      for (const e of relevant) {
-        const start = e.allDay ? daysRange(e.start, e.start).start : e.start;
-        const end = e.allDay ? daysRange(e.end, e.end).start : e.end;
-        const who = new Set((guests.get(e.series ?? e.id) ?? []).filter((g) => g.response !== 'not_going').map((g) => g.id));
-        if (e.createdBy) who.add(e.createdBy);
-        const hit = ids.filter((id) => who.has(id));
-        for (const id of hit) conflicts.push({ userId: id, name: names.get(id) ?? null, kind: 'event', title: e.title, start, end, allDay: e.allDay });
-        if (!hit.length && e.everyone) conflicts.push({ userId: null, name: null, kind: 'company', title: e.title, start, end, allDay: e.allDay });
-      }
-    } catch (error) {
-      logError('recruitment.conflicts.calendar', error);
-    }
-  }
-  conflicts.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'pl') || a.start.localeCompare(b.start));
-  return { conflicts, calendarChecked };
-}
+export const checkConflicts = (clean: Pick<CleanInterview, 'startsAt' | 'endsAt' | 'mode' | 'people'>, excludeId: string | null): Promise<ConflictCheck> =>
+  findConflicts({ startsAt: clean.startsAt, endsAt: clean.endsAt, people: clean.people, onsite: clean.mode === 'onsite', exclude: { interview: excludeId } });
 
 async function savedStart(interviewId: unknown): Promise<string | null> {
   if (!isUuid(interviewId)) return null;

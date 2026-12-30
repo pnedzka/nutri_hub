@@ -15,6 +15,7 @@ import type { CallsImportResult, CallsPeriod, CallsPreview, CallsReport, PersonC
 import { workingDays } from '../../shared/leave.js';
 import { isUuid } from '../../shared/profile.js';
 import type { ParsedInvoice, UsageKind } from '../../shared/tmobile.js';
+import type { CallsOfPeriod } from '../../shared/myResults.js';
 import { requireUser } from './auth.js';
 import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
@@ -178,6 +179,43 @@ interface UsageDbRow {
   duration_s: number | null;
   data_mb: number | string | null;
   net_amount: number | string;
+}
+
+/**
+ * One person's calls on the newest invoices (My results, 30.12.2026): the same counting as the analyser
+ * (personCalls). Empty when their phone is on none of them.
+ */
+export async function callsOf(profileId: string, invoices = 6): Promise<CallsOfPeriod[]> {
+  const { data: periods, error } = await db().from('phone_invoices').select('id, period_start, period_end').order('period_start', { ascending: false }).order('imported_at', { ascending: false }).limit(invoices);
+  if (error) throw failed('calls.person.invoices', error);
+  if (!periods?.length) return [];
+  const ids = periods.map((p) => String(p.id));
+  const first = String(periods.at(-1)!.period_start);
+  const last = periods.reduce((max, p) => (String(p.period_end) > max ? String(p.period_end) : max), '');
+  const [lines, usage, leave] = await Promise.all([
+    everyRow<{ invoice_id: string }>('calls.person.lines', (from, to) => db().from('phone_invoice_lines').select('invoice_id').eq('profile_id', profileId).in('invoice_id', ids).order('msisdn').range(from, to)),
+    everyRow<UsageDbRow>('calls.person.usage', (from, to) =>
+      db().from('phone_usage').select('invoice_id, profile_id, kind, category, event_count, duration_s, data_mb, net_amount').eq('profile_id', profileId).in('invoice_id', ids).order('id').range(from, to),
+    ),
+    everyRow<{ start_date: string; end_date: string; half_day: boolean }>('calls.person.leave', (from, to) =>
+      db().from('leave_requests').select('start_date, end_date, half_day').eq('user_id', profileId).eq('status', 'approved').lte('start_date', last).gte('end_date', first).order('id').range(from, to),
+    ),
+  ]);
+  const on = new Set(lines.map((l) => l.invoice_id));
+  const away = leave.map((l) => ({ start: l.start_date, end: l.end_date, halfDay: l.half_day }));
+  return periods
+    .filter((p) => on.has(String(p.id)))
+    .map((p) => {
+      const from = String(p.period_start);
+      const to = String(p.period_end);
+      const working = workingDays(from, to);
+      const leaveDays = leaveDaysIn(away, from, to);
+      const rows = usage
+        .filter((u) => u.invoice_id === p.id)
+        .map((u): KpiRow => ({ kind: u.kind, category: u.category, eventCount: u.event_count, durationS: u.duration_s, dataMb: null, netAmount: 0 }));
+      const kpi = personCalls({ profileId, name: '', jobTitle: null, department: null, msisdn: '' }, rows, working, leaveDays);
+      return { from, to, calls: kpi.calls, days: Math.max(working - leaveDays, 0), perDay: kpi.callsPerDay };
+    });
 }
 
 async function report(periodId: string | null): Promise<CallsReport> {

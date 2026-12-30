@@ -3,7 +3,8 @@
 // Lublin). Clashes with the participants' other events, leave and interviews are warnings, never a block. Pure rules,
 // tested in recruitmentInterviews.test.ts; the server is api/_lib/recruitmentInterviews.ts.
 
-import { dayOf, dayStart, isDay, shiftDay, warsawTime } from './dashboard.js';
+import { conflictText, daysRange, overlaps, touchedDays, type CalendarConflict, type ConflictCheck } from './calendarConflicts.js';
+import { dayOf, isDay, warsawTime } from './dashboard.js';
 import { isUuid } from './profile.js';
 import { RecruitmentError, firstName } from './recruitment.js';
 
@@ -95,23 +96,10 @@ export interface CleanInterview {
   people: string[];
 }
 
-/** A clash found for a participant (or for everyone: a company event visible to everyone). */
-export interface InterviewConflict {
-  /** null: the whole company (an event visible to everyone). */
-  userId: string | null;
-  name: string | null;
-  kind: 'event' | 'company' | 'leave' | 'remote' | 'interview';
-  title: string;
-  start: string;
-  end: string;
-  allDay: boolean;
-}
-
-export interface ConflictCheck {
-  conflicts: InterviewConflict[];
-  /** The company calendar could be read (it is set up in production only). */
-  calendarChecked: boolean;
-}
+/** The clashes of the participants: the calendar's shared check (shared/calendarConflicts.ts). */
+export type InterviewConflict = CalendarConflict;
+export type { ConflictCheck };
+export { conflictText, daysRange, overlaps };
 
 const isHttps = (url: string) => {
   try {
@@ -168,15 +156,8 @@ export function cleanScore(input: unknown): { rating: number; note: string | nul
   return { rating, note: note || null };
 }
 
-/** Two time ranges overlap (the end is not part of the range: 10:00–11:00 and 11:00–12:00 do not clash). */
-export const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) =>
-  new Date(aStart).getTime() < new Date(bEnd).getTime() && new Date(bStart).getTime() < new Date(aEnd).getTime();
-
-/** The time range of whole days (YYYY-MM-DD, the last day included), in Polish time. */
-export const daysRange = (first: string, last: string) => ({ start: dayStart(first), end: dayStart(shiftDay(last, 1)) });
-
 /** The days (Polish time) an interview touches: for the leave check. */
-export const interviewDays = (startsAt: string, endsAt: string) => ({ first: dayOf(new Date(startsAt)), last: dayOf(new Date(new Date(endsAt).getTime() - 1)) });
+export const interviewDays = touchedDays;
 
 const DATE = new Intl.DateTimeFormat('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Warsaw' });
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Warsaw' });
@@ -212,13 +193,6 @@ export function interviewChanges(before: Pick<CleanInterview, 'startsAt' | 'ends
   const when = new Date(before.startsAt).getTime() !== new Date(after.startsAt).getTime() || new Date(before.endsAt).getTime() !== new Date(after.endsAt).getTime();
   const where = before.mode !== after.mode || (before.officeId ?? '') !== (after.officeId ?? '') || (before.meetingUrl ?? '') !== (after.meetingUrl ?? '');
   return [...(when ? (['when'] as const) : []), ...(where ? (['where'] as const) : [])];
-}
-
-/** One line of the alert: "Anna Nowak: Team meeting, 10:00–11:00". */
-export function conflictText(c: InterviewConflict): string {
-  const who = c.userId ? (c.name ?? 'Someone') : 'Everyone';
-  const when = c.allDay ? 'all day' : `${TIME.format(new Date(c.start))}–${TIME.format(new Date(c.end))}`;
-  return `${who}: ${c.title}, ${when}`;
 }
 
 /** The place of an interview on site, as the e-mails show it: "Nutri Partners, <address>". */

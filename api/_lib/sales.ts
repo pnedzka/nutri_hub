@@ -36,6 +36,7 @@ import {
   type InquiryLost,
   type InquiryWaiting,
   type LinkedinPoint,
+  type MissingCosts,
   type SalesBoard,
   type SalesInquiries,
   type SalesSettings,
@@ -50,6 +51,7 @@ import { requireAdmin, requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { HttpError, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
+import { activityOf } from './myResults.js';
 import { logProfileEvent } from './profiles.js';
 import { db } from './supabase.js';
 
@@ -70,7 +72,9 @@ type Fn =
   | 'trader_levels'
   | 'set_trader_level'
   | 'sales_linkedin'
-  | 'sales_inquiries';
+  | 'sales_inquiries'
+  | 'sales_missing_costs'
+  | 'my_results';
 
 type LinkedinData = { latest: LinkedinLatest[]; history: LinkedinPoint[] };
 
@@ -89,7 +93,7 @@ type InquiryData = SalesInquiries & { waiting: InquiryWaiting[] | null; lost: In
  * Customer inquiries from the sales case history (db/central/sales_inquiries.sql): the same cases the AI Assistant
  * reads, so both say the same. Extra information: without it the report still opens.
  */
-async function inquiries(employeeId: number | null, period: { p_from: string; p_to: string }): Promise<InquiryData | null> {
+export async function inquiries(employeeId: number | null, period: { p_from: string; p_to: string }): Promise<InquiryData | null> {
   try {
     return await call<InquiryData>('sales_inquiries', { p_employee_id: employeeId, ...period }, true);
   } catch {
@@ -97,7 +101,16 @@ async function inquiries(employeeId: number | null, period: { p_from: string; p_
   }
 }
 
-async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
+/** Invoices without costs in NutriFlow (Paweł 30.12.2026): the results they are missing from get a flag. */
+async function missingCosts(period: { p_from: string; p_to: string }): Promise<MissingCosts | null> {
+  try {
+    return await call<MissingCosts>('sales_missing_costs', period, true);
+  } catch {
+    return null;
+  }
+}
+
+export async function call<T>(fn: Fn, args: Record<string, unknown>, cached = false): Promise<T> {
   const key = `${fn}:${JSON.stringify(args)}`;
   const hit = cached ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as T;
@@ -163,14 +176,16 @@ export function salesGet(request: Request): Promise<Response> {
       const id = traderIdOf(params.get('trader'));
       if (id == null) throw new HttpError(400, 'Unknown trader.');
       const period = periodArgs(params);
-      const [trader, li, inq] = await Promise.all([
+      const [trader, li, inq, activity] = await Promise.all([
         call<SalesTrader | null>('sales_trader_period', { p_employee_id: id, ...period }, true),
         linkedin(id),
         inquiries(id, period),
+        activityOf(id, period),
       ]);
       if (!trader) throw new HttpError(404, 'This person is not in the sales reports.');
       return json({
         ...trader,
+        ...(activity ? { activity } : {}),
         ...(li ? { linkedin: { latest: li.latest[0] ?? null, history: li.history } } : {}),
         ...(inq
           ? {
@@ -186,10 +201,11 @@ export function salesGet(request: Request): Promise<Response> {
       });
     }
     const period = periodArgs(params);
-    const [board, li, inq] = await Promise.all([
+    const [board, li, inq, missing] = await Promise.all([
       call<SalesBoard | null>('sales_board_period', period, true),
       linkedin(null),
       inquiries(null, period),
+      missingCosts(period),
     ]);
     if (!board) throw new HttpError(500, 'The central database returned no report.');
     const byId = new Map((li?.latest ?? []).map((l) => [Number(l.employeeId), l]));
@@ -198,6 +214,7 @@ export function salesGet(request: Request): Promise<Response> {
       // Pay and commission of the positions are Settings: a reader gets the KPIs, the break-even and the target only.
       ...(reader.role === 'admin' ? {} : { ictLevels: (board.ictLevels ?? []).map(withoutPay) }),
       ...(li ? { traders: board.traders.map((t) => ({ ...t, linkedin: byId.get(Number(t.employee_id)) ?? null })) } : {}),
+      ...(missing ? { missingCosts: missing } : {}),
       ...(inq ? { inquiries: { dataSince: inq.dataSince, team: inq.team, unassigned: inq.unassigned, traders: inq.traders } } : {}),
     });
   });
