@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { suggestionsFor, type ApexConversationSummary, type ApexUsage } from '../../../shared/apexChat.ts';
+import { canUse } from '../../../shared/access.ts';
 import { Card } from '../../components/Card';
 import { ErrorNote } from '../../components/States';
 import { ApexHeader } from './ApexHeader';
 import { ApexInput, ApexThread } from '../../components/apex/ApexChat';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useApex } from '../../lib/apex';
 import { askConfirm } from '../../lib/confirm';
 
@@ -15,6 +17,7 @@ import { askConfirm } from '../../lib/confirm';
 const URL = '/api/people?resource=apex';
 
 export function ApexPage() {
+  const user = useAuth((s) => s.user);
   const { conversationId, load, newConversation, setDraft, messages, as, setAs, usage: lastUsage, close } = useApex();
   const [list, setList] = useState<ApexConversationSummary[]>([]);
   const [usage, setUsage] = useState<ApexUsage | null>(null);
@@ -95,7 +98,7 @@ export function ApexPage() {
               empty={
                 <div className="space-y-2">
                   <p className="text-sm text-gray-500">For example:</p>
-                  {suggestionsFor('/apex', null, isAdmin && !as).map((s) => (
+                  {suggestionsFor('/apex', null, !!user && canUse(user, 'sales') && !as).map((s) => (
                     <button key={s.question} type="button" onClick={() => setDraft(s.question)} className="block w-full rounded-lg border border-gray-200 px-3 py-2 text-left text-sm text-gray-700 hover:border-[#CC1F1F] hover:text-[#CC1F1F]">
                       {s.question}
                     </button>

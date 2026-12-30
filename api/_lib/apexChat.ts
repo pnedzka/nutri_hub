@@ -84,9 +84,9 @@ export interface Scope {
 
 /** Permissions that show contracts with prices (sales and purchase) on the person's screens. */
 const CONTRACT_APPS = ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-for-others'];
-/** Sales history across portfolios (db/central/apex_chat_sales_cases.sql): administrators asking as themselves. */
 /** Why an inquiry has no contract (cases.outcomes, judged by Claude Haiku in n8n from the summaries of the e-mails; 29.12.2026). */
 const INQUIRY_OUTCOMES = ['in_progress', 'price', 'we_declined', 'not_available', 'customer_silent', 'customer_postponed', 'customer_resigned', 'we_did_not_reply', 'not_an_inquiry'];
+/** Sales history across portfolios (db/central/apex_chat_sales_cases.sql): administrators and readers of Sales performance, asking as themselves. */
 const SALES_TOOLS = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
 /** Permissions that show every contract (not only the person's own). */
 const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'];
@@ -107,8 +107,9 @@ const ALL_CONTRACT_APPS = ['contracts-admin', 'contracts-sign', 'contracts-view'
  *   the card's own rules: contracts of others only counted, tickets only for Purchase. Catalogue: everyone. Mailbox: own.
  * - AI costs (ai_costs in apexIntranet.ts): administrators only, counted like the page.
  * - Sales history (sales_stats, sales_cases, sales_case, and sales_traders = inquiries per person; 29.12.2026): times from inquiry to reply, offer, contract and
- *   invoice, and which inquiries became contracts. Administrators only, never in "Ask as" (the database checks p_all too);
- *   sales_traders also for people with "Sales performance" ('sales'), who see the same numbers on /sales.
+ *   invoice, and which inquiries became contracts. Administrators and, from 30.12.2026 (Paweł: the sales director controls
+ *   the sales of Trade), people with "Sales performance" ('sales'); never in "Ask as". Only these tools go across
+ *   portfolios for them: my_clients and product_buyers stay with their own portfolio.
  *   No subjects or summaries of e-mails: those stay in the asker's own mailbox.
  * - One's own results (my_results in apexIntranet.ts, 30.12.2026): Trade, as the widget "My results"; nobody else's numbers.
  * - Onboarding and the register of equipment (onboarding in apexIntranet.ts): as the pages (seesEquipment; the
@@ -132,9 +133,7 @@ export function knowledgeOf(person: { role: Role; apps: readonly string[] } | nu
   if (business || ownerLookup) tools.push('find_contacts');
   if (has(['purchase'])) tools.push('bid_cards', 'bid_card', 'bid_board_stats');
   if (seesRegulatory(person)) tools.push('product_regulatory');
-  if (admin) tools.push(...SALES_TOOLS);
-  // Inquiries per person are on the Sales performance screens, so their readers may ask about them too (29.12.2026).
-  else if (person.apps.includes('sales')) tools.push('sales_traders');
+  if (has(['sales'])) tools.push(...SALES_TOOLS);
   return { all: admin, clients: admin || (has(ALL_CONTRACT_APPS) && seesWholeArchive(person)), tools, ownerLookup };
 }
 
@@ -233,7 +232,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'sales_stats',
     description:
-      'Administrators only. Sales speed and effectiveness in a period: median days from inquiry to contract, hours to the first reply and first offer, days from offer to contract and from contract to invoice; how many client inquiries got a reply, an offer and a contract; by month and (contracts) by trader. To compare two periods call it twice.',
+      'Sales speed and effectiveness in a period: median days from inquiry to contract, hours to the first reply and first offer, days from offer to contract and from contract to invoice; how many client inquiries got a reply, an offer and a contract; by month and (contracts) by trader. To compare two periods call it twice.',
     input_schema: {
       type: 'object',
       properties: {
@@ -247,7 +246,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'sales_traders',
     description:
-      'Administrators only. Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the traders together and inquiries with no person. Only the traders of the Trade department count, not administration or the Board.',
+      'Client inquiries per person in a period (the same numbers as Sales performance): how many inquiries each trader had, how many got a reply, an offer and a contract, median hours to the first reply and offer, how many wait for our reply, and the reasons of no contract per person; plus the traders together and inquiries with no person. Only the traders of the Trade department count, not administration or the Board.',
     input_schema: {
       type: 'object',
       properties: {
@@ -259,7 +258,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: 'sales_cases',
     description:
-      'Administrators only. List of sales contracts with their inquiry, reply, offer and invoice dates, or of client inquiries (also those without a reply, an offer or a contract). Use sales_case for one of them step by step.',
+      'List of sales contracts with their inquiry, reply, offer and invoice dates, or of client inquiries (also those without a reply, an offer or a contract). Use sales_case for one of them step by step.',
     input_schema: {
       type: 'object',
       properties: {
@@ -280,7 +279,7 @@ export const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'sales_case',
-    description: 'Administrators only. One sale step by step (inquiry, replies, offers, order, contract, invoice) by the sales contract number or by caseId from sales_cases, with how sure the link is.',
+    description: 'One sale step by step (inquiry, replies, offers, order, contract, invoice) by the sales contract number or by caseId from sales_cases, with how sure the link is.',
     input_schema: { type: 'object', properties: { id: str('Contract number, e.g. 34-S-MK-2026, or caseId.') }, required: ['id'] },
   },
 ];
@@ -333,16 +332,17 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       return { fn: 'my_signals', args: { p_email: scope.email, p_days: n(input.days) ?? 30 } };
     case 'product_regulatory':
       return { fn: 'product_regulatory', args: { p_q: s(input.query) } };
+    // The four sales tools: allowed above only for administrators and readers of Sales performance, so p_all is true here
+    // even when the person's other tools stay with their own portfolio.
     case 'sales_stats':
-      return { fn: 'sales_stats', args: { p_all: scope.all, p_from: day(input.from), p_to: day(input.to), p_trader: s(input.trader), p_product: s(input.product) } };
+      return { fn: 'sales_stats', args: { p_all: true, p_from: day(input.from), p_to: day(input.to), p_trader: s(input.trader), p_product: s(input.product) } };
     case 'sales_traders':
-      // Allowed above only for administrators and readers of Sales performance, who see every trader on /sales.
       return { fn: 'sales_traders', args: { p_all: true, p_from: day(input.from), p_to: day(input.to) } };
     case 'sales_cases':
       return {
         fn: 'sales_cases',
         args: {
-          p_all: scope.all,
+          p_all: true,
           p_kind: input.kind === 'inquiries' ? 'inquiries' : 'contracts',
           p_q: s(input.query),
           p_from: day(input.from),
@@ -354,7 +354,7 @@ export function toolCall(name: string, input: Record<string, unknown>, scope: Sc
       };
     case 'sales_case':
       if (!s(input.id)) return { error: 'id is required: a sales contract number or a caseId from sales_cases.' };
-      return { fn: 'sales_case', args: { p_all: scope.all, p_id: s(input.id) } };
+      return { fn: 'sales_case', args: { p_all: true, p_id: s(input.id) } };
     default:
       return { error: `Unknown tool ${name}.` };
   }
@@ -452,9 +452,9 @@ How to answer:
   set, always pass it on in one sentence, without more detail. Margins come from the Financial Department. Meetings are added and
   marked "It took place" in the Intranet (calendar or My results), not here.
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
-- Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists
-  (e.g. inquiries without a reply), sales_case for one sale step by step, sales_traders (also for people with Sales
-  performance) to compare people (inquiries,
+- Sales speed and effectiveness, company-wide (administrators and people with Sales performance): sales_stats for
+  numbers, sales_cases for lists (e.g. inquiries without a reply, with the client and the trader), sales_case for one
+  sale step by step, sales_traders to compare people (inquiries,
   replies, offers, contracts and reasons of no contract per person; the person of an inquiry is who first replied,
   else the trader of the contract, else the owner of the client in HubSpot). Always say how many contracts or inquiries a
   median comes from, and with fewer than 10 say it is a small sample. Give contracts with an uncertain or missing link
@@ -491,12 +491,12 @@ How to answer:
 - You only read data; you cannot send e-mails, change contracts or HubSpot, approve requests or hand over clients
   (that is done in Intranet → Client transfers). Say so if asked.`;
 
-function personNote(user: AppUser, scope: Scope, context: ApexContext | null): string {
+export function personNote(user: AppUser, scope: Scope, context: ApexContext | null): string {
   const today = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', dateStyle: 'full' }).format(new Date());
   const who = scope.email === user.email
     ? `${user.name ?? user.email} (${user.email})${scope.all ? ', an administrator: sees every client and portfolio' : scope.clients ? ', sees any one client and its contracts, but not summaries across portfolios' : ', sees only their own clients (portfolio)'}`
     : `an administrator testing the view of ${scope.email}: answer as if that person asked (their portfolio only, no mailbox)`;
-  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null, scope.ownerLookup ? 'They may use HubSpot owner lookup.' : null, 'Reply in the language of their latest message.'].filter(Boolean).join('\n');
+  return [`Today is ${today}.`, `The person asking: ${who}.`, context?.label ? `They are on this screen: ${context.label}.` : null, !scope.all && scope.tools.includes('sales_cases') ? 'They supervise sales (Sales performance): sales_stats, sales_cases, sales_case and sales_traders answer them for every trader and client.' : null, scope.ownerLookup ? 'They may use HubSpot owner lookup.' : null, 'Reply in the language of their latest message.'].filter(Boolean).join('\n');
 }
 
 export function cleanContext(value: unknown): ApexContext | null {
