@@ -72,6 +72,12 @@ test('the board sees the break-even and the target from the margin, with the qua
   await expect(items.nth(1)).toContainText('Q4 2026 at this pace: 28% of break-even, 16% of target');
   await expect(page.getByText("At this quarter's pace the result reaches 28% of the break-even (alert below 100%).")).toBeVisible();
 
+  // The Purchase Manager is under the traders, with the reversed rule, and in neither the team's margin nor the ranking.
+  await expect(card.getByRole('heading', { name: 'Purchasing' })).toBeVisible();
+  await expect(items.nth(2)).toContainText('Pat Purchase');
+  await expect(items.nth(2)).toContainText('87% of break-even · 48% of target');
+  await expect(items.nth(2)).toContainText('Result: the margin of the purchases + 20% of the margin of the sales someone else bought for.');
+
   await card.getByRole('link', { name: 'Bob Beta' }).click();
   await expect(page.getByRole('heading', { name: 'Bob Beta' })).toBeVisible();
   const report = page.getByRole('heading', { name: 'Break-even and target' }).locator('xpath=ancestor::*[contains(@class,"min-w-0")][1]');

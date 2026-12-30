@@ -28,5 +28,12 @@ describe('the trader’s own result', () => {
     expect(JSON.stringify(resultOf(row))).not.toContain('999');
     expect(resultOf(row)).toMatchObject({ margin: { eur: 1, purchaseCountedEur: 200, purchaseWeightPct: 20 }, missingCosts: 2, place: 1 });
     expect(resultOf({ ...row, inNutriflow: false }).margin).toBeNull();
+    expect(resultOf(row).margin).not.toHaveProperty('salesWeightPct');
+  });
+  it('of a Purchase Manager has the counted part of sales, not the whole of it', () => {
+    const margin = { eur: 1, prevEur: 2, purchaseEur: 1, purchaseCountedEur: 1, purchaseWeightPct: 100, weightedSalesEur: 999, salesCountedEur: 200, salesWeightPct: 20, transactions: 3, breakEvenEur: 4, targetEur: 5, syncedAt: null };
+    const r = resultOf({ employeeId: 1, fullName: 'P', email: null, position: 'Purchase Manager', kpis: null, inNutriflow: true, place: null, placeOf: 7, missingCosts: 0, missingUnlinked: 0, margin });
+    expect(r).toMatchObject({ margin: { salesCountedEur: 200, salesWeightPct: 20 }, place: null });
+    expect(JSON.stringify(r)).not.toContain('999');
   });
 });

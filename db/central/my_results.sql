@@ -31,13 +31,14 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Jedna osoba z rankingu (dział Trade): po e-mailu zalogowanej osoby albo po id (podgląd administratora i raport
--- handlowca). null = tej osoby nie ma w rankingu. Bez wynagrodzeń, bez nazwisk i wyników innych osób: tylko miejsce.
+-- handlowca). Także Purchase Manager, poza rankingiem i bez miejsca (30.12.2026). null = nikt z nich. Bez wynagrodzeń, bez nazwisk i wyników innych osób: tylko miejsce.
 create or replace function dashboard_api.my_results(p_email text, p_employee_id bigint, p_from date, p_to date)
 returns jsonb language sql stable security definer set search_path = '' as $$
   with me as (
     select t.employee_id, e.full_name, e.email::text as email, t.ict_level
     from reports.traders t join core.employees e on e.id = t.employee_id
-    where t.in_ranking
+    left join reports.ict_levels l on l.level = t.ict_level
+    where (t.in_ranking or l.weighted_role = 'sales')
       and case when p_employee_id is not null then t.employee_id = p_employee_id
                else nullif(btrim(p_email), '') is not null and lower(e.email::text) = lower(btrim(p_email)) end
     limit 1),

@@ -221,6 +221,13 @@ begin
         'syncedAt', reports.f_margin_synced_at())
       from (select reports.f_trader_margin_json(r.employee_id, p_from, p_to) x from ranked r) y
     ),
+    -- Purchase Manager (30.12.2026): własny wynik poza rankingiem i poza marżą zespołu.
+    'purchaseManagers', (
+      select coalesce(jsonb_agg(jsonb_build_object('employeeId', t.employee_id, 'fullName', e.full_name, 'position', t.ict_level,
+                                                   'margin', reports.f_trader_margin_json(t.employee_id, p_from, p_to)) order by e.full_name), '[]')
+      from reports.traders t join core.employees e on e.id = t.employee_id
+      join reports.ict_levels l on l.level = t.ict_level and l.weighted_role = 'sales'
+    ),
     'pace', reports.f_pace_json(least(p_to, (now() at time zone 'Europe/Warsaw')::date)),
     'purchaseCommissionPct', (select (s.value #>> '{}')::numeric from reports.settings s where s.key = 'purchase_commission_pct')
   ) into v_result;

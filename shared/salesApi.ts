@@ -63,6 +63,13 @@ export interface TraderMargin {
   /** The part of it in the result, and the share in % (20). */
   purchaseCountedEur?: number;
   purchaseWeightPct?: number;
+  /**
+   * Only a Purchase Manager (Paweł 30.12.2026: the traders' rules reversed): purchases count in full, and of the margin
+   * of what they sold and someone else bought (weightedSalesEur) only salesWeightPct (20%) is in the result.
+   */
+  weightedSalesEur?: number;
+  salesCountedEur?: number;
+  salesWeightPct?: number;
   transactions: number;
   breakEvenEur: number | null;
   targetEur: number | null;
@@ -365,6 +372,8 @@ export interface SalesBoard {
   ictLevels: IctLevel[];
   margin?: TeamMargin | null;
   pace?: QuarterPace | null;
+  /** Outside the ranking and the team's margin. */
+  purchaseManagers?: { employeeId: number; fullName: string; position: string; margin: TraderMargin }[];
 }
 
 export interface TraderMonth {
@@ -809,6 +818,18 @@ export function quarterLabel(quarterFrom: string): string {
   const [y, m] = quarterFrom.split('-').map(Number);
   if (!y || !m) return quarterFrom;
   return `Q${Math.floor((m - 1) / 3) + 1} ${y}`;
+}
+
+/** The same under a Purchase Manager's sales margin. */
+export function weightedSalesLine(m: Pick<TraderMargin, 'salesCountedEur' | 'salesWeightPct'>): string {
+  return `${pct(m.salesWeightPct ?? 0)} in the result = ${eur(m.salesCountedEur ?? 0, true)}`;
+}
+
+/** How the result is counted, for the note under it. */
+export function resultRule(m: Pick<TraderMargin, 'purchaseWeightPct' | 'salesWeightPct'>): string {
+  return m.salesWeightPct != null
+    ? `the margin of the purchases + ${pct(m.salesWeightPct)} of the margin of the sales someone else bought for`
+    : `the margin of the sales + ${pct(m.purchaseWeightPct ?? 0)} of the margin of what they bought for another trader`;
 }
 
 /** Under the purchase margin: "20% in the result = 20 000 EUR"; `whose` says in whose. */

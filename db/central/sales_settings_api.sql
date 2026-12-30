@@ -184,7 +184,7 @@ begin
     v_created := true;
   end if;
   insert into reports.traders (employee_id, in_ranking, ict_level, level_since, updated_at, updated_by)
-  values (v_id, v_level is not null, v_level, case when v_level is null then null else current_date end, now(), p_actor)
+  values (v_id, v_level is not null and v_level <> 'Purchase Manager', v_level, case when v_level is null then null else current_date end, now(), p_actor)
   on conflict (employee_id) do update set
     ict_level = excluded.ict_level,
     level_since = case when excluded.ict_level is distinct from reports.traders.ict_level then excluded.level_since else reports.traders.level_since end,
