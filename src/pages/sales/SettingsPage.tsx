@@ -2,7 +2,6 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Bell, Gauge, Settings2, Target, Users } from 'lucide-react';
 import {
   ALERT_TITLES,
-  ICT_LEVELS,
   eur,
   monthLabel,
   parseAmount,
@@ -223,13 +222,11 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
       const data = rows
         .filter((r, i) => JSON.stringify(r) !== JSON.stringify(before[i]))
         .map((r) => {
-          const old = before.find((b) => b.employee_id === r.employee_id);
           return {
             employee_id: r.employee_id,
             in_ranking: r.in_ranking,
             ict_level: r.ict_level || null,
-            // A new level without a date starts today (the database sets it).
-            level_since: r.ict_level !== old?.ict_level && r.level_since === old?.level_since ? null : r.level_since || null,
+            level_since: r.level_since || null,
             base_salary_pln: parseAmount(r.base_salary_pln, 'Own base salary'),
           };
         });
@@ -242,7 +239,7 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
     <SettingsCard
       title="Traders"
       icon={<Users size={18} className="text-[#CC1F1F]" aria-hidden="true" />}
-      intro="Who is in the ranking, their position and from when. Own base salary only if it differs from the position's."
+      intro="Who is in the ranking and since when they have their position. The position follows the job title in User management. Own base salary only if it differs from the position's."
       onSubmit={submit}
       saving={saving === 'traders'}
       changed={changed}
@@ -262,15 +259,11 @@ function TradersCard({ settings, onSaved }: { settings: SalesSettings; onSaved: 
               <input type="checkbox" className="h-4 w-4 accent-[#CC1F1F]" checked={rows[i].in_ranking} onChange={(e) => set(i, { in_ranking: e.target.checked })} />
               In the ranking
             </label>
-            <Select id={`trader-${t.employee_id}-level`} label="Position" value={rows[i].ict_level} onChange={(e) => set(i, { ict_level: e.target.value })}>
-              <option value="">Not set</option>
-              {ICT_LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-            <Input id={`trader-${t.employee_id}-since`} label="Level since" type="date" value={rows[i].level_since} onChange={(e) => set(i, { level_since: e.target.value })} />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Position</p>
+              <p className="flex min-h-11 items-center text-sm text-gray-900">{t.ict_level ?? 'Not set'}</p>
+            </div>
+            <Input id={`trader-${t.employee_id}-since`} label="Position since" type="date" value={rows[i].level_since} onChange={(e) => set(i, { level_since: e.target.value })} />
             <Input
               id={`trader-${t.employee_id}-salary`}
               label="Own base salary / month (PLN)"

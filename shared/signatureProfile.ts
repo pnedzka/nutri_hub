@@ -18,6 +18,7 @@ import {
   type SignatureData,
   type SignatureTemplate,
 } from './emailSignature.js';
+import { signatureTitle } from './jobTitles.js';
 
 /** Fields of the signature that can be corrected by hand (otherwise they come from the profile). */
 export const TEXT_FIELDS = ['fullName', 'position', 'department', 'phone', 'mobile', 'address', 'linkedin'] as const;
@@ -132,7 +133,7 @@ export function signatureDefaults(): SignatureData {
 export function profileSignatureFields(person: SignaturePerson): Partial<SignatureData> {
   const fields: Partial<SignatureData> = {
     fullName: person.name ?? '',
-    position: person.jobTitle ?? '',
+    position: signatureTitle(person.jobTitle),
     department: person.department ?? '',
     phone: person.phone ?? '',
     mobile: person.mobile ?? '',

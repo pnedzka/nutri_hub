@@ -58,7 +58,6 @@ export interface NewUserForm {
   startDate: string;
   /** The colleague who helps in the first weeks (optional). */
   buddyId: string;
-  ictLevel: string;
   role: Role;
   apps: AppId[];
   /** Create the company mailbox on dhosting (only offered for a company address). */

@@ -24,7 +24,8 @@ async function startList(page: Page, equipment = 'iPhone i MacBook') {
   await expect(dialog.getByRole('alert')).toHaveText('Wpisz imię i nazwisko.');
   await dialog.getByLabel('Imię i nazwisko').fill('Nina Newcomer');
   await dialog.getByLabel('Dział').fill('Trade');
-  await dialog.getByLabel('Stanowisko').fill('Junior Trader');
+  await dialog.getByLabel('Stanowisko', { exact: true }).selectOption('Inne (wpisz)');
+  await dialog.getByLabel('Nowe stanowisko').fill('Junior Trader');
   await dialog.getByLabel('Data startu').fill('2099-01-12');
   await dialog.getByLabel('Sprzęt').selectOption(equipment);
   await dialog.getByRole('button', { name: 'Rozpocznij' }).click();
