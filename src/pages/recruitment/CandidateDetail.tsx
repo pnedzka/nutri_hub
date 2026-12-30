@@ -67,7 +67,7 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
     case 'file_added':
       return `File added: ${String(d.file ?? '')}`;
     case 'file_opened':
-      return `${d.preview ? 'Viewed' : 'Opened'} ${String(d.file ?? 'a file')}`;
+      return `${d.assistant ? 'Read in AI Assistant:' : d.preview ? 'Viewed' : 'Opened'} ${String(d.file ?? 'a file')}`;
     case 'summary':
       return d.state === 'done' ? 'AI summary written' : d.state === 'failed' ? 'AI summary failed' : 'AI found nothing to summarise';
     case 'note':

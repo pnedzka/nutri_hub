@@ -333,7 +333,7 @@ export function compactResults(r: MyResults) {
 }
 
 /** Runs an Intranet tool for the person; the result goes to the model as JSON. `candidates`: whose data it shows (Recruitment). */
-export async function runIntranetTool(name: string, input: Record<string, unknown>, person: IntranetPerson | null): Promise<{ text: string; isError: boolean; candidates?: string[] }> {
+export async function runIntranetTool(name: string, input: Record<string, unknown>, person: IntranetPerson | null, readerId = person?.id): Promise<{ text: string; isError: boolean; candidates?: string[] }> {
   if (!intranetToolAllowed(name, person)) {
     const why: Record<string, string> = {
       my_leave: 'This person has no access to Leave in the Intranet.',
@@ -359,7 +359,7 @@ export async function runIntranetTool(name: string, input: Record<string, unknow
     return { text: why[name] ?? 'Not available.', isError: true };
   }
   if (isRecruitmentTool(name)) {
-    const { data, candidates } = await runRecruitmentTool(name, input);
+    const { data, candidates } = await runRecruitmentTool(name, input, readerId);
     return { text: JSON.stringify(data), isError: false, candidates };
   }
   if (name === 'my_contracts') return { text: JSON.stringify(await contractsOf(person!, input)), isError: false };
