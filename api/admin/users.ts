@@ -69,7 +69,7 @@ import { callsGet, callsPost, isCallsRequest } from '../_lib/calls.js';
 import { isPurchaseRequest, purchaseGet, purchasePost } from '../_lib/purchase.js';
 import { contestsDelete, contestsGet, contestsPost, isContestsRequest } from '../_lib/contests.js';
 import { aiCostsGet, aiCostsPost, isAiCostsRequest } from '../_lib/aiCosts.js';
-import { isSalesRequest, salesGet, salesPost } from '../_lib/sales.js';
+import { isSalesRequest, salesGet, salesPost, savePosition } from '../_lib/sales.js';
 import { connectNewMailbox, type KnowledgeBaseResult } from '../_lib/mailbox.js';
 import { saveProfile } from '../_lib/profiles.js';
 
@@ -290,6 +290,8 @@ export function POST(request: Request): Promise<Response> {
     if (buddyId) await logProfileEvent(profile.id, creator.id, 'buddy', { to: await colleagueName(buddyId) });
     if (mailbox) await logProfileEvent(profile.id, creator.id, 'mailbox', { status: mailbox.status, sms: mailbox.status === 'created' && mailbox.sms });
     if (Object.keys(contact).length) await saveProfile(profile.id, contact, creator.id);
+    // The position in Sales performance follows the title; a failure does not undo the account: the answer says so.
+    const position = await savePosition({ id: profile.id, email, name: fullName }, null, contact.jobTitle ?? null, creator).then(() => true, (error) => (logError('users.position', error), false));
     // Nor does a failure here: the answer says to set the days in Leave.
     const leaveSaved = leave ? await saveFirstLeave(profile.id, creator.id, leave, startDate).then(() => true, (error) => (logError('users.leave', error), false)) : null;
     // A failure here does not undo the account: the signature can be set again in Edit.
@@ -334,7 +336,7 @@ export function POST(request: Request): Promise<Response> {
         throw new HttpError(502, `The account was created, but the invitation was not sent: ${reason} ${again}${box}${ms}`);
       }
     }
-    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot, onboarding, leave: leaveSaved }, 201);
+    return json({ user: profile, invited: invite, mailbox, knowledgeBase, microsoft, hubspot, onboarding, leave: leaveSaved, position }, 201);
   });
 }
 

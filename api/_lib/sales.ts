@@ -5,9 +5,9 @@
 //   GET  ?resource=sales[&from=YYYY-MM-DD&to=YYYY-MM-DD]              → SalesBoard  (shared/salesApi.ts; default 90 days)
 //   GET  ?resource=sales&trader=<id>[&from=…&to=…]                    → SalesTrader (id = core.employees.id of the central database)
 //   GET  ?resource=sales&view=settings   → SalesSettings  (Settings tab)
-//   GET  ?resource=sales&view=levels     → { levels: TraderLevel[] } (ICT level by e-mail, User management)
+//   GET  ?resource=sales&view=levels     → { levels: TraderLevel[] } (position by e-mail, User management)
 //   POST ?resource=sales { section: SettingsSection, data } → SalesSettings (saves one section of Settings)
-//   POST ?resource=sales { section: 'level', data: { userId, level } } → { level, created } (User management)
+//   POST ?resource=sales { section: 'level', data: { userId } } → { level } (User management: the position from the job title)
 //   GET  ?resource=sales&view=reports[&month=YYYY-MM-01] → SalesReports   (Reports tab, shared/salesReports.ts)
 //   GET  ?resource=sales&view=report&id=<id>             → SalesReport
 //   POST ?resource=sales { section: 'report-generate', data: { month, employeeId | null } } → SalesReport
@@ -25,7 +25,6 @@ import { canUse, isAvailable } from '../../shared/access.js';
 import {
   DEFAULT_PRESET,
   SETTINGS_SECTIONS,
-  isIctLevel,
   isoDate,
   periodProblem,
   presetRange,
@@ -44,6 +43,7 @@ import {
   type SettingsSection,
   type TraderLevel,
 } from '../../shared/salesApi.js';
+import { levelOfTitle } from '../../shared/jobTitles.js';
 import { isUuid } from '../../shared/profile.js';
 import { REPORT_SECTIONS, reportMonth, type ReportSection } from '../../shared/salesReports.js';
 import { approveReport, editReport, generateReport, getReport, listReports } from './salesReports.js';
@@ -244,7 +244,7 @@ export function salesPost(request: Request): Promise<Response> {
     requireSales();
     const admin = await requireAdmin(request);
     const body = await readJson<{ section?: unknown; data?: unknown }>(request);
-    if (body.section === 'level') return json(await saveLevel(body.data, admin.id, admin.email));
+    if (body.section === 'level') return json(await saveLevel(body.data, admin));
     if (REPORT_SECTIONS.includes(body.section as ReportSection)) return json(await reportAction(body.section as ReportSection, body.data, admin.email));
     if (typeof body.section !== 'string' || !SETTINGS_SECTIONS.includes(body.section as SettingsSection)) throw new HttpError(400, 'Unknown settings section.');
     if (body.data === null || typeof body.data !== 'object') throw new HttpError(400, 'Nothing to save.');
@@ -255,25 +255,31 @@ export function salesPost(request: Request): Promise<Response> {
 }
 
 /**
- * The ICT level of an account (User management: Add user and Edit). The e-mail and the name come from the account,
- * not from the request; the change goes to the account's history.
+ * The position of a person in Sales performance follows the job title (Paweł, 30.12.2026). Called where a title is
+ * saved; titles outside the sales team before and after change nothing. The database keeps the day it applies from.
  */
-async function saveLevel(data: unknown, actorId: string, actorEmail: string) {
-  const { userId, level } = (data ?? {}) as { userId?: unknown; level?: unknown };
+export async function savePosition(person: { id: string; email: string; name: string | null }, from: string | null, to: string | null, actor: { id: string; email: string }): Promise<void> {
+  const level = levelOfTitle(to);
+  if (!salesAvailable() || levelOfTitle(from) === level) return;
+  await setLevel(person, level, actor);
+}
+
+async function setLevel(person: { id: string; email: string; name: string | null }, level: string | null, actor: { id: string; email: string }) {
+  await call('set_trader_level', { p_email: person.email, p_full_name: person.name, p_level: level, p_actor: actor.email });
+  forgetReports();
+  await logProfileEvent(person.id, actor.id, 'ict_level', { to: level });
+}
+
+/** User management → Edit, when the two differ (a position set before the list): count the person by the job title. */
+async function saveLevel(data: unknown, admin: { id: string; email: string }) {
+  const { userId } = (data ?? {}) as { userId?: unknown };
   if (typeof userId !== 'string' || !isUuid(userId)) throw new HttpError(400, 'User ID is invalid.');
-  if (level !== null && !isIctLevel(level)) throw new HttpError(400, 'Choose the position from the list.');
-  const { data: person, error } = await db().from('profiles').select('id, email, full_name').eq('id', userId).maybeSingle();
+  const { data: person, error } = await db().from('profiles').select('id, email, full_name, job_title').eq('id', userId).maybeSingle();
   if (error) throw error;
   if (!person) throw new HttpError(404, 'User not found.');
-  const saved = await call<{ employeeId: number | null; level: string | null; created: boolean }>('set_trader_level', {
-    p_email: person.email,
-    p_full_name: person.full_name,
-    p_level: level,
-    p_actor: actorEmail,
-  });
-  forgetReports();
-  await logProfileEvent(userId, actorId, 'ict_level', { to: level });
-  return { level: saved.level, created: saved.created };
+  const level = levelOfTitle(person.job_title);
+  await setLevel({ id: userId, email: person.email, name: person.full_name }, level, admin);
+  return { level };
 }
 
 /** The Reports tab: generate (one trader or the team), correct a draft, approve or reopen. */

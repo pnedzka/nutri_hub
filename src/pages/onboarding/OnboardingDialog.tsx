@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Select } from '../../components/Field';
 import { Input } from '../../components/Input';
+import { JobTitleSelect } from '../../components/JobTitleSelect';
 import { usePeople } from '../../lib/people';
 import { problemOf } from './common';
 
@@ -51,7 +52,7 @@ export function OnboardingDialog({ start, withAccount = false, onClose, onSave }
         <Input id="onboarding-name" label="Imię i nazwisko" autoComplete="off" value={form.fullName} onChange={(e) => set({ fullName: e.target.value })} />
         <Input id="onboarding-department" label="Dział" list="onboarding-departments" autoComplete="off" value={form.department} onChange={(e) => set({ department: e.target.value })} />
         <datalist id="onboarding-departments">{departments.map((d) => <option key={d} value={d} />)}</datalist>
-        <Input id="onboarding-job" label="Stanowisko" autoComplete="off" value={form.jobTitle} onChange={(e) => set({ jobTitle: e.target.value })} />
+        <JobTitleSelect id="onboarding-job" value={form.jobTitle} onChange={(jobTitle) => set({ jobTitle })} />
         <div>
           <Input id="onboarding-start" label="Data startu" type="date" disabled={withAccount} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
           <p className="mt-1 text-xs text-gray-500">{withAccount ? 'Zmienisz ją w User management.' : 'Od niej liczymy terminy zadań.'}</p>

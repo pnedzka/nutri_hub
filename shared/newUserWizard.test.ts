@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blockingProblems, doorCodesToSave, firstStepWithProblems, makesMicrosoft, stepOfServerError, stepProblems, templateForDepartment, wizardSteps, type NewUserForm } from './newUserWizard';
 
 const form = (patch: Partial<NewUserForm> = {}): NewUserForm => ({
-  email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '', ictLevel: '',
+  email: 'anna@example.com', emailConfirm: 'anna@example.com', fullName: 'Anna Nowak', department: '', jobTitle: '', officeId: '', mobile: '', managerId: '', startDate: '', buddyId: '',
   role: 'user', apps: [], mailbox: true, mailboxDescription: '', mailboxSize: '5', sms: false, phone: '', knowledgeBase: true, microsoft: true, microsoftLicense: '', hubspot: true, leaveDays: '26', leaveFirstDays: '', onboarding: '', invite: true, password: '', doorCodes: {}, signature: {},
   ...patch,
 });
