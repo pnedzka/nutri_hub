@@ -71,7 +71,7 @@ Zwykły układ: kody do drzwi, „Latest news” (od 26.11.2026, prośba właśc
 - Każdy użytkownik układa stronę tylko dla siebie, osobno dla telefonu, tabletu i komputera; „Use it on my … too” zapisuje układ dla wszystkich, „Reset” wraca do zwykłego (wtedy w bazie nie ma wiersza, więc późniejsze zmiany zwykłego układu też do tej osoby dotrą).
 - Układ nie daje dostępu: widgety wybiera dalej `canSeeWidget`. Widget nowy albo dodany z uprawnieniem pojawia się sam przy swoim zwykłym sąsiedzie (`resolveLayout`), a usunięty zostaje usunięty.
 - Nowy widget: wiersz w `HOME_WIDGETS` (`shared/homeLayout.ts`), `case` w `src/pages/home/HomeWidget.tsx`, ikona w `CustomizePage.tsx` i warunek w `useHomeWidgets` (`src/lib/homeLayout.ts`). Widget, który może być węższy, układa się według własnej szerokości (`@container`), nie okna.
-- Dane: tabela `public.home_layouts` w bazie Intranetu (migracja `hub_home_layouts`: dev 30.12.2026, produkcja przy wydaniu, przed scaleniem do `main`), `GET`/`PUT /api/people?resource=home-layout` (`api/_lib/homeLayout.ts`). Ostatni układ pamięta też przeglądarka, żeby strona otwierała się od razu ułożona; gdy serwera nie da się odczytać, strona działa, ale układu nie można zmienić. Testy: `e2e/homeLayout.spec.ts`.
+- Dane: tabela `public.home_layouts` w bazie Intranetu (migracja `hub_home_layouts`: dev i produkcja 30.12.2026), `GET`/`PUT /api/people?resource=home-layout` (`api/_lib/homeLayout.ts`). Ostatni układ pamięta też przeglądarka, żeby strona otwierała się od razu ułożona; gdy serwera nie da się odczytać, strona działa, ale układu nie można zmienić. Testy: `e2e/homeLayout.spec.ts`.
 
 | Widget | Co pokazuje | Kto widzi |
 | --- | --- | --- |
