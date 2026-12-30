@@ -20,8 +20,8 @@ import { api } from '../../lib/api';
 import { chipClass } from '../../lib/chip';
 import { shortDate } from '../contracts/common';
 import { FilterPanel, PositionSelect, StatusSelect } from './CandidateFilters';
-import { RECRUITMENT_API, useSetup } from './common';
-import { Stars, StatusPill } from './ui';
+import { RECRUITMENT_API, useSetup, type ListState } from './common';
+import { Mark, StatusPill } from './ui';
 
 /** Candidates (applications) or other e-mails to join@ with a live search, filters and a sort; all kept in the address, so going back keeps them. */
 export function CandidateList({ kind }: { kind: CandidateKind }) {
@@ -67,6 +67,9 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
       ),
     [items, q, filters, kind, sort],
   );
+
+  // For the arrows on a card: the same cards in the same order, and the way back to this very list.
+  const state: ListState = { ids: shown.map((c) => c.id), search: params.toString() };
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!items) return <Loading />;
@@ -139,7 +142,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
         <ul className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
           {shown.map((c) => (
             <li key={c.id}>
-              <Link to={`/recruitment/${c.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
+              <Link to={`/recruitment/${c.id}`} state={state} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-6 py-3 hover:bg-gray-50">
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="flex items-center gap-2 font-medium text-gray-900">
                     <span className="truncate">{candidateName(c)}</span>
@@ -148,7 +151,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                         ×{c.applications}
                       </span>
                     )}
-                    <Stars value={c.rating} />
+                    <Mark value={c.rating} />
                   </p>
                   <p className="text-xs text-gray-500">
                     {c.positionTitle ?? (c.appliedFor ? `Applies for: ${c.appliedFor}` : 'Spontaneous application')} · {shortDate(c.receivedAt)}

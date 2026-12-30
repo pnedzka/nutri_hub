@@ -1,5 +1,5 @@
-import { Star } from 'lucide-react';
-import { STATUS_LABELS, type CandidateStatus } from '../../../shared/recruitment.ts';
+import { Check, X, type LucideIcon } from 'lucide-react';
+import { MARKS, MARK_LABELS, MARK_VALUES, STATUS_LABELS, markOf, type CandidateMark, type CandidateStatus } from '../../../shared/recruitment.ts';
 import { Pill, type PillTone } from '../../components/Pill';
 
 const TONES: Record<CandidateStatus, PillTone> = {
@@ -15,31 +15,48 @@ export function StatusPill({ status }: { status: CandidateStatus }) {
   return <Pill tone={TONES[status]}>{STATUS_LABELS[status]}</Pill>;
 }
 
-/** The rating as stars; with `onChange` the stars are buttons (a second click on the same star clears it). */
-export function Stars({ value, onChange, disabled }: { value: number | null; onChange?: (value: number | null) => void; disabled?: boolean }) {
-  if (!onChange) {
-    if (!value) return null;
-    return (
-      <span className="inline-flex items-center gap-0.5 text-amber-500" aria-label={`Rating ${value} of 5`}>
-        {Array.from({ length: value }, (_, i) => (
-          <Star key={i} size={12} fill="currentColor" />
-        ))}
-      </span>
-    );
-  }
+const LOOK: Record<CandidateMark, { icon: LucideIcon | null; idle: string; full: string }> = {
+  yes: { icon: Check, idle: 'border-green-600 text-green-700', full: 'border-green-600 bg-green-600 text-white' },
+  maybe: { icon: null, idle: 'border-orange-500 text-orange-600', full: 'border-orange-500 bg-orange-500 text-white' },
+  no: { icon: X, idle: 'border-red-600 text-red-600', full: 'border-red-600 bg-red-600 text-white' },
+};
+
+/** A tick, a cross, or a question mark in the orange circle, as in Strefa Pracuj.pl. */
+function Sign({ mark, size }: { mark: CandidateMark; size: number }) {
+  const { icon: Icon } = LOOK[mark];
+  return Icon ? <Icon size={size} strokeWidth={3} /> : <span aria-hidden="true" className="font-bold leading-none" style={{ fontSize: size }}>?</span>;
+}
+
+/** The rating as one sign: a green tick, an orange circle or a red cross (30.12.2026, instead of stars). */
+export function Mark({ value }: { value: number | null }) {
+  const mark = markOf(value);
+  if (!mark) return null;
   return (
-    <div className="flex items-center gap-1" role="group" aria-label="Rating">
-      {[1, 2, 3, 4, 5].map((n) => (
+    <span className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${LOOK[mark].full}`} role="img" aria-label={`Rating: ${MARK_LABELS[mark]}`} title={MARK_LABELS[mark]}>
+      <Sign mark={mark} size={12} />
+    </span>
+  );
+}
+
+/** The three signs as buttons; a second click on the chosen one clears it. */
+export function MarkButtons({ value, onChange, disabled }: { value: number | null; onChange: (value: number | null) => void; disabled?: boolean }) {
+  const current = markOf(value);
+  return (
+    <div className="flex items-center gap-2" role="group" aria-label="Rating">
+      {MARKS.map((mark) => (
         <button
-          key={n}
+          key={mark}
           type="button"
           disabled={disabled}
-          aria-label={`${n} star${n === 1 ? '' : 's'}`}
-          aria-pressed={(value ?? 0) >= n}
-          onClick={() => onChange(value === n ? null : n)}
-          className="inline-flex h-11 w-9 sm:h-8 sm:w-8 items-center justify-center rounded text-amber-500 hover:bg-amber-50 disabled:opacity-50"
+          aria-label={MARK_LABELS[mark]}
+          title={MARK_LABELS[mark]}
+          aria-pressed={current === mark}
+          onClick={() => onChange(current === mark ? null : MARK_VALUES[mark])}
+          className={`inline-flex h-11 w-11 items-center justify-center rounded-full border-2 transition-colors disabled:opacity-50 sm:h-9 sm:w-9 pointer-coarse:h-11 pointer-coarse:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-1 ${
+            current === mark ? LOOK[mark].full : `bg-white hover:bg-gray-50 ${LOOK[mark].idle}`
+          }`}
         >
-          <Star size={20} fill={(value ?? 0) >= n ? 'currentColor' : 'none'} />
+          <Sign mark={mark} size={18} />
         </button>
       ))}
     </div>
