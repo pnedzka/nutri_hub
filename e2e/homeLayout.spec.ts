@@ -76,9 +76,9 @@ test('drags a widget with the mouse, up the page and to the other column', async
   await page.mouse.move(board.x, board.y);
   await page.mouse.down();
   await page.mouse.move(contracts.x + 300, contracts.y - 8, { steps: 25 });
-  await expect.poll(() => order(page)).toEqual(['Office door codes', 'Calendar', 'Latest news', 'Sales contests', 'Sales leaderboard', 'Contracts', 'Deliveries']);
+  await expect.poll(() => order(page)).toEqual(['Office door codes', 'Calendar', 'Latest news', 'Team results', 'Sales contests', 'Sales leaderboard', 'Contracts', 'Deliveries']);
   await page.waitForTimeout(300);
-  expect((await order(page)).slice(4)).toEqual(['Sales leaderboard', 'Contracts', 'Deliveries']);
+  expect((await order(page)).slice(5)).toEqual(['Sales leaderboard', 'Contracts', 'Deliveries']);
   await page.mouse.up();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
@@ -146,7 +146,7 @@ test('drags with a finger on a phone, and saves the phone only @phone', async ({
   }
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
   await send('touchEnd', to.y);
-  expect((await order(page)).slice(0, 3)).toEqual(['Latest news', 'Sales contests', 'Office door codes']);
+  expect((await order(page)).slice(0, 4)).toEqual(['Latest news', 'Team results', 'Sales contests', 'Office door codes']);
   const width = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await page.getByRole('button', { name: 'Save' }).click();

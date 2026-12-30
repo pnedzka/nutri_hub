@@ -28,6 +28,7 @@ import {
 import { archiveViewerName, downloadsArchivePdf, seesWholeArchive, withoutFiles, type ArchiveContract, type ArchiveItem } from '../shared/contractsArchive.ts';
 import { cleanLayout, DEVICES, type Device, type HomeLayouts } from '../shared/homeLayout.ts';
 import { addsClientMeetings } from '../shared/clientMeetings.ts';
+import { TEAM_RESULTS } from './sales.fixture.ts';
 import { eventCheck, meetingItemsOf, meetingsAnswer, resultsAnswer, type MeetingsFake } from './meetingsBackend.ts';
 import { addsCalendarEvents, cleanGuests, type CalendarGuest, cleanLabel, managesCalendarLabels, seesFullCalendar, type CalendarLabel, cleanEvent, dayOf, eventForm, dayStart, monthOf, shiftDay, type CalendarItem, type CalendarWeek } from '../shared/dashboard.ts';
 import { SHIPPING_STATUSES, blocksSaving, canCreatePacking, cleanPackingList, packingActions, type PackingList } from '../shared/packingList.ts';
@@ -555,6 +556,7 @@ export async function startBackend(page: Page): Promise<Backend> {
         }
       }
       if (url.searchParams.get('widget') === 'results') return json(route, resultsAnswer(clientMeetings, url, meetingViewer()));
+      if (url.searchParams.get('widget') === 'team') return json(route, TEAM_RESULTS);
       const answer = dashboard(url, me, added, labels, google);
       if (url.searchParams.get('widget') === 'calendar') {
         const week = answer as CalendarWeek;

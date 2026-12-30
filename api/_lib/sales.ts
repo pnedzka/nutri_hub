@@ -102,7 +102,7 @@ export async function inquiries(employeeId: number | null, period: { p_from: str
 }
 
 /** Invoices without costs in NutriFlow (Paweł 30.12.2026): the results they are missing from get a flag. */
-async function missingCosts(period: { p_from: string; p_to: string }): Promise<MissingCosts | null> {
+export async function missingCosts(period: { p_from: string; p_to: string }): Promise<MissingCosts | null> {
   try {
     return await call<MissingCosts>('sales_missing_costs', period, true);
   } catch {
