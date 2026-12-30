@@ -448,8 +448,8 @@ How to answer:
   new people: company_news. Moving a client to another trader in HubSpot (requests, approvals, clients handed over by
   their owner, whether the person may hand over their own clients): client_transfers. Number of contracts in a month, the leaderboard and company totals: sales_results (it
   gives other people only what the home page shows them: never invent values of other traders).
-- The asker's own margin, break-even, calls and meetings with clients (Trade): my_results. When invoicesWithoutCosts is
-  above 0, always say that these invoices have no costs added yet, so the margin will still change. Meetings are added and
+- The asker's own margin, break-even, calls and meetings with clients (Trade): my_results. When costsNote is
+  set, always pass it on in one sentence, without more detail. Margins come from the Financial Department. Meetings are added and
   marked "It took place" in the Intranet (calendar or My results), not here.
 - What the company spends on AI, budgets and alerts, by month or by day (administrators only): ai_costs.
 - Sales speed and effectiveness, company-wide (administrators only): sales_stats for numbers, sales_cases for lists

@@ -106,12 +106,17 @@ export function quarterParam(value: string | null, today = dayOf(new Date())): s
   return value && isDay(value) && quarterStart(value) === value && value <= current && value >= '2026-01-01' ? value : current;
 }
 
-/** The rest of the flag: invoices nobody can assign yet, so a trader's own count may be too low. */
-export const unlinkedText = (invoices: number): string | null =>
-  invoices ? `${invoices} company invoice${invoices === 1 ? '' : 's'} without costs ${invoices === 1 ? 'is' : 'are'} not matched to a trader yet; some may be yours.` : null;
+/**
+ * What the trader reads (Paweł 30.12.2026): one sentence without numbers or details. Invoices matched to no trader
+ * yet may or may not be theirs, so alone they only give "may".
+ */
+export function costsPendingText(r: { missingCosts: number; missingUnlinked: number }): string | null {
+  if (r.missingCosts) return 'The Financial Department has not counted all the costs of your transactions yet.';
+  return r.missingUnlinked ? 'The Financial Department may not have counted all the costs of your transactions yet.' : null;
+}
 
-/** The flag of a result without all its costs (Paweł 30.12.2026): a fact, nobody's fault. null = nothing missing. */
-export function missingCostsText(invoices: number, whose: 'your' | 'their' | 'the team’s' = 'your'): string | null {
+/** The same flag in Sales performance, with the number of invoices: a fact, nobody's fault. null = nothing missing. */
+export function missingCostsText(invoices: number, whose: 'their' | 'the team’s'): string | null {
   if (!invoices) return null;
   return `${invoices} of ${whose} invoices ${invoices === 1 ? 'has' : 'have'} no costs added yet, so ${invoices === 1 ? 'its' : 'their'} margin is not in this result. It will change when the costs are in.`;
 }

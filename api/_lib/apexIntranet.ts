@@ -27,7 +27,7 @@ import { seesEmployeeFiles } from '../../shared/employeeFiles.js';
 import { heldBy, onboardingForChat } from './onboarding.js';
 import { HttpError } from './http.js';
 import { myResults } from './myResults.js';
-import type { MyResults } from '../../shared/myResults.js';
+import { costsPendingText, type MyResults } from '../../shared/myResults.js';
 import { db } from './supabase.js';
 import { seesEquipment, TYPE_NAMES } from '../../shared/onboarding.js';
 import { toolLabel, toolState } from '../../shared/toolInvoices.js';
@@ -204,7 +204,7 @@ export const INTRANET_TOOLS: Anthropic.Tool[] = [
   {
     name: 'my_results',
     description:
-      "The asker's own results as a trader (Intranet → My results, only the Trade department): the margin of a quarter against the break-even and the target, how many of their invoices still have no costs added (then the margin is not complete), the place among the traders, calls a day from the phone invoices, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. Only the asker's own numbers; pay, bonus and commission are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
+      "The asker's own results as a trader (Intranet → My results, only the Trade department): the margin of a quarter against the break-even and the target, whether the Financial Department has counted all the costs (if not, the margin is not complete), the place among the traders, calls a day from the phone invoices, and meetings with clients this month (planned, waiting for the mark \"It took place\", held) with the thresholds of their position. Only the asker's own numbers; pay, bonus and commission are not here. Use it for \"how far am I from my break-even\", \"how many meetings do I have this month\", \"what is my result\".",
     input_schema: { type: 'object', properties: { quarter: str('The first day of a quarter, YYYY-MM-DD (e.g. 2026-10-01); default the current quarter.') } },
   },
   {
@@ -300,10 +300,9 @@ export function compactResults(r: MyResults) {
     position: r.position,
     quarter: r.quarter,
     ...(r.unavailable ? { note: 'The margin cannot be read right now.' } : {}),
-    ...(r.result && !r.result.inNutriflow ? { note: 'This person is not in NutriFlow yet, so there is no margin.' } : {}),
+    ...(r.result && !r.result.inNutriflow ? { note: 'The Financial Department has not connected the margin of this person yet.' } : {}),
     margin: m ? { marginEur: m.eur, breakEvenEur: m.breakEvenEur, targetEur: m.targetEur, transactions: m.transactions, syncedAt: m.syncedAt } : null,
-    invoicesWithoutCosts: r.result?.missingCosts ?? null,
-    companyInvoicesWithoutCostsOrTrader: r.result?.missingUnlinked ?? null,
+    costsNote: r.result ? costsPendingText(r.result) : null,
     place: r.result?.place ? `${r.result.place} of ${r.result.placeOf}` : null,
     thresholds: r.goals,
     callsByPhoneInvoice: r.calls,

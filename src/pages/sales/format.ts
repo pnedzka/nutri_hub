@@ -19,4 +19,4 @@ export const INQUIRY_NOTE =
 
 
 export const syncedNote = (at: string | null | undefined) =>
-  at ? `Margins from NutriFlow as of ${formatDayTime(at)}` : 'Margins from NutriFlow are not copied yet';
+  at ? `Margins from Financial Department as of ${formatDayTime(at)}` : 'Margins from Financial Department are not copied yet';
