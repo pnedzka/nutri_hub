@@ -16,9 +16,12 @@ import {
   personKey,
   positionForLetter,
   sameName,
+  samePhone,
   unfilledFields,
   type MergeFacts,
   cleanSettings,
+  cleanPracujApplication,
+  cleanPracujIds,
   cleanUpload,
   daysLeft,
   deleteAfter,
@@ -192,7 +195,19 @@ describe('one card per person (stage 2)', () => {
     expect(mergePatch(rejected, { ...base, receivedAt: '2026-11-10T10:00:00Z' }, true)).not.toHaveProperty('status');
   });
 
-  it('matches people by e-mail and hints by the same name', () => {
+  it('keeps the work of the team when the card that stays is an older, untouched one', () => {
+    const older = { ...base, status: 'new' as const, rating: null, receivedAt: '2026-10-01T10:00:00Z' };
+    const rejected = { ...base, status: 'rejected' as const, closedAt: '2026-12-20T10:00:00Z' };
+    expect(mergePatch(older, base, true)).toMatchObject({ status: 'screening', closed_at: null, rating: 3 });
+    expect(mergePatch(older, rejected, true)).toMatchObject({ status: 'rejected', closed_at: '2026-12-20T10:00:00Z' });
+    // Applied again after the rejection: the card stays New.
+    expect(mergePatch({ ...older, lastReceivedAt: '2026-12-28T10:00:00Z' }, rejected, true)).not.toHaveProperty('status');
+  });
+
+  it('matches people by e-mail and hints by the same name or phone', () => {
+    expect(samePhone('+48 600 100 200', '600-100-200')).toBe(true);
+    expect(samePhone('600 100 200', '600 100 201')).toBe(false);
+    expect(samePhone(null, null)).toBe(false);
     expect(personKey(' Jan@Example.com ')).toBe('jan@example.com');
     expect(personKey(null)).toBeNull();
     expect(sameName('Paweł  Rzonca', 'pawel rzonca')).toBe(true);
@@ -313,5 +328,37 @@ describe('candidate list search and order', () => {
     expect(ids('status')).toEqual(['c', 'b', 'a']);
     expect(isCandidateSort('rating')).toBe(true);
     expect(isCandidateSort('bogus')).toBe(false);
+  });
+});
+
+describe('applications from Pracuj.pl (30.12.2026)', () => {
+  const now = new Date('2026-12-30T12:00:00Z');
+  const application = {
+    pracujId: 123, firstName: ' Anna ', lastName: 'Testowa', email: 'Anna.Testowa@Example.com', phone: '+48 500 000 000',
+    offer: 'Junior Trader', location: 'Lublin', appliedAt: '2026-12-01T08:00:00Z', files: [{ fileName: 'cv.pdf', size: 1000 }],
+  };
+
+  it('reads the fields', () => {
+    expect(cleanPracujApplication(application, now)).toEqual({
+      pracujId: 123, fullName: 'Anna Testowa', email: 'anna.testowa@example.com', phone: '+48 500 000 000', offer: 'Junior Trader', location: 'Lublin', text: null,
+      appliedAt: '2026-12-01T08:00:00.000Z', files: [{ name: 'cv.pdf', mime: 'application/pdf', size: 1000 }],
+    });
+  });
+
+  it('leaves out what cannot be used instead of losing the application', () => {
+    const a = cleanPracujApplication({ ...application, email: 'brak', phone: 'x', files: [{ fileName: 'a.exe', size: 5 }, { fileName: 'cv.pdf', size: 0 }, null] }, now);
+    expect(a).toMatchObject({ email: null, phone: null, files: [] });
+  });
+
+  it('never dates an application in the future', () => {
+    expect(cleanPracujApplication({ ...application, appliedAt: '2030-01-01T00:00:00Z' }, now).appliedAt).toBe(now.toISOString());
+    expect(cleanPracujApplication({ ...application, appliedAt: 'x' }, now).appliedAt).toBe(now.toISOString());
+  });
+
+  it('needs a number from Pracuj.pl', () => {
+    expect(cleanPracujIds([1, '2', 2])).toEqual([1, 2]);
+    expect(() => cleanPracujIds([0])).toThrow('not valid');
+    expect(() => cleanPracujIds('1')).toThrow('a list');
+    expect(() => cleanPracujApplication({ ...application, pracujId: 'abc' }, now)).toThrow('not valid');
   });
 });
