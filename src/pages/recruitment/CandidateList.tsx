@@ -164,7 +164,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
                   </p>
                   <p className="text-xs text-gray-500">
                     {c.positionTitle ?? (c.appliedFor ? `Applies for: ${c.appliedFor}` : 'Spontaneous application')} · {shortDate(c.receivedAt)}
-                    {c.source === 'manual' ? ' · added by hand' : ''}
+                    {c.source === 'manual' ? ' · added by hand' : c.source === 'pracuj' ? ' · Pracuj.pl' : ''}
                   </p>
                   {c.headline && <p className="mt-0.5 text-xs text-gray-600 line-clamp-2">{c.headline}</p>}
                   {c.summaryState === 'pending' && (
