@@ -91,7 +91,7 @@ export const ACTION_KINDS: readonly string[] = [
 ];
 
 /** Contract steps addressed to the person whose turn it is end with '.turn' (contracts.sign.turn, contracts.reminder.turn,
- * complaints.reminder.turn). */
+ * complaints.reminder.turn, complaints.mail.turn). */
 export const isActionKind = (kind: string): boolean => kind.endsWith('.turn') || ACTION_KINDS.includes(kind);
 
 /** An open to-do: asks to act and nobody has done it yet. */
