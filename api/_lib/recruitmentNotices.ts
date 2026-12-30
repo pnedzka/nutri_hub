@@ -106,11 +106,13 @@ export interface DecisionBefore {
 /** The card before a change of its status or rating; read before the change is saved. */
 export const decisionBefore = (id: string, what: 'status' | 'rating'): Promise<DecisionBefore | null> =>
   quietly('recruitment.tell.before', async () => {
-    const [[card], [event]] = await Promise.all([
+    const [[card], events] = await Promise.all([
       rows(db().from('recruitment_candidates').select('kind, full_name, email, status, rating').eq('id', id).limit(1)),
-      rows(db().from('recruitment_events').select('actor_id').eq('candidate_id', id).eq('action', what).order('id', { ascending: false }).limit(1)),
+      rows(db().from('recruitment_events').select('actor_id, details').eq('candidate_id', id).eq('action', what).order('id', { ascending: false }).limit(50)),
     ]);
     if (!card) return null;
+    // The event that set today's value: after a merge the card holds the history of both, so not simply the last one.
+    const event = events.find((e) => ((e.details as Row | null)?.[what === 'status' ? 'to' : 'rating'] ?? null) === (card[what] ?? null));
     return { name: nameFrom(card), application: card.kind === 'application', status: card.status as CandidateStatus, rating: (card.rating as number | null) ?? null, by: (event?.actor_id as string | null) ?? null };
   }, null);
 
@@ -166,9 +168,20 @@ export async function tellDecision(baseUrl: string, id: string, before: Decision
   }, undefined);
 }
 
-/** Someone did something on a card: the to-do about a forgotten candidate is done, and so is the ask for their opinion. */
+/** Something new on the card (also a smaller change, a merge or the candidate's e-mail): it is not forgotten any more. */
+export const cardMoved = (id: string, actor: Actor | null) => resolveTodos(stuckSubject(id), actor);
+
+/** Someone worked on the candidate: as above, and the ask for their own opinion is done. */
 export async function cardTouched(id: string, actor: Actor): Promise<void> {
-  await Promise.all([resolveTodos(stuckSubject(id), actor), resolveTodos(mentionSubject(id), actor, [actor.id])]);
+  await Promise.all([cardMoved(id, actor), resolveTodos(mentionSubject(id), actor, [actor.id])]);
+}
+
+/** Hired or Rejected: nobody waits for an answer or for ratings of the interviews any more (the daily run agrees). */
+export async function cardClosed(id: string, actor: Actor): Promise<void> {
+  await quietly('recruitment.tell.closed', async () => {
+    const interviews = await rows(db().from('recruitment_interviews').select('id').eq('candidate_id', id));
+    await Promise.all([resolveTodos(replySubject(id), actor), ...interviews.map((i) => resolveTodos(rateSubject(String(i.id)), actor))]);
+  }, undefined);
 }
 
 // --- a note ---------------------------------------------------------------------------------------------------------
@@ -217,9 +230,15 @@ export const interviewSettled = (interviewId: string, actor: Actor, everyone = f
 
 // --- the card is gone -----------------------------------------------------------------------------------------------
 
-/** A deleted candidate also leaves the notices (they hold the name). */
-export async function forgetNotices(id: string): Promise<void> {
-  await quietly('recruitment.tell.forget', () => rows(db().from('notifications').delete().eq('module', 'recruitment').eq('link', cardLink(id)).select('id')), []);
+/**
+ * A deleted candidate also leaves the notices (they hold the name): those about the card, and the warnings before a
+ * deletion that list several names. Called before the card goes, and a failure stops the deletion, so it is repeated.
+ */
+export async function forgetNotices(id: string, name: string): Promise<void> {
+  await rows(db().from('notifications').delete().eq('module', 'recruitment').eq('link', cardLink(id)).select('id'));
+  const lists = await rows(db().from('notifications').select('id, body').eq('module', 'recruitment').eq('kind', 'recruitment.retention'));
+  const ids = lists.filter((n) => String(n.body ?? '').includes(name)).map((n) => String(n.id));
+  if (ids.length) await rows(db().from('notifications').delete().in('id', ids).select('id'));
 }
 
 /** Two cards of one person became one: the notices of the removed card lead to the kept one. */
@@ -416,7 +435,7 @@ async function remindAnswers(baseUrl: string, all: ModulePerson[], today: string
   const waiting = [...last].filter(([, m]) => m.direction === 'in' && workingDaysSince(String(m.sent_at), today) >= ANSWER_AFTER).map(([id]) => id);
   if (!waiting.length) return 0;
   const [cards, events, notices, writers] = await Promise.all([
-    inChunks(waiting, 100, (part) => rows(db().from('recruitment_candidates').select('id, full_name, email, status').in('id', part))),
+    inChunks(waiting, 100, (part) => rows(db().from('recruitment_candidates').select('id, kind, full_name, email, status').in('id', part))),
     inChunks(waiting, 100, (part) => rows(db().from('recruitment_events').select('candidate_id, created_at').in('candidate_id', part).in('action', ['interview', 'interview_changed']).gte('created_at', since))),
     inChunks(waiting.map(replySubject), 100, (part) => lastNotices(['recruitment.reply', 'recruitment.unanswered'], part)),
     inChunks(waiting, 100, (part) => rows(db().from('recruitment_messages').select('candidate_id, sent_by').in('candidate_id', part).eq('direction', 'out').not('sent_by', 'is', null))),
@@ -425,7 +444,7 @@ async function remindAnswers(baseUrl: string, all: ModulePerson[], today: string
   for (const id of waiting) {
     const mail = last.get(id)!;
     const card = cards.find((c) => c.id === id);
-    if (!card || isClosedStatus(card.status as CandidateStatus)) continue;
+    if (card?.kind !== 'application' || isClosedStatus(card.status as CandidateStatus)) continue;
     const after = (iso: unknown) => new Date(String(iso)) > new Date(String(mail.sent_at));
     // Answered another way: an interview was set, or someone ticked the to-do off; or this reminder went out already.
     if (events.some((e) => e.candidate_id === id && after(e.created_at))) continue;

@@ -393,6 +393,8 @@ export async function saveInterview(body: Record<string, unknown>, person: Perso
     await tell(baseUrl, 'interview_removed', gone, actor, c, { ...clean, place }, clean.people, event);
   }
   await cardTouched(c.id, actor);
+  // A date is an answer to the candidate's e-mail as well.
+  await resolveTodos(`recruitment-reply:${c.id}`, actor);
   return { id, status };
 }
 

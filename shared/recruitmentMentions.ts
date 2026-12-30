@@ -23,7 +23,10 @@ export function mentionedIn(text: string, people: readonly Mentionable[]): strin
     if (!STARTS.test(folded.slice(Math.max(0, at - 2), at))) continue;
     const rest = folded.slice(at + 1);
     const says = (name: string) => Boolean(name) && rest.startsWith(name) && ENDS.test(rest.slice(name.length));
-    const full = people.filter((p) => says(foldText(p.name).trim()));
+    // The longest full name wins: "@Anna Kowal" is not the person called just "Anna".
+    const all = people.filter((p) => says(foldText(p.name).trim()));
+    const longest = Math.max(0, ...all.map((p) => foldText(p.name).trim().length));
+    const full = all.filter((p) => foldText(p.name).trim().length === longest);
     const hit = full.length ? full : people.filter((p) => says(firstNameOf(p.name)));
     if (hit.length === 1) found.add(hit[0].id);
   }
@@ -32,6 +35,8 @@ export function mentionedIn(text: string, people: readonly Mentionable[]): strin
 
 /** What is being typed after the last @ before the caret: where the @ is and whom it may mean; null when nothing. */
 export function mentionSuggestions<T extends Mentionable>(text: string, caret: number, people: readonly T[]): { at: number; people: T[] } | null {
+  // Not in the middle of a word: a click into a note that is already written suggests nothing.
+  if (/^[\p{L}\p{N}]/u.test(text.slice(caret))) return null;
   const before = text.slice(0, caret);
   const at = before.lastIndexOf('@');
   if (at < 0 || !STARTS.test(before.slice(Math.max(0, at - 2), at))) return null;
@@ -42,4 +47,15 @@ export function mentionSuggestions<T extends Mentionable>(text: string, caret: n
     return name !== typed && (name.startsWith(typed) || name.split(/\s+/).some((word) => word.startsWith(typed)));
   });
   return list.length ? { at, people: list } : null;
+}
+
+/** The note with the picked name in place of what was typed after the @ (`at`), and where the caret goes. */
+export function insertMention(text: string, caret: number, at: number, name: string): { text: string; caret: number } {
+  const start = `${text.slice(0, at)}@${name} `;
+  let after = text.slice(caret);
+  // The rest of the same name may already stand after the caret ("@Lena| Lublin").
+  const typed = text.slice(at + 1, caret);
+  const rest = foldText(name).startsWith(foldText(typed)) ? name.slice(typed.length) : '';
+  if (rest && foldText(after.slice(0, rest.length)) === foldText(rest)) after = after.slice(rest.length);
+  return { text: start + after.replace(/^ /, ''), caret: start.length };
 }

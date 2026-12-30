@@ -116,7 +116,7 @@ async function sendEach(mails: { to: string; subject: string; html: string; text
   if (!mails.length) return;
   const key = process.env.RESEND_API_KEY;
   if (!key) {
-    logError('mail', new Error('RESEND_API_KEY is missing; e-mail not sent'), { subject: mails[0].subject });
+    logError('mail', new Error('RESEND_API_KEY is missing; e-mail not sent'), { module: tag });
     return;
   }
   for (let i = 0; i < mails.length; i += 100) {

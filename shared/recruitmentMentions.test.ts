@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionSuggestions, mentionedIn } from './recruitmentMentions';
+import { insertMention, mentionSuggestions, mentionedIn } from './recruitmentMentions';
 
 const people = [
   { id: 'l', name: 'Łucja Leśna' },
@@ -18,6 +18,11 @@ describe('mentionedIn', () => {
     expect(mentionedIn('jan@marek.pl, @marek.pl, @Marekowi, x@Marek', people)).toEqual([]);
     expect(mentionedIn('@Marek. @Marek', people)).toEqual(['m']);
   });
+  it('the longest full name wins', () => {
+    const two = [{ id: 'a', name: 'Anna' }, { id: 'ak', name: 'Anna Kowal' }];
+    expect(mentionedIn('@Anna Kowal co sądzisz?', two)).toEqual(['ak']);
+    expect(mentionedIn('@Anna co sądzisz?', two)).toEqual(['a']);
+  });
 });
 
 describe('mentionSuggestions', () => {
@@ -27,6 +32,11 @@ describe('mentionSuggestions', () => {
     expect(names('Hej @an')).toEqual(['Anna Nowak', 'Anna Kowal']);
     expect(names('Hej @les')).toEqual(['Łucja Leśna']);
     expect(mentionSuggestions('Hej @an', 7, people)?.at).toBe(4);
+  });
+  it('does not leave half of the old name behind', () => {
+    expect(mentionSuggestions('@Marek Sales co', 3, people)).toBeNull();
+    expect(insertMention('@Marek Sales co', 6, 0, 'Marek Sales')).toEqual({ text: '@Marek Sales co', caret: 13 });
+    expect(insertMention('Hej @an co', 7, 4, 'Anna Nowak')).toEqual({ text: 'Hej @Anna Nowak co', caret: 16 });
   });
   it('stops after the name, a space or a new line', () => {
     for (const text of ['Hej @Marek Sales', 'Hej @Marek Sales co', 'a @ b', 'mail@an', '@an\nx', 'nic']) expect(names(text)).toBeNull();

@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AtSign, Bell } from 'lucide-react';
-import { mentionSuggestions, mentionedIn } from '../../../shared/recruitmentMentions.ts';
+import { insertMention, mentionSuggestions, mentionedIn } from '../../../shared/recruitmentMentions.ts';
 import { Button } from '../../components/Button';
 import { Textarea } from '../../components/Field';
 import { useAuth } from '../../lib/auth';
@@ -20,12 +20,12 @@ export function NoteForm({ busy, onAdd }: { busy: boolean; onAdd: (text: string,
 
   function pick(name: string) {
     if (!typing) return;
-    const start = `${note.slice(0, typing.at)}@${name} `;
-    setNote(start + note.slice(caret).replace(/^ /, ''));
-    setCaret(start.length);
+    const next = insertMention(note, caret, typing.at, name);
+    setNote(next.text);
+    setCaret(next.caret);
     requestAnimationFrame(() => {
       field.current?.focus();
-      field.current?.setSelectionRange(start.length, start.length);
+      field.current?.setSelectionRange(next.caret, next.caret);
     });
   }
 

@@ -49,7 +49,7 @@ vi.mock('./notifications.js', () => ({
 const logError = vi.fn();
 vi.mock('./monitoring.js', () => ({ logError: (...a: unknown[]) => logError(...a) }));
 
-const { decisionBefore, digestFor, forgetNotices, moveNotices, planDecision, remindRecruitment, tellDecision, tellNote } = await import('./recruitmentNotices');
+const { cardClosed, decisionBefore, digestFor, forgetNotices, moveNotices, planDecision, remindRecruitment, tellDecision, tellNote } = await import('./recruitmentNotices');
 
 const ADA = { id: 'ada', name: 'Ada Admin' };
 const HUB = 'https://hub.test';
@@ -85,6 +85,16 @@ describe('decisions', () => {
     expect(planDecision({ ...before, rating: 4, by: 'uma' }, { rating: 5 }, ADA)).toEqual([]);
     expect(planDecision({ ...before, rating: 3, by: 'ada' }, { rating: 1 }, ADA)).toEqual([]);
     expect(planDecision({ ...before, application: false }, { rating: 5 }, ADA)).toEqual([]);
+  });
+  it('after a merge, the decision belongs to whoever set the value the card has', async () => {
+    tables.recruitment_candidates = [card('c1', { rating: 5 })];
+    tables.recruitment_events = [event('c1', 'uma', 'rating', '2027-01-05T10:00:00Z', { rating: 5 }), event('c1', 'max', 'rating', '2027-01-06T10:00:00Z', { rating: 1 })];
+    expect((await decisionBefore('c1', 'rating'))?.by).toBe('uma');
+  });
+  it('closing a card ends the to-dos about answers and ratings', async () => {
+    tables.recruitment_interviews = [{ id: 'i1', candidate_id: 'c1' }];
+    await cardClosed('c1', ADA);
+    expect(resolved.map((r) => r[0])).toEqual(['recruitment-reply:c1', 'recruitment-rate:i1']);
   });
   it('reaches active people with the module, without the author', async () => {
     tables.recruitment_candidates = [card('c1')];
@@ -155,9 +165,9 @@ describe('the daily run', () => {
     expect(of('rate')).toEqual([]);
   });
   it('an e-mail without an answer: whoever wrote to them and the administration', async () => {
-    tables.recruitment_candidates = [card('waits'), card('answered'), card('ticked'), card('invited')];
+    tables.recruitment_candidates = [card('waits'), card('answered'), card('ticked'), card('invited'), card('offer', { kind: 'other' })];
     const mail = (candidate_id: string, direction: string, sent_at: string, sent_by: string | null = null) => ({ candidate_id, direction, sent_at, sent_by, subject: 'Pytanie' });
-    tables.recruitment_messages = ['waits', 'answered', 'ticked', 'invited'].flatMap((id) => [mail(id, 'out', '2027-01-11T10:00:00Z', 'uma'), mail(id, 'in', '2027-01-13T10:00:00Z')]);
+    tables.recruitment_messages = ['waits', 'answered', 'ticked', 'invited', 'offer'].flatMap((id) => [mail(id, 'out', '2027-01-11T10:00:00Z', 'uma'), mail(id, 'in', '2027-01-13T10:00:00Z')]);
     tables.recruitment_messages.push(mail('answered', 'out', '2027-01-14T10:00:00Z', 'uma'));
     tables.recruitment_events = [event('invited', 'uma', 'interview', '2027-01-13T12:00:00Z')];
     tables.notifications = [
@@ -180,6 +190,7 @@ it('notices follow a merged card and disappear with a deleted one', async () => 
   tables.notifications = [{ id: 1, module: 'recruitment', link: '/recruitment/a', subject: 'recruitment-reply:a' }, { id: 2, module: 'news', link: '/news/a', subject: null }];
   await moveNotices('a', 'b');
   expect(tables.notifications[0]).toMatchObject({ link: '/recruitment/b', subject: 'recruitment-reply:b' });
-  await forgetNotices('b');
-  expect(tables.notifications.map((n) => n.id)).toEqual([2]);
+  tables.notifications.push({ id: '3', module: 'recruitment', kind: 'recruitment.retention', link: '/recruitment', body: 'Jan Testowy, Ewa Próbna. The time' }, { id: '4', module: 'recruitment', kind: 'recruitment.retention', link: '/recruitment', body: 'Ewa Próbna. The time' });
+  await forgetNotices('b', 'Jan Testowy');
+  expect(tables.notifications.map((n) => n.id)).toEqual([2, '4']);
 });
