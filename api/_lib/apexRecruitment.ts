@@ -4,7 +4,8 @@
 //
 // Candidates' data is personal: a result carries the ids of the candidates it shows, which are kept with the answer's
 // source, so deleting a candidate (GDPR) also deletes the conversations that show them (forgetInChat in recruitment.ts).
-// CVs are not read again: the chat gets the summary, notes, e-mails and history that the card shows.
+// Besides what the card shows, the chat knows the full text of the CVs and attachments (recruitmentTexts.ts, 30.12.2026)
+// and the text of the application; whose files it read is noted in the candidate's history, like an opened file.
 
 import type Anthropic from '@anthropic-ai/sdk';
 import { canUse, isAvailable, type Role } from '../../shared/access.js';
@@ -18,6 +19,7 @@ import {
   candidateName,
   foldText,
   isCandidateSort,
+  isClosedStatus,
   lastApplied,
   markLabel,
   matchesSearch,
@@ -30,8 +32,11 @@ import {
 import { AREAS, FLAGS, LEVELS, NO_FILTERS, RATINGS, SOURCES, matchesFilters, readLanguage, type CandidateFilters } from '../../shared/recruitmentFilters.js';
 import { MODE_LABELS, interviewFacts, type Interview } from '../../shared/recruitmentInterviews.js';
 import { todayInPoland } from './leave.js';
-import { candidate, list, mailboxStatus, positions } from './recruitment.js';
+import { workingDaysSince } from './contractReminders.js';
+import { applicationTexts, candidate, list, mailboxStatus, noteReadInChat, positions, readTextsOf } from './recruitment.js';
 import { interviewsBetween } from './recruitmentInterviews.js';
+import { STUCK_AFTER, nameFrom, stuckCards, unansweredCards } from './recruitmentNotices.js';
+import { fileTexts, type FileText } from './recruitmentTexts.js';
 
 const str = (description: string) => ({ type: 'string', description });
 const int = (description: string) => ({ type: 'integer', description });
@@ -45,7 +50,7 @@ export const RECRUITMENT_TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: 'object',
       properties: {
-        query: str('Optional words to look for in the name, position, place, languages and the summary of the CV (the summary is in Polish). Every word has to match, so use few, in the basic form.'),
+        query: str('Optional words to look for in the name, position, place, languages, the summary (in Polish), the full text of the CVs and attachments and the text of the application (in the candidate\'s language). Every word has to match (the beginning of a word is enough, e.g. logist), so use few; try the other language too when little is found.'),
         status: oneOfThem(['active', 'all', ...STATUSES], 'active (default) = not hired and not rejected; all; or one status.'),
         position: str('Optional: part of the position\'s title, or "none" for candidates without a position.'),
         languages: { type: 'array', maxItems: 3, items: { type: 'object', properties: { name: str('The language in English, e.g. German.'), level: oneOfThem(LEVELS, 'Optional: at least this level.') }, required: ['name'] }, description: 'Optional: the candidate speaks all of them.' },
@@ -64,13 +69,19 @@ export const RECRUITMENT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'recruitment_candidate',
     description:
-      "One candidate's card from Recruitment: contact details, position, status, rating, the summary of the CV (experience, education, languages, how they fit the position), notes of the team, interviews with the participants' ratings and the candidate's answer, e-mails with the candidate, the last changes and when the data is deleted. By name, or by id from recruitment_candidates or from the screen. Several people with the name = a list to choose from.",
-    input_schema: { type: 'object', properties: { name: str('The first and last name, or a part of it, in the basic form.'), id: str('The id of the card, when known.') } },
+      "One candidate's card from Recruitment: contact details, position, status, rating, the summary of the CV (experience, education, languages, how they fit the position), notes of the team, interviews with the participants' ratings and the candidate's answer, e-mails with the candidate, the text of the application, the last changes and when the data is deleted. With documents: true also the full text of the CV and attachments: for anything the summary does not say. By name, or by id from recruitment_candidates or from the screen. Several people with the name = a list to choose from.",
+    input_schema: { type: 'object', properties: { name: str('The first and last name, or a part of it, in the basic form.'), id: str('The id of the card, when known.'), documents: { type: 'boolean', description: 'true = also the full text of the CV, the attachments and the application.' } } },
   },
   {
     name: 'recruitment_interviews',
     description: 'Interviews with candidates in a period (Recruitment): who, when, online or on site, who takes part, whether the candidate confirmed or asked for another time, and the ratings given after it. Use it for "what interviews do we have this week", "who has not confirmed", "which interviews still have no rating".',
     input_schema: { type: 'object', properties: { from: str('The first day, YYYY-MM-DD (default today).'), to: str('The last day, YYYY-MM-DD (default 14 days after the first; at most a year).') } },
+  },
+  {
+    name: 'recruitment_waiting',
+    description:
+      'What waits in Recruitment now: candidates whose last e-mail has no answer from us, accepted candidates (rated Yes) where nothing has happened for some working days, and interviews of the last 30 days without a rating of a participant. Use it for "who waits for our answer", "what is overdue in recruitment", "whom did we forget".',
+    input_schema: { type: 'object', properties: {} },
   },
 ];
 
@@ -139,16 +150,52 @@ const cardOf = (c: CandidateListItem) => ({
   ...(c.headline ? { about: c.headline } : {}),
 });
 
-/** recruitment_candidates on the cards of the module. */
-export function candidatesForChat(items: readonly CandidateListItem[], all: readonly Position[], input: Record<string, unknown>, now = new Date()): RecruitmentAnswer {
+/** The full texts of one candidate for the search: the CVs, the attachments and the application. */
+export type Documents = ReadonlyMap<string, readonly { name: string; text: string }[]>;
+
+/** Where a word starts in a text, or -1; a word of up to 3 letters (SAP, WMS) has to be a whole word. */
+export function wordAt(folded: string, word: string): number {
+  const letter = /[\p{L}\p{N}]/u;
+  for (let i = folded.indexOf(word); i >= 0; i = folded.indexOf(word, i + 1)) {
+    const end = folded[i + word.length];
+    if ((i === 0 || !letter.test(folded[i - 1]) || !letter.test(word[0])) && (word.length > 3 || !end || !letter.test(end))) return i;
+  }
+  return -1;
+}
+
+/** The words of `query` the card itself lacks, found in the documents: a piece of text for each, or null when one is nowhere. */
+export function foundInDocuments(c: CandidateListItem, documents: readonly { name: string; text: string }[], query: string): { file: string; text: string }[] | null {
+  const missing = query.split(/\s+/).filter((w) => foldText(w) && !matchesSearch(c, w));
+  const folded = documents.map((d) => ({ ...d, folded: foldText(d.text) }));
+  const pieces: { file: string; text: string }[] = [];
+  for (const w of missing) {
+    const word = foldText(w);
+    const hit = folded.map((d) => ({ d, at: wordAt(d.folded, word) })).find((x) => x.at >= 0);
+    if (!hit) return null;
+    // Folding keeps the length of composed letters, so the place is the same in the text itself (or very near).
+    pieces.push({ file: hit.d.name, text: hit.d.text.slice(Math.max(0, hit.at - 60), hit.at + word.length + 80).replace(/\s+/g, ' ').trim() });
+  }
+  return pieces;
+}
+
+/** recruitment_candidates on the cards of the module; `documents` are read only for a query. */
+export function candidatesForChat(items: readonly CandidateListItem[], all: readonly Position[], input: Record<string, unknown>, now = new Date(), documents: Documents = new Map()): RecruitmentAnswer {
   const openPositions = all.map((p) => ({ title: p.title, open: p.open, candidates: p.candidates }));
   const asked = text(input.position);
   const none = asked !== null && /^(none|no position|bez stanowiska)$/i.test(asked);
   const wanted = asked && !none ? all.filter((p) => foldText(p.title).includes(foldText(asked))) : [];
   if (asked && !none && !wanted.length) return { data: { note: `No position matches "${asked}". Choose one of the positions, or look for the words with query.`, positions: openPositions }, candidates: [] };
   const filters = filtersOf(input);
+  const query = text(input.query) ?? '';
+  const pieces = new Map<string, { file: string; text: string }[]>();
+  const matches = (c: CandidateListItem) => {
+    if (matchesSearch(c, query)) return true;
+    const hit = foundInDocuments(c, documents.get(c.id) ?? [], query);
+    if (hit) pieces.set(c.id, hit);
+    return hit !== null;
+  };
   const found = items.filter(
-    (c) => matchesFilters(c, filters, now) && matchesSearch(c, text(input.query) ?? '') && (!asked || (none ? !c.positionId : wanted.some((p) => p.id === c.positionId))),
+    (c) => matchesFilters(c, filters, now) && (!asked || (none ? !c.positionId : wanted.some((p) => p.id === c.positionId))) && matches(c),
   );
   const shown = sortCandidates(found, isCandidateSort(input.sort) ? input.sort : 'newest').slice(0, whole(input.limit, 1, 40) ?? 20);
   return {
@@ -160,7 +207,8 @@ export function candidatesForChat(items: readonly CandidateListItem[], all: read
       notRated: found.filter((c) => !c.rating).length,
       ...(filters.status === 'active' ? { note: 'Hired and rejected candidates are not counted (status: all counts everyone).' } : {}),
       positions: openPositions,
-      candidates: shown.map(cardOf),
+      ...(pieces.size ? { onlyInDocuments: pieces.size, documentsNote: 'These match only in the CV, an attachment or the application (foundIn), so the search on the page does not show them.' } : {}),
+      candidates: shown.map((c) => ({ ...cardOf(c), ...(pieces.has(c.id) ? { foundIn: pieces.get(c.id)!.slice(0, 3) } : {}) })),
     },
     candidates: shown.map((c) => c.id),
   };
@@ -181,7 +229,7 @@ const interviewOf = (i: Interview, now: Date) => {
   };
 };
 
-/** What the assistant tells about one candidate: the card, without the files themselves. */
+/** What the assistant tells about one candidate: the card, with the names of the files only. */
 export function candidateForChat(c: Candidate, now = new Date()): Record<string, unknown> {
   const status = (value: unknown) => STATUS_LABELS[value as CandidateStatus] ?? undefined;
   return {
@@ -192,6 +240,7 @@ export function candidateForChat(c: Candidate, now = new Date()): Record<string,
     phone: c.phone,
     firstApplied: c.receivedAt.slice(0, 10),
     cvSummary: c.summary ?? (c.summaryState === 'pending' ? 'The CV has not been read yet.' : 'There is no summary (no CV, or it could not be read).'),
+    ...(c.message ? { application: { subject: c.mailSubject, text: cut(c.message, 1500) } } : {}),
     files: c.files.map((f) => f.name),
     notes: c.notes.slice(-10).map((n) => ({ at: n.createdAt.slice(0, 10), by: n.author, note: n.body.slice(0, 1000) })),
     interviews: c.interviews.slice(0, 5).map((i) => interviewOf(i, now)),
@@ -215,7 +264,27 @@ export function namedCandidates(items: readonly CandidateListItem[], name: strin
   return exact.length ? exact : items.filter((c) => words.every((w) => foldText(c.fullName ?? '').includes(w)));
 }
 
-async function oneCandidate(input: Record<string, unknown>): Promise<RecruitmentAnswer> {
+const cut = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}… (cut)` : value);
+
+/** Characters of all documents of a candidate in one answer; a CV has 2–8 thousand. */
+const DOCUMENTS_MAX = 30_000;
+
+/** The full text of the application and the files, the newest file first, within DOCUMENTS_MAX. */
+export function documentsForChat(message: string | null, files: readonly FileText[]): Record<string, unknown> {
+  const why = { pending: 'not read yet, try again later', failed: 'could not be read', none: 'no text that can be read (e.g. a DOC or RTF file)' };
+  let left = DOCUMENTS_MAX;
+  const take = (value: string) => {
+    const part = left > 0 ? cut(value, left) : '(left out: too much text)';
+    left -= value.length;
+    return part;
+  };
+  return {
+    ...(message ? { applicationText: take(message) } : {}),
+    documents: [...files].reverse().map((f) => (f.text ? { file: f.name, text: take(f.text) } : { file: f.name, note: why[f.state === 'done' ? 'none' : f.state] })),
+  };
+}
+
+async function oneCandidate(input: Record<string, unknown>, readerId: string | undefined): Promise<RecruitmentAnswer> {
   const missing = { data: { found: false, note: 'There is no such candidate in Recruitment. Their data may have been deleted, or the name is written differently.' }, candidates: [] };
   const items = await list('application');
   let id = isUuid(input.id) ? input.id : null;
@@ -231,7 +300,15 @@ async function oneCandidate(input: Record<string, unknown>): Promise<Recruitment
     }
     id = named[0].id;
   }
-  return { data: candidateForChat(await candidate(id)), candidates: [id] };
+  const card = await candidate(id);
+  const data = candidateForChat(card);
+  if (input.documents !== true) return { data, candidates: [id] };
+  await readTextsOf(id);
+  const files = await fileTexts(id);
+  // Reading a CV here counts as opening it (GDPR: the history says who had access).
+  if (readerId) for (const f of files) if (f.text) await noteReadInChat(id, readerId, f.name);
+  delete data.application;
+  return { data: { ...data, ...documentsForChat(card.message, files) }, candidates: [id] };
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -255,11 +332,49 @@ async function interviews(input: Record<string, unknown>, now = new Date()): Pro
   };
 }
 
+/** recruitment_waiting: the same rules as the daily reminders (recruitmentNotices.ts), also before the days they wait for. */
+async function waiting(now = new Date()): Promise<RecruitmentAnswer> {
+  const today = todayInPoland();
+  const [mails, stuck, past] = await Promise.all([
+    unansweredCards(today, now, 0),
+    stuckCards(today, now),
+    interviewsBetween(dayStart(shiftDay(today, -30)), now.toISOString()),
+  ]);
+  const unrated = past
+    .filter((i) => i.status !== 'cancelled' && new Date(i.endsAt) < now && !isClosedStatus(i.candidate.status) && i.people.some((p) => !p.rating))
+    .map((i) => ({ candidate: i.candidate.name ?? 'Name not read', id: i.candidate.id, link: link(i.candidate.id), date: interviewFacts(i).date, noRatingFrom: i.people.filter((p) => !p.rating).map((p) => p.name) }));
+  const cardFacts = (c: Record<string, unknown>) => ({ candidate: nameFrom(c), id: String(c.id), link: link(String(c.id)), status: STATUS_LABELS[c.status as CandidateStatus] });
+  const answers = mails.map(({ card, mail }) => ({ ...cardFacts(card), wroteOn: String(mail.sent_at).slice(0, 10), workingDays: workingDaysSince(String(mail.sent_at), today), subject: String(mail.subject) })).sort((a, b) => b.workingDays - a.workingDays);
+  const steps = stuck.map(({ card, latest }) => ({ ...cardFacts(card), lastChange: latest.slice(0, 10), workingDays: workingDaysSince(latest, today) })).sort((a, b) => b.workingDays - a.workingDays);
+  const MAX = 30;
+  const shown = [answers.slice(0, MAX), steps.slice(0, MAX), unrated.slice(0, MAX)] as const;
+  return {
+    data: {
+      today,
+      waitForAnswer: { total: answers.length, rule: 'their last e-mail (of the last 30 days) has no e-mail from us and no interview after it', candidates: shown[0] },
+      acceptedWithoutNextStep: { total: steps.length, rule: `rated Yes, not hired or rejected, and nothing new on the card for ${STUCK_AFTER} working days or more`, candidates: shown[1] },
+      interviewsWithoutRating: { total: unrated.length, rule: 'interviews of the last 30 days', interviews: shown[2] },
+    },
+    candidates: [...new Set(shown.flatMap((l) => l.map((x) => x.id)))],
+  };
+}
+
+/** The texts for the search, by candidate. */
+async function allDocuments(): Promise<Documents> {
+  const by = new Map<string, { name: string; text: string }[]>();
+  const add = (id: string, name: string, value: string) => by.set(id, [...(by.get(id) ?? []), { name, text: value }]);
+  const [files, messages] = await Promise.all([fileTexts(), applicationTexts()]);
+  for (const f of files) if (f.text) add(f.candidateId, f.name, f.text);
+  for (const m of messages) add(m.id, 'the application', m.text);
+  return by;
+}
+
 /** Runs a Recruitment tool; the caller has checked seesRecruitment. */
-export async function runRecruitmentTool(name: string, input: Record<string, unknown>): Promise<RecruitmentAnswer> {
-  if (name === 'recruitment_candidate') return oneCandidate(input);
+export async function runRecruitmentTool(name: string, input: Record<string, unknown>, readerId?: string): Promise<RecruitmentAnswer> {
+  if (name === 'recruitment_candidate') return oneCandidate(input, readerId);
+  if (name === 'recruitment_waiting') return waiting();
   if (name === 'recruitment_interviews') return interviews(input);
-  const [items, all, mailbox] = await Promise.all([list('application'), positions(), mailboxStatus()]);
-  const answer = candidatesForChat(items, all, input);
+  const [items, all, mailbox, documents] = await Promise.all([list('application'), positions(), mailboxStatus(), text(input.query) ? allDocuments() : undefined]);
+  const answer = candidatesForChat(items, all, input, new Date(), documents);
   return { ...answer, data: { ...answer.data, joinMailboxLastRead: mailbox.lastRunAt } };
 }

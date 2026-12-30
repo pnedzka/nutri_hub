@@ -49,7 +49,7 @@ vi.mock('./notifications.js', () => ({
 const logError = vi.fn();
 vi.mock('./monitoring.js', () => ({ logError: (...a: unknown[]) => logError(...a) }));
 
-const { cardClosed, decisionBefore, digestFor, forgetNotices, moveNotices, planDecision, remindRecruitment, tellDecision, tellNote } = await import('./recruitmentNotices');
+const { cardClosed, decisionBefore, digestFor, forgetNotices, moveNotices, planDecision, remindRecruitment, tellDecision, tellNote, unansweredCards } = await import('./recruitmentNotices');
 
 const ADA = { id: 'ada', name: 'Ada Admin' };
 const HUB = 'https://hub.test';
@@ -177,6 +177,17 @@ describe('the daily run', () => {
     await daily();
     expect(of('unanswered')).toEqual([{ to: ['max', 'uma'], title: 'Kandydat waits still waits for an answer' }]);
     expect(resolved).toContainEqual(['recruitment-reply:waits', null]);
+  });
+  it('AI Assistant still sees who waits after the reminder went out, until someone ticks it off', async () => {
+    tables.recruitment_candidates = [card('waits')];
+    tables.recruitment_messages = [{ candidate_id: 'waits', direction: 'in', sent_at: '2027-01-13T10:00:00Z', sent_by: null, subject: 'Pytanie' }];
+    const reminder: Row = { module: 'recruitment', kind: 'recruitment.unanswered', subject: 'recruitment-reply:waits', created_at: '2027-01-15T06:00:00Z', resolved_at: null };
+    tables.notifications = [{ module: 'recruitment', kind: 'recruitment.reply', subject: 'recruitment-reply:waits', created_at: '2027-01-13T10:05:00Z', resolved_at: '2027-01-15T06:00:00Z' }, reminder];
+    expect((await unansweredCards('2027-01-15', NOW, 0)).map((w) => w.card.id)).toEqual(['waits']);
+    await daily();
+    expect(of('unanswered')).toEqual([]);
+    reminder.resolved_at = '2027-01-15T09:00:00Z';
+    expect(await unansweredCards('2027-01-15', NOW, 0)).toEqual([]);
   });
   it('one step that fails does not stop the others, and the log has no names', async () => {
     tables.recruitment_events = [event('c1', 'uma', 'rating', 'not a date', { rating: 5 })];
