@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askAs, cleanContext, knowledgeOf, scopeFor, sourceOf, ticketCheckForChat, toolCall, TOOLS } from './apexChat';
+import { askAs, cleanContext, knowledgeOf, personNote, scopeFor, sourceOf, ticketCheckForChat, toolCall, TOOLS } from './apexChat';
 
 const trader = { id: 't', email: 'tom@np.test', name: 'Tom', isAdmin: false, apps: ['apex-chat' as const] };
 const admin = { ...trader, id: 'a', email: 'boss@np.test', isAdmin: true };
@@ -117,11 +117,11 @@ describe('the regulatory check of a BID BUY ticket in bid_card (17.12.2026)', ()
   });
 });
 
-describe('sales history for administrators (Paweł 29.12.2026)', () => {
+describe('sales history for administrators and readers of Sales performance (Paweł 29–30.12.2026)', () => {
   const TOOLS_OF_SALES = ['sales_stats', 'sales_cases', 'sales_case', 'sales_traders'];
   const boss = scopeFor(admin, null, ADMIN_PERSON);
 
-  it('only an administrator asking as themselves gets it', () => {
+  it('nobody else gets it, and never in "Ask as"', () => {
     expect(boss.tools).toEqual(expect.arrayContaining(TOOLS_OF_SALES));
     const everything = { role: 'user' as const, apps: ['contracts', 'contracts-admin', 'contracts-sign', 'contracts-view', 'contracts-archive', 'purchase', 'owner-lookup'] };
     for (const scope of [scopeFor(trader, null, everything), scopeFor(admin, 'tom@np.test', TRADER_PERSON), scopeFor(admin, 'kate@np.test', ADMIN_PERSON), scopeFor(trader, null, null)]) {
@@ -132,14 +132,22 @@ describe('sales history for administrators (Paweł 29.12.2026)', () => {
     }
   });
 
-  it('gives a reader of Sales performance the inquiries per person, as on /sales, and nothing more (29.12.2026)', () => {
+  it('gives a reader of Sales performance the whole sales history, and their own portfolio in the rest (30.12.2026)', () => {
     const reader = scopeFor(trader, null, { role: 'user', apps: ['sales'] });
     expect(reader.all).toBe(false);
-    expect(reader.tools).toContain('sales_traders');
-    for (const tool of ['sales_stats', 'sales_cases', 'sales_case']) expect(reader.tools).not.toContain(tool);
+    expect(reader.tools).toEqual(expect.arrayContaining(TOOLS_OF_SALES));
+    for (const tool of TOOLS_OF_SALES) expect(toolCall(tool, { id: '1-S-AA-2026' }, reader)).toMatchObject({ fn: tool, args: { p_all: true } });
+    // The sales director's permissions: other tools across portfolios stay closed, and the mailbox is their own.
+    const director = scopeFor(trader, null, { role: 'user', apps: ['contracts', 'contracts-sign', 'contracts-archive', 'sales'] });
+    expect(toolCall('my_clients', { trader: 'Ann' }, director)).toMatchObject({ args: { p_all: false, p_trader: null } });
+    expect(toolCall('product_buyers', { query: 'whey' }, director)).toMatchObject({ args: { p_all: false } });
+    expect(toolCall('my_mail', {}, director)).toMatchObject({ args: { p_email: 'tom@np.test' } });
+    expect(director.tools).not.toContain('bid_cards');
+    expect(personNote(trader, director, null)).toContain('supervise sales');
+    expect(personNote(trader, scopeFor(trader, null, TRADER_PERSON), null)).not.toContain('supervise sales');
     expect(toolCall('sales_traders', {}, reader)).toEqual({ fn: 'sales_traders', args: { p_all: true, p_from: null, p_to: null } });
     // Never in "Ask as".
-    expect(scopeFor(admin, 'tom@np.test', { role: 'user', apps: ['sales'] }).tools).not.toContain('sales_traders');
+    expect(scopeFor(admin, 'tom@np.test', { role: 'user', apps: ['sales'] }).tools.filter((t) => TOOLS_OF_SALES.includes(t))).toEqual([]);
   });
 
   it('passes only clean arguments to the database', () => {
