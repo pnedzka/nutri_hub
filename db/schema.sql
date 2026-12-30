@@ -902,6 +902,13 @@ create table if not exists public.recruitment_pracuj (
 alter table public.recruitment_pracuj enable row level security;
 revoke all on public.recruitment_pracuj from anon, authenticated;
 
+-- The full text of candidates' files for the AI Assistant (30.12.2026, owner's decision): read once by the server
+-- (api/_lib/recruitmentTexts.ts) and kept with the file, so it is deleted with it (GDPR). 'none' = nothing to read.
+-- Migration hub_recruitment_file_text.
+alter table public.recruitment_files add column if not exists text text check (char_length(text) <= 60000);
+alter table public.recruitment_files add column if not exists text_state text not null default 'pending' check (text_state in ('pending', 'done', 'none', 'failed'));
+create index if not exists recruitment_files_text_waiting on public.recruitment_files (created_at) where text_state in ('pending', 'failed');
+
 -- One e-mail signature per account (21.12.2026, owner's decision): made in Add user with a preview, changed in My
 -- profile and User management → Edit, used below the e-mails the Intranet sends as the person (Recruitment). Only the
 -- choices are kept here (layout, colour, switches, fields corrected by hand; shared/signatureProfile.ts), the rest comes

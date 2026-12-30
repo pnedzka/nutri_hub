@@ -15,7 +15,7 @@ vi.mock('./supabase.js', () => ({
 }));
 vi.mock('./monitoring.js', () => ({ logError: vi.fn() }));
 
-const { candidateForChat, candidatesForChat, filtersOf, interviewPeriod, namedCandidates, seesRecruitment } = await import('./apexRecruitment');
+const { candidateForChat, candidatesForChat, documentsForChat, filtersOf, interviewPeriod, namedCandidates, seesRecruitment } = await import('./apexRecruitment');
 const { forgetInChat } = await import('./recruitment');
 const { INTRANET_TOOLS, intranetToolAllowed, runIntranetTool } = await import('./apexIntranet');
 
@@ -42,7 +42,7 @@ describe('AI Assistant: Recruitment (30.12.2026)', () => {
 
   it('answers only the people who open Recruitment, where the module is on', async () => {
     const names = INTRANET_TOOLS.map((t) => t.name).filter((n) => n.startsWith('recruitment_'));
-    expect(names).toHaveLength(3);
+    expect(names).toHaveLength(4);
     for (const name of names) {
       expect(intranetToolAllowed(name, person('user', ['apex-chat', 'recruitment']))).toBe(true);
       expect(intranetToolAllowed(name, person('user', ['apex-chat', 'recruitment-admin']))).toBe(true);
@@ -70,6 +70,29 @@ describe('AI Assistant: Recruitment (30.12.2026)', () => {
     expect(candidatesForChat(ITEMS, POSITIONS, { status: 'all', limit: 1 }, NOW)).toMatchObject({ data: { total: 3 }, candidates: ['a'] });
     // An unknown position is said, not answered with everyone.
     expect(candidatesForChat(ITEMS, POSITIONS, { position: 'astronaut' }, NOW)).toMatchObject({ candidates: [], data: { note: expect.stringContaining('astronaut') } });
+  });
+
+  it('finds words in the full text of the CV and the application, and says where', () => {
+    const documents = new Map([
+      ['a', [{ name: 'cv.pdf', text: 'Doświadczenie\nObsługa systemu SAP i WMS w magazynie' }]],
+      ['b', [{ name: 'the application', text: 'Me desaparecido. Prawo jazdy kat. B' }]],
+    ]);
+    const sap = candidatesForChat(ITEMS, POSITIONS, { query: 'sap handlowiec' }, NOW, documents);
+    expect(sap.candidates).toEqual(['a']);
+    expect(sap.data).toMatchObject({ onlyInDocuments: 1, candidates: [{ id: 'a', foundIn: [{ file: 'cv.pdf', text: expect.stringContaining('systemu SAP') }] }] });
+    expect(candidatesForChat(ITEMS, POSITIONS, { query: 'magazyn' }, NOW, documents).candidates).toEqual(['a']);
+    expect(candidatesForChat(ITEMS, POSITIONS, { query: 'SAP python' }, NOW, documents).candidates).toEqual([]);
+    // Found on the card: no piece of a document.
+    expect(candidatesForChat(ITEMS, POSITIONS, { query: 'lublin' }, NOW, documents).data).not.toHaveProperty('onlyInDocuments');
+  });
+
+  it('gives the documents within a limit and says what could not be read', () => {
+    const file = (name: string, text: string | null, state: 'done' | 'none' | 'pending') => ({ candidateId: 'a', name, text, state });
+    const d = documentsForChat('Dzień dobry', [file('old.doc', null, 'none'), file('long.pdf', 'x'.repeat(40_000), 'done'), file('new.pdf', 'SAP', 'done')]) as { applicationText: string; documents: { file: string; text?: string; note?: string }[] };
+    expect(d.applicationText).toBe('Dzień dobry');
+    expect(d.documents.map((x) => x.file)).toEqual(['new.pdf', 'long.pdf', 'old.doc']);
+    expect(d.documents[1].text!.length).toBeLessThan(30_100);
+    expect(d.documents[2].note).toContain('no text');
   });
 
   it('leaves out arguments it does not know', () => {

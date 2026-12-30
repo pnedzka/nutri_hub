@@ -78,7 +78,7 @@ export function suggestionsFor(path: string, context: ApexContext | null = null,
     return [s('Summarise this candidate: experience, languages and how they fit the position.'), s('What happened with this candidate so far, and what is the next step?'), s('Which other candidates have similar experience?')];
   }
   if (p.startsWith('/recruitment')) {
-    return [s('How many new applications came in the last 7 days, and for which positions?'), s('Which candidates speak English at C1 or higher and live near Rzeszów or Lublin?'), s('What interviews do we have in the next two weeks, and who has not confirmed?')];
+    return [s('How many new applications came in the last 7 days, and for which positions?'), s('Which candidates speak English at C1 or higher and live near Rzeszów or Lublin?'), s('Which candidates wait for our answer or for the next step?')];
   }
   if (p.startsWith('/leave')) {
     return [s('How many days of leave do I have left this year?'), s('Who is away this week and next week?'), s('What is the status of my leave requests?')];
@@ -165,6 +165,7 @@ export const TOOL_LABELS: Record<string, string> = {
   recruitment_candidates: 'Recruitment',
   recruitment_candidate: 'Candidate card',
   recruitment_interviews: 'Interviews with candidates',
+  recruitment_waiting: 'What waits in Recruitment',
   company_files: 'Downloads',
   ai_costs: 'AI costs',
   bid_cards: 'BID board',

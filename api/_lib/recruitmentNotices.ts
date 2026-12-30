@@ -90,7 +90,7 @@ export function runners(all: ModulePerson[]): ModulePerson[] {
   return managers.length ? managers : all.filter((p) => p.admin);
 }
 
-const nameFrom = (r: Row) => candidateName({ fullName: (r.full_name as string | null) ?? null, email: (r.email as string | null) ?? null });
+export const nameFrom = (r: Row) => candidateName({ fullName: (r.full_name as string | null) ?? null, email: (r.email as string | null) ?? null });
 
 // --- a decision: the rating or the status ---------------------------------------------------------------------------
 
@@ -334,8 +334,8 @@ const inChunks = async (ids: string[], size: number, read: (part: string[]) => P
 
 const later = (a: string, b: string) => (new Date(a).getTime() >= new Date(b).getTime() ? a : b);
 
-/** Accepted (Yes) and open, but nothing new on the card for STUCK_AFTER working days: once until something happens. */
-async function remindStuck(baseUrl: string, all: ModulePerson[], today: string, now: Date): Promise<number> {
+/** Accepted (Yes) and open, but nothing new on the card for STUCK_AFTER working days; `latest` = when something last happened. */
+export async function stuckCards(today: string, now: Date): Promise<{ card: Row; latest: string }[]> {
   const cards = (await rows(db().from('recruitment_candidates').select('id, full_name, email, status, received_at, last_received_at').eq('kind', 'application').gte('rating', 4).limit(1000))).filter((c) => !isClosedStatus(c.status as CandidateStatus));
   const ids = cards.map((c) => String(c.id));
   const [events, interviews] = await Promise.all([
@@ -346,7 +346,14 @@ async function remindStuck(baseUrl: string, all: ModulePerson[], today: string, 
   for (const e of events) latest.set(String(e.candidate_id), later(latest.get(String(e.candidate_id))!, String(e.created_at)));
   // An interview still ahead is the next step, so its end counts as the latest thing that happened.
   for (const i of interviews) latest.set(String(i.candidate_id), later(latest.get(String(i.candidate_id))!, String(i.ends_at)));
-  const quiet = cards.filter((c) => new Date(latest.get(String(c.id))!) < now && workingDaysSince(latest.get(String(c.id))!, today) >= STUCK_AFTER);
+  return cards.map((card) => ({ card, latest: latest.get(String(card.id))! })).filter((c) => new Date(c.latest) < now && workingDaysSince(c.latest, today) >= STUCK_AFTER);
+}
+
+/** The accepted candidates nobody moves on: told once, until something happens. */
+async function remindStuck(baseUrl: string, all: ModulePerson[], today: string, now: Date): Promise<number> {
+  const found = await stuckCards(today, now);
+  const latest = new Map(found.map((c) => [String(c.card.id), c.latest]));
+  const quiet = found.map((c) => c.card);
   const told = await inChunks(quiet.map((c) => stuckSubject(String(c.id))), 100, (part) => lastNotices(['recruitment.stuck'], part));
   const due = quiet.filter((c) => !told.some((n) => n.subject === stuckSubject(String(c.id)) && new Date(String(n.created_at)) > new Date(latest.get(String(c.id))!)));
   if (!due.length) return 0;
@@ -426,29 +433,47 @@ async function remindRatings(baseUrl: string, all: ModulePerson[], startOfToday:
   return sent;
 }
 
-/** A candidate's e-mail nobody answered for ANSWER_AFTER working days: those who wrote to them and the administration, once. */
-async function remindAnswers(baseUrl: string, all: ModulePerson[], today: string, now: Date): Promise<number> {
+/**
+ * Open candidates whose last e-mail (of the last LOOK_BACK_DAYS) has no answer for `after` working days: no e-mail from
+ * us, no interview set and the to-do not ticked off. `notices` = those about their e-mails, the newest first.
+ */
+export async function unansweredCards(today: string, now: Date, after = ANSWER_AFTER): Promise<{ card: Row; mail: Row; notices: Row[] }[]> {
   const since = new Date(now.getTime() - LOOK_BACK_DAYS * DAY_MS).toISOString();
   const recent = await rows(db().from('recruitment_messages').select('candidate_id, direction, subject, sent_at, sent_by').gte('sent_at', since).order('sent_at', { ascending: false }).limit(1000));
   const last = new Map<string, Row>();
   for (const m of recent) if (!last.has(String(m.candidate_id))) last.set(String(m.candidate_id), m);
-  const waiting = [...last].filter(([, m]) => m.direction === 'in' && workingDaysSince(String(m.sent_at), today) >= ANSWER_AFTER).map(([id]) => id);
-  if (!waiting.length) return 0;
-  const [cards, events, notices, writers] = await Promise.all([
+  const waiting = [...last].filter(([, m]) => m.direction === 'in' && workingDaysSince(String(m.sent_at), today) >= after).map(([id]) => id);
+  if (!waiting.length) return [];
+  const [cards, events, notices] = await Promise.all([
     inChunks(waiting, 100, (part) => rows(db().from('recruitment_candidates').select('id, kind, full_name, email, status').in('id', part))),
     inChunks(waiting, 100, (part) => rows(db().from('recruitment_events').select('candidate_id, created_at').in('candidate_id', part).in('action', ['interview', 'interview_changed']).gte('created_at', since))),
     inChunks(waiting.map(replySubject), 100, (part) => lastNotices(['recruitment.reply', 'recruitment.unanswered'], part)),
-    inChunks(waiting, 100, (part) => rows(db().from('recruitment_messages').select('candidate_id, sent_by').in('candidate_id', part).eq('direction', 'out').not('sent_by', 'is', null))),
   ]);
-  let sent = 0;
+  const out: { card: Row; mail: Row; notices: Row[] }[] = [];
   for (const id of waiting) {
     const mail = last.get(id)!;
     const card = cards.find((c) => c.id === id);
     if (card?.kind !== 'application' || isClosedStatus(card.status as CandidateStatus)) continue;
-    const after = (iso: unknown) => new Date(String(iso)) > new Date(String(mail.sent_at));
-    // Answered another way: an interview was set, or someone ticked the to-do off; or this reminder went out already.
-    if (events.some((e) => e.candidate_id === id && after(e.created_at))) continue;
-    if (notices.some((n) => n.subject === replySubject(id) && after(n.created_at) && (n.kind === 'recruitment.unanswered' || n.resolved_at))) continue;
+    const since = (iso: unknown) => new Date(String(iso)) > new Date(String(mail.sent_at));
+    // Answered another way: an interview was set, or someone ticked the to-do off. The reminder takes the place of the
+    // to-do about the reply (and closes it), so only the newest kind says whether it was ticked off.
+    if (events.some((e) => e.candidate_id === id && since(e.created_at))) continue;
+    const own = notices.filter((n) => n.subject === replySubject(id) && since(n.created_at));
+    const reminders = own.filter((n) => n.kind === 'recruitment.unanswered');
+    if ((reminders.length ? reminders : own).some((n) => n.resolved_at)) continue;
+    out.push({ card, mail, notices: own });
+  }
+  return out;
+}
+
+/** A candidate's e-mail nobody answered for ANSWER_AFTER working days: those who wrote to them and the administration, once. */
+async function remindAnswers(baseUrl: string, all: ModulePerson[], today: string, now: Date): Promise<number> {
+  const due = (await unansweredCards(today, now)).filter((w) => !w.notices.some((n) => n.kind === 'recruitment.unanswered'));
+  if (!due.length) return 0;
+  const writers = await inChunks(due.map((w) => String(w.card.id)), 100, (part) => rows(db().from('recruitment_messages').select('candidate_id, sent_by').in('candidate_id', part).eq('direction', 'out').not('sent_by', 'is', null)));
+  let sent = 0;
+  for (const { card, mail } of due) {
+    const id = String(card.id);
     const wrote = new Set(writers.filter((w) => w.candidate_id === id).map((w) => String(w.sent_by)));
     const admins = new Set(runners(all).map((p) => p.id));
     const who = nameFrom(card);
