@@ -5,6 +5,7 @@
 //   R2 handler assigned   → the new handler: bell + e-mail
 //   R3 status changed     → the people of the complaint: bell; e-mail only when it is resolved (and when cancelled: bell)
 //   R4 comment or file    → the people of the complaint and administration: bell
+//   R5 nothing happens    → reminders of the daily run (complaintReminders.ts): bell + e-mail
 
 import { OUTCOME_LABELS, SETTLEMENT_LABELS, STATUS_LABELS, TYPE_LABELS, participants, type Complaint, type ComplaintStatus } from '../../shared/complaintsApi.js';
 import type { Notice, Recipient } from './notifications.js';
@@ -51,7 +52,7 @@ export interface Planned {
   to: string[];
 }
 
-function details(c: Complaint): [string, string][] {
+export function details(c: Complaint): [string, string][] {
   const rows: [string, string][] = [
     ['Reklamacja', c.id],
     ['Klient', c.clientName || '–'],
