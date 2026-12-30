@@ -16,6 +16,7 @@ import {
   personKey,
   positionForLetter,
   sameName,
+  samePhone,
   unfilledFields,
   type MergeFacts,
   cleanSettings,
@@ -194,7 +195,19 @@ describe('one card per person (stage 2)', () => {
     expect(mergePatch(rejected, { ...base, receivedAt: '2026-11-10T10:00:00Z' }, true)).not.toHaveProperty('status');
   });
 
-  it('matches people by e-mail and hints by the same name', () => {
+  it('keeps the work of the team when the card that stays is an older, untouched one', () => {
+    const older = { ...base, status: 'new' as const, rating: null, receivedAt: '2026-10-01T10:00:00Z' };
+    const rejected = { ...base, status: 'rejected' as const, closedAt: '2026-12-20T10:00:00Z' };
+    expect(mergePatch(older, base, true)).toMatchObject({ status: 'screening', closed_at: null, rating: 3 });
+    expect(mergePatch(older, rejected, true)).toMatchObject({ status: 'rejected', closed_at: '2026-12-20T10:00:00Z' });
+    // Applied again after the rejection: the card stays New.
+    expect(mergePatch({ ...older, lastReceivedAt: '2026-12-28T10:00:00Z' }, rejected, true)).not.toHaveProperty('status');
+  });
+
+  it('matches people by e-mail and hints by the same name or phone', () => {
+    expect(samePhone('+48 600 100 200', '600-100-200')).toBe(true);
+    expect(samePhone('600 100 200', '600 100 201')).toBe(false);
+    expect(samePhone(null, null)).toBe(false);
     expect(personKey(' Jan@Example.com ')).toBe('jan@example.com');
     expect(personKey(null)).toBeNull();
     expect(sameName('Paweł  Rzonca', 'pawel rzonca')).toBe(true);

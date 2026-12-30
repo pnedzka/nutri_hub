@@ -60,6 +60,7 @@ import {
   personKey,
   positionForLetter,
   sameName,
+  samePhone,
   unfilledFields,
   headline,
   headerValue,
@@ -277,10 +278,10 @@ async function candidate(id: string): Promise<Candidate> {
     positions(),
     settings(),
     run('recruitment.messages', db().from('recruitment_messages').select('id, direction, from_email, to_email, subject, body, sent_by, sent_at').eq('candidate_id', id).order('sent_at', { ascending: false })) as Promise<Row[]>,
-    row.full_name && row.kind === 'application'
+    row.kind === 'application'
       ? (run(
           'recruitment.namesakes',
-          db().from('recruitment_candidates').select('id, full_name, email, received_at').eq('kind', 'application').neq('id', id).ilike('full_name', String(row.full_name).replace(/[%_\\]/g, '')).limit(10),
+          db().from('recruitment_candidates').select('id, full_name, email, phone, received_at').eq('kind', 'application').neq('id', id).order('received_at', { ascending: false }).limit(5000),
         ) as Promise<Row[]>)
       : Promise.resolve([] as Row[]),
     interviewsOf(id),
@@ -319,7 +320,8 @@ async function candidate(id: string): Promise<Candidate> {
       }),
     ),
     duplicates: namesakes
-      .filter((d) => sameName((row.full_name as string | null) ?? null, (d.full_name as string | null) ?? null))
+      .filter((d) => sameName((row.full_name as string | null) ?? null, (d.full_name as string | null) ?? null) || samePhone((row.phone as string | null) ?? null, (d.phone as string | null) ?? null))
+      .slice(0, 10)
       .map((d) => ({ id: String(d.id), fullName: (d.full_name as string | null) ?? null, email: (d.email as string | null) ?? null, receivedAt: String(d.received_at) })),
     interviews,
   };
