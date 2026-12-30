@@ -89,6 +89,7 @@ export function useHomeWidgets(): HomeWidgetId[] {
   const viewer = { role: user.role, apps: user.apps, department: profile?.department ?? null };
   const own: HomeWidgetId[] = [
     ...(canSeeWidget(viewer, 'news', available('news')) ? ['news' as const] : []),
+    ...(canSeeWidget(viewer, 'team', available('sales')) ? ['team' as const] : []),
     ...(canSeeWidget(viewer, 'results', available('sales')) ? ['results' as const] : []),
     ...(canSeeWidget(viewer, 'contracts') ? ['contracts' as const] : []),
     ...(canSeeWidget(viewer, 'deliveries', available('contracts')) ? ['deliveries' as const] : []),

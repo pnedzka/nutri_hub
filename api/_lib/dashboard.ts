@@ -11,6 +11,7 @@
 //   POST   /api/people?resource=dashboard&widget=calendar  { action: 'check', … } → ConflictCheck (clashes of an event before it is saved)
 //   GET/POST/PATCH/DELETE …&widget=meetings  → meetings with clients (api/_lib/clientMeetings.ts)
 //   GET    …&widget=results[&view=page&quarter=…&trader=…]  → MyResults (api/_lib/myResults.ts)
+//   GET    …&widget=team  → TeamResults (api/_lib/teamResults.ts)
 //   POST/PATCH/DELETE …&widget=labels  → labels of events (api/_lib/calendarLabels.ts)
 //
 // Who sees which widget is decided by canSeeWidget (shared/dashboard.ts) from the person's role and department; a
@@ -68,6 +69,7 @@ import { logError } from './monitoring.js';
 import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { signAvatars } from './profiles.js';
 import { db } from './supabase.js';
+import { isTeamResultsRequest, teamResultsGet } from './teamResults.js';
 
 export const isDashboardRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'dashboard';
 
@@ -398,6 +400,7 @@ export async function calendarWeek(viewer: Viewer & { id: string }, from: string
 export function dashboardGet(request: Request): Promise<Response> {
   if (isMeetingsRequest(request)) return meetingsHandler(request);
   if (isResultsRequest(request)) return resultsGet(request);
+  if (isTeamResultsRequest(request)) return teamResultsGet(request);
   return handle(async () => {
     const viewer = await requireUser(request);
     const params = new URL(request.url).searchParams;

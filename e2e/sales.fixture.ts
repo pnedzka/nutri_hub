@@ -1,7 +1,8 @@
 // Made-up answers of the Sales performance API for the functional tests (e2e/sales.spec.ts). The repo is public:
 // no real names or numbers here.
 
-import type { LinkedinLatest, QuarterPace, SalesBoard, SalesTrader, TraderMargin } from '../shared/salesApi';
+import type { LinkedinLatest, QuarterPace, SalesBoard, SalesTrader, TraderMargin } from '../shared/salesApi.ts';
+import { teamResultsOf } from '../shared/teamResults.ts';
 
 const margin = (eur: number, extra: Partial<TraderMargin> = {}): TraderMargin => ({
   eur,
@@ -153,3 +154,15 @@ export const TRADER_DATA: SalesTrader = {
   },
 };
 
+
+/** The widget "Team results" (home page), built by the server's own rules; Cara's margin is not connected yet. */
+export const TEAM_RESULTS = teamResultsOf(
+  {
+    alerts: BOARD_DATA.alerts,
+    margin: BOARD_DATA.margin,
+    pace: { ...PACE, traders: [...PACE.traders, { employeeId: 3, fullName: 'Cara Gamma', eur: 0, breakEvenEur: 20_000, targetEur: 36_000 }] },
+  },
+  { invoices: 5, unlinked: 2, traders: [{ employeeId: 2, invoices: 3 }] },
+  BOARD_DATA.inquiries!,
+  new Set([3]),
+);

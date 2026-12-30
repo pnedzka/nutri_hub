@@ -14,6 +14,7 @@ export const SIZE_LABELS: Record<Size, string> = { full: 'Full', wide: 'Wide', n
 export const HOME_WIDGETS = [
   { id: 'door-codes', title: 'Office door codes', about: 'Shown when there are codes for you.', sizes: ['full', 'wide', 'narrow'], size: 'full' },
   { id: 'news', title: 'Latest news', about: 'The three newest posts.', sizes: ['full', 'wide'], size: 'full' },
+  { id: 'team', title: 'Team results', about: 'Trade in the quarter: margin, traders and alerts.', sizes: ['full', 'wide', 'narrow'], size: 'full' },
   { id: 'results', title: 'My results', about: 'Your quarter, calls and meetings with clients.', sizes: ['full', 'wide', 'narrow'], size: 'full' },
   { id: 'contest', title: 'Sales contests', about: 'Shown while you take part in a contest.', sizes: ['full', 'wide'], size: 'full' },
   { id: 'contracts', title: 'Contracts', about: 'Contracts of the month and their value.', sizes: ['full', 'wide', 'narrow'], size: 'wide' },
