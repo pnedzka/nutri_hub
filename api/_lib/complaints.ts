@@ -25,7 +25,9 @@ import {
   safeFileName,
   type Complaint,
   type ComplaintAction,
+  type ComplaintList,
   type ComplaintSetup,
+  type ComplaintSummary,
   type ContractInfo,
   type ContractLinks,
   type FileCategory,
@@ -36,9 +38,10 @@ import {
 import { requireUser } from './auth.js';
 import { centralDb } from './central.js';
 import { planComplaintNotice, toNotice, type ComplaintStep } from './complaintNotices.js';
+import { REMINDED_STATUSES, complaintReminder, complaintSubject, planReminders, waitingOn } from './complaintReminders.js';
 import { appUrl, handle, HttpError, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
-import { notify } from './notifications.js';
+import { notify, resolveTodos } from './notifications.js';
 import { db } from './supabase.js';
 
 export const isComplaintsRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'complaints';
@@ -228,7 +231,11 @@ export function complaintsPost(request: Request): Promise<Response> {
     const need = (action: ComplaintAction) => {
       if (!can.includes(action)) throw new HttpError(403, 'You cannot take this step on this complaint now.');
     };
-    const done = (complaint: Complaint) => json({ complaint });
+    // Something happened in the complaint: the reminder about it (R5) is done for everyone.
+    const done = async (complaint: Complaint) => {
+      await resolveTodos(complaintSubject(id), actor);
+      return json({ complaint });
+    };
 
     switch (body.action) {
       case 'details': {
@@ -301,4 +308,62 @@ export function complaintsPost(request: Request): Promise<Response> {
         throw new HttpError(400, 'Unknown action.');
     }
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// R5 reminders (daily run, 30.12.2026; README "Reklamacje")
+
+/** Every complaint that is not closed, page by page (the function gives 200 at most). */
+async function unfinished(): Promise<ComplaintSummary[]> {
+  const all: ComplaintSummary[] = [];
+  for (;;) {
+    const page = await call<ComplaintList>('list', { p_email: null, p_statuses: REMINDED_STATUSES, p_q: null, p_limit: 200, p_offset: all.length });
+    all.push(...page.items);
+    if (!page.items.length || all.length >= page.total) return all;
+  }
+}
+
+/** When each complaint was last reminded about (the newest R5 in the bell), by subject. */
+async function lastReminders(subjects: string[]): Promise<Map<string, string>> {
+  const last = new Map<string, string>();
+  for (let i = 0; i < subjects.length; i += 50) {
+    // Newest first. A reminder is a handful of rows and recent ones are what counts, so the limit is plenty.
+    const { data, error } = await db()
+      .from('notifications')
+      .select('subject, created_at')
+      .eq('module', 'complaints')
+      .like('kind', 'complaints.reminder%')
+      .in('subject', subjects.slice(i, i + 50))
+      .order('created_at', { ascending: false })
+      .limit(1000);
+    if (error) throw error;
+    for (const row of data ?? []) if (!last.has(String(row.subject))) last.set(String(row.subject), String(row.created_at));
+  }
+  return last;
+}
+
+/** Reminds the people of complaints where nothing happens or that are late; returns how many complaints. */
+export async function remindComplaints(baseUrl: string, today: string): Promise<number> {
+  const waiting = (await unfinished()).filter((c) => waitingOn(c, today));
+  if (!waiting.length) return 0;
+  const [people, last] = await Promise.all([members(), lastReminders(waiting.map((c) => complaintSubject(c.id)))]);
+  let sent = 0;
+  for (const c of waiting) {
+    const reason = complaintReminder(c, last.get(complaintSubject(c.id)) ?? null, today);
+    if (!reason) continue;
+    try {
+      const complaint = await getComplaint(c.id);
+      const recipients = people.map((p) => ({ id: p.id, email: p.email, name: p.name, canSee: uses(p, 'complaints') && maySee(complaint, viewerOf(p)) }));
+      const notices = planReminders(complaint, reason, recipients, adminEmails(people));
+      if (!notices.length) continue;
+      // One open to-do per complaint, with the latest state.
+      await resolveTodos(complaintSubject(c.id), null);
+      for (const notice of notices) await notify(baseUrl, notice);
+      sent++;
+    } catch (error) {
+      // One complaint that fails must not stop the others.
+      logError('complaints.remind', error, { id: c.id });
+    }
+  }
+  return sent;
 }
