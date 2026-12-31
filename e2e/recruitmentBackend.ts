@@ -224,6 +224,8 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         if (!manager) return { body: { error: 'Only administrators and Recruitment administration can do this.' }, status: 403 };
         if (body.id) {
           const p = fake.positions.find((x) => x.id === body.id)!;
+          p.title = String(body.title);
+          for (const c of fake.candidates) if (c.positionId === p.id) c.positionTitle = p.title;
           if (typeof body.open === 'boolean') Object.assign(p, { open: body.open, closedAt: body.open ? null : new Date().toISOString() });
         } else fake.positions.push({ id: `00000000-0000-4000-8000-00000000f00${fake.positions.length + 1}`, title: String(body.title), open: true, createdAt: new Date().toISOString(), closedAt: null, candidates: 0 });
         return { body: { positions: fake.positions } };
