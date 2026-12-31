@@ -395,6 +395,17 @@ export const MARK_VALUES: Record<CandidateMark, number> = { yes: 5, maybe: 3, no
 export const markOf = (rating: number | null): CandidateMark | null => (!rating ? null : rating >= 4 ? 'yes' : rating === 3 ? 'maybe' : 'no');
 export const markLabel = (rating: number): string => MARK_LABELS[markOf(rating) ?? 'no'];
 
+/**
+ * The status after a rating (31.12.2026, Paweł's decision): yes and maybe = Screening, no = Rejected, so New is only
+ * for people nobody has rated. From Interview on, and for Hired, the rating changes nothing. Taking the rating off
+ * brings back New only when a rating had set the status (`byRating`), never over a status chosen by a person.
+ */
+export function statusForRating(status: CandidateStatus, mark: CandidateMark | null, byRating: boolean): CandidateStatus {
+  if (status !== 'new' && status !== 'screening' && status !== 'rejected') return status;
+  if (!mark) return byRating ? 'new' : status;
+  return mark === 'no' ? 'rejected' : 'screening';
+}
+
 export function cleanRating(value: unknown): number | null {
   if (value === null) return null;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) throw new RecruitmentError('Choose yes, maybe or no.');
@@ -747,7 +758,7 @@ export const lastApplied = (c: { receivedAt: string; lastReceivedAt: string | nu
 /**
  * The changes (database columns) of the card that stays when `source` is merged into it: the e-mails are counted,
  * empty details are filled from the other card, the higher rating and any consent stay. A person rejected before who
- * applied again starts anew (New), and the time to keep the data counts from the latest application.
+ * applied again starts anew (New, without the old rating), and the time to keep the data counts from the latest application.
  */
 export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles: boolean): Record<string, unknown> {
   const last = later(lastApplied(kept), lastApplied(source));
@@ -766,8 +777,12 @@ export function mergePatch(kept: MergeFacts, source: MergeFacts, sourceHasFiles:
   if (source.rating && (!kept.rating || source.rating > kept.rating)) patch.rating = source.rating;
   // The card that stays is the older one, but the team may have worked on the other (30.12.2026: an older application
   // from Pracuj.pl and a later e-mail to join@): its status stays.
-  const [worked, other] = kept.status === 'new' && source.status !== 'new' ? [source, kept] : [kept, source];
+  // So does the status of the higher rating, which is the one that stays (31.12.2026: No = Rejected, Yes = Screening).
+  const better = kept.status === 'rejected' && source.status !== 'new' && source.status !== 'rejected' && (source.rating ?? 0) > (kept.rating ?? 0);
+  const [worked, other] = (kept.status === 'new' && source.status !== 'new') || better ? [source, kept] : [kept, source];
   const again = worked.status === 'rejected' && worked.closedAt && Date.parse(lastApplied(other)) > Date.parse(worked.closedAt);
+  // New = nobody has rated this application yet.
+  if (again) patch.rating = other.rating;
   if (again && worked === kept) {
     patch.status = 'new';
     patch.closed_at = null;

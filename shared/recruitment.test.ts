@@ -28,6 +28,7 @@ import {
   docxText,
   filesForPreview,
   markOf,
+  statusForRating,
   previewKind,
   headline,
   readApplication,
@@ -219,6 +220,14 @@ describe('one card per person (stage 2)', () => {
     expect(mergePatch({ ...older, lastReceivedAt: '2026-12-28T10:00:00Z' }, rejected, true)).not.toHaveProperty('status');
   });
 
+  it('a new application after a No waits for a new rating; otherwise the status goes with the rating that stays', () => {
+    const no = { ...base, status: 'rejected' as const, rating: 1, closedAt: '2026-11-15T10:00:00Z' };
+    const fresh = { ...base, status: 'new' as const, rating: null, receivedAt: '2026-12-01T10:00:00Z' };
+    expect(mergePatch(no, fresh, true)).toMatchObject({ status: 'new', closed_at: null, rating: null });
+    expect(mergePatch(no, { ...base, rating: 5 }, true)).toMatchObject({ status: 'screening', closed_at: null, rating: 5 });
+    expect(mergePatch({ ...base, rating: 5 }, no, true)).not.toHaveProperty('status');
+  });
+
   it('matches people by e-mail and hints by the same name or phone', () => {
     expect(samePhone('+48 600 100 200', '600-100-200')).toBe(true);
     expect(samePhone('600 100 200', '600 100 201')).toBe(false);
@@ -228,6 +237,22 @@ describe('one card per person (stage 2)', () => {
     expect(sameName('Paweł  Rzonca', 'pawel rzonca')).toBe(true);
     expect(sameName('Jan Testowy', 'Jan Testowy-Nowak')).toBe(false);
     expect(lastApplied({ receivedAt: '2026-11-01T10:00:00Z', lastReceivedAt: '2026-12-01T10:00:00Z' })).toBe('2026-12-01T10:00:00Z');
+  });
+});
+
+describe('the status after a rating (31.12.2026)', () => {
+  it('yes and maybe = Screening, no = Rejected, until the interview', () => {
+    for (const status of ['new', 'screening', 'rejected'] as const) {
+      expect(statusForRating(status, 'yes', false)).toBe('screening');
+      expect(statusForRating(status, 'maybe', false)).toBe('screening');
+      expect(statusForRating(status, 'no', false)).toBe('rejected');
+    }
+    for (const status of ['interview', 'offer', 'hired'] as const) for (const mark of ['yes', 'no', null] as const) expect(statusForRating(status, mark, true)).toBe(status);
+  });
+  it('taking the rating off brings New back, but not over a status chosen by a person', () => {
+    expect(statusForRating('rejected', null, true)).toBe('new');
+    expect(statusForRating('rejected', null, false)).toBe('rejected');
+    expect(statusForRating('screening', null, false)).toBe('screening');
   });
 });
 

@@ -273,7 +273,8 @@ export function digestLine(events: DigestEvent[]): string | null {
       const mark = markOf((e.details.rating as number | null) ?? null);
       if (mark) marks.set(e.candidateId, MARK_LABELS[mark]);
       else marks.delete(e.candidateId);
-    } else if (e.action === 'status' && isStatus(e.details.to)) statuses.set(e.candidateId, STATUS_LABELS[e.details.to]);
+    } else if (e.action === 'status' && e.details.byRating) statuses.delete(e.candidateId); // The rating already says it.
+    else if (e.action === 'status' && isStatus(e.details.to)) statuses.set(e.candidateId, STATUS_LABELS[e.details.to]);
     else if (e.action === 'position') positions.add(e.candidateId);
     else if (e.action === 'note') notes++;
   }

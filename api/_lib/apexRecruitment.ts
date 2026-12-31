@@ -51,7 +51,7 @@ export const RECRUITMENT_TOOLS: Anthropic.Tool[] = [
       type: 'object',
       properties: {
         query: str('Optional words to look for in the name, position, place, languages, the summary (in Polish), the full text of the CVs and attachments and the text of the application (in the candidate\'s language). Every word has to match (the beginning of a word is enough, e.g. logist), so use few; try the other language too when little is found.'),
-        status: oneOfThem(['active', 'all', ...STATUSES], 'active (default) = not hired and not rejected; all; or one status.'),
+        status: oneOfThem(['active', 'all', ...STATUSES], 'active (default) = not hired and not rejected (with rating no also those rejected with a No); all; or one status. A rating sets the status: yes or maybe = screening, no = rejected; new = nobody has rated them yet.'),
         position: str('Optional: part of the position\'s title, or "none" for candidates without a position.'),
         languages: { type: 'array', maxItems: 3, items: { type: 'object', properties: { name: str('The language in English, e.g. German.'), level: oneOfThem(LEVELS, 'Optional: at least this level.') }, required: ['name'] }, description: 'Optional: the candidate speaks all of them.' },
         minYears: int('Optional: at least so many years of experience.'),
@@ -205,7 +205,7 @@ export function candidatesForChat(items: readonly CandidateListItem[], all: read
       byStatus: count(found.map((c) => STATUS_LABELS[c.status])),
       byPosition: count(found.map((c) => c.positionTitle ?? 'no position')),
       notRated: found.filter((c) => !c.rating).length,
-      ...(filters.status === 'active' ? { note: 'Hired and rejected candidates are not counted (status: all counts everyone).' } : {}),
+      ...(filters.status === 'active' ? { note: filters.ratings.includes('no') ? 'Rejected candidates are counted only when rated No, hired ones not at all (status: all counts everyone).' : 'Hired and rejected candidates are not counted (status: all counts everyone).' } : {}),
       positions: openPositions,
       ...(pieces.size ? { onlyInDocuments: pieces.size, documentsNote: 'These match only in the CV, an attachment or the application (foundIn), so the search on the page does not show them.' } : {}),
       candidates: shown.map((c) => ({ ...cardOf(c), ...(pieces.has(c.id) ? { foundIn: pieces.get(c.id)!.slice(0, 3) } : {}) })),

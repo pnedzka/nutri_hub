@@ -18,6 +18,8 @@ import {
   headline,
   isClosedStatus,
   isStatus,
+  markOf,
+  statusForRating,
   summaryFacts,
   type Candidate,
   type CandidateEvent,
@@ -316,10 +318,17 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
         c.closedAt = isClosedStatus(body.status) ? new Date().toISOString() : null;
         event(c, 'status', { to: body.status });
         break;
-      case 'rating':
+      case 'rating': {
         c.rating = cleanRating(body.rating);
         event(c, 'rating', { rating: c.rating });
-        break;
+        const last = c.events.find((e) => e.action === 'status');
+        const to = statusForRating(c.status, markOf(c.rating), last?.details.byRating === true && last.details.to === c.status);
+        if (to === c.status) return { body: { status: null } };
+        c.status = to;
+        c.closedAt = isClosedStatus(to) ? new Date().toISOString() : null;
+        event(c, 'status', { to, byRating: true });
+        return { body: { status: to } };
+      }
       case 'consent':
         c.futureConsent = Boolean(body.value);
         event(c, 'consent', { value: c.futureConsent });

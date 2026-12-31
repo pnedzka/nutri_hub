@@ -148,7 +148,7 @@ export interface LanguageFilter {
 }
 
 export interface CandidateFilters {
-  /** 'active' = not hired and not rejected. */
+  /** 'active' = not hired and not rejected (with the filter No also those rejected with a No, see `inProgress`). */
   status: CandidateStatus | 'active' | 'all';
   /** A position's id, NO_POSITION, or '' for all. */
   position: string;
@@ -218,8 +218,12 @@ export type FilteredCard = Pick<
   'status' | 'positionId' | 'languages' | 'yearsExperience' | 'location' | 'rating' | 'source' | 'receivedAt' | 'lastReceivedAt' | 'fileCount' | 'futureConsent' | 'applications'
 >;
 
+/** A No means Rejected (31.12.2026), so asking for the No in the default list has to show them. */
+const inProgress = (c: Pick<FilteredCard, 'status' | 'rating'>, f: CandidateFilters) =>
+  !isClosedStatus(c.status) || (c.status === 'rejected' && f.ratings.includes('no') && markOf(c.rating) === 'no');
+
 export function matchesFilters(c: FilteredCard, f: CandidateFilters, now = new Date()): boolean {
-  if (f.status === 'active' ? isClosedStatus(c.status) : f.status !== 'all' && c.status !== f.status) return false;
+  if (f.status === 'active' ? !inProgress(c, f) : f.status !== 'all' && c.status !== f.status) return false;
   if (f.position && (f.position === NO_POSITION ? c.positionId : c.positionId !== f.position)) return false;
   if (f.languages.length) {
     const spoken = c.languages.map(readLanguage);
