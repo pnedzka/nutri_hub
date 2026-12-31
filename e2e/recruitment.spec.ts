@@ -302,6 +302,23 @@ test('the tick, the question mark and the cross filter the list, also together @
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('the search keeps its room next to a position with a long name, on tablets and computers', async ({ page }) => {
+  backend.recruitment.positions[0].title = 'Junior International Commodity Trader for Food Ingredients (Rzeszów)';
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const search = page.getByLabel('Search candidates');
+  await expect(search).toBeVisible();
+  // iPad upright and on its side (with the side menu), a laptop, a big screen.
+  for (const width of [834, 1024, 1210, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 834 });
+    const boxes = await Promise.all([search, page.getByLabel('Status', { exact: true }), page.getByLabel('Position', { exact: true }), page.getByLabel('Sort'), page.getByRole('button', { name: 'Filters', exact: true })].map(async (l) => (await l.boundingBox())!));
+    expect(boxes[0].width, `search at ${width}`).toBeGreaterThan(240);
+    for (const [i, a] of boxes.entries())
+      for (const b of boxes.slice(i + 1)) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `overlap at ${width}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `overflow at ${width}`).toBe(true);
+  }
+});
+
 test('an administrator deletes a candidate who asked for it', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
