@@ -255,3 +255,30 @@ test('@phone the Leave calendar shows who covers a person on leave', async ({ pa
   await page.goto('/leave/calendar');
   await expect(page.getByText(`21–23 Dec 2026 · Absent · Covered by ${tom.name}`)).toBeVisible();
 });
+
+// 31.12.2026: the company mail refused the out-of-office reply; the person tries again from the request.
+test('@phone a refused out-of-office reply can be set again', async ({ page }) => {
+  const backend = await startBackend(page);
+  await leaveApi(page, { noApproval: false });
+  let state = 'failed';
+  const sent: unknown[] = [];
+  const request = () => ({
+    id: 'r1', person: ceo, type: 'vacation', start: '2026-12-07', end: '2026-12-11', halfDay: false, days: 5, status: 'approved', note: null,
+    createdAt: '2026-12-01T11:00:00Z', enteredBy: null, decidedBy: hr, decidedAt: null, decisionNote: null,
+    delegate: null, autoReply: true, autoReplyText: 'Away', autoReplyState: state,
+  });
+  await page.route((url) => url.pathname === '/api/leave', (route) => {
+    if (route.request().method() === 'PATCH') {
+      sent.push(route.request().postDataJSON());
+      state = 'set';
+      return json(route, { request: request() });
+    }
+    return json(route, { year: 2026, today: '2026-12-09', balance, requests: [request()], approvals: [], isApprover: false, managesLeave: false, noApproval: false, people: [], colleagues: [ceo, hr, tom], autoReplyAvailable: true });
+  });
+  await backend.as(CEO);
+  await page.goto('/leave');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Out-of-office reply set').first()).toBeVisible();
+  expect(sent).toEqual([{ id: 'r1', action: 'retry_reply' }]);
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+});

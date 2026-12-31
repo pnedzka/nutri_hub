@@ -9,7 +9,8 @@
 // approved. The days are counted here, never taken from the browser.
 //
 // Decisions (PATCH): approve / reject a pending request, by the person's manager or an administrator; cancel the
-// person's own pending request, or any pending or approved leave by an administrator. Every step notifies the people
+// person's own pending request, or any pending or approved leave by an administrator; retry_reply sets a refused
+// out-of-office reply once more. Every step notifies the people
 // concerned (bell and e-mail, api/_lib/leaveNotices.ts).
 
 import { AWAY_MESSAGE_MAX, awayAllowed, awayProblem } from '../../shared/awayMail.js';
@@ -177,7 +178,7 @@ export function POST(request: Request): Promise<Response> {
     // Approved right away: into the shared Google Calendar (api/_lib/googleCalendar.ts) and the out-of-office reply.
     if (row.status === 'approved') {
       await syncToCalendar([calendarLeave(row, owner.name, delegate?.name ?? null)], appUrl(request));
-      if (row.auto_reply) await reconcileAwayMail([owner]);
+      if (row.auto_reply) await reconcileAwayMail([owner], appUrl(request));
     }
 
     if (row.auto_reply && row.status === 'approved') {
@@ -188,7 +189,7 @@ export function POST(request: Request): Promise<Response> {
   });
 }
 
-const ACTIONS = ['approve', 'reject', 'cancel'] as const;
+const ACTIONS = ['approve', 'reject', 'cancel', 'retry_reply'] as const;
 
 
 /** Leave administration (leave-admin given explicitly, not the administrators): the HR side (U2, 9.12.2026). */
@@ -198,6 +199,21 @@ const leaveAdministration = (people: PersonRow[]) => people.filter((p) => p.apps
 function managerOf(userId: string, settings: Map<string, { managerId: string | null }>, byId: Map<string, PersonRow>): PersonRow | null {
   const id = settings.get(userId)?.managerId;
   return (id && byId.get(id)) || null;
+}
+
+/** "Try again" at a request whose out-of-office reply was refused: the person themselves or Leave administration. */
+async function retryReply(request: Request, viewer: Awaited<ReturnType<typeof requireApp>>, row: Record<string, unknown>): Promise<Response> {
+  const ownerId = String(row.user_id);
+  if (ownerId !== viewer.id && !managesLeave(viewer)) throw new HttpError(403, 'You cannot change this out-of-office reply.');
+  if (row.status !== 'approved' || !row.auto_reply || String(row.end_date) < todayInPoland()) throw new HttpError(409, 'This leave has no out-of-office reply to set.');
+  if (!awayMailConfigured()) throw new HttpError(400, 'Out-of-office replies are set only in the production Intranet.');
+  const byId = new Map((await appPeople('leave')).map((p) => [p.id, p]));
+  const owner = byId.get(ownerId);
+  if (!owner) throw new HttpError(404, 'This person has no access to Leave.');
+  await reconcileAwayMail([owner], appUrl(request));
+  const { data: fresh, error } = await db().from('leave_requests').select(REQUEST_COLUMNS).eq('id', String(row.id)).single();
+  if (error) throw error;
+  return json({ request: toRequestView(fresh, byId) });
 }
 
 export function PATCH(request: Request): Promise<Response> {
@@ -212,6 +228,7 @@ export function PATCH(request: Request): Promise<Response> {
     if (error) throw error;
     if (!row) throw new HttpError(404, 'This request no longer exists.');
     const ownerId = String(row.user_id);
+    if (action === 'retry_reply') return retryReply(request, viewer, row);
     const [settings, trips] = await Promise.all([allSettings(), tripApprovers()]);
     const deciders = { type: String(row.type), tripApprovers: trips };
 
@@ -283,7 +300,7 @@ export function PATCH(request: Request): Promise<Response> {
     // The out-of-office reply follows the approved leave (api/_lib/awayMail.ts).
     let result = updated;
     if (owner && updated.auto_reply && status !== 'rejected') {
-      await reconcileAwayMail([owner]);
+      await reconcileAwayMail([owner], appUrl(request));
       const { data: fresh } = await db().from('leave_requests').select(REQUEST_COLUMNS).eq('id', updated.id).maybeSingle();
       if (fresh) result = fresh;
     }

@@ -258,9 +258,24 @@ function awayLine(request: LeaveRequestView): string {
   return [request.delegate ? `E-mails: ${request.delegate.name}` : null, reply].filter(Boolean).join(' · ');
 }
 
-function RequestItem({ request, onChange }: { request: LeaveRequestView; onChange: () => void }) {
+function RequestItem({ request, today, onChange }: { request: LeaveRequestView; today: string; onChange: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const canRetry = request.autoReply && request.autoReplyState === 'failed' && request.status === 'approved' && request.end >= today;
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      const { request: saved } = await api<{ request: LeaveRequestView }>('/api/leave', { method: 'PATCH', body: { id: request.id, action: 'retry_reply' } });
+      if (saved.autoReplyState === 'set') toast.success('Out-of-office reply set');
+      else toast.error('The company mail refused the reply again', 'Set it in the webmail for now.');
+      onChange();
+    } catch (err) {
+      toast.error('Could not set the reply', (err as Error).message);
+    } finally {
+      setRetrying(false);
+    }
+  };
   const cancel = async () => {
     if (!(await askConfirm('Cancel this request?', { confirmLabel: 'Cancel request', cancelLabel: 'Keep it', danger: true }))) return;
     setBusy(true);
@@ -284,6 +299,11 @@ function RequestItem({ request, onChange }: { request: LeaveRequestView; onChang
         {request.note && <p className="mt-1 text-xs text-gray-500">{request.note}</p>}
         {request.enteredBy && <p className="mt-1 text-xs text-gray-500">Entered by {request.enteredBy.name}</p>}
         {(request.delegate || request.autoReply) && <p className="mt-1 text-xs text-gray-500">{awayLine(request)}</p>}
+        {canRetry && (
+          <Button variant="secondary" size="sm" className="mt-2 min-h-11 sm:min-h-0" onClick={() => void retry()} isLoading={retrying}>
+            Try again
+          </Button>
+        )}
         {request.decidedBy && !request.enteredBy && request.status !== 'pending' && (
           <p className="mt-1 text-xs text-gray-500">
             {request.status === 'cancelled' ? 'Cancelled' : request.status === 'approved' ? 'Approved' : 'Rejected'} by {request.decidedBy.name}
@@ -332,7 +352,7 @@ export function MyLeave({ overview, reload }: { overview: LeaveOverview; reload:
           {overview.requests.length ? (
             <ul className="divide-y divide-gray-100">
               {overview.requests.map((r) => (
-                <RequestItem key={r.id} request={r} onChange={reload} />
+                <RequestItem key={r.id} request={r} today={overview.today} onChange={reload} />
               ))}
             </ul>
           ) : (
