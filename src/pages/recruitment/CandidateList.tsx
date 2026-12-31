@@ -81,42 +81,45 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
           E-mails to join@ that do not look like job applications (AI). They are deleted after {setup.settings.otherDays} days. If one is an application, open it and move it to Candidates.
         </p>
       )}
-      <div className={`grid gap-3 ${kind === 'application' ? 'grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto]' : 'sm:grid-cols-[1fr_auto]'}`}>
-        <div className={`relative min-w-0 ${kind === 'application' ? 'col-span-2 lg:col-span-1' : ''}`}>
-          <Input
-            enterKeyHint="search"
-            aria-label="Search candidates"
-            placeholder="Name, phone, town, skill…"
-            leftIcon={<Search size={16} />}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="text-base sm:text-sm pr-9"
-          />
-          {q && (
-            <button type="button" aria-label="Clear the search" onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700">
-              <X size={16} />
+      {/* By the room of the list, not of the window: the side menu takes some, and a position's name can be long. */}
+      <div className="@container">
+        <div className={`grid gap-3 ${kind === 'application' ? 'grid-cols-2 @2xl:grid-cols-[auto_minmax(0,1fr)_auto_auto]' : '@lg:grid-cols-[1fr_auto]'}`}>
+          <div className={`relative min-w-0 ${kind === 'application' ? 'col-span-2 @2xl:col-span-4' : ''}`}>
+            <Input
+              enterKeyHint="search"
+              aria-label="Search candidates"
+              placeholder="Name, phone, town, skill…"
+              leftIcon={<Search size={16} />}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              className="text-base sm:text-sm pr-9"
+            />
+            {q && (
+              <button type="button" aria-label="Clear the search" onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700">
+                <X size={16} />
+              </button>
+            )}
+          </div>
+          {kind === 'application' && (
+            <>
+              <StatusSelect filters={filters} onChange={setFilters} />
+              <PositionSelect filters={filters} onChange={setFilters} positions={setup.positions} />
+            </>
+          )}
+          <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as CandidateSort)} className="text-base sm:text-sm">
+            {CANDIDATE_SORTS.filter((s) => kind === 'application' || (s !== 'rating' && s !== 'status')).map((s) => (
+              <option key={s} value={s}>
+                {CANDIDATE_SORT_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+          {kind === 'application' && (
+            <button type="button" aria-expanded={open} aria-controls="candidate-filters" onClick={() => setOpen(!open)} className={`${chipClass(open || chips.length > 0)} justify-center rounded-lg! min-h-11!`}>
+              <SlidersHorizontal size={16} />
+              {chips.length ? `Filters (${chips.length})` : 'Filters'}
             </button>
           )}
         </div>
-        {kind === 'application' && (
-          <>
-            <StatusSelect filters={filters} onChange={setFilters} />
-            <PositionSelect filters={filters} onChange={setFilters} positions={setup.positions} />
-          </>
-        )}
-        <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as CandidateSort)} className="text-base sm:text-sm">
-          {CANDIDATE_SORTS.filter((s) => kind === 'application' || (s !== 'rating' && s !== 'status')).map((s) => (
-            <option key={s} value={s}>
-              {CANDIDATE_SORT_LABELS[s]}
-            </option>
-          ))}
-        </Select>
-        {kind === 'application' && (
-          <button type="button" aria-expanded={open} aria-controls="candidate-filters" onClick={() => setOpen(!open)} className={`${chipClass(open || chips.length > 0)} justify-center rounded-lg! min-h-11!`}>
-            <SlidersHorizontal size={16} />
-            {chips.length ? `Filters (${chips.length})` : 'Filters'}
-          </button>
-        )}
       </div>
       {kind === 'application' && <RatingFilters filters={filters} onChange={setFilters} />}
       {kind === 'application' && open && <FilterPanel filters={filters} onChange={setFilters} items={items} />}

@@ -302,6 +302,68 @@ test('the tick, the question mark and the cross filter the list, also together @
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('the search keeps its room next to a position with a long name, on tablets and computers', async ({ page }) => {
+  backend.recruitment.positions[0].title = 'Junior International Commodity Trader for Food Ingredients (Rzeszów)';
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const search = page.getByLabel('Search candidates');
+  await expect(search).toBeVisible();
+  // iPad upright and on its side (with the side menu), a laptop, a big screen.
+  for (const width of [834, 1024, 1210, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 834 });
+    const boxes = await Promise.all([search, page.getByLabel('Status', { exact: true }), page.getByLabel('Position', { exact: true }), page.getByLabel('Sort'), page.getByRole('button', { name: 'Filters', exact: true })].map(async (l) => (await l.boundingBox())!));
+    expect(boxes[0].width, `search at ${width}`).toBeGreaterThan(240);
+    for (const [i, a] of boxes.entries())
+      for (const b of boxes.slice(i + 1)) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `overlap at ${width}`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `overflow at ${width}`).toBe(true);
+  }
+});
+
+test('nothing on the card or in the tabs leaves its section on tablets and computers', async ({ page }) => {
+  const [jan] = backend.recruitment.candidates;
+  Object.assign(jan, {
+    email: 'maximiliana.bardzodluganazwisko-testowa@poczta.example.com', appliedFor: 'Specjalista ds. Logistyki i Operacji Magazynowych', applications: 3, lastReceivedAt: '2026-12-29T15:51:00Z',
+    mailSubject: 'Application: https://example.com/a-very-long-address-without-any-space-that-has-to-break-somewhere-in-the-middle/index.html',
+  });
+  await backend.as(BOARD);
+  /** What sticks out of its section or of a scrolled box in it. */
+  const outside = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('main section')].flatMap((section) => {
+        const right = section.getBoundingClientRect().right;
+        return [...section.querySelectorAll('*')]
+          .filter((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            for (let box = el.parentElement; box && box !== section; box = box.parentElement) if (getComputedStyle(box).overflowX !== 'visible') return false;
+            return !el.closest('.sr-only, select, svg') && Math.max(range.getBoundingClientRect().right, el.getBoundingClientRect().right) > right + 1;
+          })
+          .map((el) => `${section.querySelector('h2, h3')?.textContent}: ${el.tagName} ${el.textContent?.slice(0, 40)}`);
+      }),
+    );
+  const fits = async (what: string) => {
+    for (const width of [768, 834, 1024, 1210, 1440]) {
+      await page.setViewportSize({ width, height: 834 });
+      expect(await outside(), `${what} at ${width}`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${what} at ${width}`).toBe(true);
+    }
+  };
+  await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
+  await expect(section(page, 'Candidate')).toContainText('3 e-mails');
+  await fits('the card');
+  await page.getByRole('button', { name: 'Edit contact details' }).click();
+  await page.getByRole('button', { name: 'Schedule interview' }).click();
+  await expect(page.getByRole('form', { name: 'Schedule an interview' })).toBeVisible();
+  await fits('the forms');
+  await page.setViewportSize({ width: 1210, height: 834 });
+  expect((await page.locator('input#e-mail').boundingBox())!.width).toBeGreaterThan(200);
+  for (const tab of ['Positions', 'Other e-mails', 'Settings']) {
+    await page.getByRole('link', { name: tab, exact: true }).click();
+    await expect(page.getByRole('link', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page');
+    await fits(tab);
+  }
+});
+
 test('an administrator deletes a candidate who asked for it', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');
