@@ -120,7 +120,7 @@ export function filtersOf(input: Record<string, unknown>): CandidateFilters {
     minYears: whole(input.minYears, 0, 60),
     maxYears: whole(input.maxYears, 0, 60),
     area: known(AREAS, input.area),
-    rating: known(RATINGS, input.rating),
+    ratings: RATINGS.filter((r) => r === input.rating),
     source: known(Object.keys(SOURCES) as (keyof typeof SOURCES)[], input.source),
     days: whole(input.days, 1, 3650),
     flags: FLAGS.filter((f) => Array.isArray(input.only) && input.only.includes(f)),
