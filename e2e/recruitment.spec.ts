@@ -290,6 +290,37 @@ test('positions: an administrator opens one; a recruiter only sees them', async 
   await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
 });
 
+test('positions: Edit changes the title; the candidates and the closing date stay', async ({ page }) => {
+  await backend.as(BOARD);
+  await page.goto('/recruitment/positions');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByText('1 candidate · closed')).toBeVisible();
+  const closedAt = backend.recruitment.positions[0].closedAt;
+
+  await page.getByRole('button', { name: 'Edit Junior Trader' }).click();
+  await page.getByLabel('Position title').fill('Something else');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Junior Trader')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Junior Trader' }).click();
+  await page.getByLabel('Position title').fill('Junior ICT');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Junior ICT' })).toBeVisible();
+  await expect(page.getByText('1 candidate · closed')).toBeVisible();
+  const saved = backend.recruitment.posts.filter((p) => p.action === 'position.save').at(-1);
+  expect(saved).toMatchObject({ id: '00000000-0000-4000-8000-00000000f001', title: 'Junior ICT' });
+  expect(saved).not.toHaveProperty('open');
+  expect(backend.recruitment.positions[0].closedAt).toBe(closedAt);
+
+  await page.goto('/recruitment');
+  await expect(page.locator('a[href="/recruitment/00000000-0000-4000-8000-00000000c001"]')).toContainText('Junior ICT');
+
+  await backend.as(RECRUITER);
+  await page.goto('/recruitment/positions');
+  await expect(page.getByText('Junior ICT')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+});
+
 test('without the permission Recruitment is not there', async ({ page }) => {
   await backend.as(TRADER);
   await page.goto('/recruitment');
