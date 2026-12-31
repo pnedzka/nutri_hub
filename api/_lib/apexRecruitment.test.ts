@@ -96,7 +96,7 @@ describe('AI Assistant: Recruitment (30.12.2026)', () => {
   });
 
   it('leaves out arguments it does not know', () => {
-    expect(filtersOf({ status: 'drop', languages: 'x', area: 'moon', rating: 9, days: 'week', only: ['cv', 'x'] })).toMatchObject({ status: 'active', languages: [], area: null, rating: null, days: null, flags: ['cv'] });
+    expect(filtersOf({ status: 'drop', languages: 'x', area: 'moon', rating: 9, days: 'week', only: ['cv', 'x'] })).toMatchObject({ status: 'active', languages: [], area: null, ratings: [], days: null, flags: ['cv'] });
   });
 
   it('finds a person by name, an exact one first', () => {

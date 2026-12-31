@@ -261,6 +261,34 @@ test('the candidate list filters by language, experience, place and more; the fi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('the tick, the question mark and the cross filter the list, also together @phone', async ({ page }) => {
+  const [jan, anna] = backend.recruitment.candidates;
+  Object.assign(jan, { rating: 3 });
+  Object.assign(anna, { fullName: 'Anna Próbna', rating: 5 });
+  await backend.as(BOARD);
+  await page.goto('/recruitment');
+  const names = page.locator('ul li a p.font-medium span.truncate');
+  const signs = page.getByRole('group', { name: 'Filter by rating' });
+  await expect(names).toHaveCount(2);
+  await signs.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(names).toHaveText(['Anna Próbna']);
+  await signs.getByRole('button', { name: 'Maybe', exact: true }).click();
+  await expect(names).toHaveCount(2);
+  await signs.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(names).toHaveText(['Jan Testowy']);
+
+  // Kept in the address, also after a card.
+  await names.first().click();
+  await expect(page.getByRole('heading', { name: 'Jan Testowy' })).toBeVisible();
+  await page.goBack();
+  await expect(signs.getByRole('button', { name: 'Maybe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(names).toHaveText(['Jan Testowy']);
+  await signs.getByRole('button', { name: 'Maybe', exact: true }).click();
+  await signs.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByText('No candidates match.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('an administrator deletes a candidate who asked for it', async ({ page }) => {
   await backend.as(BOARD);
   await page.goto('/recruitment/00000000-0000-4000-8000-00000000c001');

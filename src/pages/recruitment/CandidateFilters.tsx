@@ -18,13 +18,13 @@ import {
   type CandidateFilters,
   type LanguageFilter,
   type Level,
-  type RatingFilter,
 } from '../../../shared/recruitmentFilters.ts';
 import { Select } from '../../components/Field';
 import { chipClass } from '../../lib/chip';
+import { MarkSign } from './ui';
 
-// The filters of the candidate list (rules: shared/recruitmentFilters.ts). The status and the position are always in
-// view; the rest is in a panel that opens under them.
+// The filters of the candidate list (rules: shared/recruitmentFilters.ts). The status, the position
+// and the rating are always in view; the rest is in a panel that opens under them.
 
 interface Props {
   filters: CandidateFilters;
@@ -59,6 +59,23 @@ export function PositionSelect({ filters, onChange, positions }: Props & { posit
         </option>
       ))}
     </Select>
+  );
+}
+
+/** The signs of the rating as filters: several at once show the candidates with any of them. */
+export function RatingFilters({ filters, onChange }: Props) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by rating">
+      {RATINGS.map((r) => {
+        const on = filters.ratings.includes(r);
+        return (
+          <button key={r} type="button" aria-pressed={on} onClick={() => onChange({ ...filters, ratings: RATINGS.filter((x) => (x === r ? !on : filters.ratings.includes(x))) })} className={chipClass(on)}>
+            {r !== 'none' && <MarkSign mark={r} />}
+            {RATING_LABELS[r]}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -144,14 +161,6 @@ export function FilterPanel({ filters, onChange, items }: Props & { items: Candi
           {AREAS.map((a) => (
             <option key={a} value={a}>
               {AREA_LABELS[a]}
-            </option>
-          ))}
-        </Select>
-        <Select id="filter-rating" label="Rating" value={filters.rating ?? ''} onChange={(e) => set({ rating: (e.target.value || null) as RatingFilter | null })} className={TEXT}>
-          <option value="">Any</option>
-          {RATINGS.map((r) => (
-            <option key={r} value={r}>
-              {RATING_LABELS[r]}
             </option>
           ))}
         </Select>

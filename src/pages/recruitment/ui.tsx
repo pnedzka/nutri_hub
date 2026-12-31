@@ -38,6 +38,15 @@ export function Mark({ value }: { value: number | null }) {
   );
 }
 
+/** The sign alone, next to its name (the filter of the list). */
+export function MarkSign({ mark }: { mark: CandidateMark }) {
+  return (
+    <span aria-hidden="true" className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${LOOK[mark].full}`}>
+      <Sign mark={mark} size={12} />
+    </span>
+  );
+}
+
 /** The three signs as buttons; a second click on the chosen one clears it. */
 export function MarkButtons({ value, onChange, disabled }: { value: number | null; onChange: (value: number | null) => void; disabled?: boolean }) {
   const current = markOf(value);

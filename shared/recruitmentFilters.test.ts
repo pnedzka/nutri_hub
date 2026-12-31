@@ -84,11 +84,13 @@ describe('matchesFilters', () => {
   it('place, rating, source, date and the yes/no filters', () => {
     expect(matches({}, { area: 'rzeszow' })).toBe(true);
     expect(matches({}, { area: 'lublin' })).toBe(false);
-    expect(matches({ rating: 4 }, { rating: 'yes' })).toBe(true);
-    expect(matches({ rating: 2 }, { rating: 'no' })).toBe(true);
-    expect(matches({ rating: 3 }, { rating: 'yes' })).toBe(false);
-    expect(matches({}, { rating: 'no' })).toBe(false);
-    expect(matches({}, { rating: 'none' })).toBe(true);
+    expect(matches({ rating: 4 }, { ratings: ['yes'] })).toBe(true);
+    expect(matches({ rating: 2 }, { ratings: ['no'] })).toBe(true);
+    expect(matches({ rating: 3 }, { ratings: ['yes'] })).toBe(false);
+    expect(matches({}, { ratings: ['no'] })).toBe(false);
+    expect(matches({}, { ratings: ['none'] })).toBe(true);
+    expect(matches({ rating: 3 }, { ratings: ['yes', 'maybe'] })).toBe(true);
+    expect(matches({ rating: 1 }, { ratings: ['yes', 'maybe'] })).toBe(false);
     expect(matches({}, { source: 'pracuj' })).toBe(false);
     expect(matches({}, { days: 7 })).toBe(false);
     expect(matches({ lastReceivedAt: '2026-12-29T08:00:00Z' }, { days: 7 })).toBe(true);
@@ -99,7 +101,7 @@ describe('matchesFilters', () => {
 });
 
 describe('the address', () => {
-  const f = { ...NO_FILTERS, status: 'all' as const, position: 'p1', languages: [{ name: 'English', level: 'B2' as const }, { name: 'German', level: null }], minYears: 2, maxYears: 5, area: 'lublin' as const, rating: 'none' as const, source: 'pracuj' as const, days: 30, flags: ['cv' as const, 'again' as const] };
+  const f = { ...NO_FILTERS, status: 'all' as const, position: 'p1', languages: [{ name: 'English', level: 'B2' as const }, { name: 'German', level: null }], minYears: 2, maxYears: 5, area: 'lublin' as const, ratings: ['maybe' as const, 'none' as const], source: 'pracuj' as const, days: 30, flags: ['cv' as const, 'again' as const] };
   it('keeps every filter and the rest of the address', () => {
     const params = writeFilters(new URLSearchParams('q=anna&sort=name'), f);
     expect(params.get('q')).toBe('anna');
@@ -112,7 +114,7 @@ describe('the address', () => {
   });
   it('names the filters that are on; removing one keeps the others', () => {
     const chips = activeFilters(f);
-    expect(chips.map((c) => c.label)).toEqual(['English B2 or higher', 'German', '2–5 years of experience', 'Lublin and Lubelskie', 'Not rated yet', 'Pracuj.pl', 'Last 30 days', 'With a CV or other file', 'Applied more than once']);
+    expect(chips.map((c) => c.label)).toEqual(['English B2 or higher', 'German', '2–5 years of experience', 'Lublin and Lubelskie', 'Pracuj.pl', 'Last 30 days', 'With a CV or other file', 'Applied more than once']);
     expect(chips[0].without.languages).toEqual([{ name: 'German', level: null }]);
     expect(activeFilters(NO_FILTERS)).toEqual([]);
   });

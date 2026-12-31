@@ -19,7 +19,7 @@ import { EmptyState, ErrorNote, Loading } from '../../components/States';
 import { api } from '../../lib/api';
 import { chipClass } from '../../lib/chip';
 import { shortDate } from '../contracts/common';
-import { FilterPanel, PositionSelect, StatusSelect } from './CandidateFilters';
+import { FilterPanel, PositionSelect, RatingFilters, StatusSelect } from './CandidateFilters';
 import { RECRUITMENT_API, useSetup, type ListState } from './common';
 import { Mark, StatusPill } from './ui';
 
@@ -118,6 +118,7 @@ export function CandidateList({ kind }: { kind: CandidateKind }) {
           </button>
         )}
       </div>
+      {kind === 'application' && <RatingFilters filters={filters} onChange={setFilters} />}
       {kind === 'application' && open && <FilterPanel filters={filters} onChange={setFilters} items={items} />}
       {kind === 'application' && chips.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters in use">

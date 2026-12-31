@@ -131,7 +131,7 @@ export function areasOf(location: string | null): Area[] {
 export const NO_POSITION = 'none';
 export const RATINGS = [...MARKS, 'none'] as const;
 export type RatingFilter = (typeof RATINGS)[number];
-export const RATING_LABELS: Record<RatingFilter, string> = { ...MARK_LABELS, none: 'Not rated yet' };
+export const RATING_LABELS: Record<RatingFilter, string> = { ...MARK_LABELS, none: 'Not rated' };
 export const DAYS = [7, 14, 30, 90] as const;
 /** Years of experience to choose from, for both ends. */
 export const YEARS = [1, 2, 3, 5, 10, 15] as const;
@@ -157,14 +157,15 @@ export interface CandidateFilters {
   minYears: number | null;
   maxYears: number | null;
   area: Area | null;
-  rating: RatingFilter | null;
+  /** Any of them; empty = all (31.12.2026, Paweł's request: the three signs above the list). */
+  ratings: RatingFilter[];
   source: CandidateSource | null;
   /** The latest application came in the last so many days. */
   days: number | null;
   flags: Flag[];
 }
 
-export const NO_FILTERS: CandidateFilters = { status: 'active', position: '', languages: [], minYears: null, maxYears: null, area: null, rating: null, source: null, days: null, flags: [] };
+export const NO_FILTERS: CandidateFilters = { status: 'active', position: '', languages: [], minYears: null, maxYears: null, area: null, ratings: [], source: null, days: null, flags: [] };
 
 const oneOf = <T>(list: readonly T[], value: unknown): T | null => (list.includes(value as T) ? (value as T) : null);
 const numberOf = (list: readonly number[], value: string | null) => (value ? oneOf(list, Number(value)) : null);
@@ -185,7 +186,7 @@ export function readFilters(params: URLSearchParams): CandidateFilters {
     minYears: numberOf(YEARS, params.get('from')),
     maxYears: numberOf(YEARS, params.get('to')),
     area: oneOf(AREAS, params.get('area')),
-    rating: oneOf(RATINGS, params.get('rating')),
+    ratings: RATINGS.filter((r) => params.getAll('rating').includes(r)),
     source: oneOf(Object.keys(SOURCES) as CandidateSource[], params.get('source')),
     days: numberOf(DAYS, params.get('days')),
     flags: FLAGS.filter((f) => params.getAll('only').includes(f)),
@@ -203,7 +204,8 @@ export function writeFilters(params: URLSearchParams, f: CandidateFilters): URLS
   set('from', f.minYears);
   set('to', f.maxYears);
   set('area', f.area);
-  set('rating', f.rating);
+  next.delete('rating');
+  for (const r of f.ratings) next.append('rating', r);
   set('source', f.source);
   set('days', f.days);
   next.delete('only');
@@ -226,7 +228,7 @@ export function matchesFilters(c: FilteredCard, f: CandidateFilters, now = new D
   if (f.minYears !== null && (c.yearsExperience === null || c.yearsExperience < f.minYears)) return false;
   if (f.maxYears !== null && (c.yearsExperience === null || c.yearsExperience > f.maxYears)) return false;
   if (f.area && !areasOf(c.location).includes(f.area)) return false;
-  if (f.rating && (markOf(c.rating) ?? 'none') !== f.rating) return false;
+  if (f.ratings.length && !f.ratings.includes(markOf(c.rating) ?? 'none')) return false;
   if (f.source && c.source !== f.source) return false;
   if (f.days !== null && Date.parse(lastApplied(c)) < now.getTime() - f.days * 86_400_000) return false;
   if (f.flags.includes('cv') && !c.fileCount) return false;
@@ -237,7 +239,7 @@ export function matchesFilters(c: FilteredCard, f: CandidateFilters, now = new D
 
 export const languageLabel = (l: LanguageFilter) => (!l.level ? l.name : l.level === 'native' ? `${l.name}, native` : l.level === 'C2' ? `${l.name} C2 or native` : `${l.name} ${l.level} or higher`);
 
-/** The filters of the panel that are on, each with the filters left when it is removed (the chips under the panel). */
+/** The filters of the panel that are on (the rating is always in view instead), each with the filters left when it is removed (the chips under the panel). */
 export function activeFilters(f: CandidateFilters): { key: string; label: string; without: CandidateFilters }[] {
   const out = f.languages.map((l) => ({ key: `lang-${l.name}`, label: languageLabel(l), without: { ...f, languages: f.languages.filter((x) => x !== l) } }));
   const add = (key: string, label: string, change: Partial<CandidateFilters>) => out.push({ key, label, without: { ...f, ...change } });
@@ -246,7 +248,6 @@ export function activeFilters(f: CandidateFilters): { key: string; label: string
     add('years', `${label} of experience`, { minYears: null, maxYears: null });
   }
   if (f.area) add('area', f.area === 'unknown' ? 'Place not given' : AREA_LABELS[f.area], { area: null });
-  if (f.rating) add('rating', f.rating === 'none' ? RATING_LABELS.none : `Rating: ${RATING_LABELS[f.rating]}`, { rating: null });
   if (f.source) add('source', SOURCES[f.source], { source: null });
   if (f.days !== null) add('days', `Last ${f.days} days`, { days: null });
   for (const flag of f.flags) add(flag, FLAG_LABELS[flag], { flags: f.flags.filter((x) => x !== flag) });
