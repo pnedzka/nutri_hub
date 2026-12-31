@@ -103,13 +103,16 @@ test('arrows walk through the candidates of the list, with its filters and order
   await page.getByRole('button', { name: 'No', exact: true }).click();
   // The rating opens the next candidate; taking it off, or rating while a note is being written, does not.
   await expect(heading).toHaveText('Jan Testowy');
-  await expect(page.getByText('Cezary Trzeci: No')).toBeVisible();
+  await expect(page.getByText('Cezary Trzeci: No, moved to Rejected')).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(heading).toHaveText('Cezary Trzeci');
   const no = page.getByRole('button', { name: 'No', exact: true });
   await expect(no).toHaveAttribute('aria-pressed', 'true');
+  // The No made the card Rejected; taking it off brings New back.
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('rejected');
   await no.click();
   await expect(no).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('new');
   await page.getByLabel('New note').fill('Call on Monday');
   await no.click();
   await expect(no).toHaveAttribute('aria-pressed', 'true');
@@ -132,6 +135,9 @@ test('arrows walk through the candidates of the list, with its filters and order
   await expect(bar).toContainText('3 of 3');
   await page.goBack();
   await expect(page).toHaveURL(/\/recruitment\?status=new&sort=name$/);
+  // Rejected by the rating, so no longer in the list of New.
+  await expect(page.locator('a[href$="c003"]')).toHaveCount(0);
+  await page.getByLabel('Status', { exact: true }).selectOption('rejected');
   await expect(page.locator('a[href$="c003"]').getByRole('img', { name: 'Rating: No' })).toBeVisible();
 });
 
@@ -286,6 +292,13 @@ test('the tick, the question mark and the cross filter the list, also together @
   await signs.getByRole('button', { name: 'Maybe', exact: true }).click();
   await signs.getByRole('button', { name: 'No', exact: true }).click();
   await expect(page.getByText('No candidates match.')).toBeVisible();
+  // A No rejects the candidate: gone from the list in progress, still there under the cross.
+  await signs.getByRole('button', { name: 'No', exact: true }).click();
+  Object.assign(jan, { rating: 1, status: 'rejected' });
+  await page.reload();
+  await expect(names).toHaveText(['Anna Próbna']);
+  await signs.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(names).toHaveText(['Jan Testowy']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
