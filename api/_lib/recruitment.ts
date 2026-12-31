@@ -4,6 +4,7 @@
 //
 //   GET  ?resource=recruitment&view=setup                           → RecruitmentSetup
 //   GET  ?resource=recruitment&view=list[&kind=other]               → { items: CandidateListItem[] }
+//   GET  ?resource=recruitment&view=overview                        → RecruitmentOverview   (the home page widget)
 //   GET  ?resource=recruitment&view=candidate&id=<id>               → { candidate: Candidate }
 //   GET  ?resource=recruitment&view=file&id=<file id>               → { url }   (5 minutes; noted in the history; &preview=1: shown on the card, noted once a day)
 //   POST ?resource=recruitment  body { action, … }                  → see recruitmentPost
@@ -98,6 +99,7 @@ import { HttpError, appUrl, handle, json, readJson } from './http.js';
 import { logError } from './monitoring.js';
 import { notify, resolveTodos, type Recipient } from './notifications.js';
 import { answerInvite, cancelInterview, conflictsFor, publicInvite, dropCandidateInterviews, interviewsInCalendar, interviewsOf, nextInterviewFacts, offices, rateInterview, saveInterview, team } from './recruitmentInterviews.js';
+import { overview } from './recruitmentOverview.js';
 import { TranscribeLater, officeText, readFileTexts, type Transcribe } from './recruitmentTexts.js';
 import { cardClosed, cardMoved, cardTouched, decisionBefore, forgetNotices, moveNotices, tellDecision, tellNote, type Actor } from './recruitmentNotices.js';
 import { db } from './supabase.js';
@@ -1392,6 +1394,7 @@ export function recruitmentGet(request: Request): Promise<Response> {
       } satisfies RecruitmentSetup);
     }
     if (view === 'list') return json({ items: await list(url.searchParams.get('kind') === 'other' ? 'other' : 'application') });
+    if (view === 'overview') return json(await overview(positions()));
     if (view === 'candidate') return json({ candidate: await candidate(candidateId(url.searchParams.get('id'))) });
     if (view === 'file') {
       const id = url.searchParams.get('id');

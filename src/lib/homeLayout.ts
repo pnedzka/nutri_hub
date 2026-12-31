@@ -94,6 +94,7 @@ export function useHomeWidgets(): HomeWidgetId[] {
     ...(canSeeWidget(viewer, 'contracts') ? ['contracts' as const] : []),
     ...(canSeeWidget(viewer, 'deliveries', available('contracts')) ? ['deliveries' as const] : []),
     ...(canSeeWidget(viewer, 'leaderboard') ? ['leaderboard' as const] : []),
+    ...(canSeeWidget(viewer, 'recruitment', available('recruitment')) ? ['recruitment' as const] : []),
     ...(canSeeWidget(viewer, 'calendar', available('leave')) ? ['calendar' as const] : []),
   ];
   // Everyone may have these two; they show only when there is something in them, so they do not count as widgets.

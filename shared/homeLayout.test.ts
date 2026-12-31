@@ -7,7 +7,7 @@ const drawn = (shown: Placed[]) => arrange(shown).map((b) => [ids(b.left), ids(b
 
 describe('home page layout', () => {
   it('has Contracts and Deliveries beside the leaderboard as usual, and full widgets for a trader', () => {
-    expect(drawn(defaultLayout(ALL).shown).slice(-2)).toEqual([[['contracts', 'deliveries'], ['leaderboard']], [['calendar'], []]]);
+    expect(drawn(defaultLayout(ALL).shown).slice(-3)).toEqual([[['contracts', 'deliveries'], ['leaderboard']], [['recruitment'], []], [['calendar'], []]]);
     expect(defaultLayout(['news', 'deliveries', 'leaderboard']).shown.every((p) => p.size === 'full')).toBe(true);
   });
 

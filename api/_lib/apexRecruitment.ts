@@ -19,7 +19,6 @@ import {
   candidateName,
   foldText,
   isCandidateSort,
-  isClosedStatus,
   lastApplied,
   markLabel,
   matchesSearch,
@@ -35,7 +34,8 @@ import { todayInPoland } from './leave.js';
 import { workingDaysSince } from './contractReminders.js';
 import { applicationTexts, candidate, list, mailboxStatus, noteReadInChat, positions, readTextsOf } from './recruitment.js';
 import { interviewsBetween } from './recruitmentInterviews.js';
-import { STUCK_AFTER, nameFrom, stuckCards, unansweredCards } from './recruitmentNotices.js';
+import { STUCK_AFTER, nameFrom } from './recruitmentNotices.js';
+import { waitingNow } from './recruitmentOverview.js';
 import { fileTexts, type FileText } from './recruitmentTexts.js';
 
 const str = (description: string) => ({ type: 'string', description });
@@ -334,14 +334,8 @@ async function interviews(input: Record<string, unknown>, now = new Date()): Pro
 
 /** recruitment_waiting: the same rules as the daily reminders (recruitmentNotices.ts), also before the days they wait for. */
 async function waiting(now = new Date()): Promise<RecruitmentAnswer> {
-  const today = todayInPoland();
-  const [mails, stuck, past] = await Promise.all([
-    unansweredCards(today, now, 0),
-    stuckCards(today, now),
-    interviewsBetween(dayStart(shiftDay(today, -30)), now.toISOString()),
-  ]);
+  const { today, mails, stuck, unrated: past } = await waitingNow(now);
   const unrated = past
-    .filter((i) => i.status !== 'cancelled' && new Date(i.endsAt) < now && !isClosedStatus(i.candidate.status) && i.people.some((p) => !p.rating))
     .map((i) => ({ candidate: i.candidate.name ?? 'Name not read', id: i.candidate.id, link: link(i.candidate.id), date: interviewFacts(i).date, noRatingFrom: i.people.filter((p) => !p.rating).map((p) => p.name) }));
   const cardFacts = (c: Record<string, unknown>) => ({ candidate: nameFrom(c), id: String(c.id), link: link(String(c.id)), status: STATUS_LABELS[c.status as CandidateStatus] });
   const answers = mails.map(({ card, mail }) => ({ ...cardFacts(card), wroteOn: String(mail.sent_at).slice(0, 10), workingDays: workingDaysSince(String(mail.sent_at), today), subject: String(mail.subject) })).sort((a, b) => b.workingDays - a.workingDays);
