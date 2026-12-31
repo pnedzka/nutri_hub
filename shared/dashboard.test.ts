@@ -12,6 +12,14 @@ describe('canSeeWidget', () => {
     expect(canSeeWidget(viewer('admin', null), 'team', false)).toBe(false);
   });
 
+  it('shows Recruitment only to the people who open the module, where it is on', () => {
+    expect(canSeeWidget(viewer('admin', null), 'recruitment')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['recruitment']), 'recruitment')).toBe(true);
+    expect(canSeeWidget(viewer('user', null, ['recruitment-admin']), 'recruitment')).toBe(true);
+    expect(canSeeWidget(viewer('user', 'Board', ['sales', 'leave']), 'recruitment')).toBe(false);
+    expect(canSeeWidget(viewer('admin', null), 'recruitment', false)).toBe(false);
+  });
+
   it('shows deliveries to the people who see Contracts → Deliveries, when Contracts is on', () => {
     expect(canSeeWidget(viewer('admin', null), 'deliveries')).toBe(true);
     expect(canSeeWidget(viewer('user', 'Logistics', ['contracts-view']), 'deliveries')).toBe(true);

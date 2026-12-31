@@ -20,6 +20,7 @@ export const HOME_WIDGETS = [
   { id: 'contracts', title: 'Contracts', about: 'Contracts of the month and their value.', sizes: ['full', 'wide', 'narrow'], size: 'wide' },
   { id: 'deliveries', title: 'Deliveries', about: 'Overdue and due this week.', sizes: ['full', 'wide'], size: 'wide' },
   { id: 'leaderboard', title: 'Sales leaderboard', about: 'Contracts per person in the month.', sizes: ['full', 'wide', 'narrow'], size: 'narrow' },
+  { id: 'recruitment', title: 'Recruitment', about: 'Candidates to rate, to answer and to meet.', sizes: ['full', 'wide', 'narrow'], size: 'full' },
   { id: 'calendar', title: 'Calendar', about: 'Seven days: events, absences and holidays.', sizes: ['full', 'wide', 'narrow'], size: 'full' },
 ] as const satisfies readonly { id: string; title: string; about: string; sizes: readonly Size[]; size: Size }[];
 

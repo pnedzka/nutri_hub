@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import { dayOf, shiftDay, warsawTime } from '../shared/dashboard';
+import { workingDays } from '../shared/leave';
 import type { ClientMeeting } from '../shared/clientMeetings';
 import { BOARD, TRADER, TRADER_TWO, startBackend, userId, type Backend } from './backend';
 
@@ -119,14 +120,17 @@ test('@phone "It took place" counts the meeting, and can be taken back', async (
 });
 
 test('a company event and leave warn about a meeting with a client', async ({ page }) => {
-  seed({ traders: [person(TOM)], createdBy: userId(TOM) });
+  // Leave counts working days only, so the day must not be a weekend or a public holiday (1 January).
+  let workday = tomorrow;
+  while (workingDays(workday, workday) === 0) workday = shiftDay(workday, 1);
+  seed({ traders: [person(TOM)], createdBy: userId(TOM), startsAt: warsawTime(workday, '10:00'), endsAt: warsawTime(workday, '11:00') });
   await backend.as(TOM);
   await page.goto('/');
   await page.getByRole('region', { name: 'Calendar' }).getByRole('button', { name: 'Add event' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add an event to the company calendar' });
   await dialog.getByLabel('Title').fill('Team meeting');
-  await dialog.getByLabel('Day', { exact: true }).fill(tomorrow);
-  await dialog.getByLabel('Last day').fill(tomorrow);
+  await dialog.getByLabel('Day', { exact: true }).fill(workday);
+  await dialog.getByLabel('Last day').fill(workday);
   await expect(dialog.getByText('Tom Trader: Meeting with a client')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Add anyway' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -135,7 +139,7 @@ test('a company event and leave warn about a meeting with a client', async ({ pa
   await page.route('**/api/leave**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ year: 2026, today: dayOf(new Date()), balance, requests: [], approvals: [], isApprover: false, managesLeave: false, noApproval: false, people: [], colleagues: [], autoReplyAvailable: false }) }));
   await page.goto('/leave');
-  await page.getByLabel('First day').fill(tomorrow);
+  await page.getByLabel('First day').fill(workday);
   await expect(page.getByText('Tom Trader: Meeting with a client')).toBeVisible();
   // Remote work clashes with nothing.
   await page.getByLabel('Type').selectOption('remote_work');

@@ -5,7 +5,7 @@
 import { canUse, type Role } from './access.js';
 import type { ClientMeeting } from './clientMeetings.js';
 
-export type WidgetId = 'news' | 'contracts' | 'leaderboard' | 'contest' | 'calendar' | 'deliveries' | 'results' | 'team';
+export type WidgetId = 'news' | 'contracts' | 'leaderboard' | 'contest' | 'calendar' | 'deliveries' | 'results' | 'team' | 'recruitment';
 
 /** Departments of `profiles.department` that the widgets look at (set in User management and My profile). */
 export const BOARD = 'Board';
@@ -41,6 +41,8 @@ export function canSeeWidget(viewer: Viewer, widget: WidgetId, moduleAvailable =
   if (widget === 'results') return moduleAvailable && isIn(viewer.department, TRADE);
   // "Team results" (30.12.2026): the people with Sales performance (administrators have it anyway).
   if (widget === 'team') return moduleAvailable && canUse(viewer, 'sales');
+  // "Recruitment" (31.12.2026): the people who open the module.
+  if (widget === 'recruitment') return moduleAvailable && (canUse(viewer, 'recruitment') || canUse(viewer, 'recruitment-admin'));
   if (viewer.role === 'admin') return true;
   if (widget === 'contracts') return isIn(viewer.department, BOARD, ADMINISTRATION);
   return isIn(viewer.department, TRADE, ADMINISTRATION, BOARD);

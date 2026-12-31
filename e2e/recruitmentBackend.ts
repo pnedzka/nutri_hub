@@ -26,6 +26,7 @@ import {
   type RecruitmentSetup,
 } from '../shared/recruitment.ts';
 import { cleanAnswer, cleanInterview, cleanScore, interviewFacts, type InterviewInvite, nextInterview, officePlace, overlaps, type Interview, type InterviewConflict, type InterviewOffice, type TeamMember } from '../shared/recruitmentInterviews.ts';
+import { overviewName, ratingProgress, type RecruitmentOverview } from '../shared/recruitmentOverview.ts';
 import type { Role } from '../shared/access.ts';
 
 // The Recruitment API (api/_lib/recruitment.ts) in memory, with the same rules (shared/recruitment.ts). Made-up people.
@@ -33,6 +34,8 @@ import type { Role } from '../shared/access.ts';
 export interface RecruitmentFake {
   positions: Position[];
   candidates: Candidate[];
+  /** The widget on the home page: who waits (a test sets it; the server's own rules are tested in api/_lib). */
+  waiting: RecruitmentOverview['waiting'];
   /** Every POST body, in order. */
   posts: Record<string, unknown>[];
   deletions: { reason: string }[];
@@ -113,7 +116,7 @@ export function recruitmentFake(): RecruitmentFake {
     { id: '00000000-0000-4000-8000-00000000b001', name: 'Lublin', address: 'Example Street 1, Lublin, Poland' },
     { id: '00000000-0000-4000-8000-00000000b002', name: 'Rzeszów', address: 'Sample Street 2, Rzeszów, Poland' },
   ];
-  return { positions, candidates: [candidate, namesake], posts: [], deletions: [], pracuj: [], templates, sent: [], team, offices };
+  return { positions, candidates: [candidate, namesake], waiting: [], posts: [], deletions: [], pracuj: [], templates, sent: [], team, offices };
 }
 
 interface Me {
@@ -164,6 +167,11 @@ export function recruitmentAnswer(fake: RecruitmentFake, request: Request, url: 
     if (view === 'list') {
       const kind = url.searchParams.get('kind') === 'other' ? 'other' : 'application';
       return { body: { items: fake.candidates.filter((c) => c.kind === kind).map((c) => refresh(fake, c)) } };
+    }
+    if (view === 'overview') {
+      const now = Date.now();
+      const interviews = fake.candidates.flatMap((c) => c.interviews.filter((i) => i.status === 'scheduled' && Date.parse(i.startsAt) > now).map((i) => ({ id: i.id, candidateId: c.id, name: overviewName(c.fullName), position: refresh(fake, c).positionTitle, startsAt: i.startsAt, mode: i.mode, answer: i.candidateAnswer })));
+      return { body: { ...ratingProgress(fake.candidates.filter((c) => c.kind === 'application'), fake.positions, new Date()), waiting: fake.waiting, interviews } satisfies RecruitmentOverview };
     }
     if (view === 'candidate') {
       const c = fake.candidates.find((x) => x.id === url.searchParams.get('id'));

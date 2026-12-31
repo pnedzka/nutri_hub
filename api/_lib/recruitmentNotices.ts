@@ -19,6 +19,7 @@ import {
   type CandidateStatus,
 } from '../../shared/recruitment.js';
 import { mentionedIn } from '../../shared/recruitmentMentions.js';
+import { REPLY_LATE_AFTER } from '../../shared/recruitmentOverview.js';
 import { whenInPolish } from './calendarInvites.js';
 import { workingDaysSince } from './contractReminders.js';
 import { logError } from './monitoring.js';
@@ -35,7 +36,7 @@ export type ModulePerson = Recipient & { manager: boolean; admin: boolean };
 /** Working days without anything new on an accepted candidate's card before the to-do. */
 export const STUCK_AFTER = 3;
 /** Working days a candidate waits for an answer to their e-mail before the to-do. */
-export const ANSWER_AFTER = 2;
+export const ANSWER_AFTER = REPLY_LATE_AFTER;
 /** Older e-mails and interviews are left alone (the first run must not dig out history). */
 const LOOK_BACK_DAYS = 30;
 const DAY_MS = 86_400_000;

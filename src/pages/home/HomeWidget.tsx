@@ -6,6 +6,7 @@ import { ContractsWidget } from './ContractsWidget';
 import { DeliveriesWidget } from './DeliveriesWidget';
 import { DoorCodesWidget } from './DoorCodesWidget';
 import { LeaderboardWidget } from './LeaderboardWidget';
+import { RecruitmentWidget } from './RecruitmentWidget';
 import { ResultsWidget } from './ResultsWidget';
 import { TeamResultsWidget } from './TeamResultsWidget';
 
@@ -20,6 +21,7 @@ export function HomeWidget({ id }: { id: HomeWidgetId }) {
     case 'contracts': return <ContractsWidget />;
     case 'deliveries': return <DeliveriesWidget />;
     case 'leaderboard': return <LeaderboardWidget />;
+    case 'recruitment': return <RecruitmentWidget />;
     case 'calendar': return <CalendarWidget />;
   }
 }
