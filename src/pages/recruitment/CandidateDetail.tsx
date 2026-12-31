@@ -9,7 +9,9 @@ import {
   RECRUITMENT_API,
   STATUSES,
   STATUS_LABELS,
+  MARK_LABELS,
   candidateName,
+  markOf,
   daysLeft,
   fileSize,
   isStatus,
@@ -92,7 +94,8 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
 }
 
 /** `slot`: the place in the bar above the card for the rating. */
-export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
+/** `onRated` opens the next candidate and says whether it did. */
+export function CandidateDetail({ slot, onRated }: { slot: HTMLElement | null; onRated: () => boolean }) {
   const { id = '' } = useParams();
   const { setup, reload } = useSetup();
   const navigate = useNavigate();
@@ -127,6 +130,21 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
       await post({ ...body, id });
       after?.();
       await load();
+    } catch (e) {
+      toast.error('Not saved', (e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function rate(rating: number | null) {
+    setBusy('rating');
+    try {
+      await post({ action: 'rating', rating, id });
+      const mark = markOf(rating);
+      // Taking a rating off, or details still being edited: the card stays.
+      if (mark && c && !editing && onRated()) toast.success(`${candidateName(c)}: ${MARK_LABELS[mark]}`);
+      else await load();
     } catch (e) {
       toast.error('Not saved', (e as Error).message);
     } finally {
@@ -194,7 +212,7 @@ export function CandidateDetail({ slot }: { slot: HTMLElement | null }) {
   return (
     <div className="space-y-4">
       {c.kind === 'application' && c.fullName && <ApexContextOf context={{ label: `Candidate · ${c.fullName}` }} />}
-      {c.kind === 'application' && slot && createPortal(<MarkButtons value={c.rating} disabled={Boolean(busy)} onChange={(rating) => act('rating', { action: 'rating', rating })} />, slot)}
+      {c.kind === 'application' && slot && createPortal(<MarkButtons value={c.rating} disabled={Boolean(busy)} onChange={rate} />, slot)}
       {c.duplicates.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">May be the same person</p>

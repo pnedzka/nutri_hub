@@ -407,3 +407,37 @@ export function delegateChosen(r: LeaveFacts, owner: Recipient, delegate: Recipi
     },
   ];
 }
+
+/**
+ * L14 (31.12.2026, owner's request): the company mail refused the out-of-office reply. The person gets the bell and an
+ * e-mail (they can set it in the webmail themselves), the administrators the bell. Sent once per leave, not every morning.
+ */
+export function awayReplyFailed(r: { start: string; end: string }, owner: Recipient, admins: Recipient[]): Notice[] {
+  const when = formatRange(r.start, r.end, false);
+  return [
+    {
+      module: 'leave',
+      kind: 'leave.reply_failed',
+      to: [owner],
+      title: `Your out-of-office reply could not be set (${when})`,
+      body: 'The company mail refused it. Try again in Leave, or set it in the webmail yourself.',
+      link: '/leave',
+      email: {
+        module: 'Urlopy',
+        title: 'Autoresponder nie został ustawiony',
+        lead: `Poczta firmowa nie przyjęła automatycznej odpowiedzi na Twoją nieobecność w terminie ${plRange(r.start, r.end)}. Osoby, które do Ciebie napiszą, jej nie dostaną.`,
+        todo: 'Kliknij „Try again” przy wniosku w Leave albo ustaw odpowiedź samodzielnie w poczcie. Intranet spróbuje też ponownie rano.',
+        details: [['Termin', plRange(r.start, r.end)]],
+        button: 'Otwórz Leave',
+      },
+    },
+    {
+      module: 'leave',
+      kind: 'leave.reply_failed',
+      to: admins.filter((a) => a.id !== owner.id),
+      title: `${owner.name}'s out-of-office reply could not be set (${when})`,
+      body: 'The company mail (dhosting) refused it. The Intranet tries again every morning.',
+      link: '/leave/calendar',
+    },
+  ];
+}

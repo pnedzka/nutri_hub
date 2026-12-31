@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { awayPlan, autoresponderBody, dhostingConfig, isCompanyMailbox, setAutoresponder } from './awayMail';
+import { awayPlan, autoresponderBody, dhostingConfig, isCompanyMailbox, refusal, setAutoresponder } from './awayMail';
 import { awayProblem, awayTarget, defaultAwayMessage } from '../../shared/awayMail';
 
 const row = (id: string, start: string, end: string, status = 'approved', state: 'set' | 'failed' | 'off' | null = null) => ({
@@ -50,15 +50,28 @@ describe('dhosting API', () => {
     });
     expect(autoresponderBody('a@nutripartners.co', null)).toEqual({ MailboxName: 'a@nutripartners.co', Status: false });
   });
-  it('calls PUT /email/setAutoresponder with Basic auth and fails on an error status', async () => {
+  it('calls POST /email/setAutoresponder with Basic auth and fails on an error status', async () => {
     const fetcher = vi.fn(async () => new Response('{}', { status: 200 }));
     await setAutoresponder({ url: 'https://api.dhosting.pl', user: 'u', password: 'p' }, { MailboxName: 'a@x.co', Status: false }, fetcher as unknown as typeof fetch);
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.dhosting.pl/email/setAutoresponder');
-    expect(init.method).toBe('PUT');
+    expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>).authorization).toBe(`Basic ${Buffer.from('u:p').toString('base64')}`);
     const failing = vi.fn(async () => new Response('no', { status: 401 }));
     await expect(setAutoresponder({ url: 'x', user: 'u', password: 'p' }, { MailboxName: 'a', Status: false }, failing as unknown as typeof fetch)).rejects.toThrow('HTTP 401');
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+  it('tries PUT when POST is refused as a method, and names both refusals', async () => {
+    const config = { url: 'x', user: 'u', password: 'p' };
+    const methods: unknown[] = [];
+    const putOnly = async (_: string, init: RequestInit) => (methods.push(init.method), new Response('{}', { status: init.method === 'PUT' ? 200 : 405 }));
+    await setAutoresponder(config, { MailboxName: 'a', Status: false }, putOnly as unknown as typeof fetch);
+    expect(methods).toEqual(['POST', 'PUT']);
+    const never = async () => new Response('<html>', { status: 403 });
+    await expect(setAutoresponder(config, { MailboxName: 'a', Status: false }, never as unknown as typeof fetch)).rejects.toThrow('POST HTTP 403, not JSON; PUT HTTP 403, not JSON');
+  });
+  it('logs the error code of dhosting, never its text', () => {
+    expect(refusal(400, '{"Code":120450,"Message":"a@x.co"}')).toBe('HTTP 400, code 120450');
   });
   it('only company mailboxes', () => {
     expect(isCompanyMailbox('a.b@nutripartners.co')).toBe(true);
@@ -85,7 +98,18 @@ describe('the reply and its rules', () => {
   });
 });
 
-import { delegateChosen } from './leaveNotices';
+import { awayReplyFailed, delegateChosen } from './leaveNotices';
+
+describe('L14: the reply could not be set', () => {
+  it('tells the person by e-mail and the other administrators in the bell', () => {
+    const owner = { id: 'o', email: 'o@x.co', name: 'Olga Owner' };
+    const [own, admins] = awayReplyFailed({ start: '2026-12-28', end: '2026-12-31' }, owner, [owner, { id: 'a', email: 'a@x.co', name: 'Ada Admin' }]);
+    expect(own.to).toEqual([owner]);
+    expect(own.email?.lead).toContain('28 grudnia 2026 – 31 grudnia 2026');
+    expect(admins.to.map((p) => p.id)).toEqual(['a']);
+    expect(admins.email).toBeUndefined();
+  });
+});
 
 describe('L13: the colleague who takes over the e-mails', () => {
   const owner = { id: 'o', email: 'o@nutripartners.co', name: 'Olga Owner' };

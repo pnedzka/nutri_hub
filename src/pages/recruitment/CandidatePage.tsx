@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { RECRUITMENT_API, sortCandidates, type CandidateListItem } from '../../../shared/recruitment.ts';
@@ -8,6 +8,9 @@ import type { ListState } from './common';
 
 const ARROW =
   'inline-flex min-h-11 items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-white sm:min-h-9 pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#CC1F1F]';
+
+/** A text is being written or a window is open: the card must not change under the person. */
+const occupied = () => Boolean(document.querySelector('[role="dialog"]')) || [...document.querySelectorAll('textarea')].some((t) => t.value.trim());
 
 /**
  * A candidate's card under a bar that stays in view: the rating and arrows to the previous and the next one (30.12.2026, Paweł's request). The order is the list
@@ -41,8 +44,7 @@ export function CandidatePage() {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const to = e.key === 'ArrowLeft' ? previous : e.key === 'ArrowRight' ? next : undefined;
       if (!to || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-      // Never away from an open window or a text that is being written.
-      if (document.querySelector('[role="dialog"]') || [...document.querySelectorAll('textarea')].some((t) => t.value.trim())) return;
+      if (occupied()) return;
       navigate(`/recruitment/${to}`, { replace: true, state });
     };
     window.addEventListener('keydown', onKey);
@@ -51,6 +53,16 @@ export function CandidatePage() {
 
   // Replacing the address: Back returns to the list, not through every card seen.
   const go = (to: string | undefined) => to && navigate(`/recruitment/${to}`, { replace: true, state });
+  const shown = useRef(id);
+  useEffect(() => {
+    shown.current = id;
+  }, [id]);
+  // A rating opens the next candidate (31.12.2026, Paweł's request), unless the person has moved on or is writing.
+  const rated = () => {
+    if (!next || shown.current !== id || occupied()) return false;
+    go(next);
+    return true;
+  };
   return (
     <div className="space-y-4">
       {/* Under the header of the Intranet, which stays in view too. */}
@@ -72,7 +84,7 @@ export function CandidatePage() {
         </nav>
       )}
       </div>
-      <CandidateDetail key={id} slot={slot} />
+      <CandidateDetail key={id} slot={slot} onRated={rated} />
     </div>
   );
 }

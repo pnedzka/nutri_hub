@@ -30,6 +30,7 @@ test('an administrator works through an application from join@', async ({ page }
   await page.getByLabel('Status', { exact: true }).selectOption('interview');
   await expect(section(page, 'Candidate').locator('span', { hasText: /^Interview$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  // The last one in the list: the card stays.
   await expect(page.getByRole('button', { name: 'Yes', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(section(page, 'History')).toContainText('Rated: Yes');
 
@@ -100,8 +101,21 @@ test('arrows walk through the candidates of the list, with its filters and order
   await bar.getByRole('button', { name: 'Next candidate' }).click();
   await expect(heading).toHaveText('Cezary Trzeci');
   await page.getByRole('button', { name: 'No', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('ArrowRight');
+  // The rating opens the next candidate; taking it off, or rating while a note is being written, does not.
+  await expect(heading).toHaveText('Jan Testowy');
+  await expect(page.getByText('Cezary Trzeci: No')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(heading).toHaveText('Cezary Trzeci');
+  const no = page.getByRole('button', { name: 'No', exact: true });
+  await expect(no).toHaveAttribute('aria-pressed', 'true');
+  await no.click();
+  await expect(no).toHaveAttribute('aria-pressed', 'false');
+  await page.getByLabel('New note').fill('Call on Monday');
+  await no.click();
+  await expect(no).toHaveAttribute('aria-pressed', 'true');
+  await expect(heading).toHaveText('Cezary Trzeci');
+  await page.getByLabel('New note').fill('');
+  await bar.getByRole('button', { name: 'Next candidate' }).click();
   await expect(heading).toHaveText('Jan Testowy');
   await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(bar.getByRole('button', { name: 'Next candidate' })).toBeDisabled();
