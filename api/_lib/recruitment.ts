@@ -54,6 +54,8 @@ import {
   fillTemplate,
   lastApplied,
   mailHtml,
+  markOf,
+  statusForRating,
   mergePatch,
   mergedMessage,
   personKey,
@@ -1315,6 +1317,19 @@ async function update(id: string, patch: Record<string, unknown>): Promise<Row> 
   return row;
 }
 
+/** The new status a rating brings, or null when it stays (statusForRating). */
+async function statusAfterRating(id: string, rating: number | null): Promise<CandidateStatus | null> {
+  const [card, last] = await Promise.all([
+    run('recruitment.rating.card', db().from('recruitment_candidates').select('kind, status').eq('id', id).maybeSingle()) as Promise<Row | null>,
+    rating ? null : (run('recruitment.rating.status', db().from('recruitment_events').select('details').eq('candidate_id', id).eq('action', 'status').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()) as Promise<Row | null>),
+  ]);
+  if (!card || card.kind !== 'application') return null;
+  const status = card.status as CandidateStatus;
+  const details = (last?.details as Row | null | undefined) ?? {};
+  const to = statusForRating(status, markOf(rating), details.byRating === true && details.to === status);
+  return to === status ? null : to;
+}
+
 function candidateId(value: unknown): string {
   if (!isUuid(value)) throw new HttpError(400, 'Candidate ID is invalid.');
   return value;
@@ -1410,7 +1425,7 @@ export function recruitmentGet(request: Request): Promise<Response> {
  *   create { fullName, email?, phone?, positionId?, note? }        → { id }   (then uploadUrl/addFile, then summarise)
  *   pracuj { step, … }  (the package from Pracuj.pl, see pracujImport)
  *   uploadUrl { id, fileName, size } → { path, signedUrl };  addFile { id, path, fileName, size }
- *   summarise { id } → { state };  status { id, status };  position { id, positionId };  rating { id, rating }
+ *   summarise { id } → { state };  status { id, status };  position { id, positionId };  rating { id, rating } → { status } (the new one, or null)
  *   consent { id, value };  edit { id, fullName, email?, phone? };  kind { id, kind };  note { id, body }
  *   delete { id, reason: 'request' | 'manual' }                                    (Recruitment administration)
  *   position.save { id?, title, open? } → { positions };  settings { … } → { settings }  (Recruitment administration)
@@ -1475,12 +1490,16 @@ export function recruitmentPost(request: Request): Promise<Response> {
       case 'rating': {
         const id = candidateId(body.id);
         const rating = input(() => cleanRating(body.rating));
-        const before = await decisionBefore(id, 'rating');
-        await update(id, { rating });
+        const [before, statusBefore, moved] = await Promise.all([decisionBefore(id, 'rating'), decisionBefore(id, 'status'), statusAfterRating(id, rating)]);
+        await update(id, { rating, ...(moved ? { status: moved, closed_at: isClosedStatus(moved) ? new Date().toISOString() : null, warned_at: null } : {}) });
         await logEvent(id, person.id, 'rating', { rating });
+        if (moved) await logEvent(id, person.id, 'status', { to: moved, byRating: true });
         await cardTouched(id, actorOf(person));
+        if (moved && isClosedStatus(moved)) await cardClosed(id, actorOf(person));
         await tellDecision(appUrl(request), id, before, { rating }, actorOf(person));
-        return json({ ok: true });
+        // One notice about one click: whoever chose the old status hears about it only when the rating did not tell them.
+        if (moved && markOf(rating) !== 'yes' && statusBefore?.status !== 'new') await tellDecision(appUrl(request), id, statusBefore, { status: moved }, actorOf(person), before?.by ? [before.by] : []);
+        return json({ status: moved });
       }
       case 'consent': {
         const id = candidateId(body.id);

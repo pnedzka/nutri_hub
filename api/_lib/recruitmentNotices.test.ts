@@ -122,6 +122,7 @@ describe('the daily run', () => {
       event('c1', 'uma', 'rating', '2027-01-14T10:01:00Z', { rating: 5 }),
       event('c2', 'uma', 'rating', '2027-01-14T10:02:00Z', { rating: 1 }),
       event('c2', 'uma', 'status', '2027-01-14T10:03:00Z', { to: 'rejected' }),
+      event('c1', 'uma', 'status', '2027-01-14T10:04:00Z', { to: 'screening', byRating: true }),
       event('c3', 'uma', 'note', '2027-01-13T10:00:00Z'),
     ];
     await daily();

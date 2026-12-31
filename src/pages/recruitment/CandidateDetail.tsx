@@ -18,6 +18,7 @@ import {
   markLabel,
   type Candidate,
   type CandidateEvent,
+  type CandidateStatus,
 } from '../../../shared/recruitment.ts';
 import { Button } from '../../components/Button';
 import { Select } from '../../components/Field';
@@ -57,7 +58,7 @@ function eventText(e: CandidateEvent, positions: Map<string, string>): string {
     case 'created':
       return d.source === 'manual' ? 'Added by hand' : d.source === 'pracuj' ? 'Application from Pracuj.pl' : 'Application from join@';
     case 'status':
-      return `Status: ${isStatus(d.to) ? STATUS_LABELS[d.to] : String(d.to)}`;
+      return `Status: ${isStatus(d.to) ? STATUS_LABELS[d.to] : String(d.to)}${d.byRating ? ' (from the rating)' : ''}`;
     case 'position':
       return `Position: ${d.positionId ? (positions.get(String(d.positionId)) ?? 'a position') : 'Spontaneous application'}`;
     case 'rating':
@@ -140,10 +141,10 @@ export function CandidateDetail({ slot, onRated }: { slot: HTMLElement | null; o
   async function rate(rating: number | null) {
     setBusy('rating');
     try {
-      await post({ action: 'rating', rating, id });
+      const { status } = await post<{ status: CandidateStatus | null }>({ action: 'rating', rating, id });
       const mark = markOf(rating);
       // Taking a rating off, or details still being edited: the card stays.
-      if (mark && c && !editing && onRated()) toast.success(`${candidateName(c)}: ${MARK_LABELS[mark]}`);
+      if (mark && c && !editing && onRated()) toast.success(`${candidateName(c)}: ${MARK_LABELS[mark]}${status ? `, moved to ${STATUS_LABELS[status]}` : ''}`);
       else await load();
     } catch (e) {
       toast.error('Not saved', (e as Error).message);
