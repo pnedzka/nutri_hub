@@ -11,8 +11,10 @@
 
 import { AWAY_SUBJECT, awayTarget, type AwayState } from '../../shared/awayMail.js';
 import { centralDb } from './central.js';
+import { awayReplyFailed } from './leaveNotices.js';
 import { logError } from './monitoring.js';
 import { todayInPoland } from './leave.js';
+import { notify, type Recipient } from './notifications.js';
 import { db } from './supabase.js';
 
 const env = (name: string) => process.env[name]?.trim() || undefined;
@@ -49,10 +51,40 @@ export function autoresponderBody(mailbox: string, reply: { start: string; end: 
   return { MailboxName: mailbox, Status: true, Subject: AWAY_SUBJECT, Content: reply.message, DateFrom: `${reply.start} 00:00`, DateTo: `${reply.end} 23:59` };
 }
 
-/** Sets (or switches off) a mailbox's autoresponder. Throws with the HTTP status on failure. */
+/**
+ * What dhosting said when it refused, short enough for the log: its error code, or that the answer is not from the API
+ * (a firewall page). Never the text itself: it could name the mailbox.
+ */
+export function refusal(status: number, text: string): string {
+  const code = text.match(/\b(12\d{4})\b/)?.[1];
+  let json = true;
+  try {
+    JSON.parse(text);
+  } catch {
+    json = false;
+  }
+  return `HTTP ${status}${code ? `, code ${code}` : ''}${json ? '' : ', not JSON'}`;
+}
+
+/**
+ * Sets (or switches off) a mailbox's autoresponder. Throws with the HTTP status on failure. The two documentations of
+ * dhosting disagree on the method (the help page: PUT, the Postman collection: POST) and PUT alone was refused with 403
+ * for every leave until 31.12.2026, so POST goes first and PUT only when POST is refused as such.
+ */
 export async function setAutoresponder(config: DhostingConfig, body: AutoresponderBody, fetcher: typeof fetch = fetch): Promise<void> {
-  const response = await fetcher(`${config.url}/email/setAutoresponder`, {
-    method: 'PUT',
+  const refused: string[] = [];
+  for (const method of ['POST', 'PUT']) {
+    const response = await callAutoresponder(config, method, body, fetcher);
+    if (response.ok) return;
+    refused.push(`${method} ${refusal(response.status, await response.text().catch(() => ''))}`);
+    if (![403, 404, 405].includes(response.status)) break;
+  }
+  throw new Error(`dhosting setAutoresponder: ${refused.join('; ')}`);
+}
+
+function callAutoresponder(config: DhostingConfig, method: string, body: AutoresponderBody, fetcher: typeof fetch): Promise<Response> {
+  return fetcher(`${config.url}/email/setAutoresponder`, {
+    method,
     headers: {
       authorization: `Basic ${Buffer.from(`${config.user}:${config.password}`).toString('base64')}`,
       accept: 'application/json',
@@ -62,7 +94,6 @@ export async function setAutoresponder(config: DhostingConfig, body: Autorespond
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`dhosting setAutoresponder: HTTP ${response.status}`);
 }
 
 const AWAY_COLUMNS = 'id, user_id, start_date, end_date, status, created_at, auto_reply, auto_reply_text, auto_reply_state';
@@ -108,9 +139,10 @@ const saveState = async (ids: string[], state: AwayState, error: string | null =
 
 /**
  * Brings the mailbox of each person in line with their approved leave. Never throws: a failure is saved on the
- * request (auto_reply_state 'failed', tried again the next morning) and logged.
+ * request (auto_reply_state 'failed', tried again the next morning) and logged; the first failure of a reply tells the
+ * person and the administrators (L14).
  */
-export async function reconcileAwayMail(people: { id: string; email: string }[]): Promise<{ set: number; off: number; failed: number }> {
+export async function reconcileAwayMail(people: Recipient[], baseUrl: string): Promise<{ set: number; off: number; failed: number }> {
   const result = { set: 0, off: 0, failed: 0 };
   const config = dhostingConfig();
   if (!config || !people.length) return result;
@@ -133,6 +165,7 @@ export async function reconcileAwayMail(people: { id: string; email: string }[])
           logError('awayMail.set', e);
           await saveState([plan.set.id], 'failed', e instanceof Error ? e.message.slice(0, 200) : 'error');
           result.failed++;
+          if (plan.set.state !== 'failed') await tellAboutFailure(person, plan.set, baseUrl);
           continue;
         }
       } else if (plan.switchOff) {
@@ -148,17 +181,32 @@ export async function reconcileAwayMail(people: { id: string; email: string }[])
   return result;
 }
 
+/** L14 (31.12.2026): the reply could not be set. Never throws. */
+async function tellAboutFailure(person: Recipient, row: AwayRow, baseUrl: string): Promise<void> {
+  try {
+    const { data, error } = await db().from('profiles').select('id, email, full_name').eq('role', 'admin').is('deactivated_at', null);
+    if (error) throw error;
+    const admins = (data ?? []).map((a) => ({ id: String(a.id), email: String(a.email ?? ''), name: String(a.full_name ?? a.email ?? '') }));
+    for (const notice of awayReplyFailed(row, person, admins)) await notify(baseUrl, { ...notice, subject: `leave:${row.id}` });
+  } catch (e) {
+    logError('awayMail.notice', e);
+  }
+}
+
 /** Every morning: people with an out-of-office reply that is due or still shown (also repairs a failed call). */
-export async function reconcileAllAwayMail(): Promise<number> {
+export async function reconcileAllAwayMail(baseUrl: string): Promise<number> {
   if (!dhostingConfig()) return 0;
   const today = todayInPoland();
   const { data, error } = await db().from('leave_requests').select('user_id').eq('auto_reply', true).or(`end_date.gte.${today},auto_reply_state.eq.set`);
   if (error) throw error;
   const ids = [...new Set((data ?? []).map((r) => String(r.user_id)))];
   if (!ids.length) return 0;
-  const { data: profiles, error: profileError } = await db().from('profiles').select('id, email').in('id', ids);
+  const { data: profiles, error: profileError } = await db().from('profiles').select('id, email, full_name').in('id', ids);
   if (profileError) throw profileError;
-  const { set, off } = await reconcileAwayMail((profiles ?? []).map((p) => ({ id: String(p.id), email: String(p.email ?? '') })));
+  const { set, off } = await reconcileAwayMail(
+    (profiles ?? []).map((p) => ({ id: String(p.id), email: String(p.email ?? ''), name: (p.full_name as string | null)?.trim() || String(p.email ?? '') })),
+    baseUrl,
+  );
   return set + off;
 }
 

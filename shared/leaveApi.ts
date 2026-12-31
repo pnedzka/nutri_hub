@@ -75,7 +75,8 @@ export interface NewLeaveRequest {
 /** POST /api/leave/decision */
 export interface LeaveDecision {
   id: string;
-  action: 'approve' | 'reject' | 'cancel';
+  /** 'retry_reply': set the out-of-office reply that the company mail refused once more (no change to the leave). */
+  action: 'approve' | 'reject' | 'cancel' | 'retry_reply';
   note?: string;
 }
 
