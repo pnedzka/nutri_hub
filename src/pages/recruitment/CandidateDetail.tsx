@@ -37,18 +37,21 @@ import { NoteForm } from './NoteForm';
 import { MarkButtons, StatusPill } from './ui';
 import { FileButton } from '../../components/FileButton';
 
+/** The width of the names goes by the card, not by the window: next to the CV on a tablet it is as narrow as a phone. */
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2.5 sm:gap-x-6 sm:gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
-      {rows
-        .filter(([, v]) => v !== '' && v !== null && v !== undefined)
-        .map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-gray-500">{k}</dt>
-            <dd className="text-gray-900 break-words">{v}</dd>
-          </div>
-        ))}
-    </dl>
+    <div className="@container">
+      <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:gap-y-2 @lg:gap-x-6 @lg:grid-cols-[10rem_minmax(0,1fr)] text-sm">
+        {rows
+          .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-gray-500">{k}</dt>
+              <dd className="min-w-0 text-gray-900 wrap-anywhere">{v}</dd>
+            </div>
+          ))}
+      </dl>
+    </div>
   );
 }
 
@@ -238,30 +241,32 @@ export function CandidateDetail({ slot, onRated }: { slot: HTMLElement | null; o
 
       {/* Two columns on a computer (K5, 23.12.2026): the person on the left, the correspondence and interviews on the
           right. On smaller screens one column, with data protection and the history at the end. */}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start">
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
       <div className="contents lg:block lg:min-w-0 lg:space-y-4">
       <div className="order-[-1] min-w-0">
       <Section title="Candidate" aside={c.kind === 'application' && <StatusPill status={c.status} />}>
         {editing ? (
-          <form
-            className="grid gap-3 sm:grid-cols-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              act('edit', { action: 'edit', ...contact }, () => setEditing(false));
-            }}
-          >
-            <Input label="Name" value={contact.fullName} onChange={(e) => setContact({ ...contact, fullName: e.target.value })} className="text-base sm:text-sm" />
-            <Input label="E-mail" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className="text-base sm:text-sm" />
-            <Input label="Phone" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className="text-base sm:text-sm" />
-            <div className="flex justify-end gap-2 sm:col-span-3">
-              <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" isLoading={busy === 'edit'} className="min-h-11 sm:min-h-0">
-                Save
-              </Button>
-            </div>
-          </form>
+          <div className="@container">
+            <form
+              className="grid gap-3 @lg:grid-cols-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                act('edit', { action: 'edit', ...contact }, () => setEditing(false));
+              }}
+            >
+              <Input label="Name" value={contact.fullName} onChange={(e) => setContact({ ...contact, fullName: e.target.value })} className="text-base sm:text-sm" />
+              <Input label="E-mail" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className="text-base sm:text-sm" />
+              <Input label="Phone" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className="text-base sm:text-sm" />
+              <div className="flex justify-end gap-2 @lg:col-span-3">
+                <Button type="button" size="sm" variant="secondary" className="min-h-11 sm:min-h-0" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" isLoading={busy === 'edit'} className="min-h-11 sm:min-h-0">
+                  Save
+                </Button>
+              </div>
+            </form>
+          </div>
         ) : (
           <div className="space-y-4">
             <Rows
@@ -287,32 +292,34 @@ export function CandidateDetail({ slot, onRated }: { slot: HTMLElement | null; o
           </div>
         )}
         {c.kind === 'application' && (
-          <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2">
-            <Select id="candidate-status" label="Status" value={c.status} disabled={Boolean(busy)} onChange={(e) => act('status', { action: 'status', status: e.target.value })} className="text-base sm:text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </Select>
-            <Select
-              id="candidate-position"
-              label="Position"
-              value={c.positionId ?? ''}
-              disabled={Boolean(busy)}
-              onChange={(e) => act('position', { action: 'position', positionId: e.target.value || null })}
-              className="text-base sm:text-sm"
-            >
-              <option value="">Spontaneous application</option>
-              {setup.positions
-                .filter((p) => p.open || p.id === c.positionId)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                    {p.open ? '' : ' (closed)'}
+          <div className="@container mt-4 border-t border-gray-100 pt-4">
+            <div className="grid gap-4 @md:grid-cols-2">
+              <Select id="candidate-status" label="Status" value={c.status} disabled={Boolean(busy)} onChange={(e) => act('status', { action: 'status', status: e.target.value })} className="text-base sm:text-sm">
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS_LABELS[s]}
                   </option>
                 ))}
-            </Select>
+              </Select>
+              <Select
+                id="candidate-position"
+                label="Position"
+                value={c.positionId ?? ''}
+                disabled={Boolean(busy)}
+                onChange={(e) => act('position', { action: 'position', positionId: e.target.value || null })}
+                className="text-base sm:text-sm"
+              >
+                <option value="">Spontaneous application</option>
+                {setup.positions
+                  .filter((p) => p.open || p.id === c.positionId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                      {p.open ? '' : ' (closed)'}
+                    </option>
+                  ))}
+              </Select>
+            </div>
           </div>
         )}
       </Section>
@@ -457,8 +464,8 @@ export function CandidateDetail({ slot, onRated }: { slot: HTMLElement | null; o
       {(c.message || c.mailSubject) && (
         <Section title={c.source === 'manual' ? 'Where the candidate comes from' : c.source === 'pracuj' ? 'Application on Pracuj.pl' : 'E-mail to join@'}>
           <div className="space-y-2 text-sm">
-            {c.mailSubject && <p className="font-medium text-gray-900">{c.mailSubject}</p>}
-            {c.mailFrom && <p className="text-xs text-gray-500">From: {c.mailFrom}</p>}
+            {c.mailSubject && <p className="font-medium text-gray-900 wrap-anywhere">{c.mailSubject}</p>}
+            {c.mailFrom && <p className="text-xs text-gray-500 wrap-anywhere">From: {c.mailFrom}</p>}
             {c.message && <p className="whitespace-pre-wrap break-words text-gray-700 max-h-96 overflow-y-auto">{c.message}</p>}
           </div>
         </Section>
