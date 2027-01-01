@@ -130,15 +130,54 @@ export function readSize(value: unknown, key = ''): number | null {
   return value * 1024;
 }
 
-/** Every key and value of an answer, also in nested objects ("data", "result"…), keys in lower case. */
-function flatten(value: unknown, into: [string, unknown][] = []): [string, unknown][] {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    for (const [key, inner] of Object.entries(value)) {
-      if (inner && typeof inner === 'object' && !Array.isArray(inner)) flatten(inner, into);
-      else into.push([key.toLowerCase(), inner]);
-    }
+/** An object or a list written as text inside the answer ('{"quota":5}'), else the value itself. */
+function unwrap(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
   }
+}
+
+/** Every key and value of an answer, also in nested objects and lists ("Data": [{…}]), keys in lower case. */
+function flatten(raw: unknown, into: [string, unknown][] = [], key = ''): [string, unknown][] {
+  const value = unwrap(raw);
+  if (Array.isArray(value)) value.forEach((inner) => flatten(inner, into, key));
+  else if (value && typeof value === 'object') for (const [inner, v] of Object.entries(value)) flatten(v, into, inner.toLowerCase());
+  else if (key) into.push([key, value]);
   return into;
+}
+
+/**
+ * The shape of an answer for the log: the path of every field and the kind of its value, never the value. Of sizes
+ * the unit and the number of digits stay ("9.9 GB"), because that is what has to be read; other texts are "text".
+ */
+export function answerShape(text: string): string {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return 'not JSON';
+  }
+  const seen = new Set<string>();
+  const kind = (value: unknown): string => {
+    if (typeof value === 'number') return `number ${String(value).replace(/\d/g, '9')}`;
+    if (typeof value !== 'string') return value === null ? 'null' : typeof value;
+    return /^[\d.,\s/%-]*\d[\d.,\s/%-]*([kmgt]?i?b)?(\s*\/\s*[\d.,]+\s*([kmgt]?i?b)?)?$/i.test(value) ? `"${value.replace(/\d/g, '9')}"` : value ? 'text' : 'empty';
+  };
+  // A name can only be a field name: an address or a number as a key would be data.
+  const name = (key: string) => (/^[a-z_][a-z_ -]{0,39}$/i.test(key) ? key : '*');
+  const walk = (raw: unknown, path: string) => {
+    const value = unwrap(raw);
+    if (Array.isArray(value)) {
+      if (!value.length) seen.add(`${path}[] empty`);
+      value.forEach((inner) => walk(inner, `${path}[]`));
+    } else if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) walk(inner, path ? `${path}.${name(key)}` : name(key));
+    else seen.add(`${path}: ${kind(value)}`);
+  };
+  walk(data, '');
+  return [...seen].join('; ').slice(0, 1000);
 }
 
 /**
@@ -165,6 +204,12 @@ export function parseMailboxInfo(text: string): MailboxUsage | null {
   const unlimited = unlimitedFlag?.[1] === true || unlimitedFlag?.[1] === 1 || unlimitedFlag?.[1] === 'true' || quotaRaw === -1 || quotaRaw === '-1' || (typeof quotaRaw === 'string' && /unlimit|bez limitu|nielimit/i.test(quotaRaw));
   let quotaMb = !unlimited && quotaField ? readSize(quotaRaw, quotaField[0]) : null;
   let usedMb = usedField ? readSize(usedField[1], usedField[0]) : null;
+  // Both in one text: "4.6 GB / 5 GB", "740 / 5120 MB" (the unit of the quota counts for both).
+  const both = fields.map(([, value]) => (typeof value === 'string' ? value.trim().match(/^(\d+(?:[.,]\d+)?)\s*([a-z]*)\s*\/\s*(\d+(?:[.,]\d+)?)\s*([a-z]+)$/i) : null)).find(Boolean);
+  if (both && (usedMb === null || quotaMb === null)) {
+    quotaMb = readSize(`${both[3]} ${both[4]}`);
+    usedMb = readSize(`${both[1]} ${both[2] || both[4]}`);
+  }
   // Two bare numbers without a unit in their names: the used size is in the unit of the quota.
   const bare = (field: [string, unknown] | undefined) => typeof field?.[1] === 'number' && !/byte|kb$|mb$|gb$/.test(field[0]);
   if (bare(usedField) && bare(quotaField) && quotaMb !== null && Number(quotaRaw) > 0) usedMb = Number(usedField![1]) * (quotaMb / Number(quotaRaw));
