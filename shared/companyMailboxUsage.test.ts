@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMb, parseMailboxInfo, readSize, sizeOfQuota, usageLevel, usedPercent } from './companyMailbox';
+import { answerShape, formatMb, parseMailboxInfo, readSize, sizeOfQuota, usageLevel, usedPercent } from './companyMailbox';
 
 // The answer of /email/getMailboxInformation has no example in the documentation: the parser reads common shapes.
 describe('how full a company mailbox is', () => {
@@ -66,5 +66,19 @@ describe('who changes mailbox sizes', () => {
     expect(needsAdminConsent('10')).toBe(false);
     expect(needsAdminConsent('20')).toBe(true);
     expect(needsAdminConsent('unlimited')).toBe(true);
+  });
+});
+
+describe('the answer of dhosting: Status, Code, Data, Message (31.12.2026)', () => {
+  const answer = (Data: unknown) => JSON.stringify({ Status: 'success', Code: 200, Data, Message: 'OK' });
+  it('reads the size from a list, from text inside the answer and from "used / quota"', () => {
+    expect(parseMailboxInfo(answer([{ email_status: 'Active', quota: '5 GB', quota_used: '4.6 GB' }]))).toMatchObject({ quotaMb: 5120, usedMb: 4.6 * 1024, status: 'Active' });
+    expect(parseMailboxInfo(answer('{"Quota":"5 GB","Used":"1 GB"}'))).toMatchObject({ quotaMb: 5120, usedMb: 1024 });
+    expect(parseMailboxInfo(answer({ quota: '740 / 5120 MB' }))).toMatchObject({ quotaMb: 5120, usedMb: 740 });
+  });
+  it('names the fields and the kinds of values for the log, never the values', () => {
+    const shape = answerShape(answer([{ name: 'anna@x.co', 'anna@x.co': 'Anna', quota: '4.6 GB', port: 993, note: null }]));
+    expect(shape).toBe('Status: text; Code: number 999; Data[].name: text; Data[].*: text; Data[].quota: "9.9 GB"; Data[].port: number 999; Data[].note: null; Message: text');
+    expect(answerShape('<html>')).toBe('not JSON');
   });
 });

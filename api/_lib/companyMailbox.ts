@@ -16,6 +16,7 @@ import {
   mailboxErrorText,
   mailboxSize,
   needsAdminConsent,
+  answerShape,
   parseMailboxInfo,
   sizeChanger,
   sizeLabel,
@@ -151,6 +152,8 @@ export async function createCompanyMailbox(
 
 export const isCompanyMailboxRequest = (request: Request) => new URL(request.url).searchParams.get('resource') === 'company-mailbox';
 
+const loggedShapes = new Set<string>();
+
 /** The usage of a mailbox from dhosting, or null when dhosting did not answer or said nothing about the size. */
 export async function mailboxUsage(email: string, fetcher: typeof fetch = fetch): Promise<MailboxUsage | null> {
   const config = dhostingConfig();
@@ -162,14 +165,13 @@ export async function mailboxUsage(email: string, fetcher: typeof fetch = fetch)
   }
   const usage = parseMailboxInfo(answer.text);
   if (!usage || usage.usedMb === null) {
-    // The documentation has no example answer: the names of its fields (never the values) show what to read.
-    let keys: string[];
-    try {
-      keys = Object.keys(JSON.parse(answer.text) ?? {});
-    } catch {
-      keys = ['(not JSON)'];
+    // The documentation has no example answer: the shape (names and kinds, never the values) shows what to read. Once
+    // per shape and server, because the daily check asks about every mailbox.
+    const shape = answerShape(answer.text);
+    if (!loggedShapes.has(shape)) {
+      loggedShapes.add(shape);
+      logError('companyMailbox.info', new Error('dhosting getMailboxInformation: size not found in the answer'), { shape });
     }
-    logError('companyMailbox.info', new Error('dhosting getMailboxInformation: size not found in the answer'), { keys: keys.join(',').slice(0, 300) });
   }
   return usage;
 }
