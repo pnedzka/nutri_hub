@@ -181,9 +181,9 @@ export function answerShape(text: string): string {
 }
 
 /**
- * The usage from /email/getMailboxInformation. Its fields are not in the documentation (only "information about the
- * quota", email_status and the ports), so the names are matched loosely: used = "used"/"usage"/"size" and quota =
- * "quota"/"limit"; -1 or "unlimited" as the quota = no own limit. Null when nothing about the size is there.
+ * The usage from /email/getMailboxInformation. dhosting answers (seen on 2.01.2027, not in its documentation)
+ * Data.quota.wielkosc_skrzynki_mb (used, a text) and limit_skrzynki_mb (the quota), both also as …_format. The names
+ * are matched loosely in case they change; -1 or "unlimited" as the quota = no own limit. Null when nothing about the size is there.
  */
 export function parseMailboxInfo(text: string): MailboxUsage | null {
   let data: unknown;
@@ -197,7 +197,7 @@ export function parseMailboxInfo(text: string): MailboxUsage | null {
   const statusField = find((k) => k === 'email_status');
   const status = typeof statusField?.[1] === 'string' ? statusField[1] : null;
   const percentField = find((k) => /percent|procent/.test(k));
-  const usedField = find((k) => /used|usage|uzyt|zajet|current_size|^size$|mailbox_size/.test(k) && !/percent|procent/.test(k));
+  const usedField = find((k) => /used|usage|uzyt|zajet|wielkosc|current_size|^size$|mailbox_size/.test(k) && !/percent|procent/.test(k));
   const quotaField = find((k) => /quota|limit/.test(k) && !/used|usage|percent|procent|unlimited/.test(k));
   const unlimitedFlag = find((k) => /unlimited/.test(k));
   const quotaRaw = quotaField?.[1];
