@@ -71,6 +71,22 @@ describe('who changes mailbox sizes', () => {
 
 describe('the answer of dhosting: Status, Code, Data, Message (31.12.2026)', () => {
   const answer = (Data: unknown) => JSON.stringify({ Status: 'success', Code: 200, Data, Message: 'OK' });
+  it('reads the real answer of dhosting (fields seen on 2.01.2027)', () => {
+    const data = (used: string, limit: number) => ({
+      quota: { wielkosc_skrzynki_mb: used, wielkosc_skrzynki_format: `${used} MB`, limit_skrzynki_mb: limit, limit_skrzynki_format: '5 GB' },
+      liczba_wiadomosci: { liczba_wiadomosci: 12345 },
+      ostatnie_logowania: { imap: '2027-01-02 07:00', pop3: false, smtp: '2027-01-01 10:00' },
+      email_status: 'Active',
+      status_smtp: 'Active',
+      opis: 'Biuro',
+    });
+    const usage = parseMailboxInfo(answer(data('4608', 5120)));
+    expect(usage).toEqual({ usedMb: 4608, quotaMb: 5120, unlimited: false, status: 'Active' });
+    expect(usageLevel(usage)).toBe('warning');
+    // A nearly empty mailbox stays in MB, and an empty one is 0, not unknown.
+    expect(parseMailboxInfo(answer(data('12', 5120)))).toMatchObject({ usedMb: 12 });
+    expect(parseMailboxInfo(answer(data('0', 5120)))).toMatchObject({ usedMb: 0 });
+  });
   it('reads the size from a list, from text inside the answer and from "used / quota"', () => {
     expect(parseMailboxInfo(answer([{ email_status: 'Active', quota: '5 GB', quota_used: '4.6 GB' }]))).toMatchObject({ quotaMb: 5120, usedMb: 4.6 * 1024, status: 'Active' });
     expect(parseMailboxInfo(answer('{"Quota":"5 GB","Used":"1 GB"}'))).toMatchObject({ quotaMb: 5120, usedMb: 1024 });
